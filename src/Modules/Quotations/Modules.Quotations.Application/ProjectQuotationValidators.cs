@@ -95,6 +95,14 @@ public sealed class ProjectPlanScopeValidator : AbstractValidator<SaveProjectSco
                     .Must(name => name is null || name.Trim().Length <= ProjectPlanLimits.PhaseNameMaxLength)
                     .WithMessage($"El nombre de la fase admite hasta {ProjectPlanLimits.PhaseNameMaxLength} caracteres.");
                 phase.RuleFor(value => value!.Optional).NotNull().WithMessage("Indica si la fase es opcional.");
+                // Tarjeta 798: ausente o null pasan (conservar o sin duración). Lo demás tiene que ser un entero en rango.
+                phase.RuleFor(value => value!.DurationBusinessDays)
+                    .Must(duration => ProjectPhaseDurationChoice.TryRead(duration, out var choice)
+                        && choice.Days is >= ProjectPlanLimits.MinPhaseBusinessDays and <= ProjectPlanLimits.MaxPhaseBusinessDays)
+                    .WithMessage(
+                        $"La duración de la fase va de {ProjectPlanLimits.MinPhaseBusinessDays} a {ProjectPlanLimits.MaxPhaseBusinessDays} días hábiles, sin decimales; déjala vacía si no la sabes.")
+                    .When(value => value!.DurationBusinessDays.ValueKind
+                        is not (System.Text.Json.JsonValueKind.Undefined or System.Text.Json.JsonValueKind.Null));
                 phase.RuleFor(value => value!.Items).NotNull().WithMessage("Falta la lista de ítems de la fase.");
                 phase.RuleForEach(value => value!.Items).NotNull().WithMessage("Un ítem del alcance viene vacío.")
                     .ChildRules(AddItemRules);

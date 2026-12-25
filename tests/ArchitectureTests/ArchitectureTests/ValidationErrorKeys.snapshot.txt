@@ -1571,6 +1571,7 @@ Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules >
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates[]
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | id
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | text
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | durationBusinessDays
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | id
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items[]

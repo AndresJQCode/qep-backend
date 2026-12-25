@@ -455,6 +455,68 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(3L, kept.Version);
     }
 
+    // --- Duración de las fases (tarjeta 798) ---
+
+    private static readonly Guid TimedPhase = Guid.CreateVersion7();
+
+    private static SaveProjectScopeRequest ScopeOfPhases(params (Guid Id, string Name, string? Duration)[] phases) =>
+        new(
+            [
+                .. phases.Select(phase =>
+                {
+                    var request = new ProjectPlanPhaseRequest(phase.Id, phase.Name, false, []);
+                    return phase.Duration is null ? request : request with { DurationBusinessDays = Json(phase.Duration) };
+                })
+            ],
+            [],
+            string.Empty,
+            string.Empty);
+
+    private static async Task<ProjectQuotationDto> SaveScopeOfAsync(
+        Quotation quotation, SaveProjectScopeRequest request) =>
+        await NewSaveScopeHandler(
+            quotation, new StubExecutionContext(SubjectId, TenantId), Lead.Value, new TokenAwareQuotationsUnitOfWork(),
+            new RecordingQuotationAuditPublisher(), Roles).HandleAsync(
+            new SaveProjectScopeCommand(TenantId, quotation.Id.Value, quotation.Version, request),
+            TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task AnAbsentDurationKeepsTheSavedOneOfThatPhase()
+    {
+        var quotation = NewPlan();
+        var added = Guid.CreateVersion7();
+        await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "10")));
+
+        // La fase nueva va primero: la duración sigue al id, no a la posición.
+        var saved = await SaveScopeOfAsync(
+            quotation, ScopeOfPhases((added, "Nueva", null), (TimedPhase, "Diseño final", null)));
+
+        Assert.Null(saved.Scope.Phases[0].DurationBusinessDays);
+        Assert.Equal(10, saved.Scope.Phases[1].DurationBusinessDays);
+    }
+
+    [Fact]
+    public async Task ANullDurationClearsIt()
+    {
+        var quotation = NewPlan();
+        await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "10")));
+
+        var saved = await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "null")));
+
+        Assert.Null(Assert.Single(saved.Scope.Phases).DurationBusinessDays);
+    }
+
+    [Fact]
+    public async Task ANewDurationReplacesTheSavedOne()
+    {
+        var quotation = NewPlan();
+        await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "10")));
+
+        var saved = await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "12")));
+
+        Assert.Equal(12, Assert.Single(saved.Scope.Phases).DurationBusinessDays);
+    }
+
     private static readonly Guid TaskAssignee = Guid.CreateVersion7();
 
     private static CreateProjectTaskRequest TaskRequest(Guid? assignee = null) =>

@@ -156,6 +156,67 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
         exclusions = "Sin integraciones con el ERP.",
     };
 
+    // Tarjeta 798. Dos fases sin ítems, cada una con su duración: null se escribe en el cuerpo y «sin la clave» se omite.
+    private static object PhasesBody(params Dictionary<string, object?>[] phases) =>
+        new { phases, items = Array.Empty<object>(), assumptions = "", exclusions = "" };
+
+    private static Dictionary<string, object?> Phase(Guid id, string name) =>
+        new() { ["id"] = id, ["name"] = name, ["optional"] = false, ["items"] = Array.Empty<object>() };
+
+    private static Dictionary<string, object?> Lasting(Guid id, string name, object? days)
+    {
+        var phase = Phase(id, name);
+        phase["durationBusinessDays"] = days;
+        return phase;
+    }
+
+    [Fact]
+    public async Task TheDurationOfAPhaseIsSavedKeptAndCleared()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        var phaseId = Guid.CreateVersion7();
+
+        async Task<JsonElement> SaveAsync(Dictionary<string, object?> phase, string version)
+        {
+            using var response = await SendAsync(
+                setup.Estimator, HttpMethod.Put, $"{url}/scope", PhasesBody(phase), ifMatch: version);
+            var saved = await JsonOfAsync(response, HttpStatusCode.OK);
+            return saved.GetProperty("scope").GetProperty("phases")[0].GetProperty("durationBusinessDays");
+        }
+
+        Assert.Equal(10, (await SaveAsync(Lasting(phaseId, "Descubrimiento", 10), "1")).GetInt32());
+        Assert.Equal(10, (await SaveAsync(Phase(phaseId, "Descubrimiento y diseño"), "2")).GetInt32());
+        Assert.Equal(JsonValueKind.Null, (await SaveAsync(Lasting(phaseId, "Descubrimiento", null), "3")).ValueKind);
+    }
+
+    [Fact]
+    public async Task ADurationOutOfRangeMarksItsPhase()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+
+        using var response = await SendAsync(
+            setup.Estimator,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{created.Id}/scope",
+            PhasesBody(
+                Lasting(Guid.CreateVersion7(), "Descubrimiento", 10), Lasting(Guid.CreateVersion7(), "Construcción", 1001)),
+            ifMatch: "1");
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.Equal(
+            ["phases[1].durationBusinessDays"],
+            problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+    }
+
     [Fact]
     public async Task TheEstimatorEditsTheScopeWithOnlyRead()
     {
