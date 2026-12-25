@@ -77,7 +77,7 @@ public interface IProjectRepository
     Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
 
     /// <summary>Sin seguimiento (tarjeta 790): lo que el aviso de horas lee del proyecto, sin historias ni épicas. <c>null</c> si no existe en el
-    /// tenant.</summary>
+    /// tenant, y también si su alcance guardado no se puede leer (tarjeta 812): se registra y las horas se guardan sin aviso.</summary>
     Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary>El id del proyecto de esa cotización en el tenant, o null si no tiene. Sin seguimiento.</summary>

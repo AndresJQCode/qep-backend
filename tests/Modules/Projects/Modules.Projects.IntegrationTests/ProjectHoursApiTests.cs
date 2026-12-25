@@ -234,6 +234,78 @@ public sealed class ProjectHoursApiTests
         Assert.Equal(HttpStatusCode.InternalServerError, board.StatusCode);
     }
 
+    // Tarjeta 812: un alcance sin estimado calculable no rechaza el tiempo. Se guarda, sin aviso, por las tres vías que mueven minutos: a mano,
+    // arrancar (que detiene el anterior) y detener el cronómetro.
+    [Theory]
+    [InlineData("'{{}}'")]
+    [InlineData("jsonb_set(quoted_scope, '{{items,0,estimates,0,hours}}', '40000000')")]
+    public async Task TimeOnAScopeWithoutAComputableEstimateIsSavedWithoutNotice(string brokenScope)
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var reader = CreateReader(factory);
+        await BreakScopeAsync(factory, opened.ProjectId, brokenScope);
+
+        using var logged = await LogTimeAsync(walter, opened, "HU-1", Body(1440));
+        using var first = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-2"));
+        using var second = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-3"));
+        using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl);
+        using var board = await SendAsync(reader, HttpMethod.Get, opened.BoardUrl);
+
+        Assert.Equal(1440, (await JsonOfAsync(logged, HttpStatusCode.Created)).GetProperty("totalMinutes").GetInt32());
+        await JsonOfAsync(first);
+        await JsonOfAsync(second);
+        Assert.Equal(1, (await JsonOfAsync(stopped)).GetProperty("minutes").GetInt32());
+        var listed = Assert.Single((await GetAsync(reader, ProjectsUrl())).GetProperty("items").EnumerateArray());
+        Assert.Equal((1442, null, null), HoursOf(listed));
+        Assert.Empty(await NoticesAsync(factory));
+        Assert.Equal(HttpStatusCode.InternalServerError, board.StatusCode);
+    }
+
+    // Con el jsonb ilegible, lo que carga el proyecto entero (registrar a mano, arrancar en él) sigue fallando como el tablero; detener el
+    // cronómetro no lo carga y guarda el tiempo, también cuando lo detiene arrancar en otro proyecto.
+    [Fact]
+    public async Task AnUnreadableScopeDoesNotStopTheTimerFromSavingItsTime()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var healthy = await OpenedBoard.OpenAsync(factory);
+        var broken = await OpenAnotherAsync(factory, healthy.Setup);
+        using var walter = CreateWorkerClient(factory, healthy.Setup.Members.Worker);
+        using var reader = CreateReader(factory);
+        var brokenStory = $"{ProjectsUrl()}/{broken.ProjectId}/stories/{broken.StoryId}";
+        using var running = await SendAsync(walter, HttpMethod.Post, $"{brokenStory}/timer/start");
+        await JsonOfAsync(running);
+        await BreakScopeAsync(factory, broken.ProjectId, """'{{"phases": "x"}}'""");
+
+        using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl);
+        using var logged = await SendAsync(walter, HttpMethod.Post, $"{brokenStory}/time-entries", Body(30));
+        using var started = await SendAsync(walter, HttpMethod.Post, $"{brokenStory}/timer/start");
+
+        Assert.Equal(1, (await JsonOfAsync(stopped)).GetProperty("minutes").GetInt32());
+        Assert.Equal(HttpStatusCode.InternalServerError, logged.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, started.StatusCode);
+
+        // El cronómetro que corre en el roto lo detiene arrancar en el sano: el sano se carga, el roto no.
+        await BreakScopeAsync(factory, broken.ProjectId, "NULL");
+        using var again = await SendAsync(walter, HttpMethod.Post, $"{brokenStory}/timer/start");
+        await JsonOfAsync(again);
+        await BreakScopeAsync(factory, broken.ProjectId, """'{{"phases": "x"}}'""");
+        using var switched = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(healthy, "HU-1"));
+        await JsonOfAsync(switched);
+        var items = (await GetAsync(reader, ProjectsUrl())).GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetGuid());
+        Assert.Equal((2, null, null), HoursOf(items[broken.ProjectId]));
+        Assert.Empty(await NoticesAsync(factory));
+    }
+
+    private static Task<int> BreakScopeAsync(QepApiFactory factory, Guid projectId, string scopeSql) =>
+        ExecuteSqlAsync(factory, $"UPDATE projects.projects SET quoted_scope = {scopeSql} WHERE id = '{projectId}'");
+
     /// <summary>Otro proyecto del mismo cliente, desde otra cotización aprobada del seed, con la historia HU-1 para registrarle tiempo.</summary>
     private static async Task<(Guid ProjectId, Guid StoryId)> OpenAnotherAsync(QepApiFactory factory, Setup setup)
     {

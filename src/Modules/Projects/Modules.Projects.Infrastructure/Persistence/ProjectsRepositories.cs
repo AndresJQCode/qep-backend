@@ -91,6 +91,9 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
     [LoggerMessage(Level = LogLevel.Error, Message = "The quoted scope of project {ProjectId} cannot be read ({ExceptionType}); the list leaves it out.")]
     private static partial void LogUnreadableScope(ILogger logger, Guid projectId, string exceptionType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quoted scope of project {ProjectId} cannot be read ({ExceptionType}); its hours notice is skipped.")]
+    private static partial void LogUnreadableHoursScope(ILogger logger, Guid projectId, string exceptionType);
+
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         dbContext.Projects
             .Include(project => project.Epics)
@@ -115,12 +118,20 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
             .OrderByDescending(row => row.Ordinal)
             .ToListAsync(cancellationToken);
 
-    public Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        dbContext.Projects
-            .AsNoTracking()
-            .Where(project => project.TenantId == tenantId && project.Id == projectId)
-            .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
-            .FirstOrDefaultAsync(cancellationToken);
+    // Un jsonb ilegible no puede impedir guardar las horas (tarjeta 812): sale null, registrado, y quien guarda no avisa.
+    public async Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        var facts = await ReadableRows.ReadAsync(
+            [projectId],
+            (batch, token) => dbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.TenantId == tenantId && batch.Contains(project.Id))
+                .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
+                .ToListAsync(token),
+            (id, exceptionType) => LogUnreadableHoursScope(logger, id, exceptionType),
+            cancellationToken);
+        return facts.SingleOrDefault();
+    }
 
     public Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         dbContext.Projects

@@ -26,7 +26,7 @@ public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
 /// tiene <c>projects.manage</c>; sin él, <c>null</c>. Las cotizaciones aprobadas se piden por el puerto y se les quitan las que ya tienen
 /// proyecto, en vez de paginar la lista de cotizaciones en un bucle.
 /// </summary>
-public sealed partial class ListProjectsHandler(
+public sealed class ListProjectsHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     IProjectRepository projects,
@@ -55,7 +55,7 @@ public sealed partial class ListProjectsHandler(
             query.TenantId, listed.Select(row => row.Id).ToList(), cancellationToken);
         var hours = listed.ToDictionary(
             row => row.Id,
-            row => new HoursConsumption(logged.GetValueOrDefault(row.Id), EstimatedMinutesOf(row)));
+            row => new HoursConsumption(logged.GetValueOrDefault(row.Id), ProjectEstimate.MinutesOf(row.Id, row.QuotedScope, logger)));
         var rows = listed
             .Where(row => waitingFilter is not { } wanted || waiting.Contains(row.Id) == wanted)
             .Where(row => hoursFilter is not { } wantedStatus || hours[row.Id].Status == wantedStatus)
@@ -84,25 +84,6 @@ public sealed partial class ListProjectsHandler(
             ? await QuotationsWithoutProjectAsync(query.TenantId, cancellationToken)
             : null);
     }
-
-    // Tarjeta 812: la lista es de toda la empresa. El cálculo es puro, en memoria: lo que lance es un dato de ese proyecto, así que se registra y
-    // sale sin estimado. El tablero de ese proyecto sigue fallando, para no mostrar un dato roto disfrazado.
-    private int? EstimatedMinutesOf(ProjectListRow row)
-    {
-        try
-        {
-            return row.QuotedScope?.EstimatedMinutes();
-        }
-        catch (Exception exception)
-        {
-            LogUnestimatedScope(logger, row.Id, exception.GetType().Name);
-            return null;
-        }
-    }
-
-    // Sin el nombre del proyecto, el contenido ni el mensaje de la excepción, que puede traer el dato.
-    [LoggerMessage(Level = LogLevel.Error, Message = "The estimate of project {ProjectId} cannot be calculated ({ExceptionType}); the list shows it without one.")]
-    private static partial void LogUnestimatedScope(ILogger logger, Guid projectId, string exceptionType);
 
     private async Task<IReadOnlyList<QuotationWithoutProjectDto>> QuotationsWithoutProjectAsync(
         Guid tenantId, CancellationToken cancellationToken)
