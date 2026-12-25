@@ -35,6 +35,11 @@ public class PayrollApiFixture : IAsyncLifetime
     /// <summary>El tenant que hace de operador de la plataforma en esta base; nulo = ninguno. Lo fija una subclase.</summary>
     protected virtual Guid? OperatorTenant => null;
 
+    /// <summary>Servicios que una subclase agrega al host, después de los de este fixture.</summary>
+    protected virtual void ConfigureExtraServices(IServiceCollection services)
+    {
+    }
+
     /// <summary>El empleado al que el directorio le quita los cargos; nulo = ninguno.</summary>
     internal Guid? StripAssignmentsOf { get; set; }
 
@@ -59,6 +64,7 @@ public class PayrollApiFixture : IAsyncLifetime
             services.AddScoped<IPayrollHrDirectory>(provider => new StrippingHrDirectory(
                 (IPayrollHrDirectory)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!),
                 () => StripAssignmentsOf));
+            ConfigureExtraServices(services);
         }, OperatorTenant);
     }
 
