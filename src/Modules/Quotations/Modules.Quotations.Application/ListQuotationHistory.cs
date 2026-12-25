@@ -47,12 +47,12 @@ public sealed class ListQuotationHistoryHandler(
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, QuotationsPermissions.QuotationRead);
 
-        // Sólo el encabezado, para las guardas de módulo y de plan. Un id que no existe sigue respondiendo un historial vacío.
+        // Sólo el encabezado, para las guardas de módulo y de proyecto. Un id que no existe sigue respondiendo un historial vacío.
         if (await repository.FindHeaderAsync(query.TenantId, new QuotationId(query.QuotationId), cancellationToken)
             is { } header)
         {
             await ProjectModuleGuard.EnsureAsync(tenantModules, query.TenantId, header.Kind, cancellationToken);
-            ProjectPlanGuard.EnsureNone(header);
+            ProjectQuotationGuard.EnsureNotProject(header);
         }
 
         return await QuotationHistoryReader.ReadAsync(

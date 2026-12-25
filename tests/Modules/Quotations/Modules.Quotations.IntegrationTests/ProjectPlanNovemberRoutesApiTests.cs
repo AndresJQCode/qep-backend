@@ -162,7 +162,7 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
             (detail.GetProperty("version").GetInt64(), detail.GetProperty("status").GetString(), detail.GetProperty("stage").GetString()));
     }
 
-    // Spec 2026-12-15 §2: con el módulo `projects` apagado manda su guarda, que va antes de la del plan.
+    // Spec 2026-12-15 §2: con el módulo `projects` apagado manda su guarda, que va antes de la de proyecto.
     [Fact]
     public async Task WithTheModuleOffEveryRouteByIdIsModuleNotEnabled()
     {
@@ -236,7 +236,7 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
     }
 
     // Spec 2026-12-24 (756), CA-1: una fila del modelo de noviembre no se atiende ni se cambia por ninguna ruta por id con
-    // guarda de plan. `DELETE /quotations/{id}` no la lleva: un borrador nunca enviado se elimina de forma lógica.
+    // guarda de proyecto. `DELETE /quotations/{id}` no la lleva: un borrador nunca enviado se elimina de forma lógica.
     [Fact]
     public async Task ANovemberRowIsNotServedNorChangedByAnyGuardedRoute()
     {

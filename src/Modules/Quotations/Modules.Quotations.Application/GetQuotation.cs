@@ -24,7 +24,7 @@ public sealed class GetQuotationHandler(
             ?? throw QuotationNotFound.For(query.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, query.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         // Una lectura pura (spec impuestos por tipo §7.6): la cotización congela las tasas y el excedente de
         // IVA del cliente, así que ya no hay nada que refrescar contra el cliente maestro al abrirla.

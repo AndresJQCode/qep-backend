@@ -221,14 +221,14 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
-    public void EnsureNoProjectPlanRejectsOnlyPlanQuotations()
+    public void EnsureNotProjectRejectsAProjectQuotationAndLetsAStandardOneThrough()
     {
         var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
             "COP", false, [], MunicipalContext.None, Lead, Now);
 
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => NewPlan().EnsureNoProjectPlan()).Code);
-        standard.EnsureNoProjectPlan();
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => NewPlan().EnsureNotProject()).Code);
+        standard.EnsureNotProject();
     }
 
     // Spec 2026-12-24 (756): la red del agregado detrás de la guarda de las rutas de `/quotations/{id}`.
