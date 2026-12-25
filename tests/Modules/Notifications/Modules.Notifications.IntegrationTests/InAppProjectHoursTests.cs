@@ -1,10 +1,6 @@
 using System.Text.Json;
-using BuildingBlocks.Application.Realtime;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
-using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -111,63 +107,11 @@ public sealed class InAppProjectHoursTests
         }
     }
 
-    /// <summary>The real adapter behind a switch: while <see cref="Fails"/> is on, reading the permission throws (the provoked failure);
-    /// otherwise it delegates to the real <c>ProjectHoursNoticeRecipients</c>, so the retry is not a double.</summary>
-    private sealed class PermissionFailure
-    {
-        public volatile bool Fails;
-    }
-
-    private sealed class SwitchableRecipients(IProjectHoursNoticeRecipients real, PermissionFailure failure) : IProjectHoursNoticeRecipients
-    {
-        public Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
-            failure.Fails
-                ? throw new InvalidOperationException("The permissions are down.")
-                : real.CanReceiveAsync(tenantId, memberId, cancellationToken);
-    }
-
     // Una lectura fallida del permiso no se toma como «no puede»: el mensaje queda sin procesar y se reintenta al vencer su plazo.
     [Fact]
-    public async Task IfThePermissionCannotBeReadTheMessageIsRetriedAndNothingIsLost()
-    {
-        await using var database = await StartDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        var publisher = new RecordingMemberPublisher();
-        var failure = new PermissionFailure { Fails = true };
-        using var factory = new NotificationsApiFactory(
-            connectionString,
-            configureServices: services =>
-            {
-                services.RemoveAll<IRealtimeMemberPublisher>();
-                services.AddSingleton<IRealtimeMemberPublisher>(publisher);
-                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
-                var real = services.Single(descriptor => descriptor.ServiceType == typeof(IProjectHoursNoticeRecipients));
-                services.Remove(real);
-                services.AddSingleton(failure);
-                services.AddScoped<IProjectHoursNoticeRecipients>(provider => new SwitchableRecipients(
-                    (IProjectHoursNoticeRecipients)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
-            });
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
-        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
-        var messageId = await InsertOutboxAsync(
-            connectionString, HoursEvent, HoursPayload(tenantId, Guid.CreateVersion7(), owner, "AtRisk", 1440, 1));
-
-        await DrainAsync(factory, Consumer);
-
-        var failed = await FindInboxAsync(connectionString, Consumer, messageId);
-        Assert.Null(failed!.ProcessedAt);
-        Assert.Empty(await EntriesAsync(connectionString, tenantId));
-        Assert.Empty(publisher.Published);
-
-        // The lease expires and the read is healthy again.
-        failure.Fails = false;
-        await PutInboxAsync(connectionString, Consumer, messageId, processedAt: null, DateTimeOffset.UtcNow.AddMinutes(-1), failed.Attempts);
-        await DrainAsync(factory, Consumer);
-
-        Assert.NotNull((await FindInboxAsync(connectionString, Consumer, messageId))!.ProcessedAt);
-        Assert.Equal(owner, Assert.Single(await EntriesAsync(connectionString, tenantId)).MemberId);
-        Assert.Single(publisher.Published);
-    }
+    public Task IfThePermissionCannotBeReadTheMessageIsRetriedAndNothingIsLost() =>
+        AssertRetriedUntilThePortRecoversAsync<IProjectHoursNoticeRecipients>(
+            Consumer, HoursEvent, (tenantId, owner) => HoursPayload(tenantId, Guid.CreateVersion7(), owner, "AtRisk", 1440, 1));
 
     private static string HoursPayload(
         Guid tenantId, Guid projectId, Guid responsibleMemberId, string status, int loggedMinutes, int notice) =>
