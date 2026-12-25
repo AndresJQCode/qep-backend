@@ -47,7 +47,8 @@ public static class RateLimiterPolicies
     /// <summary>Página pública de las cotizaciones de proyecto, consultar: 30 por minuto por IP del visitante (spec 2026-12-15 de envío).</summary>
     public const string ProjectPublicLookup = "project-public-lookup";
 
-    /// <summary>Página pública de las cotizaciones de proyecto, aprobar: 10 por minuto por IP del visitante (spec 2026-12-15 de envío).</summary>
+    /// <summary>Página pública de las cotizaciones de proyecto, responder: 10 por minuto por IP del visitante, compartidos entre aprobar,
+    /// pedir cambios y rechazar (spec 2026-12-15 de envío y spec 792).</summary>
     public const string ProjectPublicApprove = "project-public-approve";
 
     /// <summary>Página pública de las cotizaciones de proyecto, vista previa del total: 60 por minuto por IP del visitante (tarjeta 529).

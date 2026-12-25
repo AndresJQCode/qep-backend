@@ -306,6 +306,14 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
             ApprovePublicProjectQuotationHandler>();
+        // Las respuestas del cliente sin aprobar (spec 792); sus validadores entran con el escaneo del módulo.
+        services.AddScoped<PublicProjectClientResponses>();
+        services.AddScoped<
+            ICommandHandler<RequestPublicProjectQuotationChangesCommand, PublicProjectQuotationDto>,
+            RequestPublicProjectQuotationChangesHandler>();
+        services.AddScoped<
+            ICommandHandler<RejectPublicProjectQuotationCommand, PublicProjectQuotationDto>,
+            RejectPublicProjectQuotationHandler>();
         // El total que ve el cliente al marcar fases opcionales, sin escribir (tarjeta 529).
         services.AddScoped<
             IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>,

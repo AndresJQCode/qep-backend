@@ -323,7 +323,8 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **El enlace de aprobación (`ProjectApprovalLink`, spec 2026-12-15 de envío, tarjeta 497) se cierra por la versión, no revocando en cada
   handler.** `IsOpenFor` exige `Sent`, sin revocar ni aprobar y `quotation.Version == QuotationVersion`: editar la cabecera, anular, vencer,
   aprobar a mano, reasignar el estimador o cualquier otro cambio que suba la versión lo cierra sin tocar su fila
-  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La vigencia se mira aparte: una `Sent`
+  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La excepción es que el cliente pida
+  cambios por el enlace: sube la versión y no lo cierra, porque `KeepOpenFor` lo mueve a la nueva (spec 792). La vigencia se mira aparte: una `Sent`
   con `ValidUntil` anterior a «hoy» de la empresa es `closed` aunque el barrido no la haya marcado `Expired`
   (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
   guarda **sólo el SHA-256** del token (`PublicLinkTokens`, en `BuildingBlocks.Application`, tarjeta 657: formato y hash fijos, porque los enlaces ya enviados se buscan por ese hash): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
@@ -339,6 +340,17 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
   (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
   antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+- **El cliente también pide cambios o rechaza desde ese enlace (spec 792).** Las dos suben la `Version` de la cotización, que es lo que las
+  hace competir con aprobar, editar, reenviar, anular y vencer. **Pedir cambios mueve el enlace** a la versión nueva (`KeepOpenFor`) y el
+  cliente todavía puede aprobar o volver a comentar; **rechazar no lo mueve** y queda cerrado por la versión (sin columna ni estado nuevo), y
+  por él se sigue viendo la respuesta (`Rejected`). Un choque ya no quiere decir «cerrada»: aprobar y responder releen **con rastreo**
+  (`DiscardPendingChanges` antes) y reintentan hasta tres veces; luego es `412 concurrency.conflict`. Aprobar sobre una entidad leída sin
+  rastreo guardaría historial y evento sin la cotización (`AnApprovalThatReadsTheLinkBeforeACommentStillSavesTheQuotation`,
+  `ThreeCollisionsWithTheLinkStillOpenAre412`, `ApprovingAndRejectingAtOnceLeavesOne`).
+  **`ActiveProjectClientResponse()` es la única lectura** de la respuesta para la consola y la página: nunca la propiedad directa en un DTO.
+  Con aprobación o con un envío posterior deja de estar vigente (`EditingResendingOrApprovingLeavesNoActiveResponse`,
+  `ARejectedResendBringsTheResponseBack`); sólo editar la cabecera la borra de la columna. El texto del cliente no va a logs, evento, campana
+  ni auditoría (`TheTextOfTheClientIsPlainAndNowhereElse`).
 - **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
   pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
   vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).

@@ -11,7 +11,7 @@ namespace Modules.Quotations.Application;
 /// historial —"¿qué tocaron?"—. El texto es para leer, no para parsear: quien necesite el dato
 /// estructurado tiene la cotización y la auditoría transversal.
 ///
-/// En español neutro como el resto del copy que ve una persona, y **resumido**: la columna
+/// En español neutro como el resto del copy que ve una persona, y **resumido**: un resumen
 /// admite 500 caracteres y una fila de historial se lee de un vistazo, así que se enumera qué
 /// campos se tocaron y no sus valores viejos y nuevos, salvo donde el valor <em>es</em> la noticia
 /// (el cliente, la cantidad de una línea, la moneda).
@@ -23,8 +23,9 @@ namespace Modules.Quotations.Application;
 /// </summary>
 public static class QuotationChangeSummary
 {
-    /// <summary>El ancho de <c>quotation_history.details</c>. Un resumen que se pase se recorta
-    /// acá y no en PostgreSQL, que respondería con un 500 en vez de guardar la fila.</summary>
+    /// <summary>El tope de un resumen. La columna admite más (<see cref="QuotationHistoryEntry.DetailsMaxLength"/>) sólo por
+    /// el texto del cliente. Un resumen que se pase se recorta acá y no en PostgreSQL, que respondería con un 500 en vez de
+    /// guardar la fila.</summary>
     public const int MaxLength = 500;
 
     public static string Created(string? clientName, string currency) =>
@@ -216,6 +217,14 @@ public static class QuotationChangeSummary
     /// no se puede decir que quedó como estaba.</summary>
     public static string ProjectSendNotRestored() =>
         "No se pudo enviar la cotización: el proveedor de correo rechazó el mensaje y no pudimos restaurarla. Revisa su estado antes de reintentar.";
+
+    /// <summary>El cliente pidió cambios desde el enlace (spec 792). Su texto va entero: no pasa por el recorte a
+    /// <see cref="MaxLength"/> y cabe en <see cref="QuotationHistoryEntry.DetailsMaxLength"/>.</summary>
+    public static string ClientChangesRequested(string comment) => $"El cliente pidió cambios: {comment}";
+
+    /// <summary>El cliente rechazó la cotización desde el enlace (spec 792), con el motivo entero si lo dejó.</summary>
+    public static string ClientRejected(string? reason) =>
+        reason is null ? "El cliente rechazó la cotización." : $"El cliente rechazó la cotización: {reason}";
 
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 
