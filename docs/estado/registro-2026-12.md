@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Decisión del owner: las tarjetas de Proyectos 782 a 806 se cierran sin correr integración; se corre una sola vez al final, en la 809.**
+  Excepción temporal en `CLAUDE.md` § Verificación y `.claude/flujo.md`, se quita al cerrar la 809; tarjeta https://trello.com/c/lAJvDrRN.
 - 2026-12-25 — **Cotizaciones de proyecto: la lista dice cuánto vale cada una, cuándo se envió, hasta cuándo vale y si está atrasada o vencida; se busca por cliente y se ordena por fecha.**
   Migración aditiva `AddQuotationPromisedOn` (bloquea la tabla mientras corre); rama `feat/project-quotation-list-777`, tarjeta https://trello.com/c/3d79rhsH.
 - 2026-12-25 — **Proyectos: cada historia del tablero dice su fecha objetivo, sus horas estimadas, sus criterios y si va tarde o pasada de horas, sin abrirla.**
