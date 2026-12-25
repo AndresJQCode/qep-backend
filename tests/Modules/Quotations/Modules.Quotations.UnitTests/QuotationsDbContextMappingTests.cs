@@ -753,8 +753,8 @@ public sealed class QuotationsDbContextMappingTests
     }
 
     /// <summary>
-    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las tres columnas <c>jsonb</c> del proyecto (plan,
-    /// precio y aprobación) son nulas, viajan por el JSON con las enums por nombre y su comparador dice igual a dos
+    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las columnas <c>jsonb</c> del proyecto (plan,
+    /// precio, aprobación y respuesta del cliente) son nulas, viajan por el JSON con las enums por nombre y su comparador dice igual a dos
     /// instancias distintas con el mismo contenido y distinto a una con un campo cambiado. Protege el mapeo común, que no tiene
     /// que cambiar el modelo ni pedir migración.
     /// </summary>
@@ -771,6 +771,10 @@ public sealed class QuotationsDbContextMappingTests
         static ProjectApproval Approval(DateOnly approvedOn) => new(
             approvedOn, ProjectApprovalChannel.Link, null, new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero), [], [], null);
 
+        static ProjectClientResponse Response(string comment) => new(
+            ProjectClientAnswer.Rejected, comment, new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero),
+            Guid.Parse("00000000-0000-0000-0000-000000000002"));
+
         var cases = new (IReadOnlyProperty Property, object Value, object Equal, object Different, string Json)[]
         {
             (quotation.FindProperty(nameof(Quotation.ProjectPlan))!, Plan("Uno"), Plan("Uno"), Plan("Dos"), "\"stage\":\"Pricing\""),
@@ -779,6 +783,8 @@ public sealed class QuotationsDbContextMappingTests
                 "\"billingMode\":\"Fixed\""),
             (quotation.FindProperty(nameof(Quotation.ProjectApproval))!, Approval(new DateOnly(2026, 12, 15)),
                 Approval(new DateOnly(2026, 12, 15)), Approval(new DateOnly(2026, 12, 16)), "\"channel\":\"Link\""),
+            (quotation.FindProperty(nameof(Quotation.ProjectClientResponse))!, Response("No"), Response("No"), Response("Sí"),
+                "\"answer\":\"Rejected\""),
         };
 
         foreach (var (property, value, equal, different, json) in cases)

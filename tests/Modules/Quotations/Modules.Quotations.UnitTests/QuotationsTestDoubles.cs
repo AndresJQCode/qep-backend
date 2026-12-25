@@ -1976,6 +1976,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt) =>
         ProjectApprovals.Add((quotation.Id.Value, quotation.Total, quotation.Currency));
 
+    /// <summary>Las respuestas del cliente publicadas (spec 792): la cotización y qué contestó.</summary>
+    public List<(Guid QuotationId, ProjectClientAnswer? Answer)> ProjectClientResponses { get; } = [];
+
+    public void PublishProjectClientResponded(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectClientResponses.Add((quotation.Id.Value, quotation.ProjectClientResponse?.Answer));
+
     /// <summary>Las cotizaciones eliminadas que se publicaron (<c>quotations.quotation.deleted.v1</c>), por id.</summary>
     public List<Guid> Deleted { get; } = [];
 

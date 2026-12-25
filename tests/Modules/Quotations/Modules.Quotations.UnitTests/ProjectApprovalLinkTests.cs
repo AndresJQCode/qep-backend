@@ -69,6 +69,78 @@ public sealed class ProjectApprovalLinkTests
         Assert.False(link.IsOpenFor(quotation));
     }
 
+    // Una enviada de verdad (con precio), que es la que se puede editar, reenviar y contestar.
+    private static (Quotation Quotation, ProjectApprovalLink Link) RealSentWithItsLink()
+    {
+        var quotation = ProjectClientResponseTests.Sent();
+        return (quotation, ProjectApprovalLink.Issue(quotation.TenantId, quotation.Id, Hash, quotation.Version, Now));
+    }
+
+    private static void Edit(Quotation quotation) =>
+        quotation.UpdateProjectPlanHeader(
+            new ProjectPlanHeader("Portal", "Otro pedido", Guid.CreateVersion7(), null),
+            Lead, Lead, Now.AddDays(1), tasksAvailable: true);
+
+    [Fact]
+    public void AskingForChangesKeepsTheLinkOpenOnTheNewVersion()
+    {
+        var (quotation, link) = RealSentWithItsLink();
+        quotation.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, "Menos", link.Id, Now.AddDays(1));
+        Assert.False(link.IsOpenFor(quotation));
+
+        link.KeepOpenFor(quotation);
+
+        Assert.True(link.IsOpenFor(quotation));
+        Assert.Equal(quotation.Version, link.QuotationVersion);
+        Edit(quotation);
+        Assert.False(link.IsOpenFor(quotation));
+
+        var (sent, revoked) = RealSentWithItsLink();
+        revoked.Revoke(Now);
+        Assert.Throws<InvalidOperationException>(() => revoked.KeepOpenFor(sent));
+        var (approved, used) = RealSentWithItsLink();
+        used.MarkApproved(Now);
+        Assert.Throws<InvalidOperationException>(() => used.KeepOpenFor(approved));
+        var (other, _) = RealSentWithItsLink();
+        var (_, mine) = RealSentWithItsLink();
+        Assert.Throws<InvalidOperationException>(() => mine.KeepOpenFor(other));
+        var (voided, ofVoided) = RealSentWithItsLink();
+        voided.Void(Lead, Now.AddDays(1));
+        Assert.Throws<InvalidOperationException>(() => ofVoided.KeepOpenFor(voided));
+    }
+
+    [Fact]
+    public void RejectingClosesTheLinkAndOnlyThatLinkShowsIt()
+    {
+        static (Quotation Quotation, ProjectApprovalLink Link) Rejected()
+        {
+            var (quotation, link) = RealSentWithItsLink();
+            quotation.RecordProjectClientResponse(ProjectClientAnswer.Rejected, null, link.Id, Now.AddDays(1));
+            return (quotation, link);
+        }
+
+        var (quotation, link) = Rejected();
+        var another = ProjectApprovalLink.Issue(quotation.TenantId, quotation.Id, [9, 9], link.QuotationVersion, Now);
+
+        Assert.False(link.IsOpenFor(quotation));
+        Assert.True(link.Rejected(quotation));
+        Assert.False(another.Rejected(quotation));
+
+        var (edited, ofEdited) = Rejected();
+        Edit(edited);
+        var (resent, ofResent) = Rejected();
+        resent.SendProject(Lead, Now.AddDays(2));
+        var (expired, ofExpired) = Rejected();
+        expired.Expire(Now.AddDays(2));
+        Assert.False(ofEdited.Rejected(edited));
+        Assert.False(ofResent.Rejected(resent));
+        Assert.False(ofExpired.Rejected(expired));
+
+        var (asked, ofAsked) = RealSentWithItsLink();
+        asked.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, "Menos", ofAsked.Id, Now.AddDays(1));
+        Assert.False(ofAsked.Rejected(asked));
+    }
+
     [Fact]
     public void ALinkOfAnotherQuotationOrTenantIsNeverOpen()
     {

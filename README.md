@@ -7502,6 +7502,7 @@ rebanada 2 en producción antes; y **con corte** (o sin aprobar mientras conviva
 
 Rebanada 6 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-enviar-design.md`, tarjeta 497 del tablero). El
 líder envía la cotización al correo del cliente con un **enlace de aprobación**; el cliente la lee en una página sin sesión y la aprueba ahí.
+Desde la tarjeta 792 también puede pedir cambios o rechazarla (spec `docs/superpowers/specs/2026-12-25-project-quotation-client-response-792-design.md`).
 
 **Ruta de la consola**, bajo `/api/v1/tenants/{tenantId}/projects/quotations/{id}`, `projects.manage`:
 
@@ -7519,18 +7520,37 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 
 | Método y ruta | Límite | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en `approve`) |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved\|Rejected, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat }, clientResponse: { answer: ChangesRequested\|Rejected, comment, at } \| null }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en las demás respuestas) |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min entre las tres respuestas | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada. Aprobar después de pedir cambios gana |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/request-changes` `{ token, comment }` | (el mismo cupo) | `comment` obligatorio, hasta 2000 caracteres. 200 con `state: Open` y la respuesta en `clientResponse`: la cotización sigue enviada y el enlace abierto, y vale la última. Repetir el mismo texto no deja otra fila ni otro aviso |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/reject` `{ token, reason }` | (el mismo cupo) | `reason` opcional, hasta 2000. 200 con `state: Rejected`: el enlace queda en sólo lectura (no hay un estado nuevo en la cotización). Rechazar otra vez devuelve lo guardado, con el primer motivo |
 | `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/lookup` `{ token }` | 30/min | La prefactura de un cobro: ver [Responder por el enlace](#responder-por-el-enlace-tarjeta-662) |
 | `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/accept` `{ token }` · `/request-changes` `{ token, comment }` | 10/min entre las dos | El cliente acepta o pide cambios (mismo enlace) |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
 (token mal formado o inexistente, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 quotation.approval.closed`
-(editada, reenviada, anulada, vencida o aprobada por otra vía), `422 validation.failed` en `acceptedOptionalPhaseIds` y `429`.
+(editada, reenviada, anulada, vencida o aprobada por otra vía; después de rechazar, también `approve`, `preview` y `request-changes`),
+`422 validation.failed` en `acceptedOptionalPhaseIds`, `comment` o `reason`, `412 concurrency.conflict` en las tres respuestas (sólo tras tres
+choques seguidos con el enlace todavía abierto) y `429`. El texto del cliente es texto plano: se guarda y se devuelve tal cual (quien lo
+dibuja lo escapa) y no va a los logs, al evento, a la auditoría ni a la campana.
+
+**La respuesta del cliente en la consola.** El detalle y cada fila de la lista traen
+`clientResponse: { answer, comment, at } | null`, para todo lector, y `allowedActions` no cambia con ella. Es `null` si nunca respondió, si ya
+está aprobada o si la cotización se editó o se reenvió después (si el proveedor rechaza el correo del reenvío, vuelve). Anular o vencer la
+conservan. El historial guarda cada respuesta completa, con los tipos `ClientChangesRequested` y `ClientRejected`: «El cliente pidió cambios:
+…», «El cliente rechazó la cotización: …» y «El cliente rechazó la cotización.». Se audita `quotation.project.client_changes_requested` o
+`quotation.project.client_rejected`, sin el texto. El precio y el alcance de una enviada siguen sin editarse.
+
+**Aviso al líder.** La respuesta escribe `quotations.project-quotation.client-responded.v1` en el outbox, en la misma transacción
+(`{ tenantId, quotationId, quotationNumber, name, leadMemberId, answer, version, occurredAt }`, sin el texto), y la campana le crea al líder un
+aviso `ProjectQuotationClientResponded` con `{ answer, name, quotationId, quotationNumber }`, uno por respuesta.
 
 **Persistencia.** `quotations.project_approval_links` (sólo el SHA-256 del token; sin IP ni navegador). La migración `AddProjectApprovalLinks`
 sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción antes.
+La respuesta del cliente vive en `quotations.quotations.project_client_response` (`jsonb`). La migración `AddProjectClientResponse` es
+aditiva: agrega esa columna nula y ensancha `quotation_history.details` a 2100. El frontend sale después del backend; mientras haya un pod
+anterior, ese pod no tiene las rutas nuevas y no sabe leer las filas de historial ni de campana con los tipos nuevos.
 
 ### Proyectos (crear el proyecto desde la cotización aprobada)
 

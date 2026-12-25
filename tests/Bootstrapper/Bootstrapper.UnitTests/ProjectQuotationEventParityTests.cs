@@ -24,4 +24,14 @@ public sealed class ProjectQuotationEventParityTests
         Assert.Equal(contract, ProjectQuotationEventNames.ScopeSubmitted);
         Assert.Equal(contract, ProjectQuotationEvents.ScopeSubmitted);
     }
+
+    // Spec 792: la respuesta del cliente. Las dos copias y el nombre literal.
+    [Fact]
+    public void TheClientResponseEventHasOneName()
+    {
+        const string contract = "quotations.project-quotation.client-responded.v1";
+
+        Assert.Equal(contract, ProjectQuotationEventNames.ClientResponded);
+        Assert.Equal(contract, ProjectQuotationEvents.ClientResponded);
+    }
 }

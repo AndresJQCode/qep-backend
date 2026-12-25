@@ -71,7 +71,8 @@ public sealed class ProjectQuotationComposer(
             ApprovalOf(quotation, people),
             quotation.SentAt,
             customer?.DeliveryEmail,
-            projectId);
+            projectId,
+            ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()));
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
@@ -141,7 +142,8 @@ public sealed class ProjectQuotationComposer(
                     quotation.SentAt,
                     quotation.ValidUntil,
                     quotation.IsProjectOverdue(today),
-                    quotation.IsPastValidity(today));
+                    quotation.IsPastValidity(today),
+                    ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()));
             })
         ];
     }
