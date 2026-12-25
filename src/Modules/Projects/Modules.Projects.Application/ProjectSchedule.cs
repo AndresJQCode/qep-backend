@@ -70,15 +70,8 @@ public sealed class ProjectScheduleComposer(
             project.Stories.Where(story => story.AssigneeMemberId is not null).Select(story => story.AssigneeMemberId!.Value)
                 .Distinct().ToList(),
             cancellationToken);
-        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+        var milestones = await ListDateMilestonesAsync(tenantId, project, cancellationToken);
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
-
-        // OrderBy es estable: dos hitos del mismo día quedan en el orden del plan.
-        var milestones = plan.Milestones
-            .Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Date && milestone.Date is not null)
-            .Select(milestone => new ProjectScheduleMilestoneDto(milestone.Id, milestone.Name, milestone.Date!.Value))
-            .OrderBy(milestone => milestone.Date)
-            .ToList();
         var range = ProjectSchedule.RangeOf(
             DatesOf(project.Stories).Concat(milestones.Select(milestone => (DateOnly?)milestone.Date)));
         var window = ProjectSchedule.NonWorkingWindow(range, today);
@@ -114,6 +107,21 @@ public sealed class ProjectScheduleComposer(
                 .ToList(),
             milestones,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
+    }
+
+    /// <summary>Los hitos de pago por fecha del plan, por día. Los dibuja el cronograma y cuentan para su último día, también en la vista previa
+    /// (tarjeta 786).</summary>
+    public async Task<IReadOnlyList<ProjectScheduleMilestoneDto>> ListDateMilestonesAsync(
+        Guid tenantId, Project project, CancellationToken cancellationToken)
+    {
+        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+
+        // OrderBy es estable: dos hitos del mismo día quedan en el orden del plan.
+        return plan.Milestones
+            .Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Date && milestone.Date is not null)
+            .Select(milestone => new ProjectScheduleMilestoneDto(milestone.Id, milestone.Name, milestone.Date!.Value))
+            .OrderBy(milestone => milestone.Date)
+            .ToList();
     }
 
     private static IEnumerable<DateOnly?> DatesOf(IEnumerable<ProjectStory> stories) =>

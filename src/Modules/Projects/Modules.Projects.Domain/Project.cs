@@ -300,34 +300,8 @@ public sealed class Project
         IReadOnlyList<StoryScheduleChange> changes, Guid actorMemberId, DateTimeOffset now)
     {
         EnsureNotPaused();
-        ArgumentNullException.ThrowIfNull(changes);
+        EnsureScheduleChanges(changes);
         var stories = _stories.ToDictionary(story => story.Id);
-        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        var seen = new HashSet<Guid>();
-        for (var index = 0; index < changes.Count; index++)
-        {
-            var change = changes[index];
-            if (!seen.Add(change.StoryId))
-            {
-                errors["Changes"] = [ProjectSchedule.RepeatedStoryMessage];
-            }
-
-            if (!stories.ContainsKey(change.StoryId))
-            {
-                errors[$"Changes[{index}].StoryId"] = ["Esa historia no está en el proyecto."];
-            }
-
-            if (ProjectStory.StartsAfterDue(change.StartDate, change.DueDate))
-            {
-                errors[$"Changes[{index}].StartDate"] = [ProjectStory.StartAfterDueMessage];
-            }
-        }
-
-        if (errors.Count > 0)
-        {
-            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The schedule changes are not valid.", errors);
-        }
-
         var edits = new List<StoryScheduleEdit>();
         foreach (var change in changes)
         {
@@ -346,6 +320,40 @@ public sealed class Project
         }
 
         return edits;
+    }
+
+    /// <summary>La revisión de las filas de un lote de fechas, sin tocar nada: <c>Changes</c> si una historia se repite, <c>Changes[i].StoryId</c> si
+    /// no es de este proyecto, <c>Changes[i].StartDate</c> si el inicio es posterior al fin. La comparten <see cref="RescheduleStories"/> y la vista
+    /// previa (tarjeta 786), que responde también con el proyecto pausado; por eso no mira la pausa.</summary>
+    public void EnsureScheduleChanges(IReadOnlyList<StoryScheduleChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        var known = _stories.Select(story => story.Id).ToHashSet();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var seen = new HashSet<Guid>();
+        for (var index = 0; index < changes.Count; index++)
+        {
+            var change = changes[index];
+            if (!seen.Add(change.StoryId))
+            {
+                errors["Changes"] = [ProjectSchedule.RepeatedStoryMessage];
+            }
+
+            if (!known.Contains(change.StoryId))
+            {
+                errors[$"Changes[{index}].StoryId"] = ["Esa historia no está en el proyecto."];
+            }
+
+            if (ProjectStory.StartsAfterDue(change.StartDate, change.DueDate))
+            {
+                errors[$"Changes[{index}].StartDate"] = [ProjectStory.StartAfterDueMessage];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The schedule changes are not valid.", errors);
+        }
     }
 
     /// <summary>Reemplaza las historias de las que depende una (tarjeta 786). Junta los errores sin tocar nada: <c>DependsOnStoryIds</c> si hay

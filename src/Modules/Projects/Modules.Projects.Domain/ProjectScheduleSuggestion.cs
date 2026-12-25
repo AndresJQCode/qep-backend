@@ -42,7 +42,7 @@ public static class ProjectScheduleSuggestion
         ArgumentNullException.ThrowIfNull(nonWorkingDays);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hoursPerDay);
 
-        var workingDays = WorkingDaysOf(CalendarWindow(startsOn), nonWorkingDays.ToHashSet());
+        var workingDays = ProjectSchedule.WorkingDaysOf(CalendarWindow(startsOn), nonWorkingDays.ToHashSet());
         var minutesPerDay = hoursPerDay * 60L;
         // La posición, en workingDays, del siguiente día libre de cada fila.
         var lines = new Dictionary<(Guid? Assignee, Guid? Epic), long>();
@@ -74,22 +74,6 @@ public static class ProjectScheduleSuggestion
         }
 
         return new ProjectScheduleProposal(changes, withoutEstimate);
-    }
-
-    // Por número de día: no desborda aunque la ventana termine en el último día de DateOnly.
-    private static List<DateOnly> WorkingDaysOf(ProjectScheduleRange window, HashSet<DateOnly> nonWorkingDays)
-    {
-        var days = new List<DateOnly>();
-        for (var number = window.StartsOn.DayNumber; number <= window.EndsOn.DayNumber; number++)
-        {
-            var day = DateOnly.FromDayNumber(number);
-            if (!nonWorkingDays.Contains(day))
-            {
-                days.Add(day);
-            }
-        }
-
-        return days;
     }
 
     private static ProjectsDomainException DoesNotFit() =>
