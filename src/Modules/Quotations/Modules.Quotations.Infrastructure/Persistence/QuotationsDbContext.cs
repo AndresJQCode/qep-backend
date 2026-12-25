@@ -16,6 +16,10 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> options)
     : DbContext(options)
 {
+    /// <summary>La propiedad sombra de <c>quotations.project_promised_on</c>: la fecha prometida de una cotización de proyecto, que
+    /// la base calcula desde <c>project_plan</c> y por la que se ordena la lista.</summary>
+    internal const string QuotationProjectPromisedOn = "ProjectPromisedOn";
+
     public DbSet<Quotation> Quotations => Set<Quotation>();
 
     public DbSet<QuotationHistoryEntry> QuotationHistoryEntries => Set<QuotationHistoryEntry>();
@@ -472,6 +476,12 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .IsUnique()
             .HasFilter("project_estimation_task_id IS NOT NULL")
             .HasDatabaseName("IX_quotations_tenant_estimation_task");
+        // Spec 777: la lista ordena por la fecha prometida, que sólo vive dentro del jsonb. La calcula la base, así que también queda
+        // bien lo que escriba un pod anterior. Es text porque pasar a date no es inmutable en Postgres, y el formato yyyy-MM-dd ordena
+        // igual que la fecha. Lee `promisedOn` por nombre: renombrarlo en ProjectPlan apaga este orden sin error.
+        quotation.Property<string?>(QuotationProjectPromisedOn)
+            .HasColumnName("project_promised_on")
+            .HasComputedColumnSql("project_plan ->> 'promisedOn'", stored: true);
         quotation.Ignore(value => value.HasProjectPlan);
         quotation.Ignore(value => value.PdfHidesItems);
     }
