@@ -92,6 +92,13 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // El cronograma (tarjeta 782): fechas, días no laborables e hitos sin montos. Sin ETag: la versión va en el cuerpo, como en el tablero.
+        group.MapGet("/{id:guid}/schedule", GetScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
         group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -727,6 +734,10 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetScheduleAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectScheduleQuery(tenantId, id), cancellationToken));
 
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

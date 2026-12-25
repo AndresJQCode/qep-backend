@@ -40,7 +40,10 @@ public sealed class ProjectsAccessApiTests
         using var cost = await SendAsync(costOutsider, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
         using var profitability = await SendAsync(costOutsider, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/profitability");
+        using var schedule = await SendAsync(outsider, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule");
 
+        Assert.Equal(HttpStatusCode.Forbidden, schedule.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(schedule));
         Assert.Equal(HttpStatusCode.Forbidden, profitability.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(profitability));
         Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
@@ -68,7 +71,10 @@ public sealed class ProjectsAccessApiTests
         using var cost = await SendAsync(biller, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
         using var profitability = await SendAsync(biller, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/profitability");
+        using var schedule = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule");
 
+        Assert.Equal(HttpStatusCode.Forbidden, schedule.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(schedule));
         Assert.Equal(HttpStatusCode.Forbidden, profitability.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(profitability));
         Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
