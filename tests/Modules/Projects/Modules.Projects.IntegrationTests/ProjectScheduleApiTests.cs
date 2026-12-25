@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsMoneyAssertions;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
 namespace Modules.Projects.IntegrationTests;
@@ -9,43 +10,15 @@ namespace Modules.Projects.IntegrationTests;
 /// <summary><c>GET …/projects/{id}/schedule</c> por HTTP (tarjeta 782): fechas, días no laborables e hitos por fecha, sin dinero.</summary>
 public sealed class ProjectScheduleApiTests
 {
-    // Una tarifa por hora que nada más trae: si la lectura la copiara de la cotización, esta prueba la vería.
-    private const decimal TrapRate = 8765432m;
+    // «milestones» sí viaja en el cronograma (nombre y fecha); los totales y la moneda, no.
+    private static readonly string[] MoneyProperties = ["totals", "currency"];
 
     private static string ScheduleUrl(Guid projectId) => $"{ProjectsUrl()}/{projectId}/schedule";
 
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
-    {
-        var text = await BodyAsync(response);
-        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
-        return JsonDocument.Parse(text).RootElement.Clone();
-    }
+    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
+        await OpenedBoard.JsonOfAsync(response, expected);
 
     private static string[] NamesOf(JsonElement element) => [.. element.EnumerateObject().Select(property => property.Name)];
-
-    private static void AssertNoAmount(JsonElement element, decimal[] amounts)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                foreach (var property in element.EnumerateObject())
-                {
-                    AssertNoAmount(property.Value, amounts);
-                }
-
-                break;
-            case JsonValueKind.Array:
-                foreach (var item in element.EnumerateArray())
-                {
-                    AssertNoAmount(item, amounts);
-                }
-
-                break;
-            case JsonValueKind.Number:
-                Assert.True(!amounts.Contains(element.GetDecimal()), $"La respuesta trae el monto {element.GetRawText()}.");
-                break;
-        }
-    }
 
     [Fact]
     public async Task TheScheduleShowsDatesNonWorkingDaysAndMilestonesWithoutMoney()
@@ -117,12 +90,7 @@ public sealed class ProjectScheduleApiTests
             ["id", "key", "title", "epicId", "column", "assigneeName", "startDate", "dueDate", "estimatedMinutes", "overdue"],
             NamesOf(fourth));
         Assert.Equal(["id", "name", "date"], NamesOf(milestone));
-        AssertNoAmount(
-            schedule,
-            [
-                4000000m, 3000000m, 1000000m, 570000m, 4570000m, 5000000m, 950000m, 5950000m, 2000000m, 380000m, 2380000m, 500000m,
-                95000m, 595000m, 12500000m, TrapMilestoneAmount, TrapRate,
-            ]);
+        AssertNoMoney(schedule, MoneyProperties, ScheduleUrl(projectId));
     }
 
     [Fact]

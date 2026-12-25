@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
-using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
 namespace Modules.Projects.IntegrationTests;
 
@@ -9,12 +8,8 @@ namespace Modules.Projects.IntegrationTests;
 /// es 422 en <c>startDate</c>.</summary>
 public sealed class ProjectStoryStartDateApiTests
 {
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
-    {
-        var text = await BodyAsync(response);
-        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
-        return JsonDocument.Parse(text).RootElement.Clone();
-    }
+    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
+        await OpenedBoard.JsonOfAsync(response, expected);
 
     private static void AssertDates(JsonElement story, string? startDate, string? dueDate)
     {
@@ -28,18 +23,17 @@ public sealed class ProjectStoryStartDateApiTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        using var setup = await SetUpApprovedAsync(factory);
-        using var manager = CreateManager(factory);
-        using var created = await SendAsync(
-            manager,
-            HttpMethod.Post,
-            $"{ProjectsUrl()}/from-quotation",
-            new { quotationId = setup.Quotation.Id, name = "Portal de pacientes", responsibleMemberId = setup.Members.Worker.MembershipId });
-        var board = await JsonOfAsync(created, HttpStatusCode.Created);
-        var first = board.GetProperty("stories").EnumerateArray().Single(story => story.GetProperty("key").GetString() == "HU-1");
-        var url = $"{ProjectsUrl()}/{board.GetProperty("id").GetGuid()}/stories/{first.GetProperty("id").GetGuid()}";
-        var epicId = first.GetProperty("epicId").GetGuid();
-        using var worker = CreateWorkerClient(factory, setup.Members.Worker);
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        var url = opened.StoryUrl("HU-1");
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+
+        async Task<JsonElement> ReadAsync()
+        {
+            using var response = await SendAsync(worker, HttpMethod.Get, url);
+            return await JsonOfAsync(response);
+        }
+
+        var epicId = (await ReadAsync()).GetProperty("epicId").GetGuid();
 
         Dictionary<string, object?> Body(string dueDate) => new()
         {
@@ -51,12 +45,6 @@ public sealed class ProjectStoryStartDateApiTests
 
         async Task<HttpResponseMessage> PutAsync(Dictionary<string, object?> body, string ifMatch) =>
             await SendAsync(worker, HttpMethod.Put, url, body, ifMatch: ifMatch);
-
-        async Task<JsonElement> ReadAsync()
-        {
-            using var response = await SendAsync(worker, HttpMethod.Get, url);
-            return await JsonOfAsync(response);
-        }
 
         var both = Body("2027-03-15");
         both["startDate"] = "2027-03-01";
