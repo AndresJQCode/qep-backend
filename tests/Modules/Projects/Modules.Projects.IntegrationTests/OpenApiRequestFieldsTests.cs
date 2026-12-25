@@ -10,14 +10,21 @@ namespace Modules.Projects.IntegrationTests;
 /// </summary>
 public sealed class OpenApiRequestFieldsTests
 {
-    private static readonly (string Schema, string Field, string Type, string Format)[] Fields =
+    private static readonly (string Schema, string Field, string Type, string Format, bool Required)[] Fields =
     [
-        ("UpdateProjectStoryRequest", "startDate", "string", "date"),
-        ("SaveProjectPricingRequest", "cutDay", "integer", "int32"),
-        ("UpdateTaxRateRequest", "minimumBase", "number", "double"),
-        ("CreateQuotationRequest", "operationCityId", "string", "uuid"),
-        ("SaveQuotationRequest", "operationCityId", "string", "uuid"),
-        ("SaveOrderEditsRequest", "operationCityId", "string", "uuid"),
+        ("UpdateProjectStoryRequest", "startDate", "string", "date", false),
+        ("SaveProjectPricingRequest", "cutDay", "integer", "int32", false),
+        ("UpdateTaxRateRequest", "minimumBase", "number", "double", false),
+        ("CreateQuotationRequest", "operationCityId", "string", "uuid", false),
+        ("SaveQuotationRequest", "operationCityId", "string", "uuid", false),
+        ("SaveOrderEditsRequest", "operationCityId", "string", "uuid", false),
+        // Las vistas previas heredan el campo.
+        ("PreviewNewQuotationRequest", "operationCityId", "string", "uuid", false),
+        ("PreviewQuotationRequest", "operationCityId", "string", "uuid", false),
+        ("PreviewOrderEditsRequest", "operationCityId", "string", "uuid", false),
+        // La ausencia es un 422: va obligatorio aunque acepte null.
+        ("SaveIpcRateRequest", "expectedRate", "number", "double", true),
+        ("MembershipProfileUpdateRequest", "phone", "string", "-", false),
     ];
 
     [Fact]
@@ -34,17 +41,19 @@ public sealed class OpenApiRequestFieldsTests
         using var document = JsonDocument.Parse(await BodyAsync(response));
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         // Se comparan todos juntos para que una falla muestre lo publicado de cada campo y no sólo del primero.
-        var expected = Fields.Select(field => $"{field.Schema}.{field.Field}: type=null,{field.Type} format={field.Format}");
+        var expected = Fields.Select(field =>
+            $"{field.Schema}.{field.Field}: type=null,{field.Type} format={field.Format}{(field.Required ? " required" : string.Empty)}");
         var published = Fields.Select(field =>
-            $"{field.Schema}.{field.Field}: {Describe(schemas.GetProperty(field.Schema).GetProperty("properties").GetProperty(field.Field))}");
+            $"{field.Schema}.{field.Field}: {Describe(schemas.GetProperty(field.Schema), field.Field)}");
         var (wanted, actual) = (string.Join('\n', expected), string.Join('\n', published));
         // Assert.True y no Assert.Equal: Equal recorta las cadenas alrededor de la primera diferencia.
         Assert.True(wanted == actual, $"Esperado:\n{wanted}\nPublicado:\n{actual}");
     }
 
     // Un esquema sin «type» se describe con su JSON tal cual: es lo que hay que ver cuando sale como referencia.
-    private static string Describe(JsonElement schema)
+    private static string Describe(JsonElement body, string field)
     {
+        var schema = body.GetProperty("properties").GetProperty(field);
         if (!schema.TryGetProperty("type", out var type))
         {
             return schema.GetRawText();
@@ -55,7 +64,9 @@ public sealed class OpenApiRequestFieldsTests
             : [type.GetString()!];
         var format = schema.TryGetProperty("format", out var value) ? value.GetString() : "-";
         var pattern = schema.TryGetProperty("pattern", out _) ? " pattern" : string.Empty;
+        var required = body.TryGetProperty("required", out var names)
+            && names.EnumerateArray().Any(name => name.GetString() == field) ? " required" : string.Empty;
         // «null» primero y el resto en orden: el orden en que el exportador lista los tipos no es parte del contrato.
-        return $"type={string.Join(',', types.OrderBy(name => name != "null").ThenBy(name => name, StringComparer.Ordinal))} format={format}{pattern}";
+        return $"type={string.Join(',', types.OrderBy(name => name != "null").ThenBy(name => name, StringComparer.Ordinal))} format={format}{pattern}{required}";
     }
 }

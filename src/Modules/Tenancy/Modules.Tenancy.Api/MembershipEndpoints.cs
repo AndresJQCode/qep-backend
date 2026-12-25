@@ -342,7 +342,8 @@ public sealed record MembershipProfileUpdateRequest(
 {
     // Propiedad y no parámetro del constructor, como UpdateTaxRateRequest.MinimumBase: con `JsonElement Phone = default` el esquema de
     // OpenAPI (JsonSchemaExporter) intenta escribir ese valor por defecto y /openapi/v1.json entero responde 500. Ausente queda en default
-    // (ValueKind Undefined), igual que antes.
+    // (ValueKind Undefined), igual que antes. JsonFieldType publica que es texto o null.
+    [JsonFieldType(typeof(string))]
     public JsonElement Phone { get; init; }
 }
 

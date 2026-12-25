@@ -9,4 +9,7 @@ namespace BuildingBlocks.Application;
 public sealed class JsonFieldTypeAttribute(Type valueType) : Attribute
 {
     public Type ValueType { get; } = valueType;
+
+    /// <summary>La ausencia del campo es un error, así que el OpenAPI lo publica obligatorio (puede seguir aceptando <c>null</c>).</summary>
+    public bool Required { get; init; }
 }
