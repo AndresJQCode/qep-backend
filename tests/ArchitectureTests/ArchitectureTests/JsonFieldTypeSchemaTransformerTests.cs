@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ArchitectureTests;
 
 /// <summary>
-/// Los dos casos del transformador de <c>JsonFieldTypeAttribute</c> que hoy no tiene ningún DTO de la API (tarjeta 811), sobre un host
+/// Los casos del transformador de <c>JsonFieldTypeAttribute</c> que hoy no tiene ningún DTO de la API (tarjeta 811), sobre un host
 /// mínimo. Vive aquí porque es el proyecto unitario que ve el interior de Api.
 /// </summary>
 public sealed class JsonFieldTypeSchemaTransformerTests
@@ -36,6 +36,15 @@ public sealed class JsonFieldTypeSchemaTransformerTests
         Assert.Equal("#/components/schemas/JsonElement", fields.GetProperty("free").GetProperty("$ref").GetString());
     }
 
+    [Fact]
+    public async Task ATypeDeclaredAsNullableIsAccepted()
+    {
+        var schemas = await SchemasOfAsync(app => app.MapPost("/body", (CountBody body) => Results.Ok()));
+
+        var count = schemas.GetProperty("CountBody").GetProperty("properties").GetProperty("count");
+        Assert.Equal(["integer", "null"], TypesOf(count));
+    }
+
     private static IEnumerable<string> TypesOf(JsonElement schema) =>
         schema.GetProperty("type").EnumerateArray().Select(type => type.GetString()!).OrderBy(type => type, StringComparer.Ordinal);
 
@@ -60,6 +69,12 @@ public sealed class JsonFieldTypeSchemaTransformerTests
     {
         [JsonFieldType(typeof(string))]
         public JsonElement Text { get; init; }
+    }
+
+    private sealed record CountBody
+    {
+        [JsonFieldType(typeof(int?))]
+        public JsonElement Count { get; init; }
     }
 
     private sealed record OuterBody(NestedBody Inner);

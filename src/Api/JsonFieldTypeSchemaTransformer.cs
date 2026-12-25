@@ -49,7 +49,8 @@ internal sealed class JsonFieldTypeSchemaTransformer : IOpenApiSchemaTransformer
         }
 
         var value = await context.GetOrCreateSchemaAsync(
-            typeof(Nullable<>).MakeGenericType(valueType), cancellationToken: cancellationToken);
+            typeof(Nullable<>).MakeGenericType(Nullable.GetUnderlyingType(valueType) ?? valueType),
+            cancellationToken: cancellationToken);
 
         // Las opciones web leen números desde texto y el esquema lo anuncia; estos campos se leen a mano y no lo aceptan.
         if (value.Type is { } type && (type & (JsonSchemaType.Integer | JsonSchemaType.Number)) != 0)
