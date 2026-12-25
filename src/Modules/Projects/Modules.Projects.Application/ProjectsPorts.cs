@@ -304,6 +304,15 @@ public interface IStoryTimerRepository
     void Remove(StoryTimer timer);
 }
 
+/// <summary>El calendario laboral de la empresa visto desde Proyectos (tarjeta 782). El adaptador vive en Bootstrapper y usa el mismo calendario
+/// que los términos de Soporte: Proyectos no referencia Hr ni Support.</summary>
+public interface IProjectsWorkCalendar
+{
+    /// <summary>Los días no laborables entre <paramref name="from"/> y <paramref name="through"/>, ambos inclusive y en orden.</summary>
+    Task<IReadOnlyList<DateOnly>> ListNonWorkingDaysAsync(
+        Guid tenantId, DateOnly from, DateOnly through, CancellationToken cancellationToken);
+}
+
 public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);
 
 /// <summary>Los miembros de la empresa vistos desde Proyectos. El adaptador vive en Bootstrapper: Projects.Application no ve Tenancy por

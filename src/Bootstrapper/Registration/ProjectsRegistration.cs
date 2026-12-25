@@ -329,6 +329,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
         services.AddScoped<Modules.Projects.Application.IProjectsPublicLogo, ProjectsPublicLogo>();
+        // Spec 2026-12-25 (tarjeta 782): los días no laborables del cronograma salen del calendario de Soporte, por un puerto propio.
+        services.AddScoped<Modules.Projects.Application.IProjectsWorkCalendar, ProjectsWorkCalendar>();
         return services;
     }
 
