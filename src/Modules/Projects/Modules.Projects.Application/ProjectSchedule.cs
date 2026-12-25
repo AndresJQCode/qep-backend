@@ -32,7 +32,9 @@ public sealed record ProjectScheduleEpicDto(
 
 /// <summary>Las fechas salen tal como están guardadas: la que falta viaja <c>null</c>. <c>column</c> viaja por nombre. <c>assigneeName</c> es
 /// <c>null</c> sin responsable o sin nombre, como en el tablero. <c>estimatedMinutes</c> y <c>overdue</c> son reglas del dominio (la foto del
-/// alcance y el «hoy» de la empresa) que la pantalla no puede calcular.</summary>
+/// alcance y el «hoy» de la empresa) que la pantalla no puede calcular. <c>dependsOnStoryIds</c> va por número de historia y vacía si no depende de
+/// ninguna. <c>dependencyConflict</c> es <c>true</c> si empieza antes de que termine alguna de ellas: viaja porque la regla cuenta historias hechas y
+/// fechas sueltas, y la pantalla no debe repetirla.</summary>
 public sealed record ProjectScheduleStoryDto(
     Guid Id,
     string Key,
@@ -43,7 +45,9 @@ public sealed record ProjectScheduleStoryDto(
     DateOnly? StartDate,
     DateOnly? DueDate,
     int? EstimatedMinutes,
-    bool Overdue);
+    bool Overdue,
+    IReadOnlyList<Guid> DependsOnStoryIds,
+    bool DependencyConflict);
 
 /// <summary>Un hito de pago por fecha: nombre y día, sin montos, porque esta lectura sólo pide <c>projects.read</c>.</summary>
 public sealed record ProjectScheduleMilestoneDto(Guid Id, string Name, DateOnly Date);
@@ -81,6 +85,8 @@ public sealed class ProjectScheduleComposer(
         var nonWorkingDays = window is null
             ? []
             : await calendar.ListNonWorkingDaysAsync(tenantId, window.StartsOn, window.EndsOn, cancellationToken);
+        var numbers = project.Stories.ToDictionary(story => story.Id, story => story.Number);
+        var conflicted = ProjectScheduleShift.ConflictsOf(project).Select(conflict => conflict.StoryId).ToHashSet();
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
 
         return new ProjectScheduleDto(
@@ -102,7 +108,9 @@ public sealed class ProjectScheduleComposer(
                     story.StartDate,
                     story.DueDate,
                     project.EstimatedMinutesOf(story),
-                    story.IsOverdue(today)))
+                    story.IsOverdue(today),
+                    story.Dependencies.Select(dependency => dependency.DependsOnStoryId).OrderBy(id => numbers[id]).ToList(),
+                    conflicted.Contains(story.Id)))
                 .ToList(),
             milestones,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
