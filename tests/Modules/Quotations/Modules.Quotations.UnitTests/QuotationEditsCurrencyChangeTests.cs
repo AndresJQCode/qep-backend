@@ -182,28 +182,14 @@ public sealed class QuotationEditsCurrencyChangeTests
         Assert.Equal("quotation.quotation.freight_charge_mode_disabled", error.Code);
     }
 
-    // Un proyecto ignora el envío del cuerpo (spec 2026-11-26 §6.5): ni un modo que no existe lo hace fallar.
-    [Theory]
-    [InlineData(null)]
-    [InlineData("USD")]
-    public async Task AProjectIgnoresAnUnknownFreightModeWithTheCurrencyChange(string? sentCurrency)
-    {
-        var quotation = CopQuotation(QuotationKind.Project);
-
-        await ChangeToUsdAsync(quotation, new ShippingRequest(null, "Paid", 15_000m, sentCurrency));
-
-        Assert.Equal("USD", quotation.Currency);
-        Assert.Null(quotation.FreightChargeMode);
-    }
-
     private static FixedQuotationSettingsStore OnDeliveryDisabled() => new()
     {
         EnabledFreightChargeModes = new HashSet<FreightChargeMode> { FreightChargeMode.Charged, FreightChargeMode.Free },
     };
 
-    private static Quotation CopQuotation(QuotationKind kind = QuotationKind.Standard) => NewQuotation("COP", kind);
+    private static Quotation CopQuotation() => NewQuotation("COP");
 
-    private static Quotation NewQuotation(string currency, QuotationKind kind = QuotationKind.Standard) =>
+    private static Quotation NewQuotation(string currency) =>
         Quotation.Create(
             QuotationId.New(), TenantId, "COT-2026-0001", Guid.CreateVersion7(), Advisor, ValidUntil, null, null,
             QuotationParties.Empty,
@@ -214,7 +200,7 @@ public sealed class QuotationEditsCurrencyChangeTests
                 AccountNumber = AccountNumberFor(currency),
                 Currency = currency,
             },
-            currency, customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None, Advisor, Now, kind);
+            currency, customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None, Advisor, Now);
 
     private static string AccountNumberFor(string currency) => currency == "COP" ? "7542" : "9001";
 

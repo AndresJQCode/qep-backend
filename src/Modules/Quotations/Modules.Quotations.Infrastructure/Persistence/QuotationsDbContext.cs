@@ -146,12 +146,19 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasColumnName("status")
             .HasConversion<string>()
             .HasMaxLength(20);
-        ConfigureProject(
-            quotation.Property(value => value.Kind), quotation.Property(value => value.ProjectScope));
-        // Espejo del modo del alcance: el listado lo lee sin abrir el jsonb (spec 2026-11-26 §5).
-        quotation.Property(value => value.ProjectPricingMode)
-            .HasColumnName("project_pricing_mode")
-            .HasConversion<string>();
+        // Spec 2026-11-26 §5. El default de la base es el valor de todo documento de antes y de lo que inserte un pod viejo o un
+        // INSERT crudo (expand/contract), y coincide con el default CLR: no hace falta sentinel.
+        quotation.Property(value => value.Kind)
+            .HasColumnName("kind")
+            .HasConversion<string>()
+            .HasDefaultValue(QuotationKind.Standard);
+        // Tarjeta 756: el alcance con precio y su modo se retiraron. Las dos columnas quedan como propiedades sombra, sin
+        // propiedad de dominio: EF no genera un DropColumn y conserva lo guardado, porque sólo escribe lo que se modifica.
+        quotation.Property<string?>("ProjectScope")
+            .HasColumnName("project_scope")
+            .HasColumnType("jsonb");
+        quotation.Property<string?>("ProjectPricingMode")
+            .HasColumnName("project_pricing_mode");
         ConfigureProjectPlan(quotation);
         quotation.Property(value => value.GlobalScaleFloor)
             .HasColumnName("global_scale_floor");
@@ -408,8 +415,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     private const string DocumentKindCheck = "kind IN ('Standard','Project')";
 
-    // El alcance, el plan, el precio y la aprobación viajan enteros y con las enums por nombre. Los derivados (total,
-    // completitud) no se guardan. Un solo serializador para las cuatro columnas jsonb del proyecto.
+    // El plan, el precio y la aprobación viajan enteros y con las enums por nombre. Los derivados (total, completitud) no se
+    // guardan. Un solo serializador para las tres columnas jsonb del proyecto.
     private static readonly JsonSerializerOptions ProjectJson =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -432,21 +439,10 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                         ? null
                         : JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, ProjectJson), ProjectJson)));
 
-    // Spec 2026-11-26 §5: tipo del documento y alcance, igual en quotations y orders. El default de la base es el valor de
-    // todo documento de antes y de lo que inserte un pod viejo o un INSERT crudo (expand/contract), y coincide con el
-    // default CLR: no hace falta sentinel. El alcance es jsonb y no tablas: es una foto que no se consulta por campo. Es un
-    // record con listas, así que el comparador también va por el JSON. Nulo en la base es nulo en el modelo.
-    private static void ConfigureProject(
-        PropertyBuilder<QuotationKind> kind, PropertyBuilder<ProjectScope?> scope)
-    {
-        kind.HasColumnName("kind").HasConversion<string>().HasDefaultValue(QuotationKind.Standard);
-        Jsonb(scope.HasColumnName("project_scope"));
-    }
-
     // Spec 2026-12-15 §2: el plan de una cotización de proyecto con alcance en horas. Foto jsonb (cabecera, etapa y alcance,
     // enums por nombre) con tres espejos que sólo escribe el agregado: project_stage (discriminador y filtro, con CHECK),
     // project_name (búsqueda y fila) y project_estimator_id (sonda de usuarios). Todas nulas y sin default: una cotización
-    // de antes, y lo que escriba un pod viejo, no tiene plan. El comparador va por el JSON, como el del alcance.
+    // de antes, y lo que escriba un pod viejo, no tiene plan. El comparador va por el JSON.
     private static void ConfigureProjectPlan(EntityTypeBuilder<Quotation> quotation)
     {
         Jsonb(quotation.Property(value => value.ProjectPlan).HasColumnName("project_plan"));
@@ -835,7 +831,16 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             table.HasCheckConstraint("CK_orders_freight_charge_mode", FreightChargeModeCheck);
             table.HasCheckConstraint("CK_orders_kind", DocumentKindCheck);
         });
-        ConfigureProject(order.Property(value => value.Kind), order.Property(value => value.ProjectScope));
+        // Tarjeta 756: el pedido ya no tiene tipo ni alcance. Las dos columnas quedan como propiedades sombra, sin propiedad de
+        // dominio: EF no genera un DropColumn, un pod viejo las sigue leyendo y el DEFAULT cubre el NOT NULL de kind, que el
+        // INSERT nuevo no nombra. Ninguna migración las quita sin la decisión del owner.
+        order.Property<string>("Kind")
+            .HasColumnName("kind")
+            .IsRequired()
+            .HasDefaultValue("Standard");
+        order.Property<string?>("ProjectScope")
+            .HasColumnName("project_scope")
+            .HasColumnType("jsonb");
         order.HasKey(value => value.Id);
         order.Property(value => value.Id)
             .HasColumnName("id")

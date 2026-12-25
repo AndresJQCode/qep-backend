@@ -213,15 +213,19 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   contrato aprobado de la 604 y porque cubre una cotización que llegue a ser eliminable después de tener foto; su salida por
   `snapshot is null` es el camino normal. No lo «limpies» sin cambiar `CanBeDeleted` y el contrato del evento a la vez.
 - **Un handler nuevo de `/quotations/{id}` llama `ProjectPlanGuard.EnsureNone` justo después de `ProjectModuleGuard`, y un lector nuevo de
-  la lista, el histórico o el Excel filtra `project_stage IS NULL` en `QuotationRepository.FilteredQuery`** (spec 2026-12-15, CA-2
-  y CA-6). Una cotización con plan (`Kind = Project`, `ProjectScope = null`, `project_stage` no nulo) guarda las tarifas, el sugerido
-  y los precios de fase y de ítem dentro de su `jsonb` `project_plan`, y las rutas de noviembre no saben ocultarlos: sin la guarda
-  los devolverían a quien sólo tiene `quotations.quotation.read`. Con el módulo `projects` apagado sigue saliendo `403
+  la lista, el histórico o el Excel deja sólo las `Standard` sin etapa (`project_stage IS NULL`) en `QuotationRepository.FilteredQuery`**
+  (spec 2026-12-15, CA-2 y CA-6, y tarjeta 756). La guarda rechaza por `Kind == Project`, no por tener plan: una cotización con plan
+  guarda las tarifas, el sugerido y los precios de fase y de ítem dentro de su `jsonb` `project_plan`, y las rutas de `/quotations`
+  no saben ocultarlos (sin la guarda los devolverían a quien sólo tiene `quotations.quotation.read`); una fila histórica sin plan es
+  del modelo retirado y no se puede guardar como normal. Con el módulo `projects` apagado sigue saliendo `403
   tenancy.module_not_enabled` (la guarda de plan va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
   El historial de una cotización va por `FindHeaderAsync` y no carga el agregado. Lo amarran `ProjectPlanNovemberRoutesApiTests`
-  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, y
-  `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos (`/projects/quotations`) hacen lo
-  inverso: una cotización sin plan es 404. **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
+  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, `ANovemberRowIsNotServedNorChangedByAnyGuardedRoute`, con
+  una fila histórica sembrada por SQL, y `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos
+  (`/projects/quotations`) hacen lo inverso: una cotización sin plan es 404.
+  **Las columnas del modelo retirado** (`quotations.project_scope`, `quotations.project_pricing_mode`, `orders.kind`,
+  `orders.project_scope`) son propiedades sombra en `QuotationsDbContext`: ninguna migración las quita, para no borrar datos ni
+  romper un pod anterior, y borrarlas pide decisión del owner (`TheRetiredProjectColumnsAreKeptAndNeverWritten`). **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
   también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta sólo para quien tiene
   `projects.manage`, tarjeta 518: el handler lo decide con `ReportingAuthorization.CanSeeProjectPlans` y
   `QuotationsReportSource.FilterQuotations` filtra `project_stage IS NULL`; lo amarran `ProjectPlanScopeHandlerTests` y
@@ -297,7 +301,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   «en cualquier estado» y un pod anterior perdería la aprobación si viviera dentro del plan; la migración `AddProjectQuotationApproval` sólo agrega
   la columna nula (`TheApprovalMigrationOnlyAddsANullableColumn`). `ProjectApprovalChannel.Link` ya se lee aunque esta rebanada no lo escribe (la 6):
   un valor de enum desconocido dentro del `jsonb` rompe la lectura de toda la cotización (`AnApprovalByLinkIsReadFromItsOwnColumn`); la API lo
-  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Las cuatro columnas `jsonb` del proyecto (`project_scope`, `project_plan`,
+  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Las tres columnas `jsonb` del proyecto (`project_plan`,
   `project_plan_pricing`, `project_approval`) se mapean con un solo helper, `QuotationsDbContext.Jsonb<T>`, y un solo serializador: una columna
   `jsonb` nueva lo usa, no copia el conversor (`TheProjectJsonbColumnsKeepTheirTypeAndCompareByContent`). `ApproveProject` sin persona
   (`recordedBy` nulo, la aprobación por enlace) pasa por `Touch(null, …)`, que conserva `UpdatedBy` (`ApprovingWithoutAPersonKeepsTheLastEditor`). Aprobar **no crea pedido** ni publica `converted.v1` u `order.created.v1`

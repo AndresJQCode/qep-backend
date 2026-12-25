@@ -73,6 +73,45 @@ public sealed class CreateQuotationValidatorTests
         Assert.Contains(result.Errors, error => error.PropertyName == "Parties.Billing.IdentificationNumber");
     }
 
+    // Spec 2026-12-24 (756), CA-1: una cotización de proyecto sólo se crea desde Proyectos, y el 422 trae el campo.
+    [Theory]
+    [InlineData("Project", "Las cotizaciones de proyecto se crean desde Proyectos.")]
+    [InlineData("project", "Las cotizaciones de proyecto se crean desde Proyectos.")]
+    [InlineData("Budget", "El tipo de cotización debe ser Standard.")]
+    [InlineData("", "El tipo de cotización debe ser Standard.")]
+    [InlineData("1", "El tipo de cotización debe ser Standard.")]
+    public async Task AProjectOrUnknownKindIsAFieldErrorInCreationAndPreview(string kind, string message)
+    {
+        var token = TestContext.Current.CancellationToken;
+
+        var create = await new CreateQuotationValidator().ValidateAsync(Command() with { Kind = kind }, token);
+        var preview = await new PreviewNewQuotationValidator().ValidateAsync(PreviewQuery(kind), token);
+
+        foreach (var result in new[] { create, preview })
+        {
+            var error = Assert.Single(result.Errors);
+            Assert.Equal(("Kind", message), (error.PropertyName, error.ErrorMessage));
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Standard")]
+    [InlineData("standard")]
+    public async Task AStandardOrAbsentKindIsValid(string? kind)
+    {
+        var token = TestContext.Current.CancellationToken;
+
+        var create = await new CreateQuotationValidator().ValidateAsync(Command() with { Kind = kind }, token);
+        var preview = await new PreviewNewQuotationValidator().ValidateAsync(PreviewQuery(kind), token);
+
+        Assert.True(create.IsValid);
+        Assert.True(preview.IsValid);
+    }
+
+    private static PreviewNewQuotationQuery PreviewQuery(string? kind) =>
+        new(TenantId, ClientId, null, null, null, null, null, [], null, false, Kind: kind);
+
     private static QuotationPartyRequest Party(string type, string? country, string? cityName = null) =>
         new("Otra S.L.", "12345678Z", null, null, null, null, null, IdentificationType: type, Country: country, CityName: cityName);
 

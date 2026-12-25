@@ -43,8 +43,8 @@ public sealed class TimeEntryWriteValidator : AbstractValidator<TimeEntryWriteRe
     }
 }
 
-/// <summary>Corre el validador del cuerpo en modo edición (calco de <c>OrderEditsValidation</c> de Quotations): sin el tope superior de los
-/// minutos, que en una edición decide el dominio porque es el único que conoce los minutos guardados.</summary>
+/// <summary>Corre el validador del cuerpo en modo edición: sin el tope superior de los minutos, que en una edición decide el dominio
+/// porque es el único que conoce los minutos guardados.</summary>
 internal static class TimeEntryWriteValidation
 {
     public const string EditingKey = "TimeEntryEditing";

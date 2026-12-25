@@ -48,7 +48,6 @@ public sealed class UpdateQuotationItemHandler(
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
         ProjectPlanGuard.EnsureNone(quotation);
-        ProjectScopeApplication.EnsureManualLines(quotation);
 
         // Mismo código que Quotation.UpdateItemQuantity usaría si se le pasara un id
         // desconocido: se busca acá primero porque hace falta el VariantId de la línea antes de

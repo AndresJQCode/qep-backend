@@ -132,11 +132,6 @@ public sealed record OrderDto(
     string? InvoiceNumber = null,
     /// <summary>Ver <see cref="OrderResponse.DeliveryEditable"/>: <see cref="Order.IsEditable"/> del pedido.</summary>
     bool DeliveryEditable = false,
-    /// <summary>El tipo de documento, por nombre: <c>Standard</c> o <c>Project</c> (spec 2026-11-26 §6.2). El pedido lo
-    /// copia de su cotización.</summary>
-    string Kind = "Standard",
-    /// <summary>El alcance y el precio de un pedido de proyecto; null en un <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null,
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
@@ -568,12 +563,6 @@ public sealed record OrderResponse(
     /// depende del origen (owner 2026-11-24). Es la guarda de edición del pedido, para que la pantalla no la deduzca de los
     /// estados. Viaja acá, como <see cref="PostalCodeSupported"/>, para que también lo traigan /approve, /cancel…</summary>
     bool DeliveryEditable = false,
-    /// <summary>Ver <see cref="OrderDto.Kind"/>. BFF: con <c>Project</c> la pantalla bloquea las líneas. Viaja acá y no
-    /// en la raíz de <see cref="OrderDetailResponse"/> (spec 2026-11-26 §12-B), para que también lo traigan /approve,
-    /// /cancel… y la vista previa de la conversión.</summary>
-    string Kind = "Standard",
-    /// <summary>Ver <see cref="ProjectScopeDto"/>; null en un <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null,
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
@@ -631,8 +620,6 @@ public sealed record OrderListItemResponse(
     bool RequiresShipping,
     /// <summary>Mayorista fase 3: número de la orden y aprobación; null fuera de un pedido mayorista.</summary>
     OrderListWholesaleDto? Wholesale = null,
-    /// <summary>Ver <see cref="OrderDto.Kind"/>. BFF: la insignia y el filtro «Tipo» de la lista.</summary>
-    string Kind = "Standard",
     /// <summary>La IP del navegador con que se hizo el pedido en la tienda, en forma canónica; null fuera de Shopify, en pedidos
     /// importados antes de esto, sin IP válida, purgada a los 180 días o borrada por <c>customers/redact</c> (spec 2026-12-05
     /// §2.1). No entra al Excel.</summary>

@@ -60,7 +60,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
-            .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
+            .Select(quotation => new QuotationHeader(quotation.Kind))
             .SingleOrDefaultAsync(cancellationToken);
 
     private const string LikeEscapeCharacter = "\\";
@@ -87,13 +87,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken)
     {
         var query = FilteredQuery(
-            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
 
         var total = await query.CountAsync(cancellationToken);
         var items = await query
@@ -218,13 +217,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
     {
         var query = FilteredQuery(
-            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
 
         if (after is not null)
         {
@@ -253,10 +251,9 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken) =>
         FilteredQuery(
-                tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind)
+                tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber)
             .AnyAsync(cancellationToken);
 
     // Los filtros del listado y de su Excel salen de aca y de ningun otro lado: si cada camino
@@ -274,20 +271,15 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         QuotationStatus? status,
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
-        string? quotationNumber,
-        QuotationKindFilter kind)
+        string? quotationNumber)
     {
         // Spec 2026-12-15 §2: una cotización con plan no está en la lista, ni en el histórico del cliente, ni en el Excel: los tres
-        // salen de este filtro. Las ve la lista de Proyectos.
+        // salen de este filtro. Las ve la lista de Proyectos. Y sólo salen las estándar (spec 2026-12-24, 756): una fila
+        // histórica del modelo de noviembre tampoco se lista.
         var query = Live
             .AsNoTracking()
-            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null);
-
-        if (kind != QuotationKindFilter.All)
-        {
-            var documentKind = kind == QuotationKindFilter.Project ? QuotationKind.Project : QuotationKind.Standard;
-            query = query.Where(quotation => quotation.Kind == documentKind);
-        }
+            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null
+                && quotation.Kind == QuotationKind.Standard);
 
         if (clientId is { } client)
         {

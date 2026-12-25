@@ -103,8 +103,6 @@ public sealed record QuotationPdfDocument(
     /// nombre del documento («Cotización» o «Presupuesto»), su concordancia y el rótulo del asesor («Comercial» en España).
     /// El documento es del tenant, no de quien lo descarga.</summary>
     string Language = SupportedLanguages.Default,
-    /// <summary>El alcance de un proyecto (spec 2026-11-26 §6.5); null en un documento estándar.</summary>
-    QuotationPdfScope? Scope = null,
     /// <summary>El plan de una cotización de proyecto con alcance en horas (spec 2026-12-15 de precio): fases, plan de pagos, soporte,
     /// supuestos y exclusiones, tal como los ve el cliente; null en las demás. Sale de <see cref="ProjectClientViewDto"/>, nunca del
     /// detalle del líder: ni tarifas, ni sugerido, ni comentarios, ni lo que pidió el cliente.</summary>
@@ -124,20 +122,6 @@ public enum QuotationPdfKind
     Quotation,
     Order
 }
-
-/// <summary>El alcance de un documento de proyecto como se imprime bajo la tabla de líneas (spec 2026-11-26 §6.5): fases
-/// e ítems en el orden en que se escribieron, en texto plano y sin ids.</summary>
-/// <param name="ShowPhasePrices">Sólo con precio por fase: con precio global, el único precio es el de la línea.</param>
-/// <param name="Items">Los ítems sueltos, que van después de las fases.</param>
-public sealed record QuotationPdfScope(
-    bool ShowPhasePrices,
-    IReadOnlyList<QuotationPdfScopePhase> Phases,
-    IReadOnlyList<QuotationPdfScopeItem> Items);
-
-/// <summary>Una fase del alcance. <c>Price</c> con IVA incluido; null en precio global o mientras falte.</summary>
-public sealed record QuotationPdfScopePhase(string Name, decimal? Price, IReadOnlyList<QuotationPdfScopeItem> Items);
-
-public sealed record QuotationPdfScopeItem(string Text);
 
 /// <summary>
 /// El plan de una cotización de proyecto como se imprime (spec 2026-12-15 de precio): el alcance con «Opcional», precio y horas según

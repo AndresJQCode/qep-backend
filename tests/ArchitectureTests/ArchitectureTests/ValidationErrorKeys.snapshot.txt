@@ -1406,8 +1406,6 @@ Modules.Quotations.Application.CreateQuotationValidator | . | kind
 Modules.Quotations.Application.CreateQuotationValidator | . | parties
 Modules.Quotations.Application.CreateQuotationValidator | . | paymentMethod
 Modules.Quotations.Application.CreateQuotationValidator | . | paymentMode
-Modules.Quotations.Application.CreateQuotationValidator | . | project
-Modules.Quotations.Application.CreateQuotationValidator | . | project
 Modules.Quotations.Application.CreateQuotationValidator | . | shipping
 Modules.Quotations.Application.CreateQuotationValidator | items[] ChildRules | quantity
 Modules.Quotations.Application.CreateQuotationValidator | items[] ChildRules | variantId
@@ -1419,21 +1417,6 @@ Modules.Quotations.Application.CreateQuotationValidator | parties QuotationParti
 Modules.Quotations.Application.CreateQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.CreateQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.CreateQuotationValidator | parties QuotationPartiesRequestValidator | billing.personType
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | id
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | text
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | id
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | text
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | id
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | items[]
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | name
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | price
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | <sin nombre>
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | globalPrice
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | items[]
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | phases[]
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | pricesCurrency
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | pricingMode
-Modules.Quotations.Application.CreateQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.CreateQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.CreateQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedFrom
@@ -1454,8 +1437,6 @@ Modules.Quotations.Application.PreviewNewQuotationValidator | . | kind
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | parties
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | paymentMethod
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | paymentMode
-Modules.Quotations.Application.PreviewNewQuotationValidator | . | project
-Modules.Quotations.Application.PreviewNewQuotationValidator | . | project
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | shipping
 Modules.Quotations.Application.PreviewNewQuotationValidator | items[] ChildRules | quantity
 Modules.Quotations.Application.PreviewNewQuotationValidator | items[] ChildRules | variantId
@@ -1467,21 +1448,6 @@ Modules.Quotations.Application.PreviewNewQuotationValidator | parties QuotationP
 Modules.Quotations.Application.PreviewNewQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.PreviewNewQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.PreviewNewQuotationValidator | parties QuotationPartiesRequestValidator | billing.personType
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | id
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | text
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | id
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | text
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | id
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | items[]
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | name
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | price
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | <sin nombre>
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | globalPrice
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | items[]
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | phases[]
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | pricesCurrency
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | pricingMode
-Modules.Quotations.Application.PreviewNewQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.PreviewNewQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewNewQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | billing.party.country
@@ -1553,7 +1519,6 @@ Modules.Quotations.Application.PreviewQuotationValidator | . | items[]
 Modules.Quotations.Application.PreviewQuotationValidator | . | parties
 Modules.Quotations.Application.PreviewQuotationValidator | . | paymentMethod
 Modules.Quotations.Application.PreviewQuotationValidator | . | paymentMode
-Modules.Quotations.Application.PreviewQuotationValidator | . | project
 Modules.Quotations.Application.PreviewQuotationValidator | . | shipping
 Modules.Quotations.Application.PreviewQuotationValidator | items[] ChildRules | quantity
 Modules.Quotations.Application.PreviewQuotationValidator | items[] ChildRules | variantId
@@ -1565,21 +1530,6 @@ Modules.Quotations.Application.PreviewQuotationValidator | parties QuotationPart
 Modules.Quotations.Application.PreviewQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.PreviewQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.PreviewQuotationValidator | parties QuotationPartiesRequestValidator | billing.personType
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | id
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | text
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | id
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | text
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | id
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | items[]
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | name
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | price
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | <sin nombre>
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | globalPrice
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | items[]
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | phases[]
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | pricesCurrency
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | pricingMode
-Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
 Modules.Quotations.Application.ProjectClientViewValidator | . | showHours
@@ -1647,21 +1597,6 @@ Modules.Quotations.Application.ProjectPricingValidator | rates[] ChildRules | ho
 Modules.Quotations.Application.ProjectPricingValidator | rates[] ChildRules | roleId
 Modules.Quotations.Application.ProjectPricingValidator | support ChildRules | days
 Modules.Quotations.Application.ProjectPricingValidator | support ChildRules | price
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | <sin nombre>
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | globalPrice
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | items[]
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | phases[]
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | pricesCurrency
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | pricingMode
-Modules.Quotations.Application.ProjectScopeRequestValidator | . | serviceVariantId
-Modules.Quotations.Application.ProjectScopeRequestValidator | items[] ChildRules | id
-Modules.Quotations.Application.ProjectScopeRequestValidator | items[] ChildRules | text
-Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules > items[] ChildRules | id
-Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules > items[] ChildRules | text
-Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | id
-Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | items[]
-Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | name
-Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | price
 Modules.Quotations.Application.RecognizeOrderCarrierValidator | . | carrierId
 Modules.Quotations.Application.ReturnToEstimationValidator | . | note
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.country
@@ -1701,7 +1636,6 @@ Modules.Quotations.Application.SaveQuotationValidator | . | items[]
 Modules.Quotations.Application.SaveQuotationValidator | . | parties
 Modules.Quotations.Application.SaveQuotationValidator | . | paymentMethod
 Modules.Quotations.Application.SaveQuotationValidator | . | paymentMode
-Modules.Quotations.Application.SaveQuotationValidator | . | project
 Modules.Quotations.Application.SaveQuotationValidator | . | shipping
 Modules.Quotations.Application.SaveQuotationValidator | items[] ChildRules | quantity
 Modules.Quotations.Application.SaveQuotationValidator | items[] ChildRules | variantId
@@ -1713,21 +1647,6 @@ Modules.Quotations.Application.SaveQuotationValidator | parties QuotationParties
 Modules.Quotations.Application.SaveQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.SaveQuotationValidator | parties QuotationPartiesRequestValidator | billing.identificationType
 Modules.Quotations.Application.SaveQuotationValidator | parties QuotationPartiesRequestValidator | billing.personType
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | id
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > items[] ChildRules | text
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | id
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules > items[] ChildRules | text
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | id
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | items[]
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | name
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator > phases[] ChildRules | price
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | <sin nombre>
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | globalPrice
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | items[]
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | phases[]
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | pricesCurrency
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | pricingMode
-Modules.Quotations.Application.SaveQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.SaveQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.SaveQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
 Modules.Quotations.Application.SetFreightChargeModesValidator | . | defaultMode

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Modules.Projects.Domain;
 
-/// <summary>Los topes de una plantilla de alcance (spec 2026-12-15). Los de texto repiten los de <c>ProjectScopeLimits</c> de Quotations
+/// <summary>Los topes de una plantilla de alcance (spec 2026-12-15). Los de texto repiten los de <c>ProjectPlanLimits</c> de Quotations
 /// donde existen (fase 200, ítem 2000): Projects no ve Quotations, y la rebanada 2 copia la plantilla a la cotización.</summary>
 public static class ScopeTemplateLimits
 {

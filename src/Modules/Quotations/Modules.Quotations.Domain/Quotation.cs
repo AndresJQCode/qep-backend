@@ -75,11 +75,6 @@ public sealed class Quotation
         Id = id;
         TenantId = tenantId;
         Kind = kind;
-        if (kind == QuotationKind.Project)
-        {
-            AssignProjectScope(Domain.ProjectScope.Empty);
-        }
-
         QuotationNumber = NormalizeQuotationNumber(quotationNumber);
         ClientId = EnsureValidClientId(clientId);
         AdvisorId = advisorId;
@@ -135,22 +130,12 @@ public sealed class Quotation
 
     public QuotationStatus Status { get; private set; }
 
-    /// <summary>El tipo de documento (spec 2026-11-26 §5). Se fija al crear y ningún método lo cambia; el pedido lo
-    /// copia.</summary>
+    /// <summary>El tipo de documento (spec 2026-11-26 §5). Se fija al crear y ningún método lo cambia.</summary>
     public QuotationKind Kind { get; private set; }
-
-    /// <summary>El alcance y el precio de un proyecto; <c>null</c> en una cotización <see cref="QuotationKind.Standard"/>.
-    /// Lo cambia <see cref="ReplaceProjectScope"/>, que mantiene la única línea del documento.</summary>
-    public ProjectScope? ProjectScope { get; private set; }
-
-    /// <summary>Espejo de <see cref="Domain.ProjectScope.PricingMode"/>: la fila del listado lo lee sin abrir el
-    /// <c>jsonb</c>.</summary>
-    public ProjectPricingMode? ProjectPricingMode { get; private set; }
 
     /// <summary>
     /// El plan de una cotización de proyecto con alcance en horas (spec 2026-12-15): cabecera, etapa y alcance, como foto
-    /// <c>jsonb</c>. <c>null</c> en una cotización <see cref="QuotationKind.Standard"/> y en una de proyecto de noviembre,
-    /// que sigue con su <see cref="ProjectScope"/>; por eso <see cref="HasProjectPlan"/> es lo que las separa. Lo cambian
+    /// <c>jsonb</c>. <c>null</c> en una cotización <see cref="QuotationKind.Standard"/>. Lo cambian
     /// <see cref="ReplaceProjectPlanScope"/>, <see cref="SubmitProjectScope"/>, <see cref="ReturnProjectToEstimation"/> y
     /// <see cref="UpdateProjectPlanHeader"/>.
     /// </summary>
@@ -413,23 +398,9 @@ public sealed class Quotation
 
         _priceRoundingDecimals = rounding.Decimals;
         _priceRoundingMode = rounding.Mode;
-        if (ProjectScope is { } scope)
+        foreach (var item in _items)
         {
-            // La línea es la suma de las fases ya redondeadas (P8): redondear sólo la línea guardada la separaría de lo
-            // que dice el alcance.
-            AssignProjectScope(scope.RoundedWith(rounding));
-            foreach (var item in _items)
-            {
-                item.ChangeUnitPrice(
-                    ProjectScope!.Total ?? 0m, ChargesVat, Currency, BillingAccount?.Country, rounding, occurredAt);
-            }
-        }
-        else
-        {
-            foreach (var item in _items)
-            {
-                item.ApplyDiscount(item.DiscountPercentage, item.DiscountOrigin, Currency, rounding, occurredAt);
-            }
+            item.ApplyDiscount(item.DiscountPercentage, item.DiscountOrigin, Currency, rounding, occurredAt);
         }
 
         RecalculateTotals();
@@ -595,8 +566,7 @@ public sealed class Quotation
         IReadOnlyList<WithholdingRate> customerWithholdings,
         MunicipalContext municipal,
         MemberId createdBy,
-        DateTimeOffset occurredAt,
-        QuotationKind kind = QuotationKind.Standard) =>
+        DateTimeOffset occurredAt) =>
         new(
             id,
             tenantId,
@@ -614,13 +584,12 @@ public sealed class Quotation
             municipal,
             createdBy,
             occurredAt,
-            kind);
+            QuotationKind.Standard);
 
     /// <summary>
     /// Una cotización de proyecto con plan (spec 2026-12-15): nace en borrador y en estimación, sin vigencia, sin partes,
-    /// sin cuenta y sin líneas. Es una <see cref="QuotationKind.Project"/> sin el alcance con precio de noviembre
-    /// (<see cref="ProjectScope"/> y <see cref="ProjectPricingMode"/> quedan en <c>null</c>): hereda la guarda del módulo
-    /// y que no se despache, y <see cref="HasProjectPlan"/> la separa de las de noviembre. El líder es el asesor.
+    /// sin cuenta y sin líneas. Es el único camino a <see cref="QuotationKind.Project"/>: hereda la guarda del módulo y que
+    /// no se despache. El líder es el asesor.
     /// </summary>
     public static Quotation CreateProjectPlan(
         QuotationId id,
@@ -636,7 +605,7 @@ public sealed class Quotation
         DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(header);
-        var quotation = Create(
+        var quotation = new Quotation(
             id,
             tenantId,
             quotationNumber,
@@ -654,9 +623,6 @@ public sealed class Quotation
             createdBy,
             occurredAt,
             QuotationKind.Project);
-        // El constructor de un proyecto de noviembre lo deja con su alcance vacío: el plan no lo usa.
-        quotation.ProjectScope = null;
-        quotation.ProjectPricingMode = null;
         quotation.AssignProjectPlan(new ProjectPlan(
             header.Name,
             header.ClientRequest,
@@ -1166,11 +1132,12 @@ public sealed class Quotation
         && (Status is QuotationStatus.Sent or QuotationStatus.Approved
             || (Status == QuotationStatus.Draft && plan.Stage == ProjectQuotationStage.Ready));
 
-    /// <summary>La guarda de las rutas de noviembre: una cotización con plan no se atiende por ellas, sus precios y su
-    /// estructura son otros. Una de proyecto de noviembre o una estándar pasan.</summary>
+    /// <summary>La guarda de las rutas de <c>/quotations</c> y de sus líneas, envío y conversión: una cotización de proyecto no
+    /// se atiende por ellas. Con plan, sus precios y su estructura son otros; sin plan es del modelo retirado (spec
+    /// 2026-12-24, 756). Sólo pasa una estándar.</summary>
     public void EnsureNoProjectPlan()
     {
-        if (HasProjectPlan)
+        if (Kind == QuotationKind.Project)
         {
             throw new QuotationsDomainException(ProjectErrors.PlanRequired, ProjectErrors.PlanRequiredMessage);
         }
@@ -1217,73 +1184,10 @@ public sealed class Quotation
         SalesUnit salesUnit = SalesUnit.Unit)
     {
         EnsureEditable();
-        EnsureManualLines();
+        EnsureNoProjectPlan();
         AddItemCore(
             itemId, variantId, productId, quantity, unitPrice, discountPercentage, taxPercentage, kind, salesUnit,
             updatedBy, occurredAt);
-    }
-
-    /// <summary>
-    /// Reemplaza el alcance entero de un proyecto y deja la única línea que lo cobra (spec 2026-11-26 §5 y §6.4): la del
-    /// servicio elegido, cantidad 1, precio igual al total y sin descuento. Sin servicio no hay línea; sin total, vale 0.
-    /// Cada precio se redondea con la regla del documento, así que la aplicación baja antes la vigente
-    /// (<see cref="UsePriceRounding"/>).
-    ///
-    /// <paramref name="service"/> es lo que dice el catálogo del servicio y sólo hace falta cuando
-    /// <see cref="Domain.ProjectScope.ServiceVariantId"/> cambia: la línea que ya existe conserva su foto y sólo cambia de
-    /// precio. Faltar ahí es un error del llamador, no del usuario.
-    ///
-    /// Si no cambia nada, no toca la versión.
-    /// </summary>
-    public void ReplaceProjectScope(
-        ProjectScope scope, ProjectServiceLine? service, MemberId updatedBy, DateTimeOffset occurredAt)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        EnsureEditable();
-        if (ProjectScope is not { } current)
-        {
-            throw new InvalidOperationException("Only a project quotation has a project scope.");
-        }
-
-        var rounded = scope.RoundedWith(PriceRounding);
-        var serviceVariantId = rounded.ServiceVariantId;
-        var line = _items.SingleOrDefault();
-        var replacesLine = serviceVariantId is not null && line?.VariantId != serviceVariantId;
-        // Antes de asignar nada: un alcance rechazado no puede quedar aplicado a medias.
-        if ((serviceVariantId != current.ServiceVariantId || replacesLine) && service?.VariantId != serviceVariantId)
-        {
-            throw new InvalidOperationException(
-                "Changing the project service needs the line of the new variant.");
-        }
-
-        var changed = rounded != current;
-        AssignProjectScope(rounded);
-        var total = rounded.Total ?? 0m;
-        if (replacesLine)
-        {
-            _items.Clear();
-            // AddItemCore ya toca el documento: es la misma edición, así que no se vuelve a tocar.
-            AddItemCore(
-                QuotationItemId.New(), service!.VariantId, service.ProductId, 1m, total, 0m, service.TaxPercentage,
-                service.Kind, service.SalesUnit, updatedBy, occurredAt);
-            return;
-        }
-
-        if (serviceVariantId is null && line is not null)
-        {
-            _items.Clear();
-            changed = true;
-        }
-        else if (line is not null && line.UnitPrice != total)
-        {
-            line.ChangeUnitPrice(total, ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
-            changed = true;
-        }
-
-        if (changed)
-        {
-            Touch(updatedBy, occurredAt);
-        }
     }
 
     /// <summary>
@@ -1455,7 +1359,7 @@ public sealed class Quotation
         DateTimeOffset occurredAt)
     {
         EnsureEditable();
-        EnsureManualLines();
+        EnsureNoProjectPlan();
 
         FindItem(itemId).UpdateQuantity(
             quantity, discountPercentage, taxPercentage, ChargesVat, Currency, BillingAccount?.Country, PriceRounding,
@@ -1466,7 +1370,7 @@ public sealed class Quotation
     public void RemoveItem(QuotationItemId itemId, MemberId updatedBy, DateTimeOffset occurredAt)
     {
         EnsureEditable();
-        EnsureManualLines();
+        EnsureNoProjectPlan();
 
         _items.Remove(FindItem(itemId));
         Touch(updatedBy, occurredAt);
@@ -1728,17 +1632,7 @@ public sealed class Quotation
         _priceRoundingDecimals = null;
         _priceRoundingMode = null;
         var rounding = PriceRounding.LegacyFor(currency);
-        if (ProjectScope is { } scope)
-        {
-            // En un proyecto el precio lo escribe el asesor y no hay catálogo que consultar (spec 2026-11-26 §5): lo
-            // escrito en la moneda vieja se borra y la línea queda en 0 hasta que se vuelva a escribir.
-            AssignProjectScope(scope.WithoutPrices());
-            foreach (var item in _items)
-            {
-                item.ChangeUnitPrice(0m, ChargesVat, currency, BillingAccount?.Country, rounding, occurredAt);
-            }
-        }
-        else if (HasProjectPlan)
+        if (HasProjectPlan)
         {
             // Las líneas de una cotización con plan se rehacen desde el plan a continuación (ApplyProjectPricing): no hay un
             // precio con IVA en la moneda vieja que repreciar ni que borrar.
@@ -2013,7 +1907,7 @@ public sealed class Quotation
                 "Only a draft or sent quotation can be marked as sent.");
         }
 
-        EnsureProjectComplete();
+        EnsureNoProjectPlan();
 
         if (ValidUntil is null)
         {
@@ -2082,8 +1976,8 @@ public sealed class Quotation
                 "Only a draft or sent quotation can be converted to an order.");
         }
 
-        // Antes que «sin productos»: un proyecto sin servicio no tiene líneas, y ése no es el motivo.
-        EnsureProjectComplete();
+        // Antes que «sin productos»: una de proyecto puede no tener líneas, y ése no es el motivo.
+        EnsureNoProjectPlan();
 
         // Lo que un pedido necesita para existir y que la cotizacion puede no tener todavia. Se
         // comprueba aca y no en la pantalla porque es la condicion del negocio, no del formulario:
@@ -2161,7 +2055,7 @@ public sealed class Quotation
     /// </summary>
     public bool CanBeConvertedToOrder =>
         Status is QuotationStatus.Draft or QuotationStatus.Sent
-        && !ProjectIsIncomplete
+        && Kind != QuotationKind.Project
         && _items.Count > 0
         && ValidUntil is not null
         && HasBillingCompany
@@ -2220,38 +2114,6 @@ public sealed class Quotation
         Status = QuotationStatus.Expired;
         UpdatedAt = occurredAt;
         Version++;
-    }
-
-    // Las líneas de un proyecto salen de su alcance (spec 2026-11-26 §5).
-    private void EnsureManualLines()
-    {
-        if (Kind == QuotationKind.Project)
-        {
-            throw new QuotationsDomainException(
-                ProjectErrors.ItemsNotAllowed,
-                "En una cotización de proyecto no agregas ni cambias productos a mano: la línea sale del alcance.");
-        }
-    }
-
-    // Completo es con servicio, precio y la línea que lo cobra: sin cualquiera de los tres no hay qué enviar ni vender.
-    private bool ProjectIsIncomplete =>
-        Kind == QuotationKind.Project && (ProjectScope is not { IsComplete: true } || _items.Count == 0);
-
-    // Enviar y convertir un proyecto exigen servicio y precio (spec 2026-11-26 §6.5).
-    private void EnsureProjectComplete()
-    {
-        if (ProjectIsIncomplete)
-        {
-            throw new QuotationsDomainException(
-                ProjectErrors.Incomplete,
-                "Elige el servicio y completa el precio del proyecto antes de enviar o convertir la cotización.");
-        }
-    }
-
-    private void AssignProjectScope(ProjectScope scope)
-    {
-        ProjectScope = scope;
-        ProjectPricingMode = scope.PricingMode;
     }
 
     private void AssignProjectPlan(ProjectPlan plan)

@@ -82,8 +82,6 @@ internal static class OrderMapping
         order.InvoiceProvider,
         order.InvoiceNumber,
         order.IsEditable,
-        order.Kind.ToString(),
-        ProjectScopeDto.From(order.ProjectScope, order.Currency),
         order.PaymentMode.ToString(),
         ItemizesTax: order.ItemizesTax,
         PickupPoint: order.PickupPoint is { } pickup
@@ -153,7 +151,6 @@ internal static class OrderMapping
         order.OrderDate,
         requiresShipping,
         WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null,
-        order.Kind.ToString(),
         order.ExternalShippingTitle,
         order.BrowserIp,
         order.BrowserIp is null ? null : browserIpOrderCount,

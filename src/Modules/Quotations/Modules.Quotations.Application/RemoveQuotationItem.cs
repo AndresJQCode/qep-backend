@@ -37,7 +37,6 @@ public sealed class RemoveQuotationItemHandler(
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
         ProjectPlanGuard.EnsureNone(quotation);
-        ProjectScopeApplication.EnsureManualLines(quotation);
 
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);

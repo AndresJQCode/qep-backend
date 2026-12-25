@@ -166,8 +166,7 @@ public sealed class PreviewNewQuotationHandlerTests
             new StubMembershipDirectory(MembershipId),
             new StubExecutionContext(SubjectId, TenantId),
             new FixedTenantClock(Now),
-            new PreviewNewQuotationValidator(),
-            FixedTenantModules.Simulated);
+            new PreviewNewQuotationValidator());
 
     private static CreateQuotationHandler CreateHandler(StubQuotationProductPricingLookup pricing) =>
         new(
@@ -186,6 +185,5 @@ public sealed class PreviewNewQuotationHandlerTests
             new StubTenantDirectory(),
             new StubExecutionContext(SubjectId, TenantId),
             new FixedTenantClock(Now),
-            new CreateQuotationValidator(),
-            FixedTenantModules.Simulated);
+            new CreateQuotationValidator());
 }
