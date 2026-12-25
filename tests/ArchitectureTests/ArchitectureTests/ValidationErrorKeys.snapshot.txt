@@ -1156,6 +1156,9 @@ Modules.Projects.Application.OpenClientPurchaseOrderUploadValidator | . | mimeTy
 Modules.Projects.Application.OpenClientPurchaseOrderUploadValidator | . | name
 Modules.Projects.Application.OpenClientPurchaseOrderUploadValidator | . | sizeBytes
 Modules.Projects.Application.ProjectEpicWriteValidator | . | name
+Modules.Projects.Application.RecordEpicDeliveryValidator | . | acceptedByName
+Modules.Projects.Application.RecordEpicDeliveryValidator | . | acceptedOn
+Modules.Projects.Application.RecordEpicDeliveryValidator | . | note
 Modules.Projects.Application.RemoveProjectChargeInvoiceValidator | . | reason
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
