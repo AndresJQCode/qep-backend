@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -499,6 +500,7 @@ public record CreateQuotationRequest(
     /// <c>UpdateTaxRateRequest.MinimumBase</c>). No se escribe cuando es el por defecto, así un cliente .NET que serializa
     /// el record sin tocarlo no revienta.
     /// </summary>
+    [JsonFieldType(typeof(Guid))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
 
@@ -682,6 +684,7 @@ public record SaveQuotationRequest(
     /// <c>null</c> = el de la empresa, un id = ése. Ver <see cref="CreateQuotationRequest.OperationCityId"/> por qué es
     /// un <see cref="JsonElement"/> y una propiedad.
     /// </summary>
+    [JsonFieldType(typeof(Guid))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
 
