@@ -108,7 +108,8 @@ resumen. Las herramientas del copiloto (`CopilotReportTools`) pasan por esas mis
   responsable dentro de esa función: después de la llamada al proveedor y otra vez en el reintento. Soltar envuelve su resultado con `Task.FromResult`.
 - Si la lectura da `null`, `ProjectsNotFound.Project(id)`: el 404 que ya existe.
 - `InvoiceSetFields` e `InvoiceRemovedFields` ganan `invoicedResponsibleMemberId`, para que la auditoría nombre lo que la escritura cambia. Va el nombre del campo,
-  nunca el id. Igual que hoy, una corrección lleva la lista completa.
+  nunca el id. Igual que hoy, una corrección lleva la lista completa. (La 818 reemplazó esta última frase: una corrección nombra sólo lo que cambió,
+  ver [`2026-12-25-charge-invoice-audit-fields-818-design.md`](2026-12-25-charge-invoice-audit-fields-818-design.md).)
 - Ni `ProjectChargeDto` ni ningún otro contrato cambia. Tampoco los puertos de Facturación: el responsable lo averigua Proyectos.
 
 **Infrastructure (`P.Infrastructure/Persistence`)**: la columna en `ProjectsDbContext` (`uuid` nula, referencia blanda sin FK ni índice, como

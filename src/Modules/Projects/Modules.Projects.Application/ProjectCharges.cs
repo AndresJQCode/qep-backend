@@ -219,8 +219,7 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
 
     // Tarjeta 635: tampoco viajan el número, las fechas, la nota ni el motivo; el motivo de quitar la factura queda en el cobro.
-    internal static readonly string[] InvoiceSetFields =
-        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId"];
+    internal static readonly string[] InvoiceSetFields = [.. ProjectInvoiceFields.ContractNames(ProjectCharge.InvoicedFields)];
 
     internal static readonly string[] InvoiceRemovedFields =
         ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId", "invoiceRemovedReason", "invoiceRemovedAt"];
@@ -660,9 +659,8 @@ public sealed class ProjectChargeWriter(
                     ?? throw ProjectsNotFound.Project(reference.Project.Id);
                 await ApplyChargeAsync(
                     reference,
-                    (charge, now) => charge.SetInvoice(number, issuedOn, responsible, gate, now),
+                    (charge, now) => ProjectInvoiceFields.ContractNames(charge.SetInvoice(number, issuedOn, responsible, gate, now)),
                     ProjectsAuditActions.ChargeInvoiceSet,
-                    InvoiceSetFields,
                     cancellationToken);
             },
             cancellationToken);
@@ -765,11 +763,26 @@ public sealed class ProjectChargeWriter(
     }
 
     /// <summary><see cref="ChangeChargeAsync"/> sin componer la respuesta, para quien primero tiene que confirmar su transacción.</summary>
-    private async Task ApplyChargeAsync(
+    private Task ApplyChargeAsync(
         ProjectChargeReference reference,
         Func<ProjectCharge, DateTimeOffset, bool> change,
         string auditAction,
         string[] auditFields,
+        CancellationToken cancellationToken,
+        Func<ProjectCharge, DateTimeOffset, Task>? alongside = null) =>
+        ApplyChargeAsync(
+            reference,
+            (charge, now) => change(charge, now) ? auditFields : [],
+            auditAction,
+            cancellationToken,
+            alongside);
+
+    /// <summary>Como la anterior, para el cambio que dice qué campos tocó: <paramref name="change"/> devuelve sus nombres y, con la lista
+    /// vacía, no audita ni guarda.</summary>
+    private async Task ApplyChargeAsync(
+        ProjectChargeReference reference,
+        Func<ProjectCharge, DateTimeOffset, IReadOnlyCollection<string>> change,
+        string auditAction,
         CancellationToken cancellationToken,
         Func<ProjectCharge, DateTimeOffset, Task>? alongside = null)
     {
@@ -777,7 +790,8 @@ public sealed class ProjectChargeWriter(
         var charge = await FindExpectedAsync(charges, reference, cancellationToken);
 
         var now = clock.UtcNow;
-        if (change(charge, now))
+        var changed = change(charge, now);
+        if (changed.Count > 0)
         {
             if (alongside is not null)
             {
@@ -791,7 +805,7 @@ public sealed class ProjectChargeWriter(
                 ProjectsAuditActions.Resources.Charge,
                 charge.Id.ToString(),
                 "success",
-                auditFields,
+                changed,
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
@@ -819,4 +833,20 @@ public sealed class ProjectChargeWriter(
 
     private static ResourceConflictException AlreadyCharged() => new(
         ProjectsErrorCodes.ChargeMilestoneAlreadyCharged, "That milestone or the support already has a live charge.");
+}
+
+/// <summary>Los nombres con los que viajan a la auditoría los campos de la factura de un cobro. Son propios de la auditoría: la respuesta del
+/// cobro no los trae así.</summary>
+internal static class ProjectInvoiceFields
+{
+    public static IReadOnlyCollection<string> ContractNames(IReadOnlyList<ProjectInvoiceField> fields) =>
+        fields.Select(field => field switch
+        {
+            ProjectInvoiceField.Status => "status",
+            ProjectInvoiceField.Number => "invoiceNumber",
+            ProjectInvoiceField.IssuedOn => "invoiceIssuedOn",
+            ProjectInvoiceField.Source => "invoiceSource",
+            ProjectInvoiceField.InvoicedResponsible => "invoicedResponsibleMemberId",
+            _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
+        }).ToList();
 }

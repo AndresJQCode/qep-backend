@@ -37,7 +37,7 @@ public sealed class ProjectChargePurchaseOrderTests
 
         withoutOrder.SetPurchaseOrder(Order, currentInForce: false, Now);
         Assert.True(withoutOrder.CanInvoice(gate));
-        Assert.True(withoutOrder.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), gate, Now));
+        Assert.NotEmpty(withoutOrder.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), gate, Now));
         Assert.Equal(ProjectChargeStatus.Invoiced, withoutOrder.Status);
     }
 
@@ -50,7 +50,7 @@ public sealed class ProjectChargePurchaseOrderTests
 
         foreach (var charge in new[] { withoutOrder, withVoided })
         {
-            Assert.True(charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now));
+            Assert.NotEmpty(charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now));
         }
     }
 
@@ -74,7 +74,7 @@ public sealed class ProjectChargePurchaseOrderTests
         var charge = Confirmed();
         charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
 
-        Assert.True(charge.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(purchaseOrder: true), Now));
+        Assert.NotEmpty(charge.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(purchaseOrder: true), Now));
     }
 
     [Theory]

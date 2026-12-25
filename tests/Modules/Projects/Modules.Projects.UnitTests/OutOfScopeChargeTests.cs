@@ -69,7 +69,7 @@ public sealed class OutOfScopeChargeTests
         }
 
         generated.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
-        Assert.True(generated.SetInvoice("FV-1", Today, Guid.CreateVersion7(), InvoiceGates.Of(), Now));
+        Assert.NotEmpty(generated.SetInvoice("FV-1", Today, Guid.CreateVersion7(), InvoiceGates.Of(), Now));
         Assert.Equal(ProjectChargeStatus.Invoiced, generated.Status);
     }
 

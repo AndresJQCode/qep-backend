@@ -71,9 +71,9 @@ public sealed class ProjectChargeInvoicePaymentTests
         var otherDate = charge.SetInvoice("FV-1025", new DateOnly(2026, 12, 19), Beto, gate, Later);
         var same = charge.SetInvoice("FV-1025", new DateOnly(2026, 12, 19), Beto, gate, Later);
 
-        Assert.True(otherNumber);
-        Assert.True(otherDate);
-        Assert.False(same);
+        Assert.Equal([ProjectInvoiceField.Number], otherNumber);
+        Assert.Equal([ProjectInvoiceField.IssuedOn], otherDate);
+        Assert.Empty(same);
         Assert.Equal(4, charge.Version);
         Assert.Equal(Ana, charge.InvoicedResponsibleMemberId);
     }
@@ -124,7 +124,15 @@ public sealed class ProjectChargeInvoicePaymentTests
 
         var changed = charge.SetInvoice("  FV-1024  ", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later);
 
-        Assert.True(changed);
+        Assert.Equal(
+            [
+                ProjectInvoiceField.Status,
+                ProjectInvoiceField.Number,
+                ProjectInvoiceField.IssuedOn,
+                ProjectInvoiceField.Source,
+                ProjectInvoiceField.InvoicedResponsible,
+            ],
+            changed);
         Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
         Assert.Equal("FV-1024", charge.InvoiceNumber);
         Assert.Equal(IssuedOn, charge.InvoiceIssuedOn);
@@ -144,9 +152,9 @@ public sealed class ProjectChargeInvoicePaymentTests
         var otherNumber = charge.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later);
         var otherDate = charge.SetInvoice("FV-1025", new DateOnly(2026, 12, 19), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later.AddHours(1));
 
-        Assert.False(same);
-        Assert.True(otherNumber);
-        Assert.True(otherDate);
+        Assert.Empty(same);
+        Assert.Equal([ProjectInvoiceField.Number], otherNumber);
+        Assert.Equal([ProjectInvoiceField.IssuedOn], otherDate);
         Assert.Equal("FV-1025", charge.InvoiceNumber);
         Assert.Equal(new DateOnly(2026, 12, 19), charge.InvoiceIssuedOn);
         Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
@@ -159,7 +167,7 @@ public sealed class ProjectChargeInvoicePaymentTests
     {
         var charge = Invoiced();
 
-        Assert.False(charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later));
+        Assert.Empty(charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later));
 
         Assert.Equal(2, charge.Version);
         Assert.Equal(Now, charge.UpdatedAt);
