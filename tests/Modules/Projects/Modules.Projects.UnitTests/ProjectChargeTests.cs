@@ -63,6 +63,20 @@ public sealed class ProjectChargeTests
         Assert.Equal(Now, charge.UpdatedAt);
     }
 
+    // Tarjeta 802: un cobro que nace anulado no es uno que se marcó y después se anuló.
+    [Fact]
+    public void OnlyAChargeBornVoidedWasBornVoided()
+    {
+        var voidedLater = Marked();
+        voidedLater.Void("Cobro duplicado", InvoiceGates.Of(), Later);
+
+        Assert.True(
+            ProjectCharge.BornVoided(TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "No se cobra", Now)
+                .WasBornVoided);
+        Assert.False(voidedLater.WasBornVoided);
+        Assert.False(Marked().WasBornVoided);
+    }
+
     // Tarjeta 802: al entregar una fase se vuelve a cobrar un hito anulado después de marcado, no uno anulado sin cobrarlo. El marcado es el
     // 22 y la anulación el 23: con la misma hora los dos casos serían iguales.
     [Theory]

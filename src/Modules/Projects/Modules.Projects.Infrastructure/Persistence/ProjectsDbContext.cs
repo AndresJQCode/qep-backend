@@ -605,6 +605,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.CanRemovePayment);
         charge.Ignore(value => value.CanChargeAgain);
         charge.Ignore(value => value.CanChargeOnDelivery);
+        charge.Ignore(value => value.WasBornVoided);
         charge.Ignore(value => value.CanRespondPreInvoice);
         charge.Ignore(value => value.CanSendPreInvoice);
         charge.Ignore(value => value.LatestPreInvoice);
