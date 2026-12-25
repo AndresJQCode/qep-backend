@@ -30,13 +30,28 @@ internal readonly record struct ProjectStoryStartDateChoice(bool Keeps, DateOnly
             case JsonValueKind.Null:
                 choice = new ProjectStoryStartDateChoice(false, null);
                 return true;
-            case JsonValueKind.String when DateOnly.TryParseExact(
-                value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date):
+            case JsonValueKind.String when TryParseDate(value, out var date):
                 choice = new ProjectStoryStartDateChoice(false, date);
                 return true;
             default:
                 choice = default;
                 return false;
+        }
+    }
+
+    // El parser acepta un escape como "\ud800" (media pareja UTF-16) y GetString() es quien lanza. No hay un TryGetString: sin atraparlo
+    // saldría un 500 en vez del 422 en startDate.
+    private static bool TryParseDate(JsonElement value, out DateOnly date)
+    {
+        try
+        {
+            return DateOnly.TryParseExact(
+                value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+        }
+        catch (InvalidOperationException)
+        {
+            date = default;
+            return false;
         }
     }
 }

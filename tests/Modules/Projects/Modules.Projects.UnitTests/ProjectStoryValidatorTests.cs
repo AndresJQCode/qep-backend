@@ -48,6 +48,7 @@ public sealed class ProjectStoryValidatorTests
     [InlineData("\"15/03/2027\"", true, false)]
     [InlineData("20270315", true, false)]
     [InlineData("true", true, false)]
+    [InlineData("\"\\ud800\"", true, false)]
     [InlineData(null, true, true)]
     [InlineData("null", true, true)]
     [InlineData("\"2027-03-15\"", true, true)]
