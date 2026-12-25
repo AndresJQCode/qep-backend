@@ -2112,25 +2112,6 @@ public sealed class QuotationTests
         Assert.Equal("quotation.quotation.not_editable", error.Code);
     }
 
-    [Fact]
-    public void ManualLinesAreRejectedOnAProject()
-    {
-        var quotation = NewProjectQuotation();
-        quotation.ReplaceProjectScope(GlobalScope(Service.VariantId, 1000m), Service, AdvisorId, Now);
-        var line = quotation.Items.Single().Id;
-
-        var add = Assert.Throws<QuotationsDomainException>(() => quotation.AddItem(
-            QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 1m, 0m, 19, AdvisorId, Now));
-        var update = Assert.Throws<QuotationsDomainException>(
-            () => quotation.UpdateItemQuantity(line, 2m, 0m, 19, AdvisorId, Now));
-        var remove = Assert.Throws<QuotationsDomainException>(() => quotation.RemoveItem(line, AdvisorId, Now));
-
-        Assert.All(
-            [add, update, remove],
-            error => Assert.Equal("quotation.project.items_not_allowed", error.Code));
-        Assert.Equal(1m, Assert.Single(quotation.Items).Quantity);
-    }
-
     // Review Focus 1: cambiar de moneda no pide precios al catálogo; lo escrito en la moneda vieja se borra.
     [Fact]
     public void AProjectChangingCurrencyClearsItsPricesWithoutTheCatalog()
@@ -2161,63 +2142,5 @@ public sealed class QuotationTests
         quotation.ReplaceProjectScope(GlobalScope(Service.VariantId, 1000m), Service, AdvisorId, Now);
 
         Assert.False(quotation.RequiresShipping);
-    }
-
-    // Sin alcance guardado, o completo pero sin su línea, tampoco está completo: lo que se envía y se convierte es la
-    // línea del servicio. Ningún método del agregado deja esos estados; llegan por la base.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AProjectWithoutItsScopeOrItsLineIsIncomplete(bool withoutScope)
-    {
-        var quotation = NewProjectQuotation();
-        quotation.ReplaceProjectScope(GlobalScope(Service.VariantId, 1000m), Service, AdvisorId, Now);
-        Assert.True(quotation.CanBeConvertedToOrder);
-        if (withoutScope)
-        {
-            typeof(Quotation).GetProperty(nameof(Quotation.ProjectScope))!.SetValue(quotation, null);
-        }
-        else
-        {
-            ((List<QuotationItem>)quotation.Items).Clear();
-        }
-
-        var send = Assert.Throws<QuotationsDomainException>(quotation.EnsureSendable);
-        var convert = Assert.Throws<QuotationsDomainException>(quotation.EnsureConvertibleToOrder);
-
-        Assert.Equal("quotation.project.incomplete", send.Code);
-        Assert.Equal("quotation.project.incomplete", convert.Code);
-        Assert.False(quotation.CanBeConvertedToOrder);
-    }
-
-    [Fact]
-    public void SendingOrConvertingAnIncompleteProjectSaysIncomplete()
-    {
-        var quotation = NewProjectQuotation();
-
-        // Sin servicio no hay líneas: el motivo es el proyecto, no «sin productos».
-        Assert.Equal(
-            "quotation.project.incomplete",
-            Assert.Throws<QuotationsDomainException>(quotation.EnsureConvertibleToOrder).Code);
-        Assert.Equal(
-            "quotation.project.incomplete",
-            Assert.Throws<QuotationsDomainException>(quotation.EnsureSendable).Code);
-        Assert.False(quotation.CanBeConvertedToOrder);
-
-        quotation.ReplaceProjectScope(GlobalScope(Service.VariantId, null), Service, AdvisorId, Now);
-
-        Assert.Equal(
-            "quotation.project.incomplete",
-            Assert.Throws<QuotationsDomainException>(quotation.EnsureSendable).Code);
-        Assert.Equal(
-            "quotation.project.incomplete",
-            Assert.Throws<QuotationsDomainException>(quotation.EnsureConvertibleToOrder).Code);
-        Assert.False(quotation.CanBeConvertedToOrder);
-
-        quotation.ReplaceProjectScope(GlobalScope(Service.VariantId, 1000m), null, AdvisorId, Now);
-
-        quotation.EnsureSendable();
-        quotation.EnsureConvertibleToOrder();
-        Assert.True(quotation.CanBeConvertedToOrder);
     }
 }

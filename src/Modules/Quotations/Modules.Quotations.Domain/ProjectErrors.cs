@@ -18,15 +18,6 @@ public static class ProjectErrors
     /// <summary>El enlace de aprobación existe pero ya no está abierto: se editó, reenvió, anuló, venció o aprobó otra vía (409).</summary>
     public const string ApprovalClosed = "quotation.approval.closed";
 
-    /// <summary>El servicio elegido no existe, está inactivo o no es un servicio.</summary>
-    public const string ServiceInvalid = "quotation.project.service_invalid";
-
-    /// <summary>Líneas mandadas a mano en una cotización de proyecto: salen del alcance.</summary>
-    public const string ItemsNotAllowed = "quotation.project.items_not_allowed";
-
-    /// <summary>Enviar o convertir sin servicio o sin precio.</summary>
-    public const string Incomplete = "quotation.project.incomplete";
-
     /// <summary>Cambiar las líneas o los regalos de un pedido de proyecto.</summary>
     public const string ItemsLocked = "order.project.items_locked";
 
@@ -48,10 +39,10 @@ public static class ProjectErrors
     /// <summary>Un archivo del comentario no es de esta cotización, no está disponible o ya está en otro comentario.</summary>
     public const string CommentFileInvalid = "quotation.project.comment_file_invalid";
 
-    /// <summary>Una ruta de cotizaciones de noviembre ante una cotización con plan (o al revés): el plan manda.</summary>
+    /// <summary>Una ruta de <c>/quotations</c> ante una cotización de proyecto, o una de Proyectos ante una sin plan.</summary>
     public const string PlanRequired = "quotation.project.plan_required";
 
-    /// <summary>El mensaje de <see cref="PlanRequired"/>: lo lanzan el agregado y la guarda de las rutas de noviembre.</summary>
+    /// <summary>El mensaje de <see cref="PlanRequired"/>: lo lanzan el agregado y la guarda de las rutas de <c>/quotations</c>.</summary>
     public const string PlanRequiredMessage =
         "Esta cotización es de proyecto con alcance en horas: úsala desde Proyectos.";
 

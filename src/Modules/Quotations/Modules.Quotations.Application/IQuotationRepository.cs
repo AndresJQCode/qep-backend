@@ -11,8 +11,8 @@ public enum QuotationKindFilter
     All
 }
 
-/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo y si es de las que tienen plan (<c>project_stage IS NOT NULL</c>).</summary>
-public sealed record QuotationHeader(QuotationKind Kind, bool HasProjectPlan);
+/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo.</summary>
+public sealed record QuotationHeader(QuotationKind Kind);
 
 // Todo metodo recibe tenantId primero: el filtro de tenant es parte de la consulta, nunca un
 // argumento opcional que el llamador se pueda olvidar. Mismo criterio que ICustomerRepository.

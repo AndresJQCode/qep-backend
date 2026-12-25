@@ -1166,11 +1166,12 @@ public sealed class Quotation
         && (Status is QuotationStatus.Sent or QuotationStatus.Approved
             || (Status == QuotationStatus.Draft && plan.Stage == ProjectQuotationStage.Ready));
 
-    /// <summary>La guarda de las rutas de noviembre: una cotización con plan no se atiende por ellas, sus precios y su
-    /// estructura son otros. Una de proyecto de noviembre o una estándar pasan.</summary>
+    /// <summary>La guarda de las rutas de <c>/quotations</c> y de sus líneas, envío y conversión: una cotización de proyecto no
+    /// se atiende por ellas. Con plan, sus precios y su estructura son otros; sin plan es del modelo retirado (spec
+    /// 2026-12-24, 756). Sólo pasa una estándar.</summary>
     public void EnsureNoProjectPlan()
     {
-        if (HasProjectPlan)
+        if (Kind == QuotationKind.Project)
         {
             throw new QuotationsDomainException(ProjectErrors.PlanRequired, ProjectErrors.PlanRequiredMessage);
         }
@@ -1217,7 +1218,7 @@ public sealed class Quotation
         SalesUnit salesUnit = SalesUnit.Unit)
     {
         EnsureEditable();
-        EnsureManualLines();
+        EnsureNoProjectPlan();
         AddItemCore(
             itemId, variantId, productId, quantity, unitPrice, discountPercentage, taxPercentage, kind, salesUnit,
             updatedBy, occurredAt);
@@ -1455,7 +1456,7 @@ public sealed class Quotation
         DateTimeOffset occurredAt)
     {
         EnsureEditable();
-        EnsureManualLines();
+        EnsureNoProjectPlan();
 
         FindItem(itemId).UpdateQuantity(
             quantity, discountPercentage, taxPercentage, ChargesVat, Currency, BillingAccount?.Country, PriceRounding,
@@ -1466,7 +1467,7 @@ public sealed class Quotation
     public void RemoveItem(QuotationItemId itemId, MemberId updatedBy, DateTimeOffset occurredAt)
     {
         EnsureEditable();
-        EnsureManualLines();
+        EnsureNoProjectPlan();
 
         _items.Remove(FindItem(itemId));
         Touch(updatedBy, occurredAt);
@@ -2013,7 +2014,7 @@ public sealed class Quotation
                 "Only a draft or sent quotation can be marked as sent.");
         }
 
-        EnsureProjectComplete();
+        EnsureNoProjectPlan();
 
         if (ValidUntil is null)
         {
@@ -2082,8 +2083,8 @@ public sealed class Quotation
                 "Only a draft or sent quotation can be converted to an order.");
         }
 
-        // Antes que «sin productos»: un proyecto sin servicio no tiene líneas, y ése no es el motivo.
-        EnsureProjectComplete();
+        // Antes que «sin productos»: una de proyecto puede no tener líneas, y ése no es el motivo.
+        EnsureNoProjectPlan();
 
         // Lo que un pedido necesita para existir y que la cotizacion puede no tener todavia. Se
         // comprueba aca y no en la pantalla porque es la condicion del negocio, no del formulario:
@@ -2161,7 +2162,7 @@ public sealed class Quotation
     /// </summary>
     public bool CanBeConvertedToOrder =>
         Status is QuotationStatus.Draft or QuotationStatus.Sent
-        && !ProjectIsIncomplete
+        && Kind != QuotationKind.Project
         && _items.Count > 0
         && ValidUntil is not null
         && HasBillingCompany
@@ -2220,32 +2221,6 @@ public sealed class Quotation
         Status = QuotationStatus.Expired;
         UpdatedAt = occurredAt;
         Version++;
-    }
-
-    // Las líneas de un proyecto salen de su alcance (spec 2026-11-26 §5).
-    private void EnsureManualLines()
-    {
-        if (Kind == QuotationKind.Project)
-        {
-            throw new QuotationsDomainException(
-                ProjectErrors.ItemsNotAllowed,
-                "En una cotización de proyecto no agregas ni cambias productos a mano: la línea sale del alcance.");
-        }
-    }
-
-    // Completo es con servicio, precio y la línea que lo cobra: sin cualquiera de los tres no hay qué enviar ni vender.
-    private bool ProjectIsIncomplete =>
-        Kind == QuotationKind.Project && (ProjectScope is not { IsComplete: true } || _items.Count == 0);
-
-    // Enviar y convertir un proyecto exigen servicio y precio (spec 2026-11-26 §6.5).
-    private void EnsureProjectComplete()
-    {
-        if (ProjectIsIncomplete)
-        {
-            throw new QuotationsDomainException(
-                ProjectErrors.Incomplete,
-                "Elige el servicio y completa el precio del proyecto antes de enviar o convertir la cotización.");
-        }
     }
 
     private void AssignProjectScope(ProjectScope scope)

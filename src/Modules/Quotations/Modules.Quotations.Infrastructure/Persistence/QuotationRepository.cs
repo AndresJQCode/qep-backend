@@ -60,7 +60,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
-            .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
+            .Select(quotation => new QuotationHeader(quotation.Kind))
             .SingleOrDefaultAsync(cancellationToken);
 
     private const string LikeEscapeCharacter = "\\";

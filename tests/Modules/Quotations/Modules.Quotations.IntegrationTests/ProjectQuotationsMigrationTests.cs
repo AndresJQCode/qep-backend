@@ -89,27 +89,22 @@ public sealed class ProjectQuotationsMigrationTests
     {
         await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
-        var (quotation, order) = ConvertedProject();
+        var quotation = ProjectWithScope();
         await using (var context = NewContext(connectionString))
         {
             await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
             context.Add(quotation);
-            context.Add(order);
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         await using var reading = NewContext(connectionString);
         var reloaded = await reading.Quotations.SingleAsync(
             value => value.Id == quotation.Id, TestContext.Current.CancellationToken);
-        var reloadedOrder = await reading.Orders.SingleAsync(
-            value => value.Id == order.Id, TestContext.Current.CancellationToken);
 
         Assert.Equal(QuotationKind.Project, reloaded.Kind);
         Assert.Equal(quotation.ProjectScope, reloaded.ProjectScope);
         Assert.Equal(1_000_000m, reloaded.ProjectScope!.Total);
         Assert.Equal(ProjectPricingMode.PerPhase, reloaded.ProjectPricingMode);
-        Assert.Equal(QuotationKind.Project, reloadedOrder.Kind);
-        Assert.Equal(quotation.ProjectScope, reloadedOrder.ProjectScope);
         // Releer no es un cambio: sin comparador por valor, EF reescribiría el jsonb en cada guardado.
         reading.ChangeTracker.DetectChanges();
         Assert.False(reading.ChangeTracker.HasChanges());
@@ -128,35 +123,37 @@ public sealed class ProjectQuotationsMigrationTests
                 + "jsonb_object_keys(project_scope) AS key")));
     }
 
-    // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas.
+    // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin
+    // líneas físicas tampoco.
     [Fact]
     public async Task AProjectNeverRequiresShippingInTheListQueries()
     {
         await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
-        var (converted, order) = ConvertedProject();
-        var empty = Draft(QuotationKind.Project, "COT-2026-0002");
+        var member = new MemberId(Guid.Parse(MemberId));
+        var plan = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0002", Guid.CreateVersion7(), member,
+            new ProjectPlanHeader("Portal", "Un portal de citas.", member.Value, new DateOnly(2027, 2, 1)),
+            "COP", customerVatSurplus: false, customerWithholdings: [], member, Now);
         var standard = Draft(QuotationKind.Standard, "COT-2026-0003");
-        var (standardQuotation, standardOrder) = ConvertedStandard();
+        var (physicalQuotation, physicalOrder) = ConvertedStandard(ProductKind.Physical, "COT-2026-0004", "PED-2026-0002");
+        var (serviceQuotation, serviceOrder) = ConvertedStandard(ProductKind.Service, "COT-2026-0005", "PED-2026-0003");
         await using (var context = NewContext(connectionString))
         {
             await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-            context.AddRange(converted, order, empty, standard, standardQuotation, standardOrder);
+            context.AddRange(plan, standard, physicalQuotation, physicalOrder, serviceQuotation, serviceOrder);
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-            // La línea del pedido como física: la regla mira el tipo del documento y no sólo sus líneas.
-            await context.Database.ExecuteSqlRawAsync(
-                "UPDATE quotations.order_items SET kind = 'Physical'", TestContext.Current.CancellationToken);
         }
 
         await using var reading = NewContext(connectionString);
         var quotations = await new QuotationRepository(reading).FindIdsRequiringShippingAsync(
-            converted.TenantId, [converted.Id, empty.Id, standard.Id], TestContext.Current.CancellationToken);
+            plan.TenantId, [plan.Id, standard.Id], TestContext.Current.CancellationToken);
         var orders = await new OrderRepository(reading).FindIdsRequiringShippingAsync(
-            order.TenantId, [order.Id, standardOrder.Id], TestContext.Current.CancellationToken);
+            physicalOrder.TenantId, [physicalOrder.Id, serviceOrder.Id], TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { standard.Id.Value }, quotations);
-        // El control positivo: la misma consulta sí devuelve el pedido estándar con línea física.
-        Assert.Equal(new[] { standardOrder.Id.Value }, orders);
+        // El control positivo: la misma consulta sí devuelve el pedido con línea física.
+        Assert.Equal(new[] { physicalOrder.Id.Value }, orders);
     }
 
     /// <summary><c>AddProjectQuotationPlan</c> (spec 2026-12-15 §2): sólo agrega. Lo que ya existía (una estándar y una de
@@ -716,15 +713,16 @@ public sealed class ProjectQuotationsMigrationTests
                 + "|| (SELECT count(*) FROM quotations.project_quotation_comment_files)")));
     }
 
-    private static (Quotation Quotation, Order Order) ConvertedStandard()
+    private static (Quotation Quotation, Order Order) ConvertedStandard(
+        ProductKind lineKind, string quotationNumber, string orderNumber)
     {
         var member = new MemberId(Guid.Parse(MemberId));
-        var quotation = Draft(QuotationKind.Standard, "COT-2026-0004");
+        var quotation = Draft(QuotationKind.Standard, quotationNumber);
         quotation.AddItem(
-            QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 100_000m, 0m, 19, member, Now);
+            QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 100_000m, 0m, 19, member, Now, lineKind);
         quotation.ConvertToOrder(member, Now, QuotationProductSnapshot.None);
         var order = Order.FromQuotation(
-            OrderId.New(), quotation.TenantId, "PED-2026-0002", quotation, null, member, [], Now,
+            OrderId.New(), quotation.TenantId, orderNumber, quotation, null, member, [], Now,
             orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
 
         return (quotation, order);
@@ -746,7 +744,7 @@ public sealed class ProjectQuotationsMigrationTests
             "COP", customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None,
             new MemberId(Guid.Parse(MemberId)), Now, kind);
 
-    private static (Quotation Quotation, Order Order) ConvertedProject()
+    private static Quotation ProjectWithScope()
     {
         var member = new MemberId(Guid.Parse(MemberId));
         var quotation = Draft(QuotationKind.Project, "COT-2026-0001");
@@ -762,12 +760,8 @@ public sealed class ProjectQuotationsMigrationTests
             ],
             []);
         quotation.ReplaceProjectScope(scope, service, member, Now);
-        quotation.ConvertToOrder(member, Now, QuotationProductSnapshot.None);
-        var order = Order.FromQuotation(
-            OrderId.New(), quotation.TenantId, "PED-2026-0001", quotation, null, member, [], Now,
-            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
 
-        return (quotation, order);
+        return quotation;
     }
 
     // Las columnas obligatorias de las dos tablas antes de AddProjectQuotations, sin kind: lo que escriben un pod viejo y

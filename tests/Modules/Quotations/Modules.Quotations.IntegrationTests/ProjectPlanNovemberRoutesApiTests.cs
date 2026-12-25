@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
+using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
@@ -85,9 +88,9 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         "send", "mark-sent", "pdf", "void", "convert", "convert-preview",
     };
 
-    private static Task<HttpResponseMessage> CallAsync(Setup setup, string route)
+    private static Task<HttpResponseMessage> CallAsync(Setup setup, string route, Guid quotationId)
     {
-        var url = $"{QuotationsUrl(setup.TenantId)}/{setup.Plan.Id}";
+        var url = $"{QuotationsUrl(setup.TenantId)}/{quotationId}";
         var itemId = Guid.CreateVersion7();
         var variantId = Guid.CreateVersion7();
         var save = new SaveQuotationRequest(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30), null, null, null, null, null);
@@ -133,7 +136,7 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         using var manager = setup.Manager;
         using var quotations = setup.Quotations;
 
-        using var response = await CallAsync(setup, route);
+        using var response = await CallAsync(setup, route, setup.Plan.Id);
 
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{route}: {(int)response.StatusCode} {text}");
@@ -198,6 +201,58 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         var exported = sheet.Rows.Skip(1).Select(row => row[0]).ToArray();
         Assert.Equivalent(new[] { november.QuotationNumber, standard.QuotationNumber }, exported);
         Assert.DoesNotContain(setup.Plan.QuotationNumber, exported);
+    }
+
+    // Spec 2026-12-24 (756), CA-1: una fila del modelo de noviembre no se atiende ni se cambia por ninguna ruta por id.
+    [Fact]
+    public async Task ANovemberRowIsNotServedNorChangedByAnyRoute()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await SetUpAsync(factory);
+        using var manager = setup.Manager;
+        using var quotations = setup.Quotations;
+        var productId = await CreateProductWithScalesAsync(manager, setup.TenantId);
+        var created = await CreateQuotationAsync(quotations, setup.TenantId, setup.ClientId);
+        using var added = await quotations.PostAsJsonAsync(
+            $"{QuotationsUrl(setup.TenantId)}/{created.Id}/items", new AddQuotationItemRequest(productId, 1m), Ct);
+        Assert.True(added.IsSuccessStatusCode, await added.Content.ReadAsStringAsync(Ct));
+        await MakeNovemberAsync(factory, created.Id);
+        var before = await StoredAsync(factory, created.Id);
+
+        var served = new List<string>();
+        foreach (var route in Routes.Select(row => row.Data))
+        {
+            using var response = await CallAsync(setup, route, created.Id);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            var code = response.StatusCode == HttpStatusCode.UnprocessableEntity
+                ? JsonDocument.Parse(text).RootElement.GetProperty("code").GetString()
+                : null;
+            if (code != "quotation.project.plan_required")
+            {
+                served.Add($"{route}: {(int)response.StatusCode} {code}");
+            }
+        }
+
+        Assert.Empty(served);
+        Assert.Equal(before, await StoredAsync(factory, created.Id));
+    }
+
+    // Versión, estado, alcance guardado, líneas y pedidos de una cotización, leídos de la base.
+    private static async Task<string> StoredAsync(QepApiFactory factory, Guid quotationId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        return await dbContext.Database
+            .SqlQuery<string>(
+                $"""
+                SELECT concat_ws('|', q.version, q.status, q.project_scope::text,
+                    (SELECT string_agg(concat_ws(':', i.variant_id, i.quantity, i.unit_price), ',' ORDER BY i.id)
+                     FROM quotations.quotation_items i WHERE i.quotation_id = q.id),
+                    (SELECT count(*) FROM quotations.orders o WHERE o.quotation_id = q.id)) AS "Value"
+                FROM quotations.quotations q
+                WHERE q.id = {quotationId}
+                """)
+            .SingleAsync(Ct);
     }
 
     // Spec 2026-12-24 (756), CA-1: ni la creación ni su vista previa aceptan `kind = Project`, con o sin el módulo.

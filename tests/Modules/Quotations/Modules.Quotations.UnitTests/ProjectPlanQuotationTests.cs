@@ -228,28 +228,45 @@ public sealed class ProjectPlanQuotationTests
         var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
             "COP", false, [], MunicipalContext.None, Lead, Now);
-        var november = Quotation.Create(
-            QuotationId.New(), TenantId, "QUO-2026-0003", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
-            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
 
         Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => NewPlan().EnsureNoProjectPlan()).Code);
         standard.EnsureNoProjectPlan();
-        november.EnsureNoProjectPlan();
+    }
+
+    // Spec 2026-12-24 (756): la red del agregado detrás de la guarda de las rutas de `/quotations/{id}`.
+    [Fact]
+    public void APlanQuotationRejectsManualLinesSendingAndConversion()
+    {
+        var quotation = NewPlan();
+        var line = QuotationItemId.New();
+
+        QuotationsDomainException[] errors =
+        [
+            Rejected(() => quotation.AddItem(
+                line, Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 1m, 0m, 19, Lead, Now)),
+            Rejected(() => quotation.UpdateItemQuantity(line, 2m, 0m, 19, Lead, Now)),
+            Rejected(() => quotation.RemoveItem(line, Lead, Now)),
+            Rejected(quotation.EnsureSendable),
+            Rejected(quotation.EnsureConvertibleToOrder),
+        ];
+
+        Assert.All(errors, error => Assert.Equal(ProjectErrors.PlanRequired, error.Code));
+        Assert.False(quotation.CanBeConvertedToOrder);
     }
 
     [Fact]
     public void ThePlanTransitionsNeedAPlan()
     {
-        var november = Quotation.Create(
+        var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0003", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
-            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
+            "COP", false, [], MunicipalContext.None, Lead, Now);
 
         Assert.Equal(
-            ProjectErrors.PlanRequired, Rejected(() => november.ReplaceProjectPlanScope(CompleteScope(), Lead, Now)).Code);
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.SubmitProjectScope(Lead, Now)).Code);
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.ReturnProjectToEstimation(Lead, Now)).Code);
+            ProjectErrors.PlanRequired, Rejected(() => standard.ReplaceProjectPlanScope(CompleteScope(), Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => standard.SubmitProjectScope(Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => standard.ReturnProjectToEstimation(Lead, Now)).Code);
         Assert.Equal(
-            ProjectErrors.PlanRequired, Rejected(() => november.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: true)).Code);
+            ProjectErrors.PlanRequired, Rejected(() => standard.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: true)).Code);
     }
 
     [Fact]
@@ -1143,12 +1160,12 @@ public sealed class ProjectPlanQuotationTests
     [Fact]
     public void ASendWithoutAPlanIsPlanRequired()
     {
-        var november = Quotation.Create(
+        var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0004", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
-            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
+            "COP", false, [], MunicipalContext.None, Lead, Now);
 
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.SendProject(Lead, Now)).Code);
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(november.EnsureProjectSendable).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => standard.SendProject(Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(standard.EnsureProjectSendable).Code);
     }
 
     [Fact]
