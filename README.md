@@ -2218,11 +2218,9 @@ la API con su nombre:
   (`order.order.not_paid`); no exige preparado.
 - **El listado oculta los archivados** si no se pide `status`. Filtros nuevos: `fulfillmentStatus` e
   `invoiced` (`true`/`false`), también en la exportación.
-- **Pedidos de proyecto** (spec 2026-11-26): cada pedido y cada fila traen `kind` (`Standard` \| `Project`) y el
-  detalle, `order.project`. `GET /orders` y `export` aceptan `kind` (`Standard`, `Project` o `All`; sin valor, todos;
-  otro es `422 validation.failed` con `errors.kind`). En un pedido `Project`, `PUT` y `preview` aceptan `items`
-  ausente, vacío o con la línea tal cual, e ignoran `isRetail`, `globalScaleFloor` y `shipping`; cambiar la línea,
-  mandar regalos o `POST …/items` es `422 order.project.items_locked`. No exigen el módulo `projects`.
+- **Sin tipo de documento** (tarjeta 756): los pedidos no tienen `kind` ni `project`, y `GET /orders` y `export` ignoran
+  un `kind` que llegue. Las columnas `orders.kind` y `orders.project_scope` siguen en la base como propiedades sombra, para
+  no borrar datos ni romper un pod anterior; un pedido guardado como `Project` se atiende como cualquier otro.
 - **Eliminar** (tarjeta 606): `DELETE /orders/{orderId}` (`quotations.order.manage`, `If-Match` con la versión del pedido)
   responde `204`. Es un borrado lógico (`deleted_at`): el pedido sale de listas, lecturas, Excel, informes y conteos, y su
   número no se reutiliza. Sólo un pedido `Quotation` o `Manual`, abierto, con el pago en `PaymentPending`, sin comprobantes,
@@ -7279,7 +7277,7 @@ puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `QuotationProject
 `ProjectCommentAttachmentStorage`, `ProjectRoleQuotationCounts`). El líder crea la cotización directamente, sin ticket, y el estimador
 arma fases, ítems y horas **sin ver precios**.
 
-**Qué es.** Una `Quotation` con `Kind = Project`, `ProjectScope = null` y un `ProjectPlan` (`jsonb` `project_plan`): cabecera
+**Qué es.** Una `Quotation` con `Kind = Project` y un `ProjectPlan` (`jsonb` `project_plan`): cabecera
 (nombre, lo que pidió el cliente, estimador, fecha prometida), etapa y alcance (`ProjectPlanScope`: fases —opcionales o no—, ítems
 sueltos, supuestos y exclusiones; cada ítem con horas por rol). El líder es `Quotation.AdvisorId`. Las columnas `project_stage`,
 `project_name` y `project_estimator_id` son espejos que sólo escribe el agregado (filtro y discriminador, búsqueda, sonda de usuarios).
@@ -7322,12 +7320,18 @@ subidas que nunca se adjuntaron.
 `ProjectsInAppConsumer` (Notifications) lo vuelve una entrada de la campanita del líder, una por cada pasada (`dedupeKey` con la versión)
 y ninguna si quien pasa es el líder. Sin correo todavía.
 
-**Las rutas de noviembre no ven estas cotizaciones.** Los quince handlers por id de `/quotations/{id}` responden
+**Las rutas de `/quotations` no atienden cotizaciones de proyecto.** Los quince handlers por id de `/quotations/{id}` responden
 `422 quotation.project.plan_required` (`ProjectPlanGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
-tarjeta 604, que responde `409 quotations.quotation.not_deletable` porque su contrato lo pide así, y el 409 no lleva ningún dato de la
-cotización), y la lista, el histórico por cliente y el
-Excel las dejan fuera (`QuotationRepository.FilteredQuery`, `project_stage IS NULL`). Una cotización de proyecto de noviembre sigue
-con su precio con IVA y su paso a pedido (CA-6). El informe de cotizaciones **sí** cuenta las de plan.
+tarjeta 604, que para una con plan responde `409 quotations.quotation.not_deletable` porque su contrato lo pide así, y el 409 no
+lleva ningún dato de la cotización). La guarda rechaza por `Kind`, no por tener plan: así también cubre una fila histórica del
+modelo retirado. La lista, el histórico por cliente y el Excel sólo traen las `Standard` (`QuotationRepository.FilteredQuery`). El
+informe de cotizaciones **sí** cuenta las de plan.
+
+**El modelo de proyecto sin plan se retiró** (tarjeta 756). `POST /quotations` y su vista previa sólo aceptan `kind`
+`Standard` o ausente (otro es `422 validation.failed` en `errors.kind`), no hay bloque `project`, y las cotizaciones y los
+pedidos no devuelven `kind`, `project` ni `pricingMode`. Sólo `POST /projects/quotations` crea una cotización de proyecto.
+`quotations.project_scope` y `quotations.project_pricing_mode` siguen en la base como propiedades sombra: nada las escribe,
+nada se borra y no hay migración.
 
 **`Approved`.** `QuotationStatus.Approved` existe pero nadie lo escribe todavía (lo escribirá la rebanada 5): una fila sembrada en ese
 estado se lee, se lista y sale en el informe (sexta parte, en cero) y el embudo no se rompe (CA-7). Su etiqueta del Excel es «Aprobada».
