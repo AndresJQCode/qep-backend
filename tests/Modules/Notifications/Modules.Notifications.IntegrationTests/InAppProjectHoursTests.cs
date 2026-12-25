@@ -23,7 +23,7 @@ public sealed class InAppProjectHoursTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, _, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         await SeedRoleAsync(connectionString, tenantId, "proyectos", "projects.read");
         var (responsible, _) = await SeedMemberAsync(connectionString, tenantId, "Rita Responsable");
         await SetMembershipAsync(connectionString, responsible, "proyectos", "Active");
@@ -80,8 +80,8 @@ public sealed class InAppProjectHoursTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, _, _) = await RegisterOwnerAsync(factory);
-        var (otherTenantId, otherOwnerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
+        var (otherTenantId, otherOwnerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var otherOwner = await MemberIdOfAsync(connectionString, otherTenantId, otherOwnerUserId);
         await SeedRoleAsync(connectionString, tenantId, "proyectos", "projects.read");
         var (advisor, _) = await SeedMemberAsync(connectionString, tenantId, "Asesora");

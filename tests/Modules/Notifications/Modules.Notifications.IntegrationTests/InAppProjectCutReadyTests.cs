@@ -25,13 +25,13 @@ public sealed class InAppProjectCutReadyTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
         var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
         await SetMembershipAsync(connectionString, billing, "cobranza", "Active");
         await SeedMemberAsync(connectionString, tenantId, "Asesora");
-        var (otherTenantId, _, _) = await RegisterOwnerAsync(factory);
+        var (otherTenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var projectId = Guid.CreateVersion7();
         var chargeId = Guid.CreateVersion7();
         var payload = JsonSerializer.Serialize(new

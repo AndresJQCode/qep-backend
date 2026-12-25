@@ -59,6 +59,24 @@ internal static class InAppTestSupport
             });
 
     /// <summary>
+    /// <see cref="NotificationsDeliveryHarness.RegisterOwnerAsync"/> with the Projects module on. No company is born with it and the notices
+    /// of Projects ask for it: without the row, a test that expects no notice would pass without proving anything.
+    /// </summary>
+    public static async Task<(Guid TenantId, Guid UserId, string Email)> RegisterProjectsOwnerAsync(
+        NotificationsApiFactory factory, string connectionString)
+    {
+        var owner = await RegisterOwnerAsync(factory);
+        await HrBirthdayTestSupport.ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
+            VALUES (@tenant, 'projects', now(), 'seed')
+            """,
+            ("tenant", owner.TenantId));
+        return owner;
+    }
+
+    /// <summary>
     /// A consumer that reads its recipients through <typeparamref name="TPort"/> never swallows a failure: the message stays unprocessed
     /// with no entry and no live notice, and when its lease expires the retry (healthy read, the real adapter) leaves the entry of the owner
     /// of a new tenant. <paramref name="payload"/> receives the tenant and the member id of that owner.
@@ -82,7 +100,7 @@ internal static class InAppTestSupport
                 services.AddScoped(provider => SwitchablePort.Around(
                     (TPort)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
             });
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         var messageId = await InsertOutboxAsync(connectionString, eventName, payload(tenantId, owner));
 
