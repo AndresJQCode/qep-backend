@@ -198,7 +198,6 @@ public sealed class UpdateRoleHandler(
     {
         RoleWriteRules.EnsureAuthorized(executionContext, command.TenantId);
         RoleWriteRules.EnsureNoOperatorPermissions(command.Permissions);
-        RoleWriteRules.EnsureKnownPermissions(systemCatalog, command.Permissions);
 
         var role = await RoleWriteRules.LoadAsync(
             repository, command.RoleId, command.TenantId, cancellationToken);
@@ -209,6 +208,10 @@ public sealed class UpdateRoleHandler(
                 "concurrency.conflict",
                 "The role changed after it was loaded.");
         }
+
+        // El catálogo se comprueba sólo contra lo que el rol gana: un permiso que salió del catálogo y ya estaba guardado se
+        // conserva (no concede nada), porque la pantalla de roles lo devuelve y si no, nadie podría volver a guardar ese rol.
+        RoleWriteRules.EnsureKnownPermissions(systemCatalog, RoleWriteRules.Gained(role, command.Permissions));
 
         PrivilegeCeiling.EnsureWithin(executionContext, RoleWriteRules.Gained(role, command.Permissions));
 
