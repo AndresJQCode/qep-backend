@@ -98,6 +98,7 @@ public sealed class SetScheduleBaselineHandlerTests
             (Tenant, "projects.project.baseline_set", "project", project.Id.ToString(), "success"), Assert.Single(_audit.Entries));
         Assert.Equal(_subjectId, Assert.Single(_audit.Actors));
         Assert.Equal(["baseline"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal(schedule.Baseline?.SetAt, Assert.Single(_audit.OccurredAt));
     }
 
     [Fact]
