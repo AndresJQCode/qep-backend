@@ -43,6 +43,10 @@ public sealed record ListTicketsQuery(
 
     public const int MaxPageSize = 100;
 
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     public const int SearchMaxLength = 200;
 
     public const string AssigneeMe = "me";
@@ -82,7 +86,7 @@ public sealed class ListTicketsValidator : AbstractValidator<ListTicketsQuery>
         RuleFor(query => query.CreatedBy)
             .Must(createdBy => string.IsNullOrWhiteSpace(createdBy) || createdBy == ListTicketsQuery.CreatedByMe)
             .WithMessage("CreatedBy must be me.");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.Page).InclusiveBetween(1, ListTicketsQuery.MaxPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, ListTicketsQuery.MaxPageSize);
     }
 }

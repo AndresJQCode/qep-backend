@@ -88,4 +88,12 @@ public sealed class ListTicketsValidatorTests
         Assert.Equal(["CreatedBy"], Errors(Query(createdBy: "someone")));
         Assert.Equal(["CreatedBy"], Errors(Query(createdBy: Guid.CreateVersion7().ToString())));
     }
+
+    // Tarjeta 808: la primera página cuyo salto podría no caber en un int se rechaza.
+    [Fact]
+    public void APageWhoseOffsetDoesNotFitIsRejected()
+    {
+        Assert.Empty(Errors(Query(page: 21474836, pageSize: 100)));
+        Assert.Equal(["Page"], Errors(Query(page: 21474837, pageSize: 100)));
+    }
 }

@@ -200,19 +200,23 @@ public sealed class RetryCampaignValidator : AbstractValidator<RetryCampaignComm
         RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
-/// <summary>page ≥ 1, pageSize 1–100.</summary>
+/// <summary>page 1–<see cref="MaxPage"/>, pageSize 1–100.</summary>
 public sealed class ListCampaignsValidator : AbstractValidator<ListCampaignsQuery>
 {
     public const int MaxPageSize = 100;
 
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     public ListCampaignsValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null);
+        RuleFor(query => query.Page).InclusiveBetween(1, MaxPage).When(query => query.Page is not null);
         RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize).When(query => query.PageSize is not null);
     }
 }
 
-/// <summary><c>status</c> es el nombre de un estado de destinatario; page ≥ 1, pageSize 1–100.</summary>
+/// <summary><c>status</c> es el nombre de un estado de destinatario; page 1–<see cref="ListCampaignsValidator.MaxPage"/>, pageSize 1–100.</summary>
 public sealed class ListCampaignRecipientsValidator : AbstractValidator<ListCampaignRecipientsQuery>
 {
     public ListCampaignRecipientsValidator()
@@ -220,7 +224,7 @@ public sealed class ListCampaignRecipientsValidator : AbstractValidator<ListCamp
         RuleFor(query => query.Status)
             .Must(status => status is null || Enum.TryParse<CampaignRecipientStatus>(status, ignoreCase: false, out _))
             .WithMessage("status must be Pending, Sending, Sent, Failed or Skipped.");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null);
+        RuleFor(query => query.Page).InclusiveBetween(1, ListCampaignsValidator.MaxPage).When(query => query.Page is not null);
         RuleFor(query => query.PageSize).InclusiveBetween(1, ListCampaignsValidator.MaxPageSize).When(query => query.PageSize is not null);
     }
 }
