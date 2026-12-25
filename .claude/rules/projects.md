@@ -6,6 +6,7 @@ paths:
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectsPdfGateway.cs"
   - "src/Bootstrapper/ProjectsTenantLogo.cs"
+  - "src/Bootstrapper/ProjectsWorkCalendar.cs"
 ---
 
 # Proyectos
@@ -244,3 +245,17 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **Quien usa un solo cobro sin cambiarlo lo lee con `IProjectChargeRepository.FindUntrackedAsync`** (tarjeta 739); `ListByProjectAsync` es para quien
   necesita los demás cobros del proyecto. No aplica a los casos de uso que además escriben o recargan (borrador, detalle del cobro, envío de la
   prefactura).
+- **El estimado de una historia sale de `Project.EstimatedMinutesOf`** (tarjeta 779), que lee la foto del alcance (`QuotedScope`) y no la
+  cotización. Las horas se vuelven minutos sólo en `QuotedEstimate.MinutesOf` (la comparten el tablero y la rentabilidad): suma, por 60, un solo
+  redondeo. Un ítem da una sola historia (`EachQuotedItemGivesItsEstimateToASingleStory`), así que el estimado no se reparte; partir una historia
+  obliga a decidir el reparto. **El total del proyecto no se obtiene sumando historias**: se suman las horas del alcance y se redondea una vez.
+- **Las fechas de una historia y el cronograma** (tarjeta 782): en el `PUT`, `startDate` ausente conserva y `null` borra, a diferencia de `dueDate`;
+  la regla «el inicio no puede ser posterior al fin» vive en `ProjectStory.StartsAfterDue`. `GET …/schedule` muestra a `projects.read` el nombre y la
+  fecha de los hitos por fecha y nunca un monto. Los días no laborables salen de `IProjectsWorkCalendar` (`ProjectsWorkCalendar`, sobre el calendario de
+  Soporte) y la ventana se recorta en `ProjectSchedule.NonWorkingWindow`.
+- **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
+  handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
+  `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último
+  que se toma; leer antes pierde el aviso cuando dos registros sólo juntos cruzan. El nivel avisado no se guarda en `projects` (subiría la versión del
+  tablero), sino en `project_hours_notices`. Cuadra con Rentabilidad: `loggedMinutes` es `minutes - outOfScope.minutes` y cada épica es su fila de
+  `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez.

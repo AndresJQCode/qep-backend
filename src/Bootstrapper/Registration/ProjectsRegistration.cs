@@ -78,6 +78,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectQuotedScopeQuery, Modules.Projects.Application.QuotedScopeDto>,
             Modules.Projects.Application.GetProjectQuotedScopeHandler>();
+        // Spec 2026-12-25 (tarjeta 782): la lectura del cronograma.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.GetProjectScheduleHandler>();
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
@@ -291,6 +295,8 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListUnbilledTimeQuery, Modules.Projects.Application.UnbilledTimeDto>,
             Modules.Projects.Application.ListUnbilledTimeHandler>();
+        // Tarjeta 790: lo comparten los caminos que cambian los minutos o el estimado; guarda y avisa bajo el candado del proyecto.
+        services.AddScoped<Modules.Projects.Application.ProjectHoursWriter>();
         // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
@@ -329,6 +335,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
         services.AddScoped<Modules.Projects.Application.IProjectsPublicLogo, ProjectsPublicLogo>();
+        // Spec 2026-12-25 (tarjeta 782): los días no laborables del cronograma salen del calendario de Soporte, por un puerto propio.
+        services.AddScoped<Modules.Projects.Application.IProjectsWorkCalendar, ProjectsWorkCalendar>();
         return services;
     }
 

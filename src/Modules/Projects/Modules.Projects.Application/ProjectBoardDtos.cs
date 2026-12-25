@@ -28,6 +28,9 @@ public sealed record ProjectListDto(
 /// (tarjeta 638) es si el proyecto espera el anticipo (ninguna historia entra a «En progreso» hasta que se pague o se quite la exigencia): un sí
 /// o no, sin dinero, en cualquier estado del proyecto y para cualquiera con <c>projects.read</c>. Lo calcula el servidor para toda la lista en un
 /// solo lote, porque la pantalla no tiene los cobros ni el plan para decidirlo, y la lista lo filtra por <c>?waitingAdvance=true|false</c>.
+/// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) son los del proyecto, como en el tablero:
+/// la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sin cotización, <c>EstimatedMinutes</c> y <c>HoursStatus</c> son
+/// <c>null</c>. La lista se filtra por <c>?hoursStatus=OnTrack|AtRisk|Over</c>. No es dinero.
 /// </summary>
 public sealed record ProjectListItemDto(
     Guid Id,
@@ -40,7 +43,10 @@ public sealed record ProjectListItemDto(
     int StoriesDone,
     int StoriesTotal,
     int EpicsTotal,
-    bool WaitingAdvance);
+    bool WaitingAdvance,
+    int LoggedMinutes,
+    int? EstimatedMinutes,
+    string? HoursStatus);
 
 /// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
 /// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador
@@ -103,6 +109,10 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// <see cref="ProjectAdvanceHoldDto"/>) viajan siempre y los ve cualquiera con <c>projects.read</c>: la pantalla escribe «Por lo ejecutado» o
 /// «Precio fijo» y dibuja el aviso del anticipo sin pedir Cobros. Esperar el anticipo no pausa el proyecto ni cambia <c>AllowedActions</c>: mover
 /// a «En progreso» responde 422 <c>advance_unpaid</c> y el aviso explica por qué.
+/// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) viajan siempre, en el tablero y en cada
+/// épica: la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sólo cuentan las historias dentro del alcance; la raíz
+/// incluye las que no tienen épica y los ítems sueltos, así que las épicas no suman la raíz. <c>HoursStatus</c> viaja por nombre
+/// (<c>OnTrack</c>, <c>AtRisk</c>, <c>Over</c>) y es <c>null</c>, como <c>EstimatedMinutes</c>, sin estimado. No es dinero.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
 /// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
@@ -135,7 +145,10 @@ public sealed record ProjectBoardDto(
     IReadOnlyList<string> AllowedActions,
     IReadOnlyList<string> PausedActions,
     string BillingMode,
-    ProjectAdvanceHoldDto? AdvanceHold);
+    ProjectAdvanceHoldDto? AdvanceHold,
+    int LoggedMinutes,
+    int? EstimatedMinutes,
+    string? HoursStatus);
 
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
@@ -156,11 +169,27 @@ public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, st
 /// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>
 public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int ItemsCount);
 
-public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
+/// <param name="LoggedMinutes">Consumo de horas (tarjeta 790): los minutos de las historias que hoy están en la épica y dentro del alcance; los
+/// calcula el servidor para que la pantalla no repita cuáles cuentan.</param>
+/// <param name="EstimatedMinutes">Las horas de la fase de la que nació, en minutos; <c>null</c> en una épica creada en el proyecto.</param>
+/// <param name="HoursStatus">El estado del consumo por nombre, o <c>null</c> sin estimado: la pantalla no repite los umbrales.</param>
+public sealed record ProjectEpicDto(
+    Guid Id, string Name, int Position, Guid? SourcePhaseId, int LoggedMinutes, int? EstimatedMinutes, string? HoursStatus);
 
 /// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
 /// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por
 /// historia sería una lectura por cada una (N+1), así que el servidor suma los minutos de todo el proyecto en una consulta agrupada. No incluye el cronómetro que sigue corriendo.</param>
+/// <param name="DueDate">La fecha objetivo (tarjeta 779), para que la tarjeta del tablero la muestre sin abrir la historia; <c>null</c> si no
+/// tiene.</param>
+/// <param name="EstimatedMinutes">Las horas cotizadas de todos los roles del ítem del que nació, en minutos; <c>null</c> (no 0) si no nació de
+/// un ítem. Lo calcula el servidor para que la pantalla no necesite la foto del alcance. Un ítem da una sola historia, así que no se reparte. Sumar
+/// este campo no da el estimado del proyecto: cada historia ya viene redondeada. No trae roles, tarifas ni valores.</param>
+/// <param name="OverEstimate">Si lo registrado pasa lo estimado; <c>false</c> sin estimado. Lo decide el servidor para que la pantalla no
+/// repita la regla. No incluye el cronómetro que sigue corriendo.</param>
+/// <param name="CriteriaDone">Los criterios de aceptación hechos, contados por el servidor: el tablero no trae los criterios.</param>
+/// <param name="CriteriaTotal">Los criterios de la historia; 0 si no tiene.</param>
+/// <param name="Overdue">Si la fecha objetivo ya pasó y la historia no está hecha. Lo decide el servidor para que la pantalla no repita la
+/// zona de la empresa ni cuál columna cuenta como hecha. Se calcula al leer.</param>
 public sealed record ProjectStoryDto(
     Guid Id,
     string Key,
@@ -170,7 +199,13 @@ public sealed record ProjectStoryDto(
     Guid? AssigneeMemberId,
     string? AssigneeName,
     int LoggedMinutes,
-    bool OutOfScope);
+    bool OutOfScope,
+    DateOnly? DueDate,
+    int? EstimatedMinutes,
+    bool OverEstimate,
+    int CriteriaDone,
+    int CriteriaTotal,
+    bool Overdue);
 
 /// <summary>
 /// El alcance tal como se aprobó, sin precios ni tarifas. Trae también las fases opcionales que todavía no están en el proyecto

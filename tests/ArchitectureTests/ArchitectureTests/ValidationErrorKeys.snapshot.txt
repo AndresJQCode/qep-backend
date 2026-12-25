@@ -1230,6 +1230,7 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]
 Modules.Projects.Application.UpdateProjectStoryValidator | . | description
 Modules.Projects.Application.UpdateProjectStoryValidator | . | epicId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | serviceTypeId
+Modules.Projects.Application.UpdateProjectStoryValidator | . | startDate
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
@@ -1598,6 +1599,8 @@ Modules.Quotations.Application.ProjectPricingValidator | rates[] ChildRules | ro
 Modules.Quotations.Application.ProjectPricingValidator | support ChildRules | days
 Modules.Quotations.Application.ProjectPricingValidator | support ChildRules | price
 Modules.Quotations.Application.RecognizeOrderCarrierValidator | . | carrierId
+Modules.Quotations.Application.RejectPublicProjectQuotationValidator | . | reason
+Modules.Quotations.Application.RequestPublicProjectQuotationChangesValidator | . | comment
 Modules.Quotations.Application.ReturnToEstimationValidator | . | note
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.country
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.identificationNumber

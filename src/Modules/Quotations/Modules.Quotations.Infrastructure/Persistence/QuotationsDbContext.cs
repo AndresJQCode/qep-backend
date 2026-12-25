@@ -16,6 +16,10 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> options)
     : DbContext(options)
 {
+    /// <summary>La propiedad sombra de <c>quotations.project_promised_on</c>: la fecha prometida de una cotización de proyecto, que
+    /// la base calcula desde <c>project_plan</c> y por la que se ordena la lista.</summary>
+    internal const string QuotationProjectPromisedOn = "ProjectPromisedOn";
+
     public DbSet<Quotation> Quotations => Set<Quotation>();
 
     public DbSet<QuotationHistoryEntry> QuotationHistoryEntries => Set<QuotationHistoryEntry>();
@@ -416,7 +420,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
     private const string DocumentKindCheck = "kind IN ('Standard','Project')";
 
     // El plan, el precio y la aprobación viajan enteros y con las enums por nombre. Los derivados (total, completitud) no se
-    // guardan. Un solo serializador para las tres columnas jsonb del proyecto.
+    // guardan. Un solo serializador para las columnas jsonb del proyecto.
     private static readonly JsonSerializerOptions ProjectJson =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -454,6 +458,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         // estado», y un pod anterior que lo haga sobre una aprobada perdería la aprobación si viviera dentro del plan. Una columna que
         // el pod viejo no mapea, EF no la toca al guardar. Mismo conversor y comparador por JSON.
         Jsonb(quotation.Property(value => value.ProjectApproval).HasColumnName("project_approval"));
+        // Spec 792: la respuesta del cliente desde el enlace, en su propia columna por el mismo motivo que la aprobación: un pod
+        // anterior que reescriba el plan no la pierde, y al estar en la cotización compite por su versión con la aprobación a mano.
+        Jsonb(quotation.Property(value => value.ProjectClientResponse).HasColumnName("project_client_response"));
         quotation.Property(value => value.ProjectStage)
             .HasColumnName("project_stage")
             .HasConversion<string>();
@@ -472,6 +479,12 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .IsUnique()
             .HasFilter("project_estimation_task_id IS NOT NULL")
             .HasDatabaseName("IX_quotations_tenant_estimation_task");
+        // Spec 777: la lista ordena por la fecha prometida, que sólo vive dentro del jsonb. La calcula la base, así que también queda
+        // bien lo que escriba un pod anterior. Es text porque pasar a date no es inmutable en Postgres, y el formato yyyy-MM-dd ordena
+        // igual que la fecha. Lee `promisedOn` por nombre: renombrarlo en ProjectPlan apaga este orden sin error.
+        quotation.Property<string?>(QuotationProjectPromisedOn)
+            .HasColumnName("project_promised_on")
+            .HasComputedColumnSql("project_plan ->> 'promisedOn'", stored: true);
         quotation.Ignore(value => value.HasProjectPlan);
         quotation.Ignore(value => value.PdfHidesItems);
     }
@@ -640,7 +653,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasConversion(
                 id => id.HasValue ? id.Value.Value : (Guid?)null,
                 value => value.HasValue ? new MemberId(value.Value) : null);
-        entry.Property(value => value.Details).HasColumnName("details").HasMaxLength(500);
+        entry.Property(value => value.Details).HasColumnName("details").HasMaxLength(QuotationHistoryEntry.DetailsMaxLength);
         entry.Property(value => value.CreatedAt).HasColumnName("created_at");
 
         entry.HasIndex(value => new { value.QuotationId, value.EventAt })
@@ -727,6 +740,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         link.Property(value => value.CreatedAt).HasColumnName("created_at");
         link.Property(value => value.RevokedAt).HasColumnName("revoked_at");
         link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
+        // Default en la base (spec 813): un pod viejo inserta enlaces sin nombrar la columna.
+        link.Property(value => value.ChangeRequestCount).HasColumnName("change_request_count").HasDefaultValue(0);
         link.HasOne<Quotation>()
             .WithMany()
             .HasForeignKey(value => value.QuotationId)

@@ -12,10 +12,11 @@ public readonly record struct ProjectSendUndo(QuotationStatus Status, DateTimeOf
 /// de la cotización para la que se emitió y cuándo se revocó o aprobó. No es parte del agregado <see cref="Quotation"/>: emitirlo no
 /// sube su versión por sí mismo.
 ///
-/// <b>Cuándo está abierto</b> (D-2): mientras la cotización siga <see cref="QuotationStatus.Sent"/> y en la versión que lo emitió. Editar,
-/// anular, vencer, aprobar a mano o cualquier otro cambio sube la versión o cambia el estado, y el enlace queda cerrado sin que nadie
-/// tenga que acordarse de revocarlo: hay un camino que se olvida y deja aprobar una versión que el cliente no recibió. Sólo reenviar y
-/// el correo rechazado lo revocan, de forma explícita.
+/// <b>Cuándo está abierto</b> (D-2): mientras la cotización siga <see cref="QuotationStatus.Sent"/> y en la versión del enlace. Editar,
+/// anular, vencer, aprobar a mano, rechazar o cualquier otro cambio sube la versión o cambia el estado, y el enlace queda cerrado sin
+/// que nadie tenga que acordarse de revocarlo: hay un camino que se olvida y deja aprobar una versión que el cliente no recibió. Sólo
+/// reenviar y el correo rechazado lo revocan, de forma explícita. La única respuesta que sube la versión y lo deja abierto es pedir
+/// cambios, con <see cref="KeepOpenFor"/>.
 /// </summary>
 public sealed class ProjectApprovalLink
 {
@@ -43,6 +44,16 @@ public sealed class ProjectApprovalLink
 
     /// <summary>Cuándo el cliente aprobó por este enlace; el enlace sigue mostrando esa aprobación en sólo lectura.</summary>
     public DateTimeOffset? ApprovedAt { get; private set; }
+
+    /// <summary>Cuántos pedidos de cambios registró este enlace: cada uno escribe historial, evento, auditoría y campana, así que
+    /// está acotado a <see cref="MaxChangeRequests"/> (spec 813). Reenviar emite un enlace nuevo que empieza en cero.</summary>
+    public int ChangeRequestCount { get; private set; }
+
+    /// <summary>El tope de pedidos de cambios de un enlace.</summary>
+    public const int MaxChangeRequests = 20;
+
+    /// <summary>Todavía cabe otro pedido de cambios. Aprobar y rechazar no lo miran.</summary>
+    public bool HasRoomForChanges() => ChangeRequestCount < MaxChangeRequests;
 
     /// <summary>Un enlace nuevo para la versión <paramref name="quotationVersion"/> (la de después de enviar), sin revocar ni aprobar.</summary>
     public static ProjectApprovalLink Issue(
@@ -96,6 +107,40 @@ public sealed class ProjectApprovalLink
     {
         ArgumentNullException.ThrowIfNull(quotation);
         return ApprovedAt is not null && Belongs(quotation) && quotation.Status == QuotationStatus.Approved;
+    }
+
+    /// <summary>
+    /// El cliente pidió cambios por este enlace (spec 792, R1): la respuesta subió la versión de la cotización pero lo que recibió
+    /// no cambió, así que el enlace pasa a la versión nueva, cuenta un pedido (spec 813) y sigue abierto. Sobre uno revocado,
+    /// aprobado, de otra cotización, de una que ya no está enviada o sin cupo (<see cref="HasRoomForChanges"/>) lanza sin cambiar
+    /// nada: quien llama lo encontró abierto y con cupo antes de registrar la respuesta.
+    /// </summary>
+    public void KeepOpenFor(Quotation quotation)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        if (RevokedAt is not null || ApprovedAt is not null || !Belongs(quotation) || quotation.Status != QuotationStatus.Sent)
+        {
+            throw new InvalidOperationException("Only an open approval link of a sent quotation can stay open.");
+        }
+
+        if (!HasRoomForChanges())
+        {
+            throw new InvalidOperationException("The approval link has no room for another change request.");
+        }
+
+        QuotationVersion = quotation.Version;
+        ChangeRequestCount++;
+    }
+
+    /// <summary>Este enlace fue el que rechazó la cotización (spec 792, R2) y ese rechazo sigue vigente: la página lo muestra en
+    /// sólo lectura. El enlace ya está cerrado porque rechazar subió la versión y no lo movió.</summary>
+    public bool Rejected(Quotation quotation)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        return Belongs(quotation)
+            && quotation.Status == QuotationStatus.Sent
+            && quotation.ActiveProjectClientResponse() is { Answer: ProjectClientAnswer.Rejected } response
+            && response.LinkId == Id;
     }
 
     private bool Belongs(Quotation quotation) => quotation.TenantId == TenantId && quotation.Id == QuotationId;

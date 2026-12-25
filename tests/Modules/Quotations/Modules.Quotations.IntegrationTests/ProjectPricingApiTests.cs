@@ -532,9 +532,16 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         var detail = await JsonOfAsync(detailResponse, HttpStatusCode.OK);
         var list = await JsonOfAsync(listResponse, HttpStatusCode.OK);
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("pricing").ValueKind);
+        var rows = list.GetProperty("items").EnumerateArray().ToList();
+        // La fila trae `total` siempre, nulo sin projects.manage (spec 777): es el único nombre exceptuado, y sólo en la fila.
+        Assert.All(rows, row => Assert.Equal(JsonValueKind.Null, row.GetProperty("total").ValueKind));
+        var rowNames = rows
+            .SelectMany(row => row.EnumerateObject())
+            .Where(property => property.Name != "total")
+            .SelectMany(property => PropertyNamesDeep(property.Value).Prepend(property.Name));
         Assert.DoesNotContain(
             // De la lista, las filas: su página trae `total`, que cuenta cotizaciones y no dinero.
-            PropertyNamesDeep(detail).Concat(PropertyNamesDeep(list.GetProperty("items"))),
+            PropertyNamesDeep(detail).Concat(rowNames),
             name => PricingWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)));
         var raw = detail.GetRawText() + list.GetRawText();
         foreach (var amount in new[] { "68000000", "31000000", "27200000", "120000" })

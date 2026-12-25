@@ -8,6 +8,11 @@ namespace Modules.Quotations.Domain;
 /// </summary>
 public sealed class QuotationHistoryEntry
 {
+    /// <summary>El ancho de <c>quotation_history.details</c>: cabe el texto entero del cliente (spec 792,
+    /// <see cref="ProjectClientResponse.CommentMaxLength"/>) con su encabezado. Los demás resúmenes se siguen recortando a 500.
+    /// </summary>
+    public const int DetailsMaxLength = 2100;
+
     private QuotationHistoryEntry()
     {
     }

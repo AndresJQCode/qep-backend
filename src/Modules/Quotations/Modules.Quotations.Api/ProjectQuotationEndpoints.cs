@@ -268,10 +268,11 @@ public static class ProjectQuotationEndpoints
         string? stage = null,
         string? status = null,
         Guid? leadMemberId = null,
+        string? sort = null,
         int page = 1,
         int pageSize = QuotationPaging.DefaultPageSize) =>
         Results.Ok(await dispatcher.QueryAsync(
-            new ListProjectQuotationsQuery(tenantId, search, stage, status, leadMemberId, page, pageSize),
+            new ListProjectQuotationsQuery(tenantId, search, stage, status, leadMemberId, sort, page, pageSize),
             cancellationToken));
 
     private static async Task<IResult> GetAsync(

@@ -1,11 +1,13 @@
 namespace Modules.Notifications.Application;
 
 /// <summary>
-/// The event Quotations writes to the outbox when an estimator hands the scope of a project quotation to the lead (spec 2026-12-15).
-/// Notifications does not reference Quotations, so the name is kept here once, for the bell; a parity test in Bootstrapper compares it
-/// with the producer's copy.
+/// The events of a project quotation that Quotations writes to the outbox and the bell of the lead reads: the estimator hands him the
+/// scope (spec 2026-12-15) and the client asks for changes or rejects from the link (spec 792). Notifications does not reference
+/// Quotations, so the names are kept here once; a parity test in Bootstrapper compares them with the producer's copies.
 /// </summary>
 public static class ProjectQuotationEvents
 {
     public const string ScopeSubmitted = "quotations.project-quotation.scope-submitted.v1";
+
+    public const string ClientResponded = "quotations.project-quotation.client-responded.v1";
 }

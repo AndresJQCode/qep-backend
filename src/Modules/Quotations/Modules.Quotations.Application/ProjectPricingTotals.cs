@@ -10,10 +10,22 @@ internal sealed record ProjectTotalsFacts(
 /// Los totales del precio de una cotización con plan, sacados del plan y no de las líneas guardadas (el alcance puede haber cambiado
 /// tras devolver a estimación y las líneas esperan a «lista»): la base es la de las líneas que arma <see cref="ProjectPlanLines"/>
 /// (fases no opcionales y soporte), el IVA es el de esas líneas con la tasa efectiva del documento, y con opcionales suma el valor de
-/// todas las fases opcionales, aceptadas o no. Lo comparten el detalle del líder y la vista del cliente: una sola cuenta.
+/// todas las fases opcionales, aceptadas o no. Lo comparten el detalle del líder, la vista del cliente y la fila de la lista: una sola cuenta.
 /// </summary>
 internal static class ProjectPricingTotals
 {
+    /// <summary>El total de una cotización con plan, el único que leen el detalle, la vista del cliente y la fila de la lista: el del
+    /// plan y, en una aprobada, el de lo que congeló al aprobar.</summary>
+    public static ProjectTotalsFacts Of(Quotation quotation)
+    {
+        var plan = quotation.ProjectPlan
+            ?? throw new InvalidOperationException("Only a quotation with a project plan has project totals.");
+        var totals = Of(plan, quotation.ProjectPricing, quotation.ChargesVat && quotation.ItemizesTax);
+        return quotation.ProjectApproval is null
+            ? totals
+            : ProjectClientViews.FrozenTotals(totals, quotation.AllocateProjectMilestones());
+    }
+
     public static ProjectTotalsFacts Of(ProjectPlan plan, ProjectPricing? pricing, bool itemizesVat)
     {
         if (pricing is null)

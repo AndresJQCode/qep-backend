@@ -23,6 +23,9 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforePricing = "AddProjectEstimationTask";
     private const string LastMigrationBeforeApproval = "AddProjectPlanPricing";
     private const string LastMigrationBeforeApprovalLinks = "AddProjectQuotationApproval";
+    private const string LastMigrationBeforePromisedOn = "AllowZeroMinimumUnits";
+    private const string LastMigrationBeforeClientResponse = "AddQuotationPromisedOn";
+    private const string LastMigrationBeforeChangeRequestCount = "AddProjectClientResponse";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -128,6 +131,171 @@ public sealed class ProjectQuotationsMigrationTests
                 connectionString,
                 "SELECT id::text || '|' || kind || '|' || coalesce(project_scope::text, '-') || '|' || coalesce(notes, '-') "
                 + "FROM quotations.orders ORDER BY created_at"));
+    }
+
+    /// <summary><c>AddQuotationPromisedOn</c> (spec 777): sólo agrega una columna que la base calcula desde <c>project_plan</c>.
+    /// Lo que ya existía se lee igual, y lo que escriba en el <c>jsonb</c> un pod viejo, que no conoce la columna, también queda
+    /// en ella.</summary>
+    [Fact]
+    public async Task ThePromisedOnMigrationOnlyAddsAGeneratedColumn()
+    {
+        const string withoutDate = "01900000-0000-7000-8000-000000007103";
+        const string withoutDateOrder = "01900000-0000-7000-8000-000000007203";
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforePromisedOn}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(connectionString, Insert(withoutDate, withoutDateOrder));
+        foreach (var (id, promisedOn) in new[] { (NewQuotation, "\"2027-02-01\""), (withoutDate, "null") })
+        {
+            await ExecuteAsync(
+                connectionString,
+                "UPDATE quotations.quotations SET project_stage = 'Estimating', project_name = 'Portal de pacientes', "
+                + $"project_estimator_id = '{MemberId}', project_plan = "
+                + "'{\"name\":\"Portal de pacientes\",\"promisedOn\":" + promisedOn + ",\"stage\":\"Estimating\"}'::jsonb "
+                + $"WHERE id = '{id}'");
+        }
+
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || coalesce(project_stage, '-') || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        const string column =
+            "SELECT coalesce(project_promised_on, '-') FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(["-", "2027-02-01", "-"], await ListAsync(connectionString, column));
+        Assert.Equal(
+            ["ALWAYS"],
+            await ListAsync(
+                connectionString,
+                "SELECT is_generated FROM information_schema.columns WHERE table_schema = 'quotations' "
+                + "AND table_name = 'quotations' AND column_name = 'project_promised_on'"));
+
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_plan = jsonb_set(project_plan, '{promisedOn}', '\"2027-03-15\"') "
+            + $"WHERE id = '{NewQuotation}'");
+
+        Assert.Equal(["-", "2027-03-15", "-"], await ListAsync(connectionString, column));
+    }
+
+    /// <summary><c>AddProjectClientResponse</c> (spec 792): agrega una columna <c>jsonb</c> nula y ensancha el detalle del
+    /// historial. Ninguna fila cambia al subir. El <c>Down</c> quita la columna y recorta a 500 lo que ya no cabe, sin
+    /// fallar.</summary>
+    [Fact]
+    public async Task TheClientResponseMigrationOnlyAddsAColumnAndWidensTheHistory()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeClientResponse}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Ready', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', status = 'Sent', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Ready\",\"estimationTaskId\":null,\"estimationStartedAt\":null,"
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        var oldText = new string('a', 500);
+        await ExecuteAsync(
+            connectionString,
+            "INSERT INTO quotations.quotation_history (id, quotation_id, event_type, event_at, member_id, details, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{NewQuotation}', 'Edited', '{CreatedAt}', '{MemberId}', '{oldText}', '{CreatedAt}')");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || status || '|' || version::text || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        const string history = "SELECT event_type || '|' || details FROM quotations.quotation_history";
+        const string detailsWidth =
+            "SELECT character_maximum_length::text FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'quotation_history' AND column_name = 'details'";
+        const string responseColumn =
+            "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'quotations' AND column_name = 'project_client_response'";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal([$"Edited|{oldText}"], await ListAsync(connectionString, history));
+        Assert.Equal(["jsonb|YES"], await ListAsync(connectionString, responseColumn));
+        Assert.Equal(["2100"], await ListAsync(connectionString, detailsWidth));
+        Assert.Equal(
+            Enumerable.Repeat("-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_client_response::text, '-') FROM quotations.quotations ORDER BY id"));
+        await using (var reading = NewContext(connectionString))
+        {
+            var reloaded = await reading.Quotations.SingleAsync(
+                value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+            Assert.Null(reloaded.ProjectClientResponse);
+        }
+
+        var longText = new string('b', 2000);
+        await ExecuteAsync(connectionString, $"UPDATE quotations.quotation_history SET details = '{longText}'");
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Equal([$"Edited|{new string('b', 500)}"], await ListAsync(connectionString, history));
+        Assert.Equal(["500"], await ListAsync(connectionString, detailsWidth));
+        Assert.Empty(await ListAsync(connectionString, responseColumn));
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+    }
+
+    // Spec 813: el contador de pedidos de cambios llega en cero a los enlaces que ya existen y a los que inserte un pod viejo.
+    [Fact]
+    public async Task TheChangeRequestCountMigrationOnlyAddsACounterToTheLinks()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeChangeRequestCount}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        static string InsertLink(string hash) =>
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{OldQuotation}', '\\x{hash}'::bytea, 2, '{CreatedAt}')";
+        await ExecuteAsync(connectionString, InsertLink("0a0b"));
+        const string links =
+            "SELECT id::text || '|' || tenant_id::text || '|' || quotation_id::text || '|' || encode(token_hash, 'hex') || '|' "
+            + "|| quotation_version::text || '|' || created_at::text || '|' || coalesce(revoked_at::text, '-') || '|' "
+            + "|| coalesce(approved_at::text, '-') FROM quotations.project_approval_links ORDER BY token_hash";
+        const string counterColumn =
+            "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'project_approval_links' AND column_name = 'change_request_count'";
+        const string counters =
+            "SELECT change_request_count::text FROM quotations.project_approval_links ORDER BY token_hash";
+        var before = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, links));
+        Assert.Equal(["integer|NO"], await ListAsync(connectionString, counterColumn));
+        Assert.Equal(["0"], await ListAsync(connectionString, counters));
+        await ExecuteAsync(connectionString, InsertLink("0c0d"));
+        Assert.Equal(["0", "0"], await ListAsync(connectionString, counters));
+        var withBoth = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ListAsync(connectionString, counterColumn));
+        Assert.Equal(withBoth, await ListAsync(connectionString, links));
     }
 
     // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin
@@ -496,7 +664,7 @@ public sealed class ProjectQuotationsMigrationTests
             [
                 "id|uuid|NO", "tenant_id|uuid|NO", "quotation_id|uuid|NO", "token_hash|bytea|NO", "quotation_version|bigint|NO",
                 "created_at|timestamp with time zone|NO", "revoked_at|timestamp with time zone|YES",
-                "approved_at|timestamp with time zone|YES"
+                "approved_at|timestamp with time zone|YES", "change_request_count|integer|NO"
             ],
             await ListAsync(
                 connectionString,

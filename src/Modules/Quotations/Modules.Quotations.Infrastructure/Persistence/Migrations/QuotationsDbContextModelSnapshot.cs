@@ -987,6 +987,12 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_at");
 
+                    b.Property<int>("ChangeRequestCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("change_request_count");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1264,6 +1270,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("project_approval");
 
+                    b.Property<string>("ProjectClientResponse")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_client_response");
+
                     b.Property<Guid?>("ProjectEstimationTaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_estimation_task_id");
@@ -1288,6 +1298,12 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProjectPricingMode")
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");
+
+                    b.Property<string>("ProjectPromisedOn")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("project_promised_on")
+                        .HasComputedColumnSql("project_plan ->> 'promisedOn'", true);
 
                     b.Property<string>("ProjectScope")
                         .HasColumnType("jsonb")
@@ -1435,8 +1451,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("Details")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2100)
+                        .HasColumnType("character varying(2100)")
                         .HasColumnName("details");
 
                     b.Property<DateTimeOffset>("EventAt")

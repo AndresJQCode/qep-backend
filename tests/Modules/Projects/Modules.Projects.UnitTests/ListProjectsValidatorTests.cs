@@ -9,7 +9,7 @@ public sealed class ListProjectsValidatorTests
     private readonly ListProjectsValidator _validator = new();
 
     private IEnumerable<string> ErrorFields(string? search) =>
-        _validator.Validate(new ListProjectsQuery(Guid.NewGuid(), null, search, null)).Errors.Select(error => error.PropertyName);
+        _validator.Validate(new ListProjectsQuery(Guid.NewGuid(), null, search, null, null)).Errors.Select(error => error.PropertyName);
 
     [Fact]
     public void ASearchOf201CharactersFailsOnSearchAndOneOf200OrNoneOrBlankPasses()
@@ -32,10 +32,11 @@ public sealed class ListProjectsValidatorTests
             new FakeProjectsMemberDirectory(),
             new FakeProjectsQuotationSource(),
             TestAdvanceReader.Create(),
+            new FakeTimeEntryRepository(),
             _validator);
 
         var failure = await Assert.ThrowsAsync<ValidationException>(() =>
-            handler.HandleAsync(new ListProjectsQuery(tenant, null, new string('a', 201), null), CancellationToken.None));
+            handler.HandleAsync(new ListProjectsQuery(tenant, null, new string('a', 201), null, null), CancellationToken.None));
 
         Assert.Equal(["Search"], failure.Errors.Select(error => error.PropertyName));
     }

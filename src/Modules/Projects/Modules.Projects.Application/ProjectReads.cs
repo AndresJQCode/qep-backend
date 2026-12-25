@@ -9,7 +9,10 @@ namespace Modules.Projects.Application;
 /// <param name="WaitingAdvance">El filtro «espera el anticipo» (tarjeta 638) tal como llega: <c>true</c> o <c>false</c> sin distinguir mayúsculas;
 /// vacío o ausente es «sin filtro». Es un texto y no un <c>bool?</c> para que otro valor sea 422 <c>validation.failed</c> en
 /// <c>waitingAdvance</c>, como <c>status</c>, y no el 400 del binding.</param>
-public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance) : IQuery<ProjectListDto>;
+/// <param name="HoursStatus">El filtro por consumo de horas (tarjeta 790), por nombre y sin distinguir mayúsculas; vacío o ausente es «sin
+/// filtro». Otro valor es 422 en <c>hoursStatus</c>. Un proyecto sin estimado no sale con ningún valor.</param>
+public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance, string? HoursStatus)
+    : IQuery<ProjectListDto>;
 
 /// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
 public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
@@ -29,6 +32,7 @@ public sealed class ListProjectsHandler(
     IProjectsMemberDirectory members,
     IProjectsQuotationSource quotations,
     ProjectAdvanceReader advances,
+    ITimeEntryRepository timeEntries,
     IValidator<ListProjectsQuery> validator)
     : IQueryHandler<ListProjectsQuery, ProjectListDto>
 {
@@ -37,13 +41,23 @@ public sealed class ListProjectsHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
-        var status = ParseStatus(query.Status);
+        var status = ParseByName<ProjectStatus>(query.Status, "status");
+        var hoursFilter = ParseByName<HoursStatus>(query.HoursStatus, "hoursStatus");
         var waitingFilter = ParseWaitingAdvance(query.WaitingAdvance);
 
         var listed = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
         // El anticipo se calcula para toda la lista en un solo lote (la lista no pagina) y el filtro se aplica en memoria sobre ese resultado.
         var waiting = await advances.ListWaitingAsync(query.TenantId, listed, cancellationToken);
-        var rows = waitingFilter is { } wanted ? listed.Where(row => waiting.Contains(row.Id) == wanted).ToList() : listed;
+        // Igual con las horas (tarjeta 790): una sola suma para toda la lista y el filtro en memoria.
+        var logged = await timeEntries.SumInScopeMinutesByProjectAsync(
+            query.TenantId, listed.Select(row => row.Id).ToList(), cancellationToken);
+        var hours = listed.ToDictionary(
+            row => row.Id,
+            row => new HoursConsumption(logged.GetValueOrDefault(row.Id), row.QuotedScope?.EstimatedMinutes()));
+        var rows = listed
+            .Where(row => waitingFilter is not { } wanted || waiting.Contains(row.Id) == wanted)
+            .Where(row => hoursFilter is not { } wantedStatus || hours[row.Id].Status == wantedStatus)
+            .ToList();
         var names = await members.FindNamesAsync(
             query.TenantId, rows.Select(row => row.ResponsibleMemberId).Distinct().ToList(), cancellationToken);
         var items = rows
@@ -58,7 +72,10 @@ public sealed class ListProjectsHandler(
                 row.StoriesDone,
                 row.StoriesTotal,
                 row.EpicsTotal,
-                waiting.Contains(row.Id)))
+                waiting.Contains(row.Id),
+                hours[row.Id].LoggedMinutes,
+                hours[row.Id].EstimatedMinutes,
+                hours[row.Id].Status?.ToString()))
             .ToList();
 
         return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
@@ -94,19 +111,20 @@ public sealed class ListProjectsHandler(
     }
 
     // Por nombre y no con Enum.TryParse, que aceptaría «1». Otro valor es un 422 con el campo en `errors`; vacío es «sin filtro».
-    private static ProjectStatus? ParseStatus(string? value)
+    private static TEnum? ParseByName<TEnum>(string? value, string field)
+        where TEnum : struct, Enum
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             return null;
         }
 
-        var name = Enum.GetNames<ProjectStatus>()
+        var name = Enum.GetNames<TEnum>()
             .FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
         return name is not null
-            ? Enum.Parse<ProjectStatus>(name)
+            ? Enum.Parse<TEnum>(name)
             : throw new ValidationException(
-                [new ValidationFailure("status", $"Usa uno de: {string.Join(", ", Enum.GetNames<ProjectStatus>())}.")]);
+                [new ValidationFailure(field, $"Usa uno de: {string.Join(", ", Enum.GetNames<TEnum>())}.")]);
     }
 }
 
@@ -211,7 +229,9 @@ public sealed class ListProjectMembersHandler(
 /// sólo se muestra si corre en una historia de este proyecto. <c>AllowedActions</c> sale de <see cref="ProjectBoardActions"/>, la misma fuente
 /// que el detalle de una historia: cada rebanada agrega las suyas. Lo comparten también borrar una historia y crear o renombrar una épica,
 /// que devuelven el tablero entero para que la pantalla repinte con la versión nueva y el contador de fuera del alcance recalculado, sin un
-/// segundo viaje.
+/// segundo viaje. La fecha objetivo, el estimado, los criterios y los avisos de atraso y exceso de cada historia salen de lo ya cargado y
+/// de las reglas del dominio: la foto del alcance (<see cref="Project.EstimatedMinutesOf"/>) y un solo «hoy» de <see cref="ITenantClock"/>
+/// por tablero.
 /// </summary>
 public sealed class ProjectBoardComposer(
     IExecutionContext executionContext,
@@ -220,7 +240,8 @@ public sealed class ProjectBoardComposer(
     IStoryTimerRepository timers,
     ProjectsCaller caller,
     ProjectBillingPlanReader plans,
-    ProjectAdvanceReader advances)
+    ProjectAdvanceReader advances,
+    ITenantClock clock)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
     /// cliente). Una sola, para que la lista, el tablero y la vista previa digan lo mismo.</summary>
@@ -248,6 +269,9 @@ public sealed class ProjectBoardComposer(
         var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
         var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
         var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
+        // «Hoy» en la zona de la empresa, una sola vez para todo el tablero.
+        var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
+        var hours = project.HoursOf(logged);
 
         return new ProjectBoardDto(
             project.Id,
@@ -262,20 +286,16 @@ public sealed class ProjectBoardComposer(
             names.GetValueOrDefault(project.ResponsibleMemberId) ?? NoName,
             project.Epics
                 .OrderBy(epic => epic.Position)
-                .Select(epic => new ProjectEpicDto(epic.Id, epic.Name, epic.Position, epic.SourcePhaseId))
+                .Select(epic => EpicOf(project, epic, logged))
                 .ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
-                .Select(story => new ProjectStoryDto(
-                    story.Id,
-                    story.Key,
-                    story.EpicId,
-                    story.Title,
-                    story.Column.ToString(),
-                    story.AssigneeMemberId,
+                .Select(story => StoryOf(
+                    project,
+                    story,
                     story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
                     logged.GetValueOrDefault(story.Id),
-                    story.OutOfScope))
+                    today))
                 .ToList(),
             project.OutOfScopeCount,
             project.StoriesDone,
@@ -289,7 +309,40 @@ public sealed class ProjectBoardComposer(
             actions.Allowed,
             actions.Paused,
             plan.BillingMode.ToString(),
-            HoldOf(pending));
+            HoldOf(pending),
+            hours.LoggedMinutes,
+            hours.EstimatedMinutes,
+            hours.Status?.ToString());
+    }
+
+    private static ProjectEpicDto EpicOf(Project project, ProjectEpic epic, IReadOnlyDictionary<Guid, int> logged)
+    {
+        var hours = project.HoursOf(epic, logged);
+        return new ProjectEpicDto(
+            epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString());
+    }
+
+    private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)
+    {
+        var estimated = project.EstimatedMinutesOf(story);
+        // Una sola lectura: la propiedad ordena y copia la lista cada vez.
+        var criteria = story.Criteria;
+        return new ProjectStoryDto(
+            story.Id,
+            story.Key,
+            story.EpicId,
+            story.Title,
+            story.Column.ToString(),
+            story.AssigneeMemberId,
+            assigneeName,
+            loggedMinutes,
+            story.OutOfScope,
+            story.DueDate,
+            estimated,
+            ProjectStory.IsOverEstimate(loggedMinutes, estimated),
+            criteria.Count(criterion => criterion.Done),
+            criteria.Count,
+            story.IsOverdue(today));
     }
 
     // El dinero del anticipo sólo sale con projects.billing.manage (el tablero no muestra dinero a quien no cobra). El mismo permiso es el que

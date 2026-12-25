@@ -458,7 +458,7 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
             $"UPDATE quotations.quotations SET status = 'Approved', project_estimation_task_id = '{taskId}' WHERE id = '{plan.Id}'");
         await using var scope = factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IQuotationRepository>();
-        Assert.Equal(1, (await repository.SearchProjectPlansAsync(tenantId, null, null, null, null, 1, 10, Ct)).Total);
+        Assert.Equal(1, (await repository.SearchProjectPlansAsync(tenantId, null, null, null, null, null, ProjectQuotationSort.Created, 1, 10, Ct)).Total);
         Assert.Single(await repository.ListApprovedProjectPlansAsync(tenantId, Ct));
         Assert.NotNull(await repository.FindByEstimationTaskAsync(tenantId, taskId, Ct));
 
@@ -466,7 +466,7 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
         await using var reading = factory.Services.CreateAsyncScope();
         var after = reading.ServiceProvider.GetRequiredService<IQuotationRepository>();
 
-        Assert.Equal(0, (await after.SearchProjectPlansAsync(tenantId, null, null, null, null, 1, 10, Ct)).Total);
+        Assert.Equal(0, (await after.SearchProjectPlansAsync(tenantId, null, null, null, null, null, ProjectQuotationSort.Created, 1, 10, Ct)).Total);
         Assert.Empty(await after.ListApprovedProjectPlansAsync(tenantId, Ct));
         Assert.Null(await after.FindByEstimationTaskAsync(tenantId, taskId, Ct));
     }

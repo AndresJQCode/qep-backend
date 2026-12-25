@@ -356,6 +356,18 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
 
     public string? LastCucTerm { get; private set; }
 
+    /// <summary>Los ids que la búsqueda por nombre debe resolver. Vacío por defecto: la prueba que la ejerce los siembra.</summary>
+    public HashSet<Guid> IdsByName { get; } = [];
+
+    /// <summary>Cuántas veces se buscó por nombre: sin término no se consulta a Customers.</summary>
+    public int SearchByNameCalls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        SearchByNameCalls++;
+        return Task.FromResult<IReadOnlySet<Guid>>(IdsByName);
+    }
+
     public Task<IReadOnlySet<Guid>> SearchIdsByCucAsync(
         Guid tenantId, string term, CancellationToken cancellationToken)
     {
@@ -543,9 +555,11 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -838,16 +852,24 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
 
+    /// <summary>Los ids de cliente con que se pidió la última búsqueda de cotizaciones de proyecto.</summary>
+    public IReadOnlyCollection<Guid>? LastSearchClientIds { get; private set; }
+
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+        CancellationToken cancellationToken)
+    {
+        LastSearchClientIds = searchClientIds;
+        return Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+    }
 
     public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
@@ -1953,6 +1975,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
 
     public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt) =>
         ProjectApprovals.Add((quotation.Id.Value, quotation.Total, quotation.Currency));
+
+    /// <summary>Las respuestas del cliente publicadas (spec 792): la cotización y qué contestó.</summary>
+    public List<(Guid QuotationId, ProjectClientAnswer? Answer)> ProjectClientResponses { get; } = [];
+
+    public void PublishProjectClientResponded(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectClientResponses.Add((quotation.Id.Value, quotation.ProjectClientResponse?.Answer));
 
     /// <summary>Las cotizaciones eliminadas que se publicaron (<c>quotations.quotation.deleted.v1</c>), por id.</summary>
     public List<Guid> Deleted { get; } = [];

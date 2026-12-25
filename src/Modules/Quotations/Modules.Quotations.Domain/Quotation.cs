@@ -157,6 +157,14 @@ public sealed class Quotation
     /// </summary>
     public ProjectApproval? ProjectApproval { get; private set; }
 
+    /// <summary>
+    /// La última respuesta del cliente desde el enlace de aprobación (spec 792). Va en su propia columna
+    /// (<c>project_client_response</c>) por el mismo motivo que <see cref="ProjectApproval"/>. No se lee directo para mostrarla:
+    /// la vigente es <see cref="ActiveProjectClientResponse"/>. La escribe <see cref="RecordProjectClientResponse"/> y la borra
+    /// <see cref="UpdateProjectPlanHeader"/>.
+    /// </summary>
+    public ProjectClientResponse? ProjectClientResponse { get; private set; }
+
     /// <summary>Espejo de <see cref="ProjectPlan"/>: la etapa. Es el discriminador de las cotizaciones con plan
     /// (<c>project_stage IS NOT NULL</c>) y lo que filtra la lista. Sólo lo escribe <see cref="AssignProjectPlan"/>.</summary>
     public ProjectQuotationStage? ProjectStage { get; private set; }
@@ -668,6 +676,8 @@ public sealed class Quotation
         };
         // «Una vez por tarea» (D-12): el inicio describe a la tarea que se desenlaza, la próxima lo marca de nuevo.
         AssignProjectPlan(estimatorChanges ? updated with { EstimationTaskId = null, EstimationStartedAt = null } : updated);
+        // Spec 792, R3: editar la cabecera cambia lo que el cliente contestó; la respuesta queda sólo en el historial.
+        ProjectClientResponse = null;
         Touch(updatedBy, occurredAt);
     }
 
@@ -924,6 +934,47 @@ public sealed class Quotation
     }
 
     /// <summary>
+    /// El cliente contestó desde el enlace sin aprobar (spec 792): reemplaza la respuesta anterior y sube la versión una vez. El
+    /// texto se recorta y vacío queda nulo. No pasa por <c>Touch</c>: nada del documento cambió, así que no recalcula totales ni
+    /// toca <see cref="UpdatedBy"/>, como <see cref="Expire"/>. Un texto que no cabe, o pedir cambios sin texto, es un
+    /// <see cref="ArgumentException"/>: la aplicación ya lo convirtió en <c>validation.failed</c>.
+    /// </summary>
+    public void RecordProjectClientResponse(
+        ProjectClientAnswer answer, string? comment, Guid linkId, DateTimeOffset occurredAt)
+    {
+        RequireProjectPlan();
+        if (Status != QuotationStatus.Sent)
+        {
+            throw new QuotationsDomainException(
+                "quotation.quotation.not_sent",
+                "Only a sent quotation takes a client response.");
+        }
+
+        var text = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        if (text is null && answer == ProjectClientAnswer.ChangesRequested)
+        {
+            throw new ArgumentException("Asking for changes needs a text.", nameof(comment));
+        }
+
+        if (text?.Length > Domain.ProjectClientResponse.CommentMaxLength)
+        {
+            throw new ArgumentException("The text of the client is too long.", nameof(comment));
+        }
+
+        ProjectClientResponse = new Domain.ProjectClientResponse(answer, text, occurredAt, linkId);
+        UpdatedAt = occurredAt;
+        Version++;
+    }
+
+    /// <summary>
+    /// La respuesta del cliente que sigue vigente: la única lectura de la consola y de la página. Aprobar gana, a mano o por el
+    /// enlace, y una anterior al último envío contesta otra versión. Se decide al leer y no borrando, así que un envío rechazado
+    /// por el proveedor la devuelve solo. Es un método para que EF no lo mapee.
+    /// </summary>
+    public ProjectClientResponse? ActiveProjectClientResponse() =>
+        ProjectClientResponse is { } response && ProjectApproval is null && !(response.At < SentAt) ? response : null;
+
+    /// <summary>
     /// El cliente dijo que sí y el líder lo registra (spec 2026-12-15 de aprobación). Congela el plan de pagos: reparte el documento
     /// con las tarifas y las tasas que ya están en la foto del precio (no se relee el catálogo) y guarda cada hito con sus bases e
     /// IVA; cada fase opcional aceptada suma su propio hito al final y sus ítems entran a las líneas del documento. La cotización
@@ -1109,6 +1160,30 @@ public sealed class Quotation
             : ProjectPricing is { } pricing
                 ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)
                 : new ProjectMilestoneAmounts([], null);
+
+    /// <summary>La cotización de proyecto se atrasó: pasó la fecha prometida y sigue en borrador, o sea sin enviar, aprobar ni
+    /// anular. El día prometido todavía no cuenta. <paramref name="today"/> es el «hoy» de la empresa.</summary>
+    public bool IsProjectOverdue(DateOnly today) =>
+        Status == QuotationStatus.Draft && ProjectPlan?.PromisedOn is { } promisedOn && promisedOn < today;
+
+    /// <summary>La vigencia ya pasó para el cliente: está <c>Expired</c>, o sigue <c>Sent</c> con <see cref="ValidUntil"/> anterior a
+    /// <paramref name="today"/> (el barrido de vencimiento todavía no corrió). El día de la vigencia todavía vale. Es la misma regla
+    /// de la lista y del enlace de aprobación.</summary>
+    public bool IsPastValidity(DateOnly today) =>
+        Status == QuotationStatus.Expired || (Status == QuotationStatus.Sent && ValidUntil is { } validUntil && validUntil < today);
+
+    /// <summary>Hay un precio guardado: alguien escribió el global (en <see cref="Domain.ProjectPricingMode.Global"/>) o el de alguna
+    /// fase (en <see cref="Domain.ProjectPricingMode.PerPhase"/>), o, en cualquiera de los dos, el del soporte o el valor de algún ítem,
+    /// que suman al total por sí solos (<see cref="ProjectPlanLines"/>). Tener <see cref="ProjectPricing"/> no basta: guardar sólo la
+    /// vista del cliente lo crea sin ningún precio.</summary>
+    public bool HasProjectPrice() =>
+        ProjectPlan is { } plan
+        && ProjectPricing is { } pricing
+        && ((pricing.Mode == Domain.ProjectPricingMode.Global
+                ? pricing.GlobalPrice is not null
+                : plan.Scope.Phases.Any(phase => phase.Price is not null))
+            || pricing.Support.Price is not null
+            || plan.Scope.Phases.SelectMany(phase => phase.Items).Concat(plan.Scope.Items).Any(item => item.Value is not null));
 
     /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
     /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de

@@ -1,0 +1,62 @@
+namespace Modules.Projects.Domain;
+
+/// <summary>Un tramo de fechas del cronograma, con los dos extremos incluidos.</summary>
+public sealed record ProjectScheduleRange(DateOnly StartsOn, DateOnly EndsOn);
+
+/// <summary>
+/// Cronograma (<c>ProjectSchedule</c>): las fechas de las historias de un proyecto en el tiempo (spec 2026-12-25, tarjeta 782). No guarda nada ni lee
+/// relojes: quien llama le entrega las fechas y el día de hoy.
+/// </summary>
+public static class ProjectSchedule
+{
+    /// <summary>Los días que la pantalla dibuja antes y después del rango.</summary>
+    public const int MarginDays = 60;
+
+    /// <summary>Hasta dónde, antes y después de hoy, se calculan días no laborables. <c>dueDate</c> no tiene límite: un año mal escrito devolvería
+    /// miles de fechas.</summary>
+    public const int HorizonYears = 5;
+
+    /// <summary>De la menor a la mayor de las fechas presentes; <c>null</c> sin ninguna.</summary>
+    public static ProjectScheduleRange? RangeOf(IEnumerable<DateOnly?> dates)
+    {
+        ArgumentNullException.ThrowIfNull(dates);
+        DateOnly? first = null;
+        DateOnly? last = null;
+        foreach (var date in dates)
+        {
+            if (date is not { } value)
+            {
+                continue;
+            }
+
+            if (first is null || value < first)
+            {
+                first = value;
+            }
+
+            if (last is null || value > last)
+            {
+                last = value;
+            }
+        }
+
+        return first is { } startsOn && last is { } endsOn ? new ProjectScheduleRange(startsOn, endsOn) : null;
+    }
+
+    /// <summary>El rango con <see cref="MarginDays"/> a cada lado, recortado a <see cref="HorizonYears"/> antes y después de
+    /// <paramref name="today"/>; <c>null</c> sin rango o si queda por fuera. Se calcula con números de día, así que una fecha en los extremos de
+    /// <see cref="DateOnly"/> no desborda.</summary>
+    public static ProjectScheduleRange? NonWorkingWindow(ProjectScheduleRange? range, DateOnly today)
+    {
+        if (range is null)
+        {
+            return null;
+        }
+
+        var from = Math.Max(range.StartsOn.DayNumber - MarginDays, today.AddYears(-HorizonYears).DayNumber);
+        var through = Math.Min(range.EndsOn.DayNumber + MarginDays, today.AddYears(HorizonYears).DayNumber);
+        return from <= through
+            ? new ProjectScheduleRange(DateOnly.FromDayNumber(from), DateOnly.FromDayNumber(through))
+            : null;
+    }
+}

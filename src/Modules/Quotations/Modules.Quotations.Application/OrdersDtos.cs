@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
 
 namespace Modules.Quotations.Application;
 
@@ -367,6 +368,7 @@ public record SaveOrderEditsRequest(
     /// <c>null</c> = el de la empresa, un id = ése. Ver <see cref="CreateQuotationRequest.OperationCityId"/> por qué es
     /// un <see cref="JsonElement"/> y una propiedad.
     /// </summary>
+    [JsonFieldType(typeof(Guid))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
 

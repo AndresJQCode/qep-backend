@@ -48,8 +48,12 @@ public sealed class PublicProjectApprovals(
     IQuotationCustomerLookup customers,
     ITenantDirectory tenantDirectory,
     ITenantClock tenantClock,
-    IProjectQuotationBranding branding)
+    IProjectQuotationBranding branding,
+    IQuotationsUnitOfWork unitOfWork)
 {
+    // Cuántos choques seguidos se deciden de nuevo antes del 412, para aprobar, pedir cambios y rechazar.
+    private const int SaveAttempts = 3;
+
     /// <summary>La empresa del slug, el enlace del token y la cotización a la que apunta, o el 404. Con <paramref name="tracked"/> el
     /// enlace y la cotización quedan rastreados (quien aprueba los va a guardar); sin él, son sólo lectura.</summary>
     public async Task<(ProjectPublicTenant Tenant, ProjectApprovalLink Link, Quotation Quotation)> FindAsync(
@@ -77,28 +81,70 @@ public sealed class PublicProjectApprovals(
     }
 
     /// <summary>
-    /// El enlace y la cotización se leen en dos consultas: si otra aprobación por este mismo enlace confirma en medio, se ven juntos un
-    /// enlace sin aprobar y una cotización aprobada, y parece cerrado. Antes de decirlo se relee una vez, sin rastreo.
+    /// El enlace y la cotización se leen en dos consultas: si otra aprobación o un comentario por este mismo enlace confirman en medio,
+    /// se ven juntos un enlace viejo y una cotización nueva, y parece cerrado. Antes de decirlo se relee una vez, con el mismo
+    /// <paramref name="tracked"/>: quien va a guardar necesita las entidades rastreadas. Con rastreo se suelta primero lo leído, o EF
+    /// devolvería las instancias viejas.
     /// </summary>
     public async Task<(ProjectPublicTenant Tenant, ProjectApprovalLink Link, Quotation Quotation)> FindSettledAsync(
         string? tenantSlug, string? token, bool tracked, CancellationToken cancellationToken)
     {
         var found = await FindAsync(tenantSlug, token, tracked, cancellationToken);
-        return found.Link.Approved(found.Quotation) || found.Link.IsOpenFor(found.Quotation)
-            ? found
-            : await FindAsync(tenantSlug, token, tracked: false, cancellationToken);
+        if (found.Link.Approved(found.Quotation)
+            || found.Link.Rejected(found.Quotation)
+            || found.Link.IsOpenFor(found.Quotation))
+        {
+            return found;
+        }
+
+        if (tracked)
+        {
+            unitOfWork.DiscardPendingChanges();
+        }
+
+        return await FindAsync(tenantSlug, token, tracked, cancellationToken);
     }
 
     /// <summary>
-    /// El calendario de la empresa, y el 409 si la cotización sigue enviada con la vigencia ya pasada: el barrido de vencimiento la
-    /// marca <c>Expired</c> más tarde y hasta entonces el enlace no puede dejar aprobarla. El día en que vence todavía vale; una ya
-    /// aprobada no se toca.
+    /// Corre <paramref name="attempt"/> (leer, decidir y guardar) y, si el guardado choca por la versión, descarta lo pendiente y
+    /// decide de nuevo encima de lo que quedó: si el enlace ya se cerró, el intento siguiente no escribe y responde lo que corresponda.
+    /// Tras <see cref="SaveAttempts"/> choques con el enlace todavía abierto sale el 412, porque decir «cerrada» sería falso.
+    /// </summary>
+    internal async Task<PublicProjectQuotationDto> RetryOnCollisionAsync(
+        string? tenantSlug, string? token, Func<Task<PublicProjectQuotationDto>> attempt, CancellationToken cancellationToken)
+    {
+        for (var collisions = 1; ; collisions++)
+        {
+            try
+            {
+                return await attempt();
+            }
+            catch (RequestConcurrencyException)
+            {
+                unitOfWork.DiscardPendingChanges();
+                if (collisions >= SaveAttempts)
+                {
+                    var (_, link, quotation) =
+                        await FindSettledAsync(tenantSlug, token, tracked: false, cancellationToken);
+                    if (link.IsOpenFor(quotation))
+                    {
+                        throw;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// El calendario de la empresa, y el 409 si la vigencia ya pasó (<see cref="Quotation.IsPastValidity"/>): una <c>Expired</c>, o una
+    /// que sigue enviada porque el barrido de vencimiento todavía no la marcó, así que el enlace no deja aprobarla. El día en que vence
+    /// todavía vale; una ya aprobada no se toca.
     /// </summary>
     public async Task<TenantCalendar> EnsureStillValidAsync(
         ProjectPublicTenant tenant, Quotation quotation, CancellationToken cancellationToken)
     {
         var calendar = await tenantClock.GetAsync(tenant.TenantId, cancellationToken);
-        if (quotation.Status == QuotationStatus.Sent && quotation.ValidUntil is { } validUntil && validUntil < calendar.Today)
+        if (quotation.IsPastValidity(calendar.Today))
         {
             throw Closed();
         }
@@ -137,12 +183,14 @@ public sealed class PublicProjectApprovals(
         return calendar.UtcNow;
     }
 
-    /// <summary>La página: <c>Approved</c> si este enlace aprobó la cotización, <c>Open</c> si sigue abierto, y el 409 sin motivo si no.</summary>
+    /// <summary>La página: <c>Approved</c> si este enlace aprobó la cotización, <c>Rejected</c> si por él se rechazó, <c>Open</c> si sigue
+    /// abierto, y el 409 sin motivo si no.</summary>
     public async Task<PublicProjectQuotationDto> ComposeAsync(
         ProjectPublicTenant tenant, ProjectApprovalLink link, Quotation quotation, CancellationToken cancellationToken)
     {
         var approved = link.Approved(quotation);
-        if (!approved && !link.IsOpenFor(quotation))
+        var rejected = link.Rejected(quotation);
+        if (!approved && !rejected && !link.IsOpenFor(quotation))
         {
             throw Closed();
         }
@@ -154,11 +202,12 @@ public sealed class PublicProjectApprovals(
         return new PublicProjectQuotationDto(
             tenant.Name,
             await branding.LogoUrlAsync(tenant.TenantId, cancellationToken),
-            approved ? "Approved" : "Open",
+            approved ? "Approved" : rejected ? "Rejected" : "Open",
             view,
             approved && quotation.ProjectApproval is { } approval
                 ? new PublicProjectApprovalDto(approval.ApprovedOn, approval.AcceptedOptionalPhaseIds)
                 : null,
+            ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()),
             new PublicProjectRegionalFormatDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));
     }
 
@@ -185,9 +234,10 @@ public sealed class LookupPublicProjectQuotationHandler(PublicProjectApprovals a
 /// aprobó, devuelve la aprobada sin cambiar nada y aunque el cuerpo traiga otras fases (CA-4) → si no está abierto, 409 → el validador
 /// → las fases son opcionales de esta cotización → «hoy» en la zona de la empresa → el agregado congela el plan de pagos
 /// (<see cref="ProjectApprovalChannel.Link"/>, sin persona) → el enlace queda aprobado → historial, evento y auditoría de sistema, todo
-/// en la misma transacción. Si el guardado cae por la versión (otra aprobación ganó, o una edición, una anulación o la aprobación a
-/// mano), se relee sin rastreo: si ganó este mismo enlace, devuelve la aprobada; si no, 409. Una pública contra una manual deja una
-/// sola, y lo que el perdedor había escrito se va con su transacción.
+/// en la misma transacción. Si el guardado cae por la versión (otra aprobación ganó, un comentario del cliente, una edición, una
+/// anulación o la aprobación a mano), lo que escribió se va con su transacción y se decide de nuevo
+/// (<see cref="PublicProjectApprovals.RetryOnCollisionAsync"/>): si ganó este mismo enlace, devuelve la aprobada; si el enlace sigue
+/// abierto (se pidieron cambios), aprueba encima; si se cerró, 409. Una pública contra una manual deja una sola.
 /// </summary>
 public sealed class ApprovePublicProjectQuotationHandler(
     PublicProjectApprovals approvals,
@@ -198,7 +248,12 @@ public sealed class ApprovePublicProjectQuotationHandler(
     IValidator<ApprovePublicProjectQuotationCommand> validator)
     : ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>
 {
-    public async Task<PublicProjectQuotationDto> HandleAsync(
+    public Task<PublicProjectQuotationDto> HandleAsync(
+        ApprovePublicProjectQuotationCommand command, CancellationToken cancellationToken) =>
+        approvals.RetryOnCollisionAsync(
+            command.TenantSlug, command.Token, () => ApproveAsync(command, cancellationToken), cancellationToken);
+
+    private async Task<PublicProjectQuotationDto> ApproveAsync(
         ApprovePublicProjectQuotationCommand command, CancellationToken cancellationToken)
     {
         var (tenant, link, quotation) =
@@ -221,22 +276,7 @@ public sealed class ApprovePublicProjectQuotationHandler(
             now));
         lifecycleEvents.PublishProjectApproved(quotation, now);
         auditPublisher.PublishBySystem(tenant.TenantId, "quotation.project.approved", quotation.Id.ToString(), "success", now);
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (RequestConcurrencyException)
-        {
-            // Otro cambió la cotización entre la lectura y el guardado. Lo escrito acá se descarta y se relee: si ganó otra aprobación por
-            // este mismo enlace, el cliente ve la aprobada; si ganó la aprobación a mano, una edición o una anulación, el enlace se cerró.
-            unitOfWork.DiscardPendingChanges();
-            var (freshTenant, freshLink, freshQuotation) =
-                await approvals.FindAsync(command.TenantSlug, command.Token, tracked: false, cancellationToken);
-            return freshLink.Approved(freshQuotation)
-                ? await approvals.ComposeAsync(freshTenant, freshLink, freshQuotation, cancellationToken)
-                : throw PublicProjectApprovals.Closed();
-        }
-
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
     }
 }

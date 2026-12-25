@@ -122,6 +122,58 @@ public sealed class InAppProjectsTests
             entries.Select(entry => entry.DedupeKey).Order(StringComparer.Ordinal));
     }
 
+    private const string RespondedEvent = "quotations.project-quotation.client-responded.v1";
+
+    private static string RespondedPayload(Guid tenantId, Guid quotationId, Guid leadMemberId, long version) =>
+        JsonSerializer.Serialize(new
+        {
+            tenantId,
+            quotationId,
+            quotationNumber = "QUO-2026-0001",
+            name = "Portal de pacientes",
+            leadMemberId,
+            answer = "ChangesRequested",
+            version,
+            occurredAt = DateTimeOffset.UtcNow,
+        });
+
+    // Spec 792: sólo el líder; el mismo hecho en otro mensaje no duplica y otra versión avisa de nuevo.
+    [Fact]
+    public async Task AClientResponseCreatesOneEntryForTheLead()
+    {
+        await using var database = await StartDatabaseAsync();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(database.GetConnectionString(), publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var lead = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        await SeedMemberAsync(database.GetConnectionString(), tenantId, "Estela Estimadora");
+        var quotationId = Guid.CreateVersion7();
+        var payload = RespondedPayload(tenantId, quotationId, lead, version: 7);
+        var messageId = await InsertOutboxAsync(database.GetConnectionString(), RespondedEvent, payload);
+
+        await DrainAsync(factory, Consumer);
+
+        var entry = Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Equal(lead, entry.MemberId);
+        Assert.Equal(nameof(InAppNotificationKind.ProjectQuotationClientResponded), entry.Kind);
+        Assert.Equal(quotationId, entry.ResourceId);
+        Assert.Equal(["answer", "name", "quotationId", "quotationNumber"], KeysOf(entry.Data));
+        Assert.Equal("ChangesRequested", entry.Data.GetProperty("answer").GetString());
+        Assert.Equal($"project-quotation:{quotationId:D}:client-responded:7", entry.DedupeKey);
+        Assert.Equal(messageId, entry.SourceMessageId);
+        var notice = Assert.Single(publisher.Published);
+        Assert.Equal((tenantId, lead, "notificationsChanged"), (notice.TenantId, notice.MemberId, notice.Kind));
+
+        await InsertOutboxAsync(database.GetConnectionString(), RespondedEvent, payload);
+        await DrainAsync(factory, Consumer);
+        Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+
+        await InsertOutboxAsync(
+            database.GetConnectionString(), RespondedEvent, RespondedPayload(tenantId, quotationId, lead, version: 8));
+        await DrainAsync(factory, Consumer);
+        Assert.Equal(2, (await EntriesAsync(database.GetConnectionString(), tenantId)).Count);
+    }
+
     private const string TimerEvent = "projects.timer.running-long.v1";
 
     private static string TimerPayload(Guid tenantId, Guid timerId, Guid memberId, Guid projectId, Guid storyId, DateTimeOffset startedAt) =>

@@ -472,7 +472,7 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
         Assert.Equal((3, 2, 2), (paged.GetProperty("total").GetInt32(), paged.GetProperty("page").GetInt32(), paged.GetProperty("pageSize").GetInt32()));
         Assert.Equal([portal.QuotationNumber], Numbers(paged));
 
-        foreach (var (query, field) in new[] { ("?stage=Other", "stage"), ("?status=Other", "status"), ("?stage=1", "stage") })
+        foreach (var (query, field) in new[] { ("?stage=Other", "stage"), ("?status=Other", "status"), ("?stage=1", "stage"), ("?sort=Other", "sort") })
         {
             using var invalid = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}{query}");
             var problem = await ProblemAsync(invalid, HttpStatusCode.UnprocessableEntity, "validation.failed");
@@ -506,7 +506,15 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
         AssertNoPricingNames(detail);
         Assert.Equal(1, rows.GetArrayLength());
         Assert.All(rows.EnumerateArray(), row => Assert.Equal(JsonValueKind.Null, row.GetProperty("pricing").ValueKind));
-        AssertNoPricingNames(rows);
+        // La fila trae `total` siempre, nulo sin projects.manage (spec 777): es el único nombre exceptuado, y sólo en la fila.
+        Assert.All(rows.EnumerateArray(), row => Assert.Equal(JsonValueKind.Null, row.GetProperty("total").ValueKind));
+        Assert.All(
+            rows.EnumerateArray().SelectMany(row => row.EnumerateObject()).Where(property => property.Name != "total"),
+            property =>
+            {
+                Assert.DoesNotContain(PricingWords, word => property.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+                AssertNoPricingNames(property.Value);
+            });
         // Lo que el lector sí ve: el alcance con sus horas.
         Assert.Equal(16.5m, detail.GetProperty("progress").GetProperty("hours").GetDecimal());
         Assert.Equal("Talleres con el equipo", detail.GetProperty("scope").GetProperty("phases")[0].GetProperty("items")[0].GetProperty("text").GetString());
