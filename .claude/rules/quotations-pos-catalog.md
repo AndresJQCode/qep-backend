@@ -291,6 +291,14 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
   `APlanPrintsPhasesMilestonesSupportAndAssumptions`), y `quotation.typ` inserta todo texto del plan como cadena
   (`TheTemplateNeverEvaluatesTheTextOfAProjectPlan`). `QuotationPdfSectionsBuilder.Fingerprint` no cambió (`TheFingerprintOfAQuotationWithoutAPlanDoesNotChange`).
+- **La lista de cotizaciones de proyecto ordena por `quotations.project_promised_on` y totaliza con `ProjectPricingTotals.Of(Quotation)`** (spec
+  2026-12-25, tarjeta 777). La columna la calcula la base con `project_plan ->> 'promisedOn'`: lee la clave por nombre, así que renombrar
+  `ProjectPlan.PromisedOn` compila y apaga el orden `promised` sin ningún error (`ThePromisedOnMigrationOnlyAddsAGeneratedColumn`,
+  `EverySortPutsNullsLastAndPagesWithoutRepeatingNorSkipping`). Es `text` porque pasar a `date` no es inmutable. El total de una cotización
+  con plan sale sólo de `ProjectPricingTotals.Of(Quotation)` (el del plan, o el congelado si está aprobada): lo leen el detalle, la vista del
+  cliente y la fila; no se usa `quotations.total`, que queda viejo al devolver a estimación (`TheRowCarriesTheTotalOnlyForWhoManagesAndWithAPrice`,
+  `TheRowFollowsTheQuotationFromPriceToSentExpiredAndApproved`). El atraso y el vencimiento son del dominio (`IsProjectOverdue`,
+  `IsPastValidity`), y el enlace del cliente usa la misma regla de vigencia.
 - **Aprobar a mano una cotización con plan congela el plan de pagos en `project_approval`, aparte de `project_plan` y de `project_plan_pricing`, y no
   se recalcula nunca** (spec 2026-12-15 de aprobación, tarjeta 495). `Quotation.ApproveProject` reparte el documento una sola vez con
   `ProjectMilestoneAllocation.Allocate` sobre las tarifas y las tasas que ya están en la foto del precio (no relee el catálogo ni la configuración de
