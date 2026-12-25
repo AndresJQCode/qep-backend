@@ -113,11 +113,28 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         MarkHandler().HandleAsync(
             new ChargeProjectMilestoneCommand(Tenant, project.Id, milestoneId == default ? AdvanceId : milestoneId), CancellationToken.None);
 
-    private Task<ProjectChargeDto> InvoiceAsync(Project project, ProjectChargeDto charge, string number = "FV-1024") =>
+    private Task<ProjectChargeDto> InvoiceAsync(
+        Project project, ProjectChargeDto charge, string number = "FV-1024", DateOnly? issuedOn = null) =>
         InvoiceHandler().HandleAsync(
             new SetProjectChargeInvoiceCommand(
-                Tenant, project.Id, charge.Id, charge.Version, new SetProjectChargeInvoiceRequest(number, IssuedOn)),
+                Tenant, project.Id, charge.Id, charge.Version, new SetProjectChargeInvoiceRequest(number, issuedOn ?? IssuedOn)),
             CancellationToken.None);
+
+    // Tarjeta 818: la corrección audita sólo lo que cambió. La factura de partida es FV-1024 del 2026-12-20 y el número se compara normalizado.
+    [Theory]
+    [InlineData("FV-1025", 20, new[] { "invoiceNumber" })]
+    [InlineData("  FV-1024  ", 19, new[] { "invoiceIssuedOn" })]
+    [InlineData("FV-1025", 19, new[] { "invoiceNumber", "invoiceIssuedOn" })]
+    public async Task CorrectingTheInvoiceAuditsOnlyWhatChanged(string number, int day, string[] expected)
+    {
+        var project = ProjectWithPlan();
+        var invoiced = await InvoiceAsync(project, await MarkAsync(project));
+        project.Update(project.Name, Beto, Now);
+
+        await InvoiceAsync(project, invoiced, number, new DateOnly(2026, 12, day));
+
+        Assert.Equal(expected, _audit.ChangedFields[^1]);
+    }
 
     [Fact]
     public async Task InvoicingAChargeShowsItsInvoiceAndIsAudited()
@@ -135,8 +152,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.Equal(2, _audit.Entries.Count);
         Assert.Equal((Tenant, "projects.charge.invoice_set", "charge", marked.Id.ToString(), "success"), _audit.Entries[1]);
         // Nombres de campos, nunca el número ni las fechas.
-        Assert.All(_audit.ChangedFields[1], field => Assert.Matches("^[a-zA-Z]+$", field));
-        Assert.DoesNotContain("FV-1024", _audit.ChangedFields[1]);
+        Assert.Equal(["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId"], _audit.ChangedFields[1]);
     }
 
     [Fact]

@@ -193,6 +193,7 @@ public sealed class ProjectChargeElectronicInvoicingTests
         await Service().ReleaseInvoiceAsync(Key, Number, CancellationToken.None);
 
         Assert.Equal(2, _audit.ChangedFields.Count);
+        Assert.Equal(["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId"], _audit.ChangedFields[0]);
         Assert.All(_audit.ChangedFields, fields =>
         {
             Assert.Contains("invoicedResponsibleMemberId", fields);
