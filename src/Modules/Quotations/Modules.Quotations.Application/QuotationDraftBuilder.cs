@@ -109,7 +109,7 @@ public sealed class QuotationDraftBuilder(
         var quotation = Quotation.Create(
             QuotationId.New(), input.TenantId, input.QuotationNumber, input.ClientId, input.AdvisorId,
             validUntil, edits.PaymentMethod, edits.Notes, QuotationParties.Empty, billingAccount, defaultCurrency,
-            customer.VatSurplus, customerWithholdings, municipal, input.AdvisorId, input.Now, QuotationKind.Standard);
+            customer.VatSurplus, customerWithholdings, municipal, input.AdvisorId, input.Now);
 
         var outcome = await QuotationEditsApplication.ApplyAsync(
             quotation, new ResolvedEdits(edits, validUntil), input.TenantId, companyLookup,

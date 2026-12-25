@@ -187,9 +187,9 @@ public sealed class QuotationEditsCurrencyChangeTests
         EnabledFreightChargeModes = new HashSet<FreightChargeMode> { FreightChargeMode.Charged, FreightChargeMode.Free },
     };
 
-    private static Quotation CopQuotation(QuotationKind kind = QuotationKind.Standard) => NewQuotation("COP", kind);
+    private static Quotation CopQuotation() => NewQuotation("COP");
 
-    private static Quotation NewQuotation(string currency, QuotationKind kind = QuotationKind.Standard) =>
+    private static Quotation NewQuotation(string currency) =>
         Quotation.Create(
             QuotationId.New(), TenantId, "COT-2026-0001", Guid.CreateVersion7(), Advisor, ValidUntil, null, null,
             QuotationParties.Empty,
@@ -200,7 +200,7 @@ public sealed class QuotationEditsCurrencyChangeTests
                 AccountNumber = AccountNumberFor(currency),
                 Currency = currency,
             },
-            currency, customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None, Advisor, Now, kind);
+            currency, customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None, Advisor, Now);
 
     private static string AccountNumberFor(string currency) => currency == "COP" ? "7542" : "9001";
 

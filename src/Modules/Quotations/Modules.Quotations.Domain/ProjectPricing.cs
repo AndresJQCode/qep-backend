@@ -3,6 +3,13 @@ using BuildingBlocks.Domain.Catalog;
 
 namespace Modules.Quotations.Domain;
 
+/// <summary>Cómo se precia un proyecto: un precio por todo, o uno por fase (spec 2026-11-26 §6.3).</summary>
+public enum ProjectPricingMode
+{
+    Global,
+    PerPhase
+}
+
 /// <summary>Cómo se cobra el proyecto (spec 2026-12-15 de precio): un plan de pagos acordado de antemano, o lo ejecutado cada
 /// mes. Se guarda y viaja por nombre.</summary>
 public enum ProjectBillingMode
@@ -46,7 +53,7 @@ public sealed record ProjectRoleRate(Guid RoleId, string Name, decimal HourlyRat
 
 /// <summary>
 /// Lo que el catálogo decía de un tipo de servicio al guardar el precio: la variante que se factura, su tasa de IVA y su
-/// naturaleza. Se congela como <see cref="ProjectServiceLine"/> de noviembre: un tipo archivado después no bloquea el documento.
+/// naturaleza. Se congela al guardar: un tipo archivado después no bloquea el documento.
 /// </summary>
 public sealed record ProjectServiceTypeSnapshot(
     Guid Id,
@@ -71,7 +78,8 @@ public sealed record ProjectClientViewSettings(bool ShowPhasePrices, bool ShowHo
 /// la tarifa se congela aquí; los amarra una prueba de paridad.</summary>
 public static class ProjectPricingLimits
 {
-    public const decimal MaxPrice = ProjectScopeLimits.MaxPrice;
+    /// <summary>El mayor precio que cabe en las columnas <c>numeric(14,2)</c> de la línea y los totales.</summary>
+    public const decimal MaxPrice = DocumentAmountLimits.MaxAmount;
 
     public const decimal MaxHourlyRate = 999_999_999_999.99m;
 

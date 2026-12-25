@@ -54,8 +54,6 @@ public sealed class ProjectPlanQuotationTests
         var quotation = NewPlan();
 
         Assert.Equal(QuotationKind.Project, quotation.Kind);
-        Assert.Null(quotation.ProjectScope);
-        Assert.Null(quotation.ProjectPricingMode);
         Assert.True(quotation.HasProjectPlan);
         Assert.Equal(QuotationStatus.Draft, quotation.Status);
         Assert.Equal(ProjectQuotationStage.Estimating, quotation.ProjectStage);

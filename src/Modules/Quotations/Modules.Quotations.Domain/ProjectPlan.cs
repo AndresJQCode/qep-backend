@@ -117,8 +117,7 @@ public sealed record ProjectPlanProgress(
 
 /// <summary>
 /// El alcance de una cotización de proyecto con plan: fases, ítems sueltos, supuestos y exclusiones. Es una foto que
-/// viaja entera (<c>jsonb</c>) y se reemplaza completa. Se llama <c>ProjectPlanScope</c> porque <see cref="ProjectScope"/>
-/// ya es el alcance con precio de las cotizaciones de proyecto de noviembre, que no cambian (spec 2026-12-15, D-2).
+/// viaja entera (<c>jsonb</c>) y se reemplaza completa.
 ///
 /// <see cref="Create"/> es el punto de entrada y hace cumplir las reglas; el 422 de cada campo lo da antes el validador
 /// de la aplicación, así que esto es la red del dominio y lanza <see cref="ArgumentException"/>. Un nombre de fase o un

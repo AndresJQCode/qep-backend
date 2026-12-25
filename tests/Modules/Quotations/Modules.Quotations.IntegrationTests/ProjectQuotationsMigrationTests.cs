@@ -11,8 +11,8 @@ namespace Modules.Quotations.IntegrationTests;
 
 /// <summary>
 /// <c>AddProjectQuotations</c> (spec 2026-11-26 §5): las columnas son aditivas —lo que ya existe, y lo que inserte un pod
-/// viejo o un <c>INSERT</c> crudo, queda <c>Standard</c>—, los <c>CHECK</c> cierran los dos nombres y el alcance va y vuelve
-/// por el <c>jsonb</c>. Migra sólo Quotations sobre una base vacía, como <see cref="OrderDateMigrationTests"/>, y termina en
+/// viejo o un <c>INSERT</c> crudo, queda <c>Standard</c>—, los <c>CHECK</c> cierran los dos nombres y las columnas retiradas
+/// conservan lo guardado. Migra sólo Quotations sobre una base vacía, como <see cref="OrderDateMigrationTests"/>, y termina en
 /// la última migración.
 /// </summary>
 public sealed class ProjectQuotationsMigrationTests
@@ -84,43 +84,50 @@ public sealed class ProjectQuotationsMigrationTests
         await AssertCheckViolationAsync(connectionString, "UPDATE quotations.orders SET kind = 'Other'", "CK_orders_kind");
     }
 
+    // Tarjeta 756: las columnas retiradas conservan lo guardado aunque el documento se cargue y se guarde, y lo nuevo no las
+    // escribe.
     [Fact]
-    public async Task AProjectScopeRoundTripsThroughJsonb()
+    public async Task TheRetiredProjectColumnsAreKeptAndNeverWritten()
     {
         await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
-        var quotation = ProjectWithScope();
         await using (var context = NewContext(connectionString))
         {
             await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-            context.Add(quotation);
+        }
+
+        const string scope = """{"items": [], "phases": [], "pricingMode": "Global"}""";
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(
+            connectionString,
+            $"UPDATE quotations.quotations SET kind = 'Project', project_pricing_mode = 'Global', project_scope = '{scope}'::jsonb; "
+            + $"UPDATE quotations.orders SET kind = 'Project', project_scope = '{scope}'::jsonb");
+
+        var (quotation, order) = ConvertedStandard(ProductKind.Physical, "COT-2026-0020", "PED-2026-0020");
+        await using (var context = NewContext(connectionString))
+        {
+            var oldQuotation = await context.Quotations.SingleAsync(
+                value => value.Id == new QuotationId(Guid.Parse(OldQuotation)), TestContext.Current.CancellationToken);
+            var oldOrder = await context.Orders.SingleAsync(
+                value => value.Id == new OrderId(Guid.Parse(OldOrder)), TestContext.Current.CancellationToken);
+            oldQuotation.Delete(new MemberId(Guid.Parse(MemberId)), Now);
+            oldOrder.UpdateNotes("Nota nueva", Now);
+            context.AddRange(quotation, order);
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var reading = NewContext(connectionString);
-        var reloaded = await reading.Quotations.SingleAsync(
-            value => value.Id == quotation.Id, TestContext.Current.CancellationToken);
-
-        Assert.Equal(QuotationKind.Project, reloaded.Kind);
-        Assert.Equal(quotation.ProjectScope, reloaded.ProjectScope);
-        Assert.Equal(1_000_000m, reloaded.ProjectScope!.Total);
-        Assert.Equal(ProjectPricingMode.PerPhase, reloaded.ProjectPricingMode);
-        // Releer no es un cambio: sin comparador por valor, EF reescribiría el jsonb en cada guardado.
-        reading.ChangeTracker.DetectChanges();
-        Assert.False(reading.ChangeTracker.HasChanges());
         Assert.Equal(
-            "Project|PerPhase|PerPhase",
-            Assert.Single(await ListAsync(
+            new[] { $"{OldQuotation}|Project|Global|{scope}", $"{quotation.Id.Value}|Standard|-|-" },
+            await ListAsync(
                 connectionString,
-                "SELECT kind || '|' || project_pricing_mode || '|' || (project_scope ->> 'pricingMode') "
-                + "FROM quotations.quotations")));
-        // El total se deriva y no se guarda (spec §5).
+                "SELECT id::text || '|' || kind || '|' || coalesce(project_pricing_mode, '-') || '|' "
+                + "|| coalesce(project_scope::text, '-') FROM quotations.quotations ORDER BY created_at, quotation_number DESC"));
         Assert.Equal(
-            "globalPrice,items,phases,pricingMode,serviceVariantId",
-            Assert.Single(await ListAsync(
+            new[] { $"{OldOrder}|Project|{scope}|Nota nueva", $"{order.Id.Value}|Standard|-|-" },
+            await ListAsync(
                 connectionString,
-                "SELECT string_agg(key, ',' ORDER BY key) FROM quotations.quotations, "
-                + "jsonb_object_keys(project_scope) AS key")));
+                "SELECT id::text || '|' || kind || '|' || coalesce(project_scope::text, '-') || '|' || coalesce(notes, '-') "
+                + "FROM quotations.orders ORDER BY created_at"));
     }
 
     // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin
@@ -135,7 +142,7 @@ public sealed class ProjectQuotationsMigrationTests
             QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0002", Guid.CreateVersion7(), member,
             new ProjectPlanHeader("Portal", "Un portal de citas.", member.Value, new DateOnly(2027, 2, 1)),
             "COP", customerVatSurplus: false, customerWithholdings: [], member, Now);
-        var standard = Draft(QuotationKind.Standard, "COT-2026-0003");
+        var standard = Draft("COT-2026-0003");
         var (physicalQuotation, physicalOrder) = ConvertedStandard(ProductKind.Physical, "COT-2026-0004", "PED-2026-0002");
         var (serviceQuotation, serviceOrder) = ConvertedStandard(ProductKind.Service, "COT-2026-0005", "PED-2026-0003");
         await using (var context = NewContext(connectionString))
@@ -241,8 +248,6 @@ public sealed class ProjectQuotationsMigrationTests
         Assert.Equal(ProjectQuotationStage.Estimating, reloaded.ProjectStage);
         Assert.Equal("Portal de pacientes", reloaded.ProjectName);
         Assert.Equal(new MemberId(estimator), reloaded.ProjectEstimatorId);
-        Assert.Null(reloaded.ProjectScope);
-        Assert.Null(reloaded.ProjectPricingMode);
         // Releer no es un cambio: sin comparador por valor, EF reescribiría el jsonb en cada guardado.
         reading.ChangeTracker.DetectChanges();
         Assert.False(reading.ChangeTracker.HasChanges());
@@ -717,7 +722,7 @@ public sealed class ProjectQuotationsMigrationTests
         ProductKind lineKind, string quotationNumber, string orderNumber)
     {
         var member = new MemberId(Guid.Parse(MemberId));
-        var quotation = Draft(QuotationKind.Standard, quotationNumber);
+        var quotation = Draft(quotationNumber);
         quotation.AddItem(
             QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 100_000m, 0m, 19, member, Now, lineKind);
         quotation.ConvertToOrder(member, Now, QuotationProductSnapshot.None);
@@ -728,7 +733,7 @@ public sealed class ProjectQuotationsMigrationTests
         return (quotation, order);
     }
 
-    private static Quotation Draft(QuotationKind kind, string number) =>
+    private static Quotation Draft(string number) =>
         Quotation.Create(
             QuotationId.New(), Guid.Parse(TenantId), number, Guid.CreateVersion7(),
             new MemberId(Guid.Parse(MemberId)), new DateOnly(2026, 12, 31), paymentMethod: null, notes: null,
@@ -742,27 +747,7 @@ public sealed class ProjectQuotationsMigrationTests
                 Country = "CO",
             },
             "COP", customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None,
-            new MemberId(Guid.Parse(MemberId)), Now, kind);
-
-    private static Quotation ProjectWithScope()
-    {
-        var member = new MemberId(Guid.Parse(MemberId));
-        var quotation = Draft(QuotationKind.Project, "COT-2026-0001");
-        var service = new ProjectServiceLine(
-            Guid.CreateVersion7(), Guid.CreateVersion7(), 19, ProductKind.Service, SalesUnit.Service);
-        var scope = ProjectScope.Create(
-            service.VariantId, ProjectPricingMode.PerPhase, null,
-            [
-                new ProjectPhase(Guid.CreateVersion7(), "Descubrimiento", 600_000m,
-                    [new ProjectItem(Guid.CreateVersion7(), "Talleres con el equipo de ventas")]),
-                new ProjectPhase(Guid.CreateVersion7(), "Construcción", 400_000m,
-                    [new ProjectItem(Guid.CreateVersion7(), "Integración \"a la medida\" — fase 2")]),
-            ],
-            []);
-        quotation.ReplaceProjectScope(scope, service, member, Now);
-
-        return quotation;
-    }
+            new MemberId(Guid.Parse(MemberId)), Now);
 
     // Las columnas obligatorias de las dos tablas antes de AddProjectQuotations, sin kind: lo que escriben un pod viejo y
     // los INSERT crudos del repositorio.

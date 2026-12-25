@@ -36,7 +36,7 @@ public sealed class ServiceTypeWriteValidator : AbstractValidator<ServiceTypeWri
 
 /// <summary>
 /// La variante de servicio que respalda a un tipo: activa (variante y producto) y de un producto de tipo servicio. Un solo código para
-/// «no existe», «es de otro tenant», «está inactiva» y «no es un servicio» (calco de <c>ProjectScopeApplication.ResolveServiceAsync</c>).
+/// «no existe», «es de otro tenant», «está inactiva» y «no es un servicio».
 /// </summary>
 public sealed class ServiceVariantResolver(IProjectsCatalogLookup catalog)
 {
