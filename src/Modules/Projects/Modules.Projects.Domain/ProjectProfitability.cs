@@ -193,7 +193,7 @@ public static class ProjectProfitabilityCalculator
                     epic.Name,
                     inScope.Where(story => story.EpicId == epic.Id).ToList(),
                     valued,
-                    phase is null ? null : EstimatedMinutesOf(phase.Items),
+                    phase is null ? null : QuotedItem.MinutesOf(phase.Items),
                     quotedValues,
                     epic.SourcePhaseId);
             })
@@ -204,7 +204,7 @@ public static class ProjectProfitabilityCalculator
         if (loose.Count > 0 || looseItems.Count > 0)
         {
             rows.Add(PhaseOf(
-                null, null, loose, valued, looseItems.Count > 0 ? EstimatedMinutesOf(looseItems) : null, quotedValues, Guid.Empty));
+                null, null, loose, valued, looseItems.Count > 0 ? QuotedItem.MinutesOf(looseItems) : null, quotedValues, Guid.Empty));
         }
 
         return rows;
@@ -252,9 +252,6 @@ public static class ProjectProfitabilityCalculator
 
         return stories.All(story => story.Column == StoryColumn.Done) ? ProjectPhaseStatus.Done : ProjectPhaseStatus.InProgress;
     }
-
-    private static int EstimatedMinutesOf(IReadOnlyList<QuotedItem> items) =>
-        QuotedEstimate.MinutesOf(items.SelectMany(item => item.Estimates));
 
     private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours, IReadOnlyCollection<ProjectCharge> charges) =>
         new(

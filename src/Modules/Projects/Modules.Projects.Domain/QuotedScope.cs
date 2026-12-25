@@ -25,6 +25,10 @@ public sealed record QuotedItem(Guid Id, string Text, string? Detail, Guid? Serv
         && Estimates.SequenceEqual(other.Estimates);
 
     public override int GetHashCode() => HashCode.Combine(Id, Text, Detail, ServiceTypeId, Estimates.Count);
+
+    /// <summary>Lo estimado de varios ítems en minutos: se juntan sus horas y se redondea una sola vez
+    /// (<see cref="QuotedEstimate.MinutesOf"/>).</summary>
+    public static int MinutesOf(IEnumerable<QuotedItem> items) => QuotedEstimate.MinutesOf(items.SelectMany(item => item.Estimates));
 }
 
 /// <summary><c>Accepted</c> vale verdadero en las fases obligatorias y, en las opcionales, si el cliente la aceptó al aprobar o el proyecto
@@ -78,6 +82,10 @@ public sealed record QuotedScope(
 
     [JsonIgnore]
     public IReadOnlyList<QuotedPhase> ExcludedOptionalPhases => Phases.Where(phase => phase.IsPendingOptional).ToList();
+
+    /// <summary>Lo estimado de lo que está en el proyecto: las fases incluidas y los ítems sueltos, con un solo redondeo. Es un método y no
+    /// una propiedad para que no entre al <c>jsonb</c>.</summary>
+    public int EstimatedMinutes() => QuotedItem.MinutesOf(IncludedPhases.SelectMany(phase => phase.Items).Concat(Items));
 
     /// <summary>Busca el ítem en las fases y después en los sueltos; <c>null</c> si no está.</summary>
     public QuotedItemLocation? Locate(Guid itemId)

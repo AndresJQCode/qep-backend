@@ -103,6 +103,26 @@ public sealed class Project
             : null;
     }
 
+    /// <summary>El consumo de horas del proyecto (tarjeta 790): los minutos de sus historias dentro del alcance contra lo estimado en la
+    /// cotización, <c>null</c> en un proyecto en blanco.</summary>
+    /// <param name="loggedByStory">Los minutos registrados de cada historia; la que no está suma 0.</param>
+    public HoursConsumption HoursOf(IReadOnlyDictionary<Guid, int> loggedByStory) =>
+        new(LoggedInScope(Stories, loggedByStory), QuotedScope?.EstimatedMinutes());
+
+    /// <summary>El consumo de una épica: sus historias dentro del alcance <b>de hoy</b> contra las horas de la fase de la que nació; una
+    /// épica creada en el proyecto no tiene estimado.</summary>
+    public HoursConsumption HoursOf(ProjectEpic epic, IReadOnlyDictionary<Guid, int> loggedByStory)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        var phase = epic.SourcePhaseId is { } source ? QuotedScope?.FindPhase(source) : null;
+        return new HoursConsumption(
+            LoggedInScope(Stories.Where(story => story.EpicId == epic.Id), loggedByStory),
+            phase is null ? null : QuotedItem.MinutesOf(phase.Items));
+    }
+
+    private static int LoggedInScope(IEnumerable<ProjectStory> stories, IReadOnlyDictionary<Guid, int> loggedByStory) =>
+        stories.Where(story => !story.OutOfScope).Sum(story => loggedByStory.GetValueOrDefault(story.Id));
+
     /// <summary>Una épica por fase de <see cref="QuotedScope.IncludedPhases"/> y una historia por ítem: primero los de cada fase incluida
     /// (en su orden), después los sueltos, sin épica. Los ítems de una fase opcional no aceptada no crean historia.</summary>
     public static Project CreateFromQuotation(
