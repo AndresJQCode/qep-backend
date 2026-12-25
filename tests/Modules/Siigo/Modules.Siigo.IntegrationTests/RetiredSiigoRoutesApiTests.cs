@@ -23,22 +23,27 @@ public sealed class RetiredSiigoRoutesApiTests
         "siigo.calls.read",
     ];
 
-    [Theory]
-    [InlineData("GET", "/orders/{order}/siigo-invoice/availability")]
-    [InlineData("GET", "/orders/{order}/siigo-invoice/preview")]
-    [InlineData("GET", "/orders/{order}/siigo-invoice")]
-    [InlineData("GET", "/orders/{order}/siigo-invoice/{invoice}/pdf")]
-    [InlineData("POST", "/orders/{order}/siigo-invoice/{invoice}/send-whatsapp")]
-    [InlineData("POST", "/orders/{order}/siigo-invoice/stamp")]
-    [InlineData("POST", "/orders/{order}/siigo-invoice/resolve")]
-    [InlineData("POST", "/orders/{order}/siigo-invoice/annulment")]
-    [InlineData("GET", "/siigo/call-failures")]
-    [InlineData("GET", "/siigo/call-failures/{failure}")]
-    [InlineData("POST", "/siigo/invoice-batches")]
-    [InlineData("GET", "/siigo/invoice-batches")]
-    [InlineData("GET", "/siigo/invoice-batches/{batch}")]
-    [InlineData("PUT", "/siigo/connections/{connection}/company")]
-    public async Task ARetiredRouteIs404(string method, string route)
+    private static readonly (string Method, string Route)[] RetiredRoutes =
+    [
+        ("GET", "/orders/{order}/siigo-invoice/availability"),
+        ("GET", "/orders/{order}/siigo-invoice/preview"),
+        ("GET", "/orders/{order}/siigo-invoice"),
+        ("GET", "/orders/{order}/siigo-invoice/{invoice}/pdf"),
+        ("POST", "/orders/{order}/siigo-invoice/{invoice}/send-whatsapp"),
+        ("POST", "/orders/{order}/siigo-invoice/stamp"),
+        ("POST", "/orders/{order}/siigo-invoice/resolve"),
+        ("POST", "/orders/{order}/siigo-invoice/annulment"),
+        ("GET", "/siigo/call-failures"),
+        ("GET", "/siigo/call-failures/{failure}"),
+        ("POST", "/siigo/invoice-batches"),
+        ("GET", "/siigo/invoice-batches"),
+        ("GET", "/siigo/invoice-batches/{batch}"),
+        ("PUT", "/siigo/connections/{connection}/company"),
+    ];
+
+    // Un solo mundo con una factura recorre las 14: ninguna escribe nada, así que las lecturas neutras se miran al final.
+    [Fact]
+    public async Task ARetiredRouteIs404()
     {
         await using var lease = await RentAsync();
         using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
@@ -49,29 +54,35 @@ public sealed class RetiredSiigoRoutesApiTests
         var failureId = await SeedCallFailureAsync(world);
         var tenantRoute = $"/api/v1/tenants/{world.TenantId}";
         using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, EveryPermission);
-        using var request = new HttpRequestMessage(
-            new HttpMethod(method),
-            tenantRoute + route
-                .Replace("{order}", world.OrderId.ToString(), StringComparison.Ordinal)
-                .Replace("{invoice}", invoiceId.ToString(), StringComparison.Ordinal)
-                .Replace("{failure}", failureId.ToString(), StringComparison.Ordinal)
-                .Replace("{batch}", batchId.ToString(), StringComparison.Ordinal)
-                .Replace("{connection}", world.ConnectionId.ToString(), StringComparison.Ordinal));
-        if (method != "GET")
+        var alive = new List<string>();
+
+        foreach (var (method, route) in RetiredRoutes)
         {
-            request.Content = JsonContent.Create(
-                new { orderIds = new[] { world.OrderId }, companyId = world.Company.Id, kind = "Order", outcome = "missing" });
-            request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            using var request = new HttpRequestMessage(
+                new HttpMethod(method),
+                tenantRoute + route
+                    .Replace("{order}", world.OrderId.ToString(), StringComparison.Ordinal)
+                    .Replace("{invoice}", invoiceId.ToString(), StringComparison.Ordinal)
+                    .Replace("{failure}", failureId.ToString(), StringComparison.Ordinal)
+                    .Replace("{batch}", batchId.ToString(), StringComparison.Ordinal)
+                    .Replace("{connection}", world.ConnectionId.ToString(), StringComparison.Ordinal));
+            if (method != "GET")
+            {
+                request.Content = JsonContent.Create(
+                    new { orderIds = new[] { world.OrderId }, companyId = world.Company.Id, kind = "Order", outcome = "missing" });
+                request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            }
+
+            using var response = await client.SendAsync(request, Ct);
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            var hasCode = body.Length > 0 && JsonDocument.Parse(body).RootElement.TryGetProperty("code", out _);
+            if (response.StatusCode != HttpStatusCode.NotFound || hasCode)
+            {
+                alive.Add($"{method} {route}: {(int)response.StatusCode} {body}");
+            }
         }
 
-        using var response = await client.SendAsync(request, Ct);
-
-        var body = await response.Content.ReadAsStringAsync(Ct);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.False(
-            body.Length > 0 && JsonDocument.Parse(body).RootElement.TryGetProperty("code", out _),
-            $"A retired route answered with a code: {body}");
-
+        Assert.True(alive.Count == 0, "These retired routes still answer: " + string.Join(" | ", alive));
         var invoices = await SiigoInvoicingHarness.ReadAsync(await client.GetAsync(world.BaseRoute, Ct));
         Assert.Equal(invoiceId, invoices[0].GetProperty("id").GetGuid());
         var batch = await SiigoInvoicingHarness.ReadAsync(await client.GetAsync($"{tenantRoute}/invoicing/batches/{batchId}", Ct));

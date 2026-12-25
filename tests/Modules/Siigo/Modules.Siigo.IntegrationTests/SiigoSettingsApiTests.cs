@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Invoicing.Application;
-using Modules.Siigo.Application;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 
 namespace Modules.Siigo.IntegrationTests;
@@ -50,7 +49,7 @@ public sealed class SiigoSettingsApiTests
         var connectionString = database.GetConnectionString();
         var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
-        await EnableSiigoAsync(connectionString, tenant.TenantId);
+        await EnableInvoicingAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
         return new World(factory, tenant, connectionId, siigo, connectionString);
     }
@@ -63,7 +62,7 @@ public sealed class SiigoSettingsApiTests
         var connectionString = database.GetConnectionString();
         using var factory = FactoryFor(connectionString, new FakeSiigoApi());
         var tenant = await RegisterTenantAsync(factory);
-        // Sin EnableSiigoAsync: ni siigo ni invoicing están en los módulos de fábrica.
+        // Sin EnableInvoicingAsync: ni siigo ni invoicing están en los módulos de fábrica.
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
         using var client = Manager(factory, tenant);
 
@@ -80,7 +79,7 @@ public sealed class SiigoSettingsApiTests
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         var other = await RegisterTenantAsync(factory);
-        await EnableSiigoAsync(world.ConnectionString, other.TenantId);
+        await EnableInvoicingAsync(world.ConnectionString, other.TenantId);
         var foreignConnection = await LinkSiigoConnectionAsync(factory, other.TenantId, "Siigo de otro tenant");
         using var client = Manager(factory, world.Tenant);
 

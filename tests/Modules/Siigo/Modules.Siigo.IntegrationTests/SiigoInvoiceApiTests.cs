@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Invoicing.Application;
-using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Invoicing.Infrastructure.Batches;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
@@ -848,7 +847,7 @@ public sealed class SiigoInvoiceApiTests
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var other = await RegisterTenantAsync(world.Factory);
-        await EnableSiigoAsync(world.ConnectionString, other.TenantId);
+        await EnableInvoicingAsync(world.ConnectionString, other.TenantId);
         using var otherClient = CreateClient(world.Factory, other.OwnerUserId, other.TenantId, InvoicingPermissions.InvoiceIssue);
         await ReadAsync(await PostBatchAsync(world, otherClient, other.TenantId));
 
@@ -894,7 +893,7 @@ public sealed class SiigoInvoiceApiTests
         AssertRejectedCode(manual, HttpStatusCode.Conflict, "order.order.external_invoice_pending", await manual.Content.ReadAsStringAsync(Ct));
     }
 
-    // Con los dos módulos apagados (siigo e invoicing) no hay pantalla ni endpoint (403) para resolver una factura Pending: no puede seguir
+    // Con el módulo invoicing apagado no hay pantalla ni endpoint (403) para resolver una factura Pending: no puede seguir
     // bloqueando la marca manual.
     [Fact]
     public async Task WithTheModuleOffALiveSiigoInvoiceNoLongerBlocksTheManualMark()
@@ -910,22 +909,6 @@ public sealed class SiigoInvoiceApiTests
         var manual = await world.Client.PostAsync($"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/invoice", null, Ct);
 
         Assert.Equal(HttpStatusCode.OK, manual.StatusCode);
-    }
-
-    // Tarjeta 516: con «invoicing» prendido la factura viva bloquea la marca manual: sin esto, un pedido con una factura por confirmar se
-    // podría facturar dos veces.
-    [Fact]
-    public async Task WithOnlyTheInvoicingModuleALiveSiigoInvoiceStillBlocksTheManualMark()
-    {
-        await using var lease = await RentAsync();
-        var database = lease.Database;
-        using var world = await ArrangeAsync(database);
-        world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
-        await IssueRowsThroughBatchAsync(world);
-
-        var manual = await world.Client.PostAsync($"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/invoice", null, Ct);
-
-        AssertRejectedCode(manual, HttpStatusCode.Conflict, "order.order.external_invoice_pending", await manual.Content.ReadAsStringAsync(Ct));
     }
 
     // I1: la factura ya existe en Siigo; si el pedido quedó marcado a mano (o anulado) antes de que se pudiera marcar, la emisión no
@@ -1088,7 +1071,7 @@ public sealed class SiigoInvoiceApiTests
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var intruder = await RegisterTenantAsync(world.Factory);
-        await EnableSiigoAsync(world.ConnectionString, intruder.TenantId);
+        await EnableInvoicingAsync(world.ConnectionString, intruder.TenantId);
         using var client = CreateClient(world.Factory, intruder.OwnerUserId, intruder.TenantId, InvoicerPermissions);
         var foreign = $"/api/v1/tenants/{world.TenantId}";
         var own = $"/api/v1/tenants/{intruder.TenantId}/orders/{world.OrderId}/electronic-invoices";

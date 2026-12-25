@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 using Modules.Integrations.Application;
 using Modules.Invoicing.Application;
 using Modules.Quotations.Domain;
-using Modules.Siigo.Application;
 using Modules.Invoicing.Infrastructure.Batches;
 using static Modules.Siigo.IntegrationTests.InvoiceWhatsAppHarness;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;

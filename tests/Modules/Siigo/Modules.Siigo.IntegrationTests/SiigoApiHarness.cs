@@ -149,10 +149,9 @@ internal static class SiigoApiHarness
         return new RegisteredTenant(registered.TenantId, registered.OwnerUserId, email);
     }
 
-    /// <summary>Prende <c>invoicing</c> y <c>siigo</c>, que no están en <c>DefaultForNewTenants</c>: se prenden por SQL, como <c>pos</c>.
-    /// También los vuelve a prender después de apagarlos. <c>siigo</c> sigue aquí porque a la conexión de Siigo todavía la consume sólo
-    /// ese módulo.</summary>
-    public static Task EnableSiigoAsync(string connectionString, Guid tenantId) =>
+    /// <summary>Prende <c>invoicing</c>, que no está en <c>DefaultForNewTenants</c>: se prende por SQL, como <c>pos</c>. También lo vuelve
+    /// a prender después de apagarlo.</summary>
+    public static Task EnableInvoicingAsync(string connectionString, Guid tenantId) =>
         ExecuteAsync(
             connectionString,
             """

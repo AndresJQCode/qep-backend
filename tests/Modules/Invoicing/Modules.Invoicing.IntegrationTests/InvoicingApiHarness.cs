@@ -190,8 +190,8 @@ internal static class InvoicingApiHarness
         return new RegisteredTenant(registered.TenantId, registered.OwnerUserId);
     }
 
-    /// <summary><c>siigo</c> e <c>invoicing</c> no están en <c>DefaultForNewTenants</c>: se prenden por SQL. También los vuelve a
-    /// prender después de apagarlos.</summary>
+    /// <summary><c>invoicing</c> no está en <c>DefaultForNewTenants</c>: se prende por SQL. También lo vuelve a prender después de
+    /// apagarlo.</summary>
     public static async Task EnableModulesAsync(string connectionString, Guid tenantId)
     {
         await ExecuteAsync(
@@ -445,7 +445,7 @@ internal static class InvoicingApiHarness
 }
 
 /// <summary>
-/// El mundo de una prueba de Facturación electrónica: un tenant con <c>siigo</c> e <c>invoicing</c> prendidos, dos conexiones de Siigo
+/// El mundo de una prueba de Facturación electrónica: un tenant con <c>invoicing</c> prendido, dos conexiones de Siigo
 /// («Siigo principal» y «Siigo norte») y dos empresas («Café La Montaña SAS», NIT 900123456, y «Distribuidora Norte SAS», NIT 901222333),
 /// con un cliente que sólo tiene <c>invoicing.settings.manage</c>. Datos de seed con nombres inventados.
 /// </summary>

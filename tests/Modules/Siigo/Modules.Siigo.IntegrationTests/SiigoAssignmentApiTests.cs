@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Invoicing.Application;
-using Modules.Siigo.Application;
 using Qep.Testing;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 
@@ -38,7 +37,7 @@ public sealed class SiigoAssignmentApiTests
     private static async Task<string?> CodeAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))?["code"]?.GetValue<string>();
 
-    /// <summary>Un tenant con <c>siigo</c> e <c>invoicing</c> prendidos, dos conexiones de Siigo y una empresa, y un cliente con el
+    /// <summary>Un tenant con <c>invoicing</c> prendido, dos conexiones de Siigo y una empresa, y un cliente con el
     /// permiso de configuración de Facturación electrónica.</summary>
     private sealed class World : IDisposable
     {
@@ -84,7 +83,7 @@ public sealed class SiigoAssignmentApiTests
             var connectionString = database.GetConnectionString();
             var factory = FactoryFor(connectionString);
             var tenant = await RegisterTenantAsync(factory);
-            await EnableSiigoAsync(connectionString, tenant.TenantId);
+            await EnableInvoicingAsync(connectionString, tenant.TenantId);
             var main = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
             var north = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo norte");
             var client = CreateClient(

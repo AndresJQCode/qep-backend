@@ -55,7 +55,7 @@ public sealed class CompanyReferenceLockApiTests
         var connectionString = database.GetConnectionString();
         var factory = FactoryFor(connectionString, new FakeSiigoApi());
         var tenant = await RegisterTenantAsync(factory);
-        await EnableSiigoAsync(connectionString, tenant.TenantId);
+        await EnableInvoicingAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
         return (factory, tenant, connectionId, connectionString);
     }

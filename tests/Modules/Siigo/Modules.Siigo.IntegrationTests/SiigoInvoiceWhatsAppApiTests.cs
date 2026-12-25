@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Invoicing.Application;
 using Modules.Quotations.Application;
-using Modules.Siigo.Application;
 using static Modules.Siigo.IntegrationTests.InvoiceWhatsAppHarness;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 using static Modules.Siigo.IntegrationTests.SiigoInvoicingHarness;
@@ -103,7 +102,7 @@ public sealed class SiigoInvoiceWhatsAppApiTests
         using var world = await ArrangeAsync(database);
         var (_, doubles, invoiceId) = await ArrangeSendAsync(world, Meta);
         var intruder = await RegisterTenantAsync(world.Factory);
-        await EnableSiigoAsync(world.ConnectionString, intruder.TenantId);
+        await EnableInvoicingAsync(world.ConnectionString, intruder.TenantId);
         var (factory, intruderDoubles) = Host(world, Meta);
         using var client = CreateClient(factory, intruder.OwnerUserId, intruder.TenantId, InvoicerPermissions);
 

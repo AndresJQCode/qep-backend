@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Invoicing.Application;
-using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Invoicing.Infrastructure.Batches;
 using Npgsql;
@@ -55,7 +54,7 @@ public sealed class SiigoInvoiceBatchApiTests
     private static async Task<(Guid TenantId, HttpClient Client)> OtherTenantAsync(InvoicingWorld world)
     {
         var other = await RegisterTenantAsync(world.Factory);
-        await EnableSiigoAsync(world.ConnectionString, other.TenantId);
+        await EnableInvoicingAsync(world.ConnectionString, other.TenantId);
         return (other.TenantId, CreateClient(world.Factory, other.OwnerUserId, other.TenantId, InvoicingPermissions.InvoiceIssue));
     }
 
