@@ -501,4 +501,250 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
                      + (await EventsOfAsync(factory, RespondedEvent, quotationId)).Count;
         Assert.Equal(1, events);
     }
+
+    // CA-3: reenviada (el enlace viejo queda revocado), editada, anulada, aprobada a mano, vencida sin barrido y ya vencida.
+    [Fact]
+    public async Task ALinkThatIsNoLongerOpenTakesNoAnswer()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var client = PublicClient(setup.Factory);
+
+        async Task AssertTakesNoAnswerAsync(Sent sent)
+        {
+            await ExpectClosedAsync(ChangesAsync(client, sent.Slug, sent.Token, "Quitar la app móvil"));
+            await ExpectClosedAsync(RejectAsync(client, sent.Slug, sent.Token, "No"));
+            Assert.Empty(await EventsOfAsync(setup.Factory, RespondedEvent, sent.Quotation.Id));
+            var history = await HistoryOfAsync(setup.Factory, sent.Quotation.Id);
+            Assert.DoesNotContain("ClientChangesRequested", history);
+            Assert.DoesNotContain("ClientRejected", history);
+            Assert.Null((await StoredAsync(setup.Factory, sent.Quotation.Id)).ProjectClientResponse);
+        }
+
+        var resent = await SentToTheClientAsync(setup);
+        using var again = await PostSendAsync(setup, resent.Quotation);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        await AssertTakesNoAnswerAsync(resent);
+
+        var edited = await SentToTheClientAsync(setup);
+        using var edit = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{edited.Quotation.Id}",
+            new
+            {
+                name = "Otro nombre",
+                clientRequest = "Otro pedido",
+                leadMemberId = setup.LeadId,
+                estimatorMemberId = setup.EstimatorId,
+                promisedOn = "2027-03-01",
+            },
+            ifMatch: edited.Quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        await AssertTakesNoAnswerAsync(edited);
+
+        var voided = await SentToTheClientAsync(setup);
+        using var voidResponse = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{voided.Quotation.Id}/void",
+            ifMatch: voided.Quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, voidResponse.StatusCode);
+        await AssertTakesNoAnswerAsync(voided);
+
+        var manual = await SentToTheClientAsync(setup);
+        using var approve = await ManualApproveAsync(setup.Manager, setup, manual.Quotation);
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        await AssertTakesNoAnswerAsync(manual);
+
+        var pastValidity = await SentToTheClientAsync(setup);
+        await SetValidUntilAsync(setup, pastValidity.Quotation.Id, InDays(-1));
+        await AssertTakesNoAnswerAsync(pastValidity);
+
+        var expired = await SentToTheClientAsync(setup);
+        await ExecuteSqlAsync(
+            setup.Factory, $"UPDATE quotations.quotations SET valid_until = '2020-01-01' WHERE id = '{expired.Quotation.Id}'");
+        await using (var scope = setup.Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IQuotationExpirationProcessor>().ExpirePastDueQuotationsAsync(Ct);
+        }
+
+        Assert.Equal(QuotationStatus.Expired, (await StoredAsync(setup.Factory, expired.Quotation.Id)).Status);
+        await AssertTakesNoAnswerAsync(expired);
+    }
+
+    [Fact]
+    public async Task EveryUnknownTokenIsTheSame404()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var own = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        var other = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        var withoutModule = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        using var _ = own.Setup.Manager;
+        using var __ = other.Setup.Manager;
+        using var ___ = withoutModule.Setup.Manager;
+        await DisableModuleAsync(factory, withoutModule.Setup.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Projects);
+        var cases = new (string Slug, string? Token)[]
+        {
+            (own.Slug, own.Token[..42]),
+            (own.Slug, PublicLinkTokens.NewToken()),
+            (own.Slug, null),
+            (own.Slug, other.Token),
+            (other.Slug, own.Token),
+            ("no-existe-esta-empresa", own.Token),
+            (withoutModule.Slug, withoutModule.Token),
+        };
+
+        string? expected = null;
+        foreach (var (slug, token) in cases)
+        {
+            using var client = PublicClient(factory);
+            foreach (var route in new[] { "request-changes", "reject" })
+            {
+                using var response = route == "reject"
+                    ? await RejectAsync(client, slug, token)
+                    : await ChangesAsync(client, slug, token, "Quitar la app móvil");
+
+                var problem = await ProblemAsync(response, HttpStatusCode.NotFound, "quotation.approval.not_found");
+                Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+                expected ??= WithoutTrace(problem);
+                Assert.Equal(expected, WithoutTrace(problem));
+            }
+        }
+
+        using var visitor = PublicClient(factory);
+        var stillOpen = await PageAsync(LookupAsync(visitor, own.Slug, own.Token));
+        Assert.Equal(JsonValueKind.Null, stillOpen.GetProperty("clientResponse").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheErrorsOfAnAnswerComeInOrder()
+    {
+        // Host propio: la prueba deriva uno con la autenticación real, que es donde corre la defensa CSRF.
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var setup = await ProjectPricingSupport.SetUpAsync(factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var closed = await SentToTheClientAsync(setup);
+        using var client = PublicClient(factory);
+        using var approve = await ManualApproveAsync(setup.Manager, setup, closed.Quotation);
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        await ExpectClosedAsync(ChangesAsync(client, closed.Slug, closed.Token, null));
+
+        var open = await SentToTheClientAsync(setup);
+        using var withoutComment = await ChangesAsync(client, open.Slug, open.Token, "  ");
+        var problem = await ProblemAsync(withoutComment, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.Equal(["comment"], problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+        using var tooLong = await RejectAsync(client, open.Slug, open.Token, new string('a', 2001));
+        var reasonProblem = await ProblemAsync(tooLong, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.Equal(["reason"], reasonProblem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+
+        using var realAuth = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Authentication:UseDevelopmentStub", "false");
+            builder.UseSetting("Authentication:Audience", "qep-quotations-public-tests");
+        });
+        using var withoutHeader = VisitorOf(realAuth, withClientHeader: false);
+        foreach (var route in new[] { "request-changes", "reject" })
+        {
+            using var response = await PublicPostAsync(withoutHeader, open.Slug, route, new { token = open.Token });
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        Assert.Equal(open.Quotation.Version, (await StoredAsync(factory, open.Quotation.Id)).Version);
+    }
+
+    // 10 por minuto por IP entre aprobar, pedir cambios y rechazar.
+    [Fact]
+    public async Task TheThreeAnswersShareTheirLimit()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        using var visitor = PublicClient(factory);
+        using var other = PublicClient(factory);
+        var token = PublicLinkTokens.NewToken();
+        const string slug = "no-existe-esta-empresa";
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            using var allowed = (attempt % 3) switch
+            {
+                0 => await PublicApproveAsync(visitor, slug, token),
+                1 => await ChangesAsync(visitor, slug, token, "Cambios"),
+                _ => await RejectAsync(visitor, slug, token)
+            };
+            Assert.Equal(HttpStatusCode.NotFound, allowed.StatusCode);
+        }
+
+        foreach (var route in new[] { "approve", "request-changes", "reject" })
+        {
+            using var limited = await PublicPostAsync(visitor, slug, route, new { token });
+            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+            Assert.NotNull(limited.Headers.RetryAfter);
+            Assert.Equal("no-store", limited.Headers.CacheControl?.ToString());
+        }
+
+        using var otherIp = await RejectAsync(other, slug, token);
+        Assert.Equal(HttpStatusCode.NotFound, otherIp.StatusCode);
+    }
+
+    // CA-1: el texto se guarda tal cual, como texto plano, y no aparece en los logs, el outbox, la auditoría ni las fallas.
+    [Fact]
+    public async Task TheTextOfTheClientIsPlainAndNowhereElse()
+    {
+        // Host propio, fuera del pool: el log en Trace se arma al construir el host derivado.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var setup = await ProjectPricingSupport.SetUpAsync(factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        var logs = new CapturingLoggerProvider();
+        using var logged = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Logging:LogLevel:Default", "Trace");
+            builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Trace");
+            builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs));
+        });
+        using var visitor = VisitorOf(logged);
+        const string marker = "7f3a-cambios";
+        const string text = "<b>7f3a-cambios</b> & \"más\"";
+        const string longMarker = "9c2e-largo";
+
+        var page = await PageAsync(ChangesAsync(visitor, sent.Slug, sent.Token, text));
+        await ExpectAsync(
+            ChangesAsync(visitor, sent.Slug, sent.Token, longMarker + new string('a', 2000)),
+            HttpStatusCode.UnprocessableEntity,
+            "validation.failed");
+
+        Assert.Equal(("Open", "ChangesRequested", text), AnswerOf(page));
+        Assert.Equal(text, (await StoredAsync(factory, sent.Quotation.Id)).ProjectClientResponse!.Comment);
+        Assert.Equal($"El cliente pidió cambios: {text}", (await HistoryDetailsOfAsync(factory, sent.Quotation.Id))[^1]);
+        Assert.NotEmpty(logs.Entries);
+        foreach (var secret in new[] { marker, longMarker })
+        {
+            Assert.DoesNotContain(logs.Entries, entry => entry.Contains(secret, StringComparison.Ordinal));
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+                var outbox = await dbContext.Outbox.AsNoTracking().Select(message => message.PayloadJson).ToListAsync(Ct);
+                Assert.NotEmpty(outbox);
+                Assert.DoesNotContain(outbox, payload => payload.Contains(secret, StringComparison.Ordinal));
+            }
+
+            foreach (var sql in new[] { "SELECT e::text FROM audit.entries e", "SELECT m::text FROM platform.request_failures m" })
+            {
+                await using var connection = new NpgsqlConnection(connectionString);
+                await connection.OpenAsync(Ct);
+                await using var command = new NpgsqlCommand(sql, connection);
+                await using var reader = await command.ExecuteReaderAsync(Ct);
+                while (await reader.ReadAsync(Ct))
+                {
+                    Assert.DoesNotContain(secret, reader.GetString(0), StringComparison.Ordinal);
+                }
+            }
+        }
+    }
 }
