@@ -9,7 +9,7 @@ namespace Modules.Siigo.Application.Settings;
 /// <c>null</c> es «sin vincular».</summary>
 public sealed record SiigoAccountLinkInput(string? BankAccountKey, string? SiigoPaymentTypeId);
 
-/// <summary><c>PUT …/payments</c> (<c>siigo.settings.manage</c>): las cuentas, la forma de pago a crédito con sus días, la de contraentrega
+/// <summary><c>PUT …/payments</c> (<c>invoicing.settings.manage</c>): las cuentas, la forma de pago a crédito con sus días, la de contraentrega
 /// y la que usa un pedido sin banco en la foto. Reemplaza el paso entero.</summary>
 public sealed record UpdateSiigoPaymentsCommand(
     Guid TenantId,
@@ -53,7 +53,7 @@ public sealed class UpdateSiigoPaymentsValidator : AbstractValidator<UpdateSiigo
     }
 }
 
-/// <summary>Spec 2026-11-18 §5.3, paso 5. Mismo orden de comprobaciones que <see cref="AssignSiigoCompanyHandler"/>. Un vínculo de una
+/// <summary>Spec 2026-11-18 §5.3, paso 5. Mismo orden de comprobaciones que los demás pasos. Un vínculo de una
 /// cuenta que ya no está en la empresa se puede conservar o quitar: la lista que llega es la que queda.</summary>
 public sealed class UpdateSiigoPaymentsHandler(
     IExecutionContext executionContext,

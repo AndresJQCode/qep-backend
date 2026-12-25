@@ -23,7 +23,6 @@ public sealed record IssueProjectChargeInvoiceCommand(Guid TenantId, Guid Projec
 public sealed class IssueProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     ICompanyInvoicingProviderRepository assignments,
@@ -39,7 +38,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
     public async Task<InvoiceDto> HandleAsync(IssueProjectChargeInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
         await charges.EnsureAccessAsync(key, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)

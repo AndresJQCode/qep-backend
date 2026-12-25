@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Modules.Siigo.Application;
+using Modules.Invoicing.Application;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 
 namespace Modules.Siigo.IntegrationTests;
@@ -38,9 +38,9 @@ public sealed class SiigoProductLinksApiTests
         var siigo = new FakeSiigoApi();
         var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
-        await EnableSiigoAsync(connectionString, tenant.TenantId);
+        await EnableInvoicingAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
-        var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, [SiigoPermissions.SettingsManage, .. SeedPermissions]);
+        var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, [InvoicingPermissions.SettingsManage, .. SeedPermissions]);
         // La asociación de una variante exige un miembro activo: el dueño del tenant lo es.
         return new World(factory, tenant, connectionId, siigo, connectionString, client);
     }

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Facturación electrónica: se retiraron las rutas, los permisos y el módulo viejos de Siigo; queda un solo camino, el de `invoicing`.**
+  Dos migraciones que sólo agregan; correr las consultas del README antes de desplegar; rama `refactor/retire-siigo-legacy-511`, tarjeta https://trello.com/c/S4DrND1u.
 - 2026-12-25 — **Avisos de Proyectos: el líder de una cotización sólo los recibe si puede leerla, y con el módulo apagado ya no salen los de horas, cobros ni líder.**
   Sin migración; el puerto pasa a llamarse `IProjectNoticeRecipients`; rama `fix/project-notices-recipients-815`, tarjeta https://trello.com/c/ZfUF66LO.
 - 2026-12-25 — **Cotizaciones de proyecto: crear y duplicar tienen tope, 30 por persona en una hora, para que nadie llene la empresa de copias ni gaste consecutivos.**

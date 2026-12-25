@@ -12,7 +12,6 @@ public sealed record PreviewProjectChargeInvoiceQuery(Guid TenantId, Guid Projec
 public sealed class PreviewProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     ProjectChargeInvoiceReader reader)
     : IQueryHandler<PreviewProjectChargeInvoiceQuery, ProjectChargeInvoicePreviewDto>
 {
@@ -20,7 +19,7 @@ public sealed class PreviewProjectChargeInvoiceHandler(
         PreviewProjectChargeInvoiceQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
         var reading = await reader.ReadAsync(key, cancellationToken);

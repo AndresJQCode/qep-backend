@@ -112,42 +112,6 @@ public interface ISiigoSettingsRepository
     /// <summary>Marks the row for deletion on the next save; its links go with it (cascade). Only for settings whose connection no longer
     /// exists: <c>siigo.settings</c> has no FK to Integrations, so deleting a connection leaves its row behind.</summary>
     void Remove(SiigoSettings settings);
-
-    /// <summary>Vuelve a leer los valores de la fila que ya está rastreada. Para quien la modificó otro contexto, dentro de una transacción
-    /// ajena (el espejo de la empresa, <c>SiigoCompanyMirror</c>), y arma la respuesta con lo que quedó guardado. Los vínculos no cambian.</summary>
-    Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken);
-}
-
-/// <summary>Cómo terminó asignar una empresa a una conexión de Siigo.</summary>
-public enum SiigoCompanyAssignmentOutcome
-{
-    Assigned,
-
-    /// <summary>La empresa ya factura con otra conexión que existe: 409 <c>siigo.settings.company_taken</c>.</summary>
-    CompanyTaken,
-}
-
-/// <summary>
-/// Spec 2026-12-15 §2: la asignación de la empresa que factura con cada conexión ya no vive en Siigo sino en Facturación electrónica
-/// (<c>Invoicing</c>), que Siigo no ve (<c>SiigoLayerTests</c>). Este puerto la lee y la escribe; el adaptador de Bootstrapper reenvía a
-/// <c>InvoicingAssignments</c>. Lo usan la ruta vieja <c>PUT …/company</c> y la emisión de facturas.
-/// </summary>
-public interface ISiigoCompanyAssignments
-{
-    /// <summary>La conexión de Siigo con la que factura la empresa, o <c>null</c> si no factura o factura con otro proveedor.</summary>
-    Task<Guid?> FindConnectionOfCompanyAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Que la conexión facture para la empresa, con la semántica de la ruta vieja: si la empresa ya factura con otra conexión que existe,
-    /// <see cref="SiigoCompanyAssignmentOutcome.CompanyTaken"/>; si la conexión facturaba para otra empresa, esa queda sin proveedor. Con
-    /// facturas abiertas en la conexión, 409 <c>invoicing.assignment.open_invoices</c>. Escribe la asignación y el espejo de Siigo en una
-    /// sola transacción. <paramref name="actorId"/> es quien firma el cambio, para las auditorías.
-    /// <paramref name="expectedSettingsVersion"/> es la versión de la configuración de la conexión que quien llama comparó (el
-    /// <c>If-Match</c>): el espejo la compara otra vez contra lo que relee dentro de la transacción, y si la configuración cambió en
-    /// medio responde 412 <c>concurrency.conflict</c> y no queda nada escrito.
-    /// </summary>
-    Task<SiigoCompanyAssignmentOutcome> AssignAsync(
-        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, long expectedSettingsVersion, CancellationToken cancellationToken);
 }
 
 /// <summary>Una variante de QEP tal como la tabla de vínculos la pinta: <paramref name="DisplayName"/> es el producto más los valores de
@@ -182,9 +146,6 @@ public interface ISiigoVariantCatalog
     Task<IReadOnlyList<SiigoVariantRef>> ListAllActiveCodesAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
-/// <summary>El número de un pedido y el nombre de su cliente, como los muestra <c>/orders</c>.</summary>
-public sealed record SiigoOrderLabel(string OrderNumber, string? CustomerName);
-
 /// <summary>Geography. Anota en la bandeja del operador una ciudad del exterior que no se pudo vincular (spec 2026-11-26). Escribe y
 /// puede fallar: quien llama no deja que eso tumbe la facturación. Lo llaman sólo la vista previa y la emisión; la disponibilidad no lo
 /// recibe.</summary>
@@ -204,48 +165,4 @@ public interface ISiigoOrderSource
     /// <summary>La foto del pedido, o <c>null</c> si no es del tenant. Lanza los mismos 422 que la marca manual cuando el pedido no se
     /// puede facturar (anulado, ya facturado, sin pagar, sin datos del cliente).</summary>
     Task<Invoicing.SiigoInvoiceInput?> GetAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// Facturación electrónica vista desde las rutas viejas de Siigo (spec 2026-12-15): las facturas y las tandas son de Invoicing, y las
-/// rutas <c>/orders/{orderId}/siigo-invoice…</c> y <c>/siigo/invoice-batches…</c> responden lo mismo que siempre. El adaptador
-/// (<c>SiigoInvoicingGateway</c>, Bootstrapper) despacha los casos de uso de Invoicing, traduce sus respuestas a los DTO de Siigo y sus
-/// errores a los códigos <c>siigo.*</c>. Recibe y devuelve sólo tipos de Siigo: Siigo no referencia Invoicing (<c>SiigoLayerTests</c>).
-/// </summary>
-public interface ISiigoInvoicing
-{
-    Task<IReadOnlyList<Invoicing.SiigoInvoiceDto>> ListAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
-
-    Task<Invoicing.SiigoInvoiceDto> StampAsync(Guid tenantId, Guid orderId, string? kind, CancellationToken cancellationToken);
-
-    Task<Invoicing.SiigoInvoiceDto> ResolveAsync(
-        Guid tenantId, Guid orderId, string? kind, string? outcome, string? number, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<Invoicing.SiigoInvoiceDto>> ConfirmAnnulmentAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
-
-    Task<Invoicing.SiigoInvoicePdfDto> GetPdfAsync(Guid tenantId, Guid orderId, Guid invoiceId, CancellationToken cancellationToken);
-
-    Task SendWhatsAppAsync(Guid tenantId, Guid orderId, Guid invoiceId, CancellationToken cancellationToken);
-
-    Task<Invoicing.SiigoInvoiceBatchDto> CreateBatchAsync(
-        Guid tenantId,
-        IReadOnlyList<Guid> orderIds,
-        IReadOnlyList<Invoicing.SiigoPaymentChoice>? payments,
-        CancellationToken cancellationToken);
-
-    Task<Invoicing.SiigoInvoiceBatchDto> GetBatchAsync(Guid tenantId, Guid batchId, CancellationToken cancellationToken);
-
-    Task<Invoicing.SiigoInvoiceBatchPageDto> ListBatchesAsync(
-        Guid tenantId, string? page, string? pageSize, CancellationToken cancellationToken);
-
-    /// <summary>La tanda sin terminar que tiene a ese pedido, o <c>null</c>.</summary>
-    Task<Guid?> FindQueuedBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
-
-    /// <summary>Las llamadas a Siigo que fallaron, que guarda Facturación electrónica: sólo las de Siigo, con los filtros de
-    /// <paramref name="filter"/>.</summary>
-    Task<CallFailures.SiigoCallFailurePageDto> ListCallFailuresAsync(
-        Guid tenantId, CallFailures.SiigoCallFailureFilter filter, CancellationToken cancellationToken);
-
-    /// <summary>La falla de Siigo con ese id; la de otro Proveedor de facturación es 404 como si no existiera.</summary>
-    Task<CallFailures.SiigoCallFailureDetailDto> GetCallFailureAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 }

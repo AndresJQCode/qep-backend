@@ -119,8 +119,7 @@ public abstract record SiigoLookupResult
 }
 
 /// <summary>
-/// Spec 2026-12-15 §2: lo que Siigo hace por Facturación electrónica cuando es su proveedor. Es lo que antes vivía dentro de
-/// <c>IssueSiigoInvoiceHandler</c>, <c>StampSiigoInvoiceHandler</c> y <c>ConfirmSiigoAnnulmentHandler</c> y es de Siigo: cargar la foto del
+/// Spec 2026-12-15 §2: lo que Siigo hace por Facturación electrónica cuando es su proveedor, y es sólo de Siigo: cargar la foto del
 /// pedido y la configuración de la conexión, armar con <see cref="SiigoInvoiceBuilder"/>, el cliente, <c>POST /v1/invoices</c> con su
 /// clasificación de errores, el envío a la DIAN, la lectura de la factura y su PDF. No sabe nada de filas, candados ni tandas: devuelve
 /// records de Siigo y el adaptador de Bootstrapper (<c>SiigoInvoicingProvider</c>) los traduce al puerto de Facturación electrónica.
@@ -166,8 +165,8 @@ public sealed class SiigoInvoicingOperations(
         Guid tenantId, Guid connectionId, SiigoInvoiceInput input, SiigoPreparationMode mode, CancellationToken cancellationToken) =>
         PrepareAsync(tenantId, connectionId, input, [], mode, cancellationToken);
 
-    /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
-    public async Task<SiigoPreparation> PrepareAsync(
+    /// <summary>La preparación con el pedido o el cobro ya leído.</summary>
+    private async Task<SiigoPreparation> PrepareAsync(
         Guid tenantId,
         Guid connectionId,
         SiigoInvoiceInput input,
@@ -214,7 +213,7 @@ public sealed class SiigoInvoicingOperations(
 
     /// <summary>
     /// Sólo lo que hace que Siigo rechace un pedido en esa moneda con esa conexión (moneda y configuración), sin armar, escribir ni llamar
-    /// a Siigo; <c>null</c> si nada lo rechaza. La usan las dos disponibilidades, la vieja y la neutra.
+    /// a Siigo; <c>null</c> si nada lo rechaza. La usa la disponibilidad de Facturación electrónica.
     /// </summary>
     public async Task<SiigoPreparationRefusal?> RefusalForAsync(
         Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken)

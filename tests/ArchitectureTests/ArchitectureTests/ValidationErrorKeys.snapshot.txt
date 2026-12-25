@@ -1885,24 +1885,6 @@ Modules.Shopify.Application.UpdateShopifyStoreValidator | . | editPaymentStatuse
 Modules.Shopify.Application.UpdateShopifyStoreValidator | . | editSync
 Modules.Shopify.Application.UpdateShopifyStoreValidator | . | expectedVersion
 Modules.Shopify.Application.UpdateShopifyStoreValidator | . | historyDays
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | from
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | operation
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | page
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | pageSize
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | status
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | to
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | orderIds
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | payments
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | payments[]
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | kind
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | proofId
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | siigoPaymentTypeId
-Modules.Siigo.Application.Invoicing.ListSiigoInvoiceBatchesValidator | . | page
-Modules.Siigo.Application.Invoicing.ListSiigoInvoiceBatchesValidator | . | pageSize
-Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | kind
-Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | number
-Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | outcome
-Modules.Siigo.Application.Invoicing.StampSiigoInvoiceValidator | . | kind
 Modules.Siigo.Application.Products.LinkSiigoVariantValidator | . | code
 Modules.Siigo.Application.Products.LinkSiigoVariantValidator | . | name
 Modules.Siigo.Application.Products.LinkSiigoVariantValidator | . | siigoProductId
@@ -1912,8 +1894,6 @@ Modules.Siigo.Application.Products.ListSiigoVariantLinksValidator | . | page
 Modules.Siigo.Application.Products.ListSiigoVariantLinksValidator | . | search
 Modules.Siigo.Application.Products.SearchSiigoProductsValidator | . | page
 Modules.Siigo.Application.Products.SearchSiigoProductsValidator | . | search
-Modules.Siigo.Application.Settings.AssignSiigoCompanyValidator | . | companyId
-Modules.Siigo.Application.Settings.AssignSiigoCompanyValidator | . | expectedVersion
 Modules.Siigo.Application.Settings.UpdateSiigoDocumentValidator | . | costCenterId
 Modules.Siigo.Application.Settings.UpdateSiigoDocumentValidator | . | documentTypeId
 Modules.Siigo.Application.Settings.UpdateSiigoDocumentValidator | . | expectedVersion

@@ -6,12 +6,12 @@ using Modules.Siigo.Domain;
 namespace Modules.Siigo.Application.Settings;
 
 /// <summary>
-/// Spec 2026-12-15 §2: el espejo del vínculo empresa-conexión en <c>siigo.settings.company_id</c>, que la emisión de facturas todavía lee
-/// hasta que se retire (fuera de este spec). Facturación electrónica es la fuente; esto sólo refleja lo que ella escribe, dentro de su
+/// Spec 2026-12-15 §2: el espejo del vínculo empresa-conexión en <c>siigo.settings.company_id</c>, que los pasos de impuestos y pagos del
+/// asistente todavía leen. Facturación electrónica es la fuente; esto sólo refleja lo que ella escribe, dentro de su
 /// transacción (el adaptador <c>SiigoInvoicingProvider</c> enrola el <c>SiigoDbContext</c> en ella). Primero suelta, después asigna: el
 /// índice <c>IX_settings_tenant_company</c> no ve nunca a dos conexiones con la misma empresa. Audita <c>siigo.settings.updated</c> con el
 /// nombre del paso (<c>company</c>), como el paso «Empresa» del asistente. Borrar una conexión no limpia su configuración (<c>siigo.settings</c>
-/// no tiene FK a Integrations): la fila huérfana que todavía lleva a la empresa se borra, como lo hacía la ruta vieja, y una conexión viva
+/// no tiene FK a Integrations): la fila huérfana que todavía lleva a la empresa se borra, y una conexión viva
 /// sólo suelta la empresa.
 /// </summary>
 public sealed class SiigoCompanyMirror(
@@ -27,7 +27,6 @@ public sealed class SiigoCompanyMirror(
         Guid actorId,
         Guid? releasedConnectionId,
         Guid? assignedConnectionId,
-        long? expectedConnectionVersion,
         CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
@@ -35,14 +34,6 @@ public sealed class SiigoCompanyMirror(
         if (releasedConnectionId is { } releasedId
             && await settingsRepository.FindAsync(tenantId, releasedId, withVariantLinks: false, cancellationToken) is { } previous)
         {
-            // La versión esperada es de la conexión que quien llama nombró: la asignada y, si el cambio sólo suelta, la soltada. La
-            // primera escritura de esta operación sobre la conexión (aquí, al soltarla de su empresa anterior) sube su versión, así que
-            // es la que la compara; la que la asigna después ya no la recibe.
-            if (assignedConnectionId is null && expectedConnectionVersion is { } expectedRelease)
-            {
-                SiigoSettingsSupport.EnsureVersion(previous, expectedRelease);
-            }
-
             if (previous.CompanyId == companyId)
             {
                 await ReleaseAsync(previous, actorId, now, cancellationToken);
@@ -78,14 +69,6 @@ public sealed class SiigoCompanyMirror(
 
         var settings = await settingsRepository.FindOrCreateAsync(tenantId, assignedId, withVariantLinks: false, cancellationToken)
             ?? throw new InvalidOperationException("The Siigo connection settings belong to another tenant.");
-        // Tarjeta 516: el If-Match de la ruta vieja llega hasta aquí. Se compara contra lo que se acaba de releer, dentro de la
-        // transacción, antes de modificar: si la configuración cambió desde que el handler la leyó, 412 y se deshace todo (la
-        // asignación, su auditoría y lo ya soltado). El token de concurrencia de «version» cubre lo que cambie hasta el guardado.
-        if (expectedConnectionVersion is { } expected)
-        {
-            SiigoSettingsSupport.EnsureVersion(settings, expected);
-        }
-
         if (settings.CompanyId != companyId)
         {
             settings.AssignCompany(companyId);

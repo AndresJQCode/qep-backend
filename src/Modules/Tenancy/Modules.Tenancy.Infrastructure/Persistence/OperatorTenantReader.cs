@@ -20,6 +20,8 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
                 EF.Functions.ILike(tenant.Slug, pattern, LikeEscapeCharacter));
 
         var total = await filtered.CountAsync(cancellationToken);
+        // Sólo cuentan las claves del catálogo: una fila activa de una clave retirada daría más activos que el total.
+        var offered = TenantModuleKeys.All;
         var rows = await filtered
             .OrderBy(tenant => tenant.DisplayName)
             .ThenBy(tenant => tenant.Id)
@@ -28,7 +30,7 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
             .Select(tenant => new OperatorTenantRow(
                 tenant.Id.Value, tenant.Slug, tenant.DisplayName, tenant.Status, tenant.CreatedAt,
                 dbContext.TenantModules.Count(module =>
-                    module.TenantId == tenant.Id && module.Status == TenantModuleStatus.Active),
+                    module.TenantId == tenant.Id && module.Status == TenantModuleStatus.Active && offered.Contains(module.ModuleKey)),
                 null))
             .ToListAsync(cancellationToken);
 
@@ -46,7 +48,7 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
         var allTenants = await tenants.CountAsync(cancellationToken);
         var withoutModules = await tenants.CountAsync(
             tenant => !dbContext.TenantModules.Any(module =>
-                module.TenantId == tenant.Id && module.Status == TenantModuleStatus.Active),
+                module.TenantId == tenant.Id && module.Status == TenantModuleStatus.Active && offered.Contains(module.ModuleKey)),
             cancellationToken);
         var inactive = await tenants.CountAsync(tenant => tenant.Status != TenantStatus.Active, cancellationToken);
 
