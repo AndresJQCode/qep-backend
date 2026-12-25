@@ -7925,8 +7925,9 @@ Soporte. La clave de deduplicación es `project-timer-running-long:{timerId}`. E
 ningún módulo referencia al otro). El destino de la pantalla es `/projects/$projectId`.
 
 **Qué no hace.** No detiene el cronómetro, no avisa por WhatsApp ni por correo, y detener o cambiar de cronómetro no borra el aviso ya creado; un
-cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. El job tampoco consulta `ITenantModules`: un tenant que apaga Proyectos con un
-cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente del owner, tarjeta 590).
+cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. Con el módulo Proyectos apagado el job no marca ni publica nada
+(`TenantSweepGuards.ForModule`); al prenderlo, el aviso pendiente sale solo. El consumidor, en cambio, no pregunta por este aviso: un evento que ya
+estaba en el outbox cuando se apagó sí crea la entrada.
 
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.

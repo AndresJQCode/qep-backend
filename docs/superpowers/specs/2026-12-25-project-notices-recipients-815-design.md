@@ -65,15 +65,15 @@ Términos del glosario, sin nuevos: **Líder** (`Lead`), **Cobro** (`ProjectChar
 
 ### 2.2 El módulo apagado (CA-2, CA-3)
 
-**Bootstrapper**, en `ProjectHoursNoticeRecipients` y `ProjectBillingNoticeRecipients` (adaptadores). Cada uno recibe además `ITenantWorkGuard` y
+**Bootstrapper**, en `ProjectNoticeRecipients` (antes `ProjectHoursNoticeRecipients`) y `ProjectBillingNoticeRecipients` (adaptadores). Cada uno recibe además `ITenantWorkGuard` y
 pregunta primero `IsModuleEnabledAsync(tenantId, TenantModuleKeys.Projects.Value, …)`. Apagado: `false` o `[]`. Encendido: lo de hoy. Sin `catch`.
 
 ```csharp
-internal sealed class ProjectHoursNoticeRecipients(
-    TenancyDbContext tenancy, IRolePermissionChecker permissions, ITenantWorkGuard workGuard) : IProjectHoursNoticeRecipients
+internal sealed class ProjectNoticeRecipients(
+    TenancyDbContext tenancy, IRolePermissionChecker permissions, ITenantWorkGuard workGuard) : IProjectNoticeRecipients
 ```
 
-`ActiveMembersWithPermission` no se toca: por eso sus otros tres usos quedan igual. Los puertos conservan nombre y firma.
+`ActiveMembersWithPermission` no se toca: por eso sus otros tres usos quedan igual. Los puertos conservan la firma; el de horas pasa a `IProjectNoticeRecipients` (§2.4).
 
 ### 2.3 Los avisos al líder (CA-1)
 
@@ -91,15 +91,16 @@ private async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, Cancellat
 No se busca reemplazo ni se guarda el aviso para después: si el líder recupera el permiso o se prende el módulo, le llega el siguiente. Las entradas
 ya creadas se quedan. Con el módulo apagado tampoco salen los avisos al líder: no podría abrir la cotización.
 
-**La rama 796** (`feat/project-quotation-followup-796`) va a usar el mismo puerto en dos avisos nuevos al líder. Al no cambiar nombre ni firma,
-compila igual y hereda la guarda del módulo. El choque de merge queda en las ramas de `BuildAsync` y en el `<summary>` del puerto. **Quien entre
-segundo** hace que sus avisos llamen a `CanReceiveAsync` y que sus pruebas registren la empresa con Proyectos encendido (paso 1).
+**La rama 796** (`feat/project-quotation-followup-796`) va a usar el mismo puerto en dos avisos nuevos al líder. La firma no cambia, pero el nombre
+sí (§2.4): si usa el anterior no compila hasta cambiarlo, y la sesión que coordina le avisa. Hereda la guarda del módulo. El choque de merge queda en
+las ramas de `BuildAsync` y en el `<summary>` del puerto. **Quien entre segundo** hace que sus avisos llamen a `CanReceiveAsync` y que sus pruebas
+registren la empresa con Proyectos encendido (paso 1).
 
 ### 2.4 Decisiones tomadas
 
 Decisión tomada: el módulo se pregunta con `ITenantWorkGuard` en los dos adaptadores; alternativa: `EffectivePermissionsAsync`, que propone la tarjeta y no apaga los permisos `projects.*`; se deshace con: quitar la guarda de los dos adaptadores.
 
-Decisión tomada: los avisos al líder reutilizan `IProjectHoursNoticeRecipients` sin renombrarlo, porque la pregunta es la misma (`projects.read`, membresía activa) y la rama 796 ya depende de él; alternativa: un puerto nuevo con la misma regla; se deshace con: cambiar el puerto en `CanReceiveAsync`.
+Decisión tomada: el puerto se renombra a `IProjectNoticeRecipients`, porque ya responde también por el líder; alternativa: conservar el nombre, que dice sólo horas; se deshace con: devolver el nombre.
 
 Decisión tomada: con Proyectos apagado tampoco salen los dos avisos al líder, aunque el criterio sólo nombra horas y cobros; alternativa: que el puerto distinga quién pregunta; se deshace con: pasar la guarda al llamador.
 
@@ -117,6 +118,16 @@ Decisión tomada: el aviso del cronómetro (`ProjectTimerRunningLong`) sigue igu
 
 Rutas, permisos, JSON, códigos de error, eventos, claves de la campana y registros de DI. Sin migración, sin configuración, sin referencias nuevas
 entre módulos y sin tocar `tests/ArchitectureTests`.
+
+### 2.7 Ampliación de la revisión
+
+Sin cambio de comportamiento.
+
+1. El puerto y su adaptador pasan a `IProjectNoticeRecipients` y `ProjectNoticeRecipients` (§2.4). `CanReceiveAsync` no cambia.
+2. El comentario del registro y el `<summary>` del adaptador nombran también al líder y el módulo encendido.
+3. El `<summary>` de `CanReceiveAsync` nombra la excepción: el aviso del cronómetro no pregunta.
+4. `.claude/rules/projects.md` nombra esa excepción y sus pruebas, y en la regla de la 790 añade el módulo encendido.
+5. `README.md`: el job del cronómetro sí consulta el módulo; un evento que ya estaba en el outbox sí crea el aviso.
 
 ## 3. Código a imitar
 
@@ -143,10 +154,12 @@ entre módulos y sin tocar `tests/ArchitectureTests`.
 
 **Modificar en `src`**
 
-- `src/Bootstrapper/ProjectHoursNoticeRecipients.cs` y `src/Bootstrapper/ProjectBillingNoticeRecipients.cs`: la guarda del módulo.
+- `src/Bootstrapper/ProjectNoticeRecipients.cs` (antes `ProjectHoursNoticeRecipients.cs`) y `src/Bootstrapper/ProjectBillingNoticeRecipients.cs`: la
+  guarda del módulo.
+- `src/Bootstrapper/Registration/NotificationsRegistration.cs`: el nombre nuevo y su comentario (§2.7).
 - `N.Infrastructure/InApp/ProjectsInAppConsumer.cs`: `CanReceiveAsync`, los dos avisos al líder y su comentario.
-- `N.Application/InApp/IProjectHoursNoticeRecipients.cs` e `IProjectBillingNoticeRecipients.cs`: sólo comentarios (módulo encendido, y que el primero
-  también sirve al líder).
+- `N.Application/InApp/IProjectNoticeRecipients.cs` (antes `IProjectHoursNoticeRecipients.cs`): el nombre y sus comentarios.
+  `IProjectBillingNoticeRecipients.cs`: sólo comentarios (módulo encendido).
 
 **Crear en pruebas**
 
@@ -196,7 +209,7 @@ Un solo bloque. Cada paso deja su commit, con RED y GREEN literales. Mientras it
    - `ALeadWhoseOwnRoleReadsProjectsGetsTheNotice`: activo con un rol propio que sólo da `projects.read`; una entrada suya por evento. Es de
      caracterización: su RED se ve pidiendo un momento `projects.manage` en el adaptador.
    - `IfThePermissionCannotBeReadTheNoticeIsRetried`, teoría con los dos eventos y
-     `AssertRetriedUntilThePortRecoversAsync<IProjectHoursNoticeRecipients>`. RED: la entrada sale en el primer intento, porque nadie pregunta.
+     `AssertRetriedUntilThePortRecoversAsync<IProjectNoticeRecipients>`. RED: la entrada sale en el primer intento, porque nadie pregunta.
    - Agrega los dos eventos del líder a `WithProjectsOffAPendingEventLeavesNoEntry`: la primera empresa sigue en cero y la segunda pasa a cinco.
 
    Cambio: `CanReceiveAsync` y los dos avisos en el consumidor, y los comentarios de los puertos. Commit `fix:`.
@@ -219,7 +232,7 @@ Al cerrar: las seis clases `InAppProject*` completas, `Modules.Notifications.Uni
 ## 7. Atajos prohibidos
 
 - Dar CA-2 por hecho con `EffectivePermissionsAsync`, o cambiar `RequiredModules` para que funcione.
-- Cambiar `ActiveMembersWithPermission`, o renombrar o cambiar la firma de los dos puertos.
+- Cambiar `ActiveMembersWithPermission`, o cambiar la firma de los dos puertos (el renombre es el de §2.4 y ningún otro).
 - Un `catch` alrededor del puerto, o devolver `false` si la lectura falla: pierde el aviso sin rastro.
 - Preguntar en el scope del lote, comparar nombres de rol o leer Tenancy desde Notifications.
 - Copiar en cada aviso el bloque del scope en vez de usar `CanReceiveAsync`.
