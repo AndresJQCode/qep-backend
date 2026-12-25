@@ -16,15 +16,10 @@ public sealed class ScheduleDelay(ProjectScheduleRange? window, IReadOnlySet<Dat
             return 0;
         }
 
-        return Covers(agreed) && Covers(current) ? CountThrough(current) - CountThrough(agreed) : null;
+        return Covers(agreed) && Covers(current)
+            ? ProjectSchedule.CountWorkingDaysThrough(_workingDays, current) - ProjectSchedule.CountWorkingDaysThrough(_workingDays, agreed)
+            : null;
     }
 
     private bool Covers(DateOnly day) => window is not null && day >= window.StartsOn && day <= window.EndsOn;
-
-    /// <summary>Cuántos días hábiles de la ventana hay hasta <paramref name="day"/>, incluido.</summary>
-    private int CountThrough(DateOnly day)
-    {
-        var index = Array.BinarySearch(_workingDays, day);
-        return index >= 0 ? index + 1 : ~index;
-    }
 }
