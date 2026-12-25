@@ -205,20 +205,20 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `UPDATE` de congelar líneas de `DeletedVariantLineStore` (excluye los borradores estándar; los de proyecto eliminados sí los toca, y es inofensivo). `Quotation.CanBeDeleted` es `Draft` sin `SentAt`, sin plan y sin eliminar; el pedido derivado lo pregunta el
   handler. La auditoría va por `IQuotationAuditRecorder` (atómica, en `QuotationsDbContext`): el `IAuditRecorder` de Tenancy no sirve acá
   porque su `DbContext` no lo guarda la unidad de trabajo de este módulo y la entrada se perdería sin error. `DELETE` no llama
-  `ProjectPlanGuard.EnsureNone`: el plan de proyecto es 409 `quotations.quotation.not_deletable` y no 422.
+  `ProjectQuotationGuard.EnsureNotProject`: el plan de proyecto es 409 `quotations.quotation.not_deletable` y no 422.
   **El consumidor de Pipeline de `…deleted.v1` (`QuotationEventApplier.ApplyDeletedAsync`) es una red de seguridad, no un camino que hoy
   se recorra** (tarjeta 626, verificado en el código): la foto `DealQuotation` sólo nace con `sent`, `converted` o `approved`, y las tres
   dejan `SentAt` puesto o un plan de proyecto, que es justo lo que `CanBeDeleted` rechaza. El único `SentAt = null` que existe es
   `RevertProjectSend` (correo de proyecto rechazado), y es de una cotización con plan, tampoco eliminable. Se deja porque el evento es
   contrato aprobado de la 604 y porque cubre una cotización que llegue a ser eliminable después de tener foto; su salida por
   `snapshot is null` es el camino normal. No lo «limpies» sin cambiar `CanBeDeleted` y el contrato del evento a la vez.
-- **Un handler nuevo de `/quotations/{id}` llama `ProjectPlanGuard.EnsureNone` justo después de `ProjectModuleGuard`, y un lector nuevo de
+- **Un handler nuevo de `/quotations/{id}` llama `ProjectQuotationGuard.EnsureNotProject` justo después de `ProjectModuleGuard`, y un lector nuevo de
   la lista, el histórico o el Excel deja sólo las `Standard` sin etapa (`project_stage IS NULL`) en `QuotationRepository.FilteredQuery`**
   (spec 2026-12-15, CA-2 y CA-6, y tarjeta 756). La guarda rechaza por `Kind == Project`, no por tener plan: una cotización con plan
   guarda las tarifas, el sugerido y los precios de fase y de ítem dentro de su `jsonb` `project_plan`, y las rutas de `/quotations`
   no saben ocultarlos (sin la guarda los devolverían a quien sólo tiene `quotations.quotation.read`); una fila histórica sin plan es
   del modelo retirado y no se puede guardar como normal. Con el módulo `projects` apagado sigue saliendo `403
-  tenancy.module_not_enabled` (la guarda de plan va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
+  tenancy.module_not_enabled` (la guarda de proyecto va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
   El historial de una cotización va por `FindHeaderAsync` y no carga el agregado. Lo amarran `ProjectPlanNovemberRoutesApiTests`
   (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, `ANovemberRowIsNotServedNorChangedByAnyGuardedRoute`, con
   una fila histórica sembrada por SQL, y `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos
@@ -306,7 +306,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `jsonb` nueva lo usa, no copia el conversor (`TheProjectJsonbColumnsKeepTheirTypeAndCompareByContent`). `ApproveProject` sin persona
   (`recordedBy` nulo, la aprobación por enlace) pasa por `Touch(null, …)`, que conserva `UpdatedBy` (`ApprovingWithoutAPersonKeepsTheLastEditor`). Aprobar **no crea pedido** ni publica `converted.v1` u `order.created.v1`
   (`ApprovingCreatesNoOrder`), y una aprobada no se edita, anula, vence ni convierte con el código de siempre: `EnsureEditable`,
-  `EnsurePlanStage`, el barrido sólo toma `Sent` y `ProjectPlanGuard` corta la conversión (`AnApprovedQuotationRejectsEveryChange`,
+  `EnsurePlanStage`, el barrido sólo toma `Sent` y `ProjectQuotationGuard` corta la conversión (`AnApprovedQuotationRejectsEveryChange`,
   `AnApprovedQuotationCannotBeEditedVoidedExpiredNorConverted`). «Hoy» para la fecha es el del calendario de la empresa (`ITenantClock`), no
   `DateTime.Today` ni UTC: de 19:00 a medianoche en Bogotá el reloj del servidor ya está en «mañana» (`AFutureDateInTheCompanyZoneMarksApprovedOn`).
   Dos aprobaciones a la vez dejan una por el token de concurrencia `Version`: la segunda cae con 412 y se lleva su historial, su auditoría y su
