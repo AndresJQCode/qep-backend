@@ -4,7 +4,7 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.Application;
 
 /// <summary>
-/// Lo que comparten las dos altas de proyecto (desde cotización y en blanco), con un solo texto: las reglas de validador del nombre y del
+/// Lo que comparten las dos altas de proyecto (desde cotización y en blanco) y su edición, con un solo texto: las reglas de validador del nombre y del
 /// responsable, y el 422 del responsable que no puede trabajar en proyectos. Calco de <c>ProjectStoryRules.StoryTitle</c>.
 /// </summary>
 public static class ProjectWriteRules
@@ -13,7 +13,8 @@ public static class ProjectWriteRules
         rule
             .NotEmpty().WithMessage("Escribe el nombre del proyecto.")
             .Must(name => name is null || name.Trim().Length <= Project.NameMaxLength)
-            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
+            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.")
+            .WithoutNullCharacter("El nombre del proyecto tiene un carácter no permitido.");
 
     /// <summary>El motivo de anular un cobro, de quitar su factura y de quitar la exigencia del anticipo (tarjetas 633, 635 y 638): obligatorio y de
     /// hasta <see cref="ProjectCharge.ReasonMaxLength"/> caracteres, medido recortado (el mismo tope que <see cref="ProjectAdvanceWaiver.ReasonMaxLength"/>).
@@ -48,7 +49,7 @@ public static class ProjectWriteRules
             ["Number"] = ["Ya hay una orden vigente con ese número en el proyecto."],
         });
 
-    /// <summary>El 422 del responsable que no puede trabajar en proyectos, el mismo en las dos altas.</summary>
+    /// <summary>El 422 del responsable que no puede trabajar en proyectos, el mismo en las dos altas y en la edición.</summary>
     public static ProjectsDomainException ResponsibleNotEligible() => new(
         ProjectsErrorCodes.ResponsibleNotEligible,
         "The responsible member must be an active member who can work on projects.",

@@ -483,6 +483,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPut("/{id:guid}", UpdateAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<UpdateProjectRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPost("/{id:guid}/pause", PauseAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Produces<ProjectBoardDto>()
@@ -1237,6 +1247,17 @@ public static class ProjectsEndpoints
             new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext), request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
+
+    /// <summary>Cambia el nombre y el responsable y devuelve el tablero entero, que es la pantalla que edita.</summary>
+    private static async Task<IResult> UpdateAsync(
+        Guid tenantId,
+        Guid id,
+        UpdateProjectRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateProjectCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
 
     /// <summary>Pausa el proyecto (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con 200: no crea un recurso, y la pantalla que
     /// pausa es el tablero, que repinta estado, <c>pausedAt</c>, <c>pausedByName</c>, <c>allowedActions</c> y la versión nueva sin un

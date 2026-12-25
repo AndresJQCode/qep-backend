@@ -2312,7 +2312,7 @@ una fila más, con `source = "Pos"`, y un Cobro (`ProjectCharge`) facturado o pa
 rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`). Suma **una vez**, en la fecha de su factura
 (`invoice_issued_on`, a las 00:00 de la empresa en `convertedAt`); pagarlo no mueve la fecha ni agrega otra fila. Uno `Draft`,
 `Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
-`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. `orderNumber` es el
+`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. Es el responsable **de hoy**: cambiarlo ([Proyectos (cambiar el nombre y el responsable)](#proyectos-cambiar-el-nombre-y-el-responsable)) mueve también las ventas ya facturadas. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
 quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
 `projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
@@ -7903,10 +7903,10 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
 pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
-(`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
-detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
-**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause`), para que la pantalla
-dibuje esos controles apagados.
+(`projects.manage`) al final; `Paused` ofrece sólo `Update` y `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni
+fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
+**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause` ni `Update`, que ya
+está permitida), para que la pantalla dibuje esos controles apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
@@ -7926,6 +7926,26 @@ pausó retiene al usuario.
 **Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
 registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
 `Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cambiar el nombre y el responsable)
+
+Tarjeta 800 (spec `docs/superpowers/specs/2026-12-25-project-update-800-design.md`). No hay migración: son columnas que ya existían.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `PUT /api/v1/tenants/{tenantId}/projects/{id}` `{ name, responsibleMemberId }` | `projects.manage` | Los dos obligatorios; exige `If-Match` con la `version`. `200` con el tablero entero (`ProjectBoardDto`). Audita `projects.project.updated` con sólo los campos que cambiaron (`name`, `responsibleMemberId`) |
+
+El nombre se recorta y admite hasta 200 caracteres; cambiar sólo mayúsculas o tildes sí es un cambio. **Sin cambios** responde `200` con la misma
+`version`, sin auditar ni guardar. El responsable se valida **sólo si cambia**, así se puede renombrar un proyecto cuyo responsable ya no puede
+trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions` lleva `Update` (`projects.manage`) en los dos estados.
+
+**Orden de los errores:** 403 y `428 precondition.if_match_required`; 422 `validation.failed` (`errors.name`, `errors.responsibleMemberId`); 404
+`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 422 `projects.project.responsible_not_eligible`
+(`errors.responsibleMemberId`).
+
+Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
+van al responsable nuevo; los que ya salieron no cambian. **El informe de ventas cuenta los cobros al responsable de hoy**, así que cambiarlo mueve
+también las ventas ya facturadas.
 
 ### Proyectos (cronómetro y registro de tiempo)
 
