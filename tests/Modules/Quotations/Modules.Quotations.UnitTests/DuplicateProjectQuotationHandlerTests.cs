@@ -328,6 +328,50 @@ public sealed class DuplicateProjectQuotationHandlerTests
     }
 
     [Fact]
+    public async Task DuplicatingPastTheHourlyLimitIsRejectedWithoutSaving()
+    {
+        var harness = new Harness(Original());
+        harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 30);
+
+        await Assert.ThrowsAsync<ProjectQuotationCreationLimitException>(() => harness.DuplicateAsync(Request()));
+
+        Assert.Empty(harness.Repository.Added);
+        Assert.Equal(0, harness.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ARetryPastTheLimitStillReturnsItsCopy()
+    {
+        var harness = new Harness(Original());
+        var request = Request();
+        harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 29);
+        var copy = Original(number: "QUO-2026-0010");
+        copy.AssignExternalKey($"project-duplicate:{harness.Original.Id.Value}:{request.ClientRequestId}");
+        harness.Repository.Stored.Add(copy);
+
+        var dto = await harness.DuplicateAsync(request);
+
+        Assert.Equal((copy.Id.Value, "QUO-2026-0010"), (dto.Id, dto.QuotationNumber));
+        Assert.Equal(0, harness.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task LosingTheRaceOnTheLastSlotReturnsTheWinner()
+    {
+        var harness = new Harness(Original());
+        var request = Request();
+        harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 30);
+        var winner = Original(number: "QUO-2026-0010");
+        winner.AssignExternalKey($"project-duplicate:{harness.Original.Id.Value}:{request.ClientRequestId}");
+        harness.Repository.AppearsAfterFirstKeyLookup = winner;
+        harness.OtherUnitOfWork = new LosingUnitOfWork(harness.Repository, winner);
+
+        var dto = await harness.DuplicateAsync(request);
+
+        Assert.Equal((winner.Id.Value, "QUO-2026-0010"), (dto.Id, dto.QuotationNumber));
+    }
+
+    [Fact]
     public async Task TheSameKeyOnAnotherOriginalMakesItsOwnCopy()
     {
         var harness = new Harness(Original());

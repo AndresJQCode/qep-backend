@@ -127,6 +127,11 @@ public interface IQuotationRepository
     Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken);
 
+    /// <summary>Los instantes en que el miembro creó o copió cotizaciones de proyecto después de <paramref name="since"/>,
+    /// del más nuevo al más viejo (spec 814). Las anuladas cuentan: ya gastaron su consecutivo.</summary>
+    Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken);
+
     /// <summary>El número de cada cotización, por id, en una sola consulta: lo que la lista de pedidos
     /// muestra como enlace a la cotización de origen (spec 2026-10-15 §6.1).</summary>
     Task<IReadOnlyDictionary<QuotationId, string>> FindNumbersAsync(

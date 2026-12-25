@@ -78,6 +78,7 @@ public sealed class ProjectQuotationOpening(
                 repository, unitOfWork, numberGenerator, numberingFormats, tenantClock, input.TenantId, opening.ExternalKey,
                 async (quotationNumber, today, now) =>
                 {
+                    await EnsureWithinCreationLimitAsync(input, opening.ExternalKey, now, cancellationToken);
                     var customerWithholdings = await withholdingLookup.ForCustomerAsync(
                         input.TenantId, input.ClientId, country: null, today, cancellationToken);
                     var quotation = Quotation.CreateProjectPlan(
@@ -125,6 +126,22 @@ public sealed class ProjectQuotationOpening(
             // El cliente se borró o se fusionó mientras se guardaba: el candado de la unidad de trabajo no sabe qué
             // formulario llamó, así que aquí se marca el selector del cliente.
             throw QuotationCustomerEligibility.NotFound(opening.CustomerField);
+        }
+    }
+
+    // Spec 814: se cuenta dentro de la transacción, ya con el candado de la fila del consecutivo, para que dos altas a la
+    // vez no lean el mismo número; al rechazar, el consecutivo vuelve atrás.
+    private async Task EnsureWithinCreationLimitAsync(
+        ProjectQuotationOpeningInput input, string? externalKey, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var creations = await repository.ListProjectPlanCreationsSinceAsync(
+            input.TenantId, input.CreatedBy, now - ProjectQuotationCreationLimit.Window, cancellationToken);
+        // Con la clave ya guardada no es una copia nueva: el índice cierra la carrera y quien llama lee a la ganadora.
+        if (ProjectQuotationCreationLimit.RetryAfter(creations, now) is { } wait
+            && (externalKey is null
+                || await repository.FindByExternalKeyAsync(input.TenantId, externalKey, cancellationToken) is null))
+        {
+            throw new ProjectQuotationCreationLimitException(wait);
         }
     }
 

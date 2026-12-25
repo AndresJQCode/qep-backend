@@ -498,6 +498,16 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     /// por id. Vacío, el doble responde como siempre.</summary>
     public List<Quotation> Stored { get; } = [];
 
+    /// <summary>La copia que otra petición confirma justo después de la primera búsqueda por clave: la primera no la ve
+    /// y las siguientes sí.</summary>
+    public Quotation? AppearsAfterFirstKeyLookup { get; set; }
+
+    /// <summary>Cotizaciones de proyecto ya creadas por <paramref name="createdBy"/> en <paramref name="createdAt"/>.</summary>
+    public void StoreProjectPlans(Guid tenantId, MemberId createdBy, DateTimeOffset createdAt, int count) =>
+        Stored.AddRange(Enumerable.Range(0, count).Select(_ => Quotation.CreateProjectPlan(
+            QuotationId.New(), tenantId, "QUO-2026-0100", Guid.CreateVersion7(), createdBy,
+            new ProjectPlanHeader("Ya creada", "Pedido", createdBy.Value, null), "COP", false, [], createdBy, createdAt)));
+
     public Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(ById(tenantId, quotationId));
@@ -536,9 +546,29 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
                 : []);
 
     public Task<Quotation?> FindByExternalKeyAsync(
-        Guid tenantId, string externalKey, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(
-            stored => stored.TenantId == tenantId && stored.ExternalKey == externalKey));
+        Guid tenantId, string externalKey, CancellationToken cancellationToken)
+    {
+        var found = Stored.FirstOrDefault(
+            stored => stored.TenantId == tenantId && stored.ExternalKey == externalKey);
+        if (AppearsAfterFirstKeyLookup is { } concurrent)
+        {
+            AppearsAfterFirstKeyLookup = null;
+            Stored.Add(concurrent);
+        }
+
+        return Task.FromResult(found);
+    }
+
+    public Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<DateTimeOffset>>(
+        [
+            .. Stored
+                .Where(stored => stored.TenantId == tenantId && stored.CreatedBy == createdBy
+                    && stored.ProjectStage != null && stored.CreatedAt > since)
+                .Select(stored => stored.CreatedAt)
+                .OrderByDescending(at => at),
+        ]);
 
     public Task<IReadOnlyDictionary<QuotationId, string>> FindNumbersAsync(
         Guid tenantId,
@@ -860,6 +890,10 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+
+    public Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<DateTimeOffset>>([]);
 
     /// <summary>Los ids de cliente con que se pidió la última búsqueda de cotizaciones de proyecto.</summary>
     public IReadOnlyCollection<Guid>? LastSearchClientIds { get; private set; }

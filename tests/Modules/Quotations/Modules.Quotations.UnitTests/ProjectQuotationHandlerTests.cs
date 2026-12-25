@@ -159,6 +159,38 @@ public sealed class ProjectQuotationHandlerTests
     }
 
     [Fact]
+    public async Task CreatingPastTheHourlyLimitIsRejectedWithoutSaving()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        repository.StoreProjectPlans(TenantId, Lead, Now.AddMinutes(-45), 30);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), repository, unitOfWork,
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        await Assert.ThrowsAsync<ProjectQuotationCreationLimitException>(
+            () => handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task TheLimitOnlyCountsWhatTheMemberCreatedInTheLastHour()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        repository.StoreProjectPlans(TenantId, Estimator, Now.AddMinutes(-5), 30);
+        repository.StoreProjectPlans(TenantId, Lead, Now.AddMinutes(-61), 30);
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), repository, new TokenAwareQuotationsUnitOfWork(),
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        await handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Single(repository.Added);
+    }
+
+    [Fact]
     public async Task AnInactiveClientOnCreateHasNoFieldErrors()
     {
         var unitOfWork = new TokenAwareQuotationsUnitOfWork();

@@ -107,6 +107,19 @@ internal sealed partial class QuotationRepository(QuotationsDbContext dbContext,
         return (items, total);
     }
 
+    // Spec 814: el tope por miembro. IX_quotations_tenant_created_at_number acota la consulta a lo creado por la empresa en la ventana.
+    public async Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        await Live
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId
+                && quotation.CreatedAt > since
+                && quotation.CreatedBy == createdBy
+                && quotation.ProjectStage != null)
+            .OrderByDescending(quotation => quotation.CreatedAt)
+            .Select(quotation => quotation.CreatedAt)
+            .ToListAsync(cancellationToken);
+
     // Spec 2026-12-15 §2: la lista de cotizaciones con plan. El discriminador es el espejo project_stage; la búsqueda, ILIKE escapado
     // sobre el número y el nombre del proyecto (el mismo LikePattern de arriba, para que un % o un _ buscado no sea comodín); el líder
     // es el asesor. Sin Include: la fila no pinta líneas ni partes, y el alcance viaja en el jsonb. Cada orden es total (spec 777),
