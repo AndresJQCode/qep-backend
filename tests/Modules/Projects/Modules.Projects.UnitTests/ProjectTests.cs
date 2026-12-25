@@ -640,4 +640,84 @@ public sealed class ProjectTests
         Assert.Equal(new HoursConsumption(45, null), hours);
         Assert.Null(hours.Status);
     }
+
+    [Fact]
+    public void UpdatingChangesTheNameAndTheResponsibleAndBumpsTheVersionOnce()
+    {
+        var project = CreateWithCleanActivity();
+        var assigned = project.Stories[0];
+        project.EditStory(assigned.Id, Responsible, new StoryEdit(assigned.Title, null, assigned.EpicId, null, []), Responsible, Now);
+        project.PullActivity();
+        var version = project.Version;
+        var scope = project.QuotedScope;
+        var stories = project.Stories.Select(story => (story.Key, story.Title, story.AssigneeMemberId)).ToArray();
+        var later = Now.AddDays(2);
+
+        var changed = project.Update("  Portal 2027  ", Lina, later);
+
+        Assert.Equal([ProjectEditField.Name, ProjectEditField.ResponsibleMember], changed);
+        Assert.Equal("Portal 2027", project.Name);
+        Assert.Equal(Lina, project.ResponsibleMemberId);
+        Assert.Equal(version + 1, project.Version);
+        Assert.Equal(later, project.UpdatedAt);
+        Assert.Equal(QuotationId, project.QuotationId);
+        Assert.Equal("COT-0001", project.QuotationNumber);
+        Assert.Equal("Verde Esencial S.A.S.", project.CustomerName);
+        Assert.Same(scope, project.QuotedScope);
+        Assert.Equal(stories, project.Stories.Select(story => (story.Key, story.Title, story.AssigneeMemberId)));
+        Assert.Equal(Responsible, project.Stories[0].AssigneeMemberId);
+        Assert.Empty(project.PullActivity());
+    }
+
+    [Fact]
+    public void UpdatingOneFieldReturnsOnlyThatField()
+    {
+        Assert.Equal([ProjectEditField.Name], CreateWithCleanActivity().Update("Portal 2027", Responsible, Now.AddDays(1)));
+        Assert.Equal(
+            [ProjectEditField.ResponsibleMember],
+            CreateWithCleanActivity().Update("Portal de pacientes", Lina, Now.AddDays(1)));
+        // La comparación es ordinal: cambiar sólo las mayúsculas sí es un cambio.
+        Assert.Equal([ProjectEditField.Name], CreateWithCleanActivity().Update("portal de pacientes", Responsible, Now.AddDays(1)));
+    }
+
+    [Fact]
+    public void UpdatingWithTheSameValuesChangesNothing()
+    {
+        var project = CreateWithCleanActivity();
+
+        var changed = project.Update("  Portal de pacientes  ", Responsible, Now.AddDays(1));
+
+        Assert.Empty(changed);
+        Assert.Equal(1, project.Version);
+        Assert.Equal(Now, project.UpdatedAt);
+    }
+
+    [Fact]
+    public void APausedProjectCanBeUpdated()
+    {
+        var project = CreateWithCleanActivity();
+        var pausedAt = Now.AddDays(1);
+        project.Pause(Developer, pausedAt);
+
+        var changed = project.Update("Portal 2027", Lina, Now.AddDays(2));
+
+        Assert.Equal([ProjectEditField.Name, ProjectEditField.ResponsibleMember], changed);
+        Assert.Equal(ProjectStatus.Paused, project.Status);
+        Assert.Equal(pausedAt, project.PausedAt);
+        Assert.Equal(Developer, project.PausedByMemberId);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(201)]
+    public void AnInvalidNameIsRejectedBeforeTouchingAnything(int length)
+    {
+        var project = CreateWithCleanActivity();
+
+        Assert.ThrowsAny<ArgumentException>(() => project.Update(new string('a', length), Lina, Now.AddDays(1)));
+
+        Assert.Equal("Portal de pacientes", project.Name);
+        Assert.Equal(Responsible, project.ResponsibleMemberId);
+        Assert.Equal(1, project.Version);
+    }
 }

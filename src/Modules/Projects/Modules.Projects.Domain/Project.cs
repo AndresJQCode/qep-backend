@@ -9,13 +9,21 @@ public enum ProjectStatus
     Paused,
 }
 
+/// <summary>Los campos del proyecto que cambia <see cref="Project.Update"/>. El orden es el del contrato.</summary>
+public enum ProjectEditField
+{
+    Name,
+    ResponsibleMember,
+}
+
 /// <summary>La cotización de la que nace un proyecto, con la foto del cliente al momento de crearlo.</summary>
 public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNumber, Guid CustomerId, string CustomerName);
 
 /// <summary>
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
-/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
+/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). El nombre y el responsable se cambian con
+/// <see cref="Update"/>. Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
 /// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). Crea el cronómetro y los registros de tiempo
 /// (<see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/>, <see cref="RemoveTimeEntry"/>) pero no los guarda ni sube su versión:
 /// viven fuera del agregado. El nombre del cliente es una
@@ -387,6 +395,34 @@ public sealed class Project
     {
         ArgumentNullException.ThrowIfNull(story);
         return QuotationId is null || story.OutOfScope;
+    }
+
+    /// <summary>Cambia el nombre y el responsable, y devuelve lo que cambió en el orden de <see cref="ProjectEditField"/> (vacía si nada: no
+    /// sube la versión). El nombre se guarda recortado y se compara de forma ordinal. A propósito no llama a <see cref="EnsureNotPaused"/>: no
+    /// es una escritura del tablero y el contrato la admite con el proyecto pausado. Tampoco deja actividad, que es de las historias, ni toca
+    /// historias, horas o cotización. Que el responsable pueda trabajar en proyectos lo decide Application.</summary>
+    public IReadOnlyList<ProjectEditField> Update(string name, Guid responsibleMemberId, DateTimeOffset now)
+    {
+        var normalized = NormalizeName(name);
+        var changed = new List<ProjectEditField>();
+        if (!string.Equals(Name, normalized, StringComparison.Ordinal))
+        {
+            Name = normalized;
+            changed.Add(ProjectEditField.Name);
+        }
+
+        if (ResponsibleMemberId != responsibleMemberId)
+        {
+            ResponsibleMemberId = responsibleMemberId;
+            changed.Add(ProjectEditField.ResponsibleMember);
+        }
+
+        if (changed.Count > 0)
+        {
+            Touch(now);
+        }
+
+        return changed;
     }
 
     /// <summary>Pausa el proyecto: congela el tablero hasta <see cref="Resume"/>. Ya pausado es 422 <c>already_paused</c> y no toca nada. La
