@@ -71,7 +71,7 @@ public sealed class BatchUpdateQuotationItemsHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);

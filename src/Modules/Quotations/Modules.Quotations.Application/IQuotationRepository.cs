@@ -18,8 +18,8 @@ public sealed record QuotationHeader(QuotationKind Kind);
 // ya cargada).
 public interface IQuotationRepository
 {
-    /// <summary>El tipo de la cotización y si tiene plan, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
-    /// para la guarda de módulo (spec 2026-11-26 §7) y la de plan (spec 2026-12-15 §2).</summary>
+    /// <summary>El tipo de la cotización, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
+    /// para la guarda de módulo (spec 2026-11-26 §7) y la de proyecto (spec 2026-12-15 §2).</summary>
     Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 

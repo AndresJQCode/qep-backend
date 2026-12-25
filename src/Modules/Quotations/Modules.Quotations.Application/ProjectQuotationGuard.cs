@@ -9,13 +9,13 @@ namespace Modules.Quotations.Application;
 /// con el módulo apagado sigue saliendo <c>403 tenancy.module_not_enabled</c>, y con él prendido, este 422. Un handler nuevo de
 /// <c>/quotations/{id}</c> la llama; si no, filtra precios de una cotización con plan (<c>.claude/rules/quotations-pos-catalog.md</c>).
 /// </summary>
-internal static class ProjectPlanGuard
+internal static class ProjectQuotationGuard
 {
-    public static void EnsureNone(Quotation quotation) => quotation.EnsureNoProjectPlan();
+    public static void EnsureNotProject(Quotation quotation) => quotation.EnsureNotProject();
 
     /// <summary>Para el historial, que sólo lee el encabezado (<see cref="IQuotationRepository.FindHeaderAsync"/>) y no carga la
     /// cotización.</summary>
-    public static void EnsureNone(QuotationHeader header)
+    public static void EnsureNotProject(QuotationHeader header)
     {
         if (header.Kind == QuotationKind.Project)
         {

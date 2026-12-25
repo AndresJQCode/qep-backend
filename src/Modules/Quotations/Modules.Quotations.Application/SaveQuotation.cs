@@ -80,7 +80,7 @@ public sealed class SaveQuotationHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         QuotationEditable.Ensure(quotation);
 

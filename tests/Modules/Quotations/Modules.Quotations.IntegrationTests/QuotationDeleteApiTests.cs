@@ -136,7 +136,7 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal("Sent", (await GetAsync(client, tenantId, sent.Id)).Status);
     }
 
-    // Con `projects` prendido, el plan de proyecto es un 409 y no el 422 de ProjectPlanGuard (spec D-3); el cuerpo no lleva precio.
+    // Con `projects` prendido, el plan de proyecto es un 409 y no el 422 de ProjectQuotationGuard (spec D-3); el cuerpo no lleva precio.
     [Fact]
     public async Task DeletingAQuotationWithAProjectPlanIsNotDeletable()
     {

@@ -75,7 +75,7 @@ public sealed class PreviewQuotationHandler(
             ?? throw QuotationNotFound.For(query.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, query.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         QuotationEditable.Ensure(quotation);
 

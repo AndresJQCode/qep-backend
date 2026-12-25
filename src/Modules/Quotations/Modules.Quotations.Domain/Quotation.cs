@@ -1135,7 +1135,7 @@ public sealed class Quotation
     /// <summary>La guarda de las rutas de <c>/quotations</c> y de sus líneas, envío y conversión: una cotización de proyecto no
     /// se atiende por ellas. Con plan, sus precios y su estructura son otros; sin plan es del modelo retirado (spec
     /// 2026-12-24, 756). Sólo pasa una estándar.</summary>
-    public void EnsureNoProjectPlan()
+    public void EnsureNotProject()
     {
         if (Kind == QuotationKind.Project)
         {
@@ -1184,7 +1184,7 @@ public sealed class Quotation
         SalesUnit salesUnit = SalesUnit.Unit)
     {
         EnsureEditable();
-        EnsureNoProjectPlan();
+        EnsureNotProject();
         AddItemCore(
             itemId, variantId, productId, quantity, unitPrice, discountPercentage, taxPercentage, kind, salesUnit,
             updatedBy, occurredAt);
@@ -1359,7 +1359,7 @@ public sealed class Quotation
         DateTimeOffset occurredAt)
     {
         EnsureEditable();
-        EnsureNoProjectPlan();
+        EnsureNotProject();
 
         FindItem(itemId).UpdateQuantity(
             quantity, discountPercentage, taxPercentage, ChargesVat, Currency, BillingAccount?.Country, PriceRounding,
@@ -1370,7 +1370,7 @@ public sealed class Quotation
     public void RemoveItem(QuotationItemId itemId, MemberId updatedBy, DateTimeOffset occurredAt)
     {
         EnsureEditable();
-        EnsureNoProjectPlan();
+        EnsureNotProject();
 
         _items.Remove(FindItem(itemId));
         Touch(updatedBy, occurredAt);
@@ -1907,7 +1907,7 @@ public sealed class Quotation
                 "Only a draft or sent quotation can be marked as sent.");
         }
 
-        EnsureNoProjectPlan();
+        EnsureNotProject();
 
         if (ValidUntil is null)
         {
@@ -1977,7 +1977,7 @@ public sealed class Quotation
         }
 
         // Antes que «sin productos»: una de proyecto puede no tener líneas, y ése no es el motivo.
-        EnsureNoProjectPlan();
+        EnsureNotProject();
 
         // Lo que un pedido necesita para existir y que la cotizacion puede no tener todavia. Se
         // comprueba aca y no en la pantalla porque es la condicion del negocio, no del formulario:

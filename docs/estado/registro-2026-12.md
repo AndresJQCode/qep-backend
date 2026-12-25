@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Cotizaciones: la guarda de `/quotations/{id}` se llama `ProjectQuotationGuard.EnsureNotProject`, por lo que comprueba; antes decía «sin plan» y rechazaba también las de proyecto sin plan.**
+  Sólo nombres, sin cambio de contrato ni migración; rama `refactor/rename-project-quotation-guard-766`, tarjeta https://trello.com/c/cQtNWnOZ.
 - 2026-12-24 — **Cotizaciones y pedidos: se retiró el modelo de proyecto de noviembre; una cotización de proyecto sólo nace con plan, y `kind = Project` en `/quotations` es 422.**
   Sin migración (las cuatro columnas quedan en la base); el frontend 754 y 755 va antes; rama `refactor/retire-november-project-model-756`, tarjeta https://trello.com/c/4yza6aBV.
 - 2026-12-24 — **Nómina: abrir quincenas ya no tiene la transacción abierta mientras arma toda la historia de la empresa (15,3 s proyectados con 120 quincenas; ahora 0,2 s), así que otra petición no espera hasta el tiempo límite.**

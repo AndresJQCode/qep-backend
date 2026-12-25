@@ -7321,7 +7321,7 @@ subidas que nunca se adjuntaron.
 y ninguna si quien pasa es el líder. Sin correo todavía.
 
 **Las rutas de `/quotations` no atienden cotizaciones de proyecto.** Los quince handlers por id de `/quotations/{id}` responden
-`422 quotation.project.plan_required` (`ProjectPlanGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
+`422 quotation.project.plan_required` (`ProjectQuotationGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
 tarjeta 604, que para una con plan responde `409 quotations.quotation.not_deletable` porque su contrato lo pide así, y el 409 no
 lleva ningún dato de la cotización). La guarda rechaza por `Kind`, no por tener plan: así también cubre una fila histórica del
 modelo retirado. Esa fila no tiene plan, así que `DELETE` sí la elimina de forma lógica si es un borrador nunca enviado y sin
