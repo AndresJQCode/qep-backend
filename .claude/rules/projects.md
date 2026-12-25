@@ -33,7 +33,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Confirmed`; corregir no lo toca) y `MarkInvoicedElectronically`, y lo sueltan `RemoveInvoice` y `ReleaseElectronicInvoice`. Se lee con
   `IProjectRepository.FindResponsibleAsync`, justo antes de escribir (con el candado del cobro, o después de la llamada al proveedor y en cada
   reintento): **no** uses el `Project` ya cargado, que `FindAsync` rastrea y sigue con el anterior. Puede ser `null` en un cobro facturado (un pod
-  viejo durante el despliegue), y el informe lo respalda con el responsable vigente.
+  viejo durante el despliegue), y el informe lo respalda con el responsable vigente. Un pod viejo que quita y vuelve a poner la factura puede dejar
+  al anterior: README, «De quién es la venta».
 - **El dinero de un proyecto sale sólo por `IProjectsBillingPlanSource` y de lo congelado** (spec `2026-12-22-project-billing-plan-631-design.md`,
   tarjeta 631). Los hitos y el soporte se leen de `ProjectApproval`, que `Quotation.ApproveProject` congeló; nunca de `ProjectPricing.Milestones` ni
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a

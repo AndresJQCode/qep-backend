@@ -8433,6 +8433,10 @@ SELECT count(*) FROM projects.project_charges
 WHERE status IN ('Invoiced', 'Paid') AND invoiced_responsible_member_id IS NULL;
 ```
 
+Esa consulta no ve otro caso, más raro: un pod viejo que quita la factura no suelta al responsable, y si otro pod viejo la vuelve a poner después de
+cambiar al responsable, la venta se le sigue contando al anterior. Repetir el relleno no lo corrige. Después de desplegar, revisa los cobros
+`Invoiced` o `Paid` con `invoice_removed_at` dentro de la ventana del despliegue; si alguno quedó mal, quitar la factura y volverla a poner lo arregla.
+
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las
 fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. Quién facturó o pagó queda en la
