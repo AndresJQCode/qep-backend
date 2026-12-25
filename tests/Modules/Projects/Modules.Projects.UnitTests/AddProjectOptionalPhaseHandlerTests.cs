@@ -21,6 +21,9 @@ public sealed class AddProjectOptionalPhaseHandlerTests
     private readonly FakeProjectRepository _projects = new();
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
+    private readonly FakeProjectHoursNoticeRepository _notices = new();
+    private readonly FakeProjectHoursEventPublisher _events = new();
+    private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsMemberDirectory _members = new();
 
     private readonly FakeProjectsBillingPlanSource _plans = new()
@@ -59,6 +62,8 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         return project;
     }
 
+    private ProjectHoursWriter Hours() => TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _events);
+
     private AddProjectOptionalPhaseHandler Handler(Guid? memberId = null, params string[] permissions)
     {
         var context = new FakeExecutionContext(Tenant, permissions.Length == 0 ? [ProjectsPermissions.Manage] : permissions);
@@ -67,7 +72,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
             new FakeTenantModules(),
             new FakeClock(Now.AddDays(2)),
             _projects,
-            _unitOfWork,
+            Hours(),
             _audit,
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
             TestBoardComposer.Create(context, _members),
@@ -259,5 +264,32 @@ public sealed class AddProjectOptionalPhaseHandlerTests
             new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None));
 
         AssertNothingHappened();
+    }
+
+    /// <summary>Consumo de horas (tarjeta 790): la fase sube el estimado de 1920 a 2400, así que puede bajar el nivel sin avisar.</summary>
+    [Fact]
+    public async Task AddingThePhaseLowersTheLevelInSilence()
+    {
+        var project = StoredProject();
+        var today = DateOnly.FromDateTime(Now.UtcDateTime);
+        void Log(int minutes) => _entries.Stored.Add(
+            project.LogTime(project.Stories[0].Id, Lina, new TimeEntryValues(today, minutes, null), today, Now));
+        Task SaveHoursAsync() => Hours().SaveAsync(Tenant, project.Id, Now, CancellationToken.None);
+        Log(1440);
+        Log(481);
+        await SaveHoursAsync();
+
+        await Handler(Lina).HandleAsync(
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None);
+
+        Assert.Equal(HoursStatus.AtRisk, Assert.Single(_notices.Stored).Level);
+        Assert.Equal([HoursStatus.Over], _events.Events.Select(published => published.Status));
+
+        Log(480);
+        await SaveHoursAsync();
+
+        Assert.Equal(
+            [(HoursStatus.Over, 1921, 1920), (HoursStatus.Over, 2401, 2400)],
+            _events.Events.Select(published => (published.Status, published.LoggedMinutes, published.EstimatedMinutes)));
     }
 }

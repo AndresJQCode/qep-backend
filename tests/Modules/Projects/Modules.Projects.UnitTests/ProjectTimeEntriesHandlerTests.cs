@@ -22,6 +22,8 @@ public sealed class ProjectTimeEntriesHandlerTests
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
+    private readonly FakeProjectHoursNoticeRepository _notices = new();
+    private readonly FakeProjectHoursEventPublisher _events = new();
     private readonly FakeProjectsMemberDirectory _members = new();
 
     public ProjectTimeEntriesHandlerTests()
@@ -98,11 +100,13 @@ public sealed class ProjectTimeEntriesHandlerTests
     private TimeEntryListComposer Composer(FakeExecutionContext context, ProjectsCaller caller) =>
         new(context, _entries, _members, caller);
 
+    private ProjectHoursWriter Hours() => TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _events);
+
     private LogTimeEntryHandler LogHandler(DateTimeOffset now, Guid? memberId, params string[] permissions)
     {
         var (context, caller) = Caller(memberId, permissions);
         return new LogTimeEntryHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(now), _projects, _entries, _unitOfWork, _audit,
+            context, new FakeTenantModules(), new FakeTenantClock(now), _projects, _entries, Hours(), _audit,
             new TimeEntryWriteValidator(), caller, Composer(context, caller));
     }
 
@@ -110,7 +114,7 @@ public sealed class ProjectTimeEntriesHandlerTests
     {
         var (context, caller) = Caller(memberId, permissions);
         return new UpdateTimeEntryHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _entries, _unitOfWork, _audit,
+            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _entries, _unitOfWork, Hours(), _audit,
             new TimeEntryWriteValidator(), caller, Composer(context, caller));
     }
 
@@ -118,7 +122,7 @@ public sealed class ProjectTimeEntriesHandlerTests
     {
         var (context, caller) = Caller(memberId, permissions);
         return new DeleteTimeEntryHandler(
-            context, new FakeTenantModules(), new FakeClock(Now), _projects, _entries, _unitOfWork, _audit, caller, Composer(context, caller));
+            context, new FakeTenantModules(), new FakeClock(Now), _projects, _entries, Hours(), _audit, caller, Composer(context, caller));
     }
 
     private ListStoryTimeEntriesHandler ListHandler(Guid? memberId, params string[] permissions)
@@ -507,5 +511,68 @@ public sealed class ProjectTimeEntriesHandlerTests
         var item = Assert.Single(list.Items);
         Assert.True(item.Billed);
         Assert.False(item.CanEdit);
+    }
+
+    // Consumo de horas (tarjeta 790). El proyecto de estas pruebas estima 960 minutos: el 75 % son 720.
+    [Fact]
+    public async Task LoggingTimeThatCrossesAThresholdNotifies()
+    {
+        var project = StoredProject();
+
+        await LogHandler(Now, Walter, Work).HandleAsync(
+            new LogTimeEntryCommand(Tenant, project.Id, project.Stories[0].Id, new TimeEntryWriteRequest(Yesterday, 720, null)),
+            CancellationToken.None);
+
+        var published = Assert.Single(_events.Events);
+        Assert.Equal((project.Id, HoursStatus.AtRisk, 720, 960), (published.ProjectId, published.Status, published.LoggedMinutes, published.EstimatedMinutes));
+    }
+
+    [Fact]
+    public async Task EditingTheMinutesUpNotifies()
+    {
+        var project = StoredProject();
+        var entry = StoredEntry(project, Walter, 600);
+
+        await UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, project.Stories[0].Id, entry.Id, new TimeEntryWriteRequest(Yesterday, 720, "Taller")),
+            CancellationToken.None);
+
+        var published = Assert.Single(_events.Events);
+        Assert.Equal((HoursStatus.AtRisk, 720), (published.Status, published.LoggedMinutes));
+    }
+
+    [Fact]
+    public async Task EditingOnlyTheNoteOpensNoTransaction()
+    {
+        var project = StoredProject();
+        var entry = StoredEntry(project, Walter, 720);
+
+        await UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, project.Stories[0].Id, entry.Id, new TimeEntryWriteRequest(Yesterday, 720, "Otra nota")),
+            CancellationToken.None);
+
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(0, _unitOfWork.TransactionsBegun);
+        Assert.Empty(_events.Events);
+    }
+
+    [Fact]
+    public async Task DeletingAnEntryLowersTheLevel()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0].Id;
+        var command = new LogTimeEntryCommand(Tenant, project.Id, story, new TimeEntryWriteRequest(Yesterday, 720, null));
+        await LogHandler(Now, Walter, Work).HandleAsync(command, CancellationToken.None);
+
+        await DeleteHandler(Walter, Work).HandleAsync(
+            new DeleteTimeEntryCommand(Tenant, project.Id, story, Assert.Single(_entries.Stored).Id), CancellationToken.None);
+
+        Assert.Equal(HoursStatus.OnTrack, Assert.Single(_notices.Stored).Level);
+        Assert.Single(_events.Events);
+
+        // Cruzar de nuevo vuelve a avisar.
+        await LogHandler(Now, Walter, Work).HandleAsync(command, CancellationToken.None);
+
+        Assert.Equal([1, 2], _events.Events.Select(published => published.Notice));
     }
 }

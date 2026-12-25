@@ -19,6 +19,8 @@ public sealed class ProjectTimerHandlerTests
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
+    private readonly FakeProjectHoursNoticeRepository _notices = new();
+    private readonly FakeProjectHoursEventPublisher _events = new();
 
     public ProjectTimerHandlerTests() => _timers = new FakeStoryTimerRepository(_projects);
 
@@ -58,18 +60,20 @@ public sealed class ProjectTimerHandlerTests
         return (context, new ProjectsCaller(new FakeMembershipDirectory(memberId), context));
     }
 
+    private ProjectHoursWriter Hours() => TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _events);
+
     private StartStoryTimerHandler StartHandler(DateTimeOffset now, Guid? memberId = null, params string[] permissions)
     {
         var (context, caller) = Caller(memberId ?? Walter, permissions);
         return new StartStoryTimerHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(now), _projects, _timers, _entries, _unitOfWork, _audit, caller);
+            context, new FakeTenantModules(), new FakeTenantClock(now), _projects, _timers, _entries, _unitOfWork, Hours(), _audit, caller);
     }
 
     private StopMyTimerHandler StopHandler(DateTimeOffset now, Guid? memberId = null, params string[] permissions)
     {
         var (context, caller) = Caller(memberId ?? Walter, permissions);
         return new StopMyTimerHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(now), _timers, _entries, _unitOfWork, _audit, caller);
+            context, new FakeTenantModules(), new FakeTenantClock(now), _timers, _entries, Hours(), _audit, caller);
     }
 
     private GetMyTimerHandler GetHandler(Guid? memberId = null, params string[] permissions)
@@ -169,7 +173,7 @@ public sealed class ProjectTimerHandlerTests
         var project = StoredProject();
         var (context, caller) = Caller(null);
         var withoutMembership = new StartStoryTimerHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _timers, _entries, _unitOfWork, _audit, caller);
+            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _timers, _entries, _unitOfWork, Hours(), _audit, caller);
 
         var denied = await Assert.ThrowsAsync<RequestForbiddenException>(
             () => withoutMembership.HandleAsync(Start(project, 0), CancellationToken.None));
@@ -242,7 +246,7 @@ public sealed class ProjectTimerHandlerTests
         Assert.Null(await new GetMyTimerHandler(context, new FakeTenantModules(), caller, _timers)
             .HandleAsync(new GetMyTimerQuery(Tenant), CancellationToken.None));
         Assert.Null(await new StopMyTimerHandler(
-                context, new FakeTenantModules(), new FakeTenantClock(Now), _timers, _entries, _unitOfWork, _audit, caller)
+                context, new FakeTenantModules(), new FakeTenantClock(Now), _timers, _entries, Hours(), _audit, caller)
             .HandleAsync(new StopMyTimerCommand(Tenant), CancellationToken.None));
         Assert.Equal(0, _unitOfWork.Saves);
     }
@@ -272,5 +276,44 @@ public sealed class ProjectTimerHandlerTests
             () => GetHandler(Walter, ProjectsPermissions.Read).HandleAsync(new GetMyTimerQuery(Tenant), CancellationToken.None));
 
         Assert.All([start, stop, get], error => Assert.Equal("authorization.denied", error.Code));
+    }
+
+    // Consumo de horas (tarjeta 790). El proyecto de estas pruebas estima 960 minutos: el 75 % son 720.
+    [Fact]
+    public async Task StoppingATimerThatCrossesNotifies()
+    {
+        var project = StoredProject();
+        _timers.Stored.Add(project.StartTimer(project.Stories[0].Id, Walter, Now.AddMinutes(-720)));
+        // Detener se permite con el proyecto pausado, y sus horas cuentan igual.
+        project.Pause(null, Now);
+
+        await StopHandler(Now).HandleAsync(new StopMyTimerCommand(Tenant), CancellationToken.None);
+
+        var published = Assert.Single(_events.Events);
+        Assert.Equal((project.Id, HoursStatus.AtRisk, 720), (published.ProjectId, published.Status, published.LoggedMinutes));
+    }
+
+    [Fact]
+    public async Task StartingElsewhereNotifiesTheProjectOfTheStoppedTimer()
+    {
+        var previous = StoredProject();
+        var next = StoredProject();
+        _timers.Stored.Add(previous.StartTimer(previous.Stories[0].Id, Walter, Now.AddMinutes(-720)));
+
+        await StartHandler(Now).HandleAsync(Start(next, 0), CancellationToken.None);
+
+        var published = Assert.Single(_events.Events);
+        Assert.Equal((previous.Id, HoursStatus.AtRisk, 720), (published.ProjectId, published.Status, published.LoggedMinutes));
+    }
+
+    [Fact]
+    public async Task StartingWithNothingRunningPublishesNothing()
+    {
+        var project = StoredProject();
+
+        await StartHandler(Now).HandleAsync(Start(project, 0), CancellationToken.None);
+
+        Assert.Empty(_events.Events);
+        Assert.Equal(0, _unitOfWork.TransactionsBegun);
     }
 }

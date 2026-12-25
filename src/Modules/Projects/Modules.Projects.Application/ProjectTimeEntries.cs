@@ -145,7 +145,7 @@ public sealed class LogTimeEntryHandler(
     ITenantClock tenantClock,
     IProjectRepository projects,
     ITimeEntryRepository timeEntries,
-    IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     IValidator<TimeEntryWriteRequest> validator,
     ProjectsCaller caller,
@@ -177,7 +177,7 @@ public sealed class LogTimeEntryHandler(
             "success",
             entry.Note is null ? ["date", "minutes"] : ["date", "minutes", "note"],
             calendar.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await hours.SaveAsync(command.TenantId, project.Id, calendar.UtcNow, cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, story.Id, cancellationToken);
     }
@@ -199,6 +199,7 @@ public sealed class UpdateTimeEntryHandler(
     IProjectRepository projects,
     ITimeEntryRepository timeEntries,
     IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     IValidator<TimeEntryWriteRequest> validator,
     ProjectsCaller caller,
@@ -229,7 +230,15 @@ public sealed class UpdateTimeEntryHandler(
                 "success",
                 ProjectTimeEntryFields.ContractNames(changed),
                 calendar.UtcNow);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            // Sólo los minutos mueven el consumo de horas; la fecha y la nota se guardan sin candado.
+            if (changed.Contains(TimeEntryField.Minutes))
+            {
+                await hours.SaveAsync(command.TenantId, project.Id, calendar.UtcNow, cancellationToken);
+            }
+            else
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
         }
 
         return await composer.ComposeAsync(command.TenantId, project, story.Id, cancellationToken);
@@ -247,7 +256,7 @@ public sealed class DeleteTimeEntryHandler(
     IClock clock,
     IProjectRepository projects,
     ITimeEntryRepository timeEntries,
-    IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller,
     TimeEntryListComposer composer)
@@ -273,7 +282,7 @@ public sealed class DeleteTimeEntryHandler(
             "success",
             ChangedFields,
             clock.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await hours.SaveAsync(command.TenantId, project.Id, clock.UtcNow, cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, story.Id, cancellationToken);
     }

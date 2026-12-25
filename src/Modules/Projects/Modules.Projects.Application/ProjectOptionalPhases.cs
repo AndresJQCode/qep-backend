@@ -53,7 +53,7 @@ public sealed class AddProjectOptionalPhaseHandler(
     ITenantModules tenantModules,
     IClock clock,
     IProjectRepository projects,
-    IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller,
     ProjectBoardComposer composer,
@@ -111,7 +111,8 @@ public sealed class AddProjectOptionalPhaseHandler(
             "success",
             amounts is null ? ChangedFields : ChangedFieldsWithMilestone,
             now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // La fase sube el estimado: el nivel de consumo de horas puede bajar.
+        await hours.SaveAsync(command.TenantId, project.Id, now, cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }
