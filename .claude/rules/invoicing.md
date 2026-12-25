@@ -6,9 +6,8 @@ paths:
   - "src/Bootstrapper/ProjectChargeInvoiceSource.cs"
   - "src/Bootstrapper/ProjectChargeElectronicInvoices.cs"
   - "src/Bootstrapper/IntegrationsConnectionInvoiceUsage.cs"
-  - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"
-  - "src/Bootstrapper/SiigoLegacyCodes.cs"
+  - "src/Bootstrapper/SiigoStoredCodes.cs"
 ---
 
 # Facturación electrónica (facturas y tandas)
@@ -21,9 +20,7 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 
 - **`Invoicing` es dueño de facturas, tandas y estados; el proveedor sólo se ve por `IInvoicingProvider`** (spec 2026-12-15). Ni
   `src/Modules/Invoicing` nombra a un proveedor (`InvoicingLayerTests.InvoicingSourceNeverNamesSiigo`, salvo las migraciones) ni compara
-  su clave: los adaptadores y los alias de acceso viven en Bootstrapper. Las rutas viejas `…/siigo-invoice` y `…/siigo/invoice-batches`
-  responden igual porque `SiigoInvoicingGateway` mapea los DTO y traduce cada código con la tabla `SiigoLegacyCodes`: un código
-  `invoicing.*` nuevo necesita su gemelo ahí (`SiigoLegacyCodesTests`). Se retira con la rebanada 7.
+  su clave: los adaptadores viven en Bootstrapper.
 - **Lo que vuelve a hablar de una factura que ya existe usa el proveedor y la conexión de la fila** (`Invoice.ProviderKey`,
   `ConnectionId`, `InvoiceSupport.ProviderOf`): reenviar, sellar, anulación, PDF y WhatsApp. La asignación vigente de la empresa sólo
   se lee al armar una factura nueva. Un proveedor que ya no está registrado es 409 `invoicing.connection_unavailable`. Lo fijan
@@ -45,22 +42,15 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   Lo fija `AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder`.
 - **`InvoicePreparationMode.Preview` es de la vista previa y no escribe en el Proveedor de facturación**
   (`APreviewPreparationThroughTheProviderPortNeverWritesInSiigo`). Puede dejar en QEP los avisos que el pedido necesita para quedar listo.
-  Lo usa la vista previa neutra; la vieja usa su gemelo de Siigo.
-- **Sólo se registra el alias de acceso que un caso de uso consulta:** el de `invoice.issue`, el de `calls.read` (lo consulta la ruta
-  vieja de fallas por el gateway; la política de `…/invoicing/call-failures` sólo acepta `invoicing.calls.read`) y el del módulo
-  (`InvoicingAccessRegistrationTests`). La asignación usa a propósito la autorización sin alias.
-- **Las rutas viejas autorizan y validan dos veces hasta que se retiren (511), y se van juntas:** las doce fachadas que reciben
-  `ISiigoInvoicing` (`SiigoInvoiceAvailabilityHandler`, `GetSiigoInvoicesHandler`, `StampSiigoInvoiceHandler`,
-  `ResolveSiigoInvoiceHandler`, `ConfirmSiigoAnnulmentHandler`, `GetSiigoInvoicePdfHandler`, `SendSiigoInvoiceWhatsAppHandler`,
-  `CreateSiigoInvoiceBatchHandler`, `GetSiigoInvoiceBatchHandler`, `ListSiigoInvoiceBatchesHandler`, `ListSiigoCallFailuresHandler`,
-  `GetSiigoCallFailureHandler`), `ISiigoInvoicing`,
-  `SiigoInvoicingGateway`, `SiigoLegacyCodes`, `SiigoPaymentChoiceRules` y los validadores viejos, y los alias de `InvoicingAccess`.
-  **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
+  Lo usa la vista previa.
+- **La autorización es una sola y la hace el caso de uso** (`InvoicingAuthorization.EnsureAsync`: permiso de Facturación electrónica y
+  módulo `invoicing`, sin alias). Las rutas viejas de Siigo, sus fachadas y los permisos y el módulo que valían lo mismo se retiraron con
+  la tarjeta 511. **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
 - **El `Down` de `MoveInvoicesFromSiigo` se frena** si hay facturas de otro Proveedor de facturación o ítems de tanda abiertos, antes de tocar nada.
 
 - **Las rutas `…/electronic-invoices` y `/invoicing/batches` y todo DTO de Invoicing devuelven códigos neutros:** un código guardado se
-  lee por `InvoicingStoredCodes`, con los alias de `SiigoLegacyCodes.StoredAliases()` registrados en Bootstrapper. La tabla es biyectiva
-  (`AStoredCodeRoundTripsToItself`), así que las rutas viejas vuelven al código de siempre (`ElectronicInvoicesParityApiTests`).
+  lee por `InvoicingStoredCodes`, con los alias de `SiigoStoredCodes.Aliases` registrados en Bootstrapper. Es una tabla **cerrada** de
+  códigos que ya están escritos: un código `invoicing.*` nuevo no necesita entrada y ninguna se quita (`SiigoStoredCodesTests`).
 - **Todo código `siigo.*` que lance Siigo se traduce en `SiigoInvoicingProvider.Translate`** (mismo tipo de excepción, así que mismo
   status): uno nuevo sin su caso sale tal cual por las rutas neutras.
 
@@ -118,10 +108,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `Failed` y `Annulled`. Es SQL crudo sobre `invoicing.invoices` en Bootstrapper (`InvoicingOpenInvoiceCheck`). La misma lista está en
   los filtros de los índices `IX_invoices_tenant_order_kind` e `IX_invoices_tenant_project_charge` y en `Invoice.IsLive`: un estado
   nuevo se decide en todos. **Con `invoicing`
-  y su alias `siigo` apagados no bloquea nada** (no hay pantalla para resolver); con cualquiera prendido sí. La equivalencia con
-  Siigo (módulo y permisos) es transitoria hasta la rebanada 7 y se quita junta (`InvoicingAccess`, `InvoicingOpenInvoiceCheck`,
-  `SiigoAuthorization`, `SiigoRegistration`, `ServiceTypeComposer`); mientras dure, `invoicing.settings.manage` habilita TODA la
-  configuración de Siigo y su descripción lo dice.
+  apagado no bloquea nada** (no hay pantalla para resolver). `invoicing.settings.manage` habilita además TODA la configuración de Siigo y
+  su descripción lo dice.
 - **La asignación de una empresa y la emisión se serializan con un candado de Postgres por empresa** (tarjeta 516,
   `BuildingBlocks.Infrastructure.InvoicingAssignmentLock`, clave `invoicing.company-assignment:{tenant}:{company}`).
   `IssueInvoiceHandler.BuildNewAsync` toma el **compartido** (`IInvoicingUnitOfWork.HoldCompanyAssignmentAsync`) después del candado
