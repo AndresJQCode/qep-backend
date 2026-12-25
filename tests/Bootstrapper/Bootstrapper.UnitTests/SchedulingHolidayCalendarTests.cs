@@ -1,6 +1,4 @@
 using BuildingBlocks.Domain.Calendar;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 
 namespace Bootstrapper.UnitTests;
 
@@ -52,8 +50,8 @@ public sealed class SchedulingHolidayCalendarTests
     public async Task TheAdapterReadsTheCountryOfTheTenant()
     {
         var tenant = Guid.CreateVersion7();
-        var colombia = new SchedulingHolidayCalendar(new Directory("CO"));
-        var spain = new SchedulingHolidayCalendar(new Directory("ES"));
+        var colombia = new SchedulingHolidayCalendar(new RegionalTenantDirectory("CO"));
+        var spain = new SchedulingHolidayCalendar(new RegionalTenantDirectory("ES"));
         var from = new DateOnly(2026, 11, 1);
         var to = new DateOnly(2026, 11, 30);
 
@@ -64,29 +62,9 @@ public sealed class SchedulingHolidayCalendarTests
     [Fact]
     public async Task ATenantWithoutRegionalSettingsFailsInsteadOfGuessingTheCountry()
     {
-        var calendar = new SchedulingHolidayCalendar(new Directory(null));
+        var calendar = new SchedulingHolidayCalendar(new RegionalTenantDirectory(null));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             calendar.HolidaysAsync(Guid.CreateVersion7(), new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), CancellationToken.None));
-    }
-
-    private sealed class Directory(string? country) : ITenantDirectory
-    {
-        public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<TenantRegionalSettings?>(country is null
-                ? null
-                : new TenantRegionalSettings("America/Bogota", "dd/MM/yyyy", "COP", "es-CO", country));
-
-        public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

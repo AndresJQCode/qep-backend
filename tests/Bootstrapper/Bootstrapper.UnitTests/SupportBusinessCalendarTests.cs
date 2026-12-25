@@ -65,4 +65,27 @@ public sealed class SupportBusinessCalendarTests
         Assert.Equal(261, year.Count(spain.IsBusinessDay));
         Assert.Equal(243, year.Count(colombia.IsBusinessDay));
     }
+
+    [Fact]
+    public async Task TheSourceReadsTheCountryOfTheTenant()
+    {
+        var tenant = Guid.CreateVersion7();
+        var colombia = new SupportBusinessCalendarSource(new RegionalTenantDirectory("CO"));
+        var spain = new SupportBusinessCalendarSource(new RegionalTenantDirectory("ES"));
+
+        var inColombia = await colombia.GetAsync(tenant, TimeZoneInfo.Utc, CancellationToken.None);
+        var inSpain = await spain.GetAsync(tenant, TimeZoneInfo.Utc, CancellationToken.None);
+
+        Assert.False(inColombia.Calendar.IsBusinessDay(HolidayMonday));
+        Assert.True(inSpain.Calendar.IsBusinessDay(HolidayMonday));
+    }
+
+    [Fact]
+    public async Task TheSourceFailsForATenantWithoutRegionalSettings()
+    {
+        var source = new SupportBusinessCalendarSource(new RegionalTenantDirectory(null));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            source.GetAsync(Guid.CreateVersion7(), TimeZoneInfo.Utc, CancellationToken.None));
+    }
 }

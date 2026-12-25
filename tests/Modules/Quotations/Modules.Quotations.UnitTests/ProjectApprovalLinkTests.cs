@@ -110,6 +110,32 @@ public sealed class ProjectApprovalLinkTests
     }
 
     [Fact]
+    public void ALinkCountsItsChangeRequestsUpToTwenty()
+    {
+        var (quotation, link) = RealSentWithItsLink();
+        Assert.Equal(0, link.ChangeRequestCount);
+
+        for (var request = 1; request <= 20; request++)
+        {
+            Assert.True(link.HasRoomForChanges());
+            quotation.RecordProjectClientResponse(
+                ProjectClientAnswer.ChangesRequested, $"Cambio {request}", link.Id, Now.AddDays(1));
+            link.KeepOpenFor(quotation);
+        }
+
+        Assert.Equal(20, link.ChangeRequestCount);
+        Assert.False(link.HasRoomForChanges());
+        Assert.True(link.IsOpenFor(quotation));
+
+        var lastVersion = link.QuotationVersion;
+        quotation.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, "Uno más", link.Id, Now.AddDays(1));
+        Assert.Throws<InvalidOperationException>(() => link.KeepOpenFor(quotation));
+
+        Assert.Equal(20, link.ChangeRequestCount);
+        Assert.Equal(lastVersion, link.QuotationVersion);
+    }
+
+    [Fact]
     public void RejectingClosesTheLinkAndOnlyThatLinkShowsIt()
     {
         static (Quotation Quotation, ProjectApprovalLink Link) Rejected()

@@ -7523,7 +7523,7 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved\|Rejected, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat }, clientResponse: { answer: ChangesRequested\|Rejected, comment, at } \| null }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en las demás respuestas) |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min entre las tres respuestas | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada. Aprobar después de pedir cambios gana |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/request-changes` `{ token, comment }` | (el mismo cupo) | `comment` obligatorio, hasta 2000 caracteres. 200 con `state: Open` y la respuesta en `clientResponse`: la cotización sigue enviada y el enlace abierto, y vale la última. Repetir el mismo texto no deja otra fila ni otro aviso |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/request-changes` `{ token, comment }` | (el mismo cupo) | `comment` obligatorio, hasta 2000 caracteres. 200 con `state: Open` y la respuesta en `clientResponse`: la cotización sigue enviada y el enlace abierto, y vale la última. Repetir el mismo texto no deja otra fila ni otro aviso. Cada enlace admite hasta 20 pedidos de cambios, desde cualquier IP; el siguiente con un texto distinto es `409 quotation.approval.changes_limit_reached` y no cambia la cotización ni escribe historial, evento, auditoría o campana (el rechazo queda en `platform.request_failures`, como el de `closed`). Aprobar y rechazar siguen valiendo, y reenviar emite un enlace que empieza en cero |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/reject` `{ token, reason }` | (el mismo cupo) | `reason` opcional, hasta 2000. 200 con `state: Rejected`: el enlace queda en sólo lectura (no hay un estado nuevo en la cotización). Rechazar otra vez devuelve lo guardado, con el primer motivo |
 | `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/lookup` `{ token }` | 30/min | La prefactura de un cobro: ver [Responder por el enlace](#responder-por-el-enlace-tarjeta-662) |
 | `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/accept` `{ token }` · `/request-changes` `{ token, comment }` | 10/min entre las dos | El cliente acepta o pide cambios (mismo enlace) |
@@ -7531,6 +7531,7 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
 (token mal formado o inexistente, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 quotation.approval.closed`
 (editada, reenviada, anulada, vencida o aprobada por otra vía; después de rechazar, también `approve`, `preview` y `request-changes`),
+`409 quotation.approval.changes_limit_reached` (sólo `request-changes`: el enlace sigue abierto pero ya llegó al tope),
 `422 validation.failed` en `acceptedOptionalPhaseIds`, `comment` o `reason`, `412 concurrency.conflict` en las tres respuestas (sólo tras tres
 choques seguidos con el enlace todavía abierto) y `429`. El texto del cliente es texto plano: se guarda y se devuelve tal cual (quien lo
 dibuja lo escapa) y no va a los logs, al evento, a la auditoría ni a la campana.
@@ -7551,6 +7552,9 @@ sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción
 La respuesta del cliente vive en `quotations.quotations.project_client_response` (`jsonb`). La migración `AddProjectClientResponse` es
 aditiva: agrega esa columna nula y ensancha `quotation_history.details` a 2100. El frontend sale después del backend; mientras haya un pod
 anterior, ese pod no tiene las rutas nuevas y no sabe leer las filas de historial ni de campana con los tipos nuevos.
+El tope de pedidos de cambios se cuenta en `project_approval_links.change_request_count`. La migración `AddApprovalLinkChangeRequestCount` es
+aditiva: agrega esa columna `integer NOT NULL DEFAULT 0`, así que los enlaces que ya existen y los que inserte un pod anterior empiezan en
+cero; los pedidos que atienda ese pod no se cuentan.
 
 ### Proyectos (crear el proyecto desde la cotización aprobada)
 

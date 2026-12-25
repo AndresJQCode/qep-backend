@@ -15,7 +15,8 @@ public sealed record SaveIpcRateRequest(decimal? Rate)
 {
     // Propiedad y no parámetro del constructor: con `JsonElement ExpectedRate = default` el esquema de OpenAPI
     // (JsonSchemaExporter) intenta escribir ese valor por defecto y /openapi/v1.json entero responde 500 (precedente
-    // UpdateTaxRateRequest).
+    // UpdateTaxRateRequest). JsonFieldType publica que es un número o null y que no puede faltar.
+    [JsonFieldType(typeof(decimal), Required = true)]
     public JsonElement ExpectedRate { get; init; }
 }
 
