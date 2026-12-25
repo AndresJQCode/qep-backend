@@ -244,3 +244,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **Quien usa un solo cobro sin cambiarlo lo lee con `IProjectChargeRepository.FindUntrackedAsync`** (tarjeta 739); `ListByProjectAsync` es para quien
   necesita los demás cobros del proyecto. No aplica a los casos de uso que además escriben o recargan (borrador, detalle del cobro, envío de la
   prefactura).
+- **El estimado de una historia sale de `Project.EstimatedMinutesOf`** (tarjeta 779), que lee la foto del alcance (`QuotedScope`) y no la
+  cotización. Las horas se vuelven minutos sólo en `QuotedEstimate.MinutesOf` (la comparten el tablero y la rentabilidad): suma, por 60, un solo
+  redondeo. Un ítem da una sola historia (`EachQuotedItemGivesItsEstimateToASingleStory`), así que el estimado no se reparte; partir una historia
+  obliga a decidir el reparto. **El total del proyecto no se obtiene sumando historias**: se suman las horas del alcance y se redondea una vez.
