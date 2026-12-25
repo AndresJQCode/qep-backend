@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Nómina: abrir una quincena de un año sin valores legales sigue en 422, pero ya no deja la quincena guardada ni abre la siguiente al repetir.**
+  Sin migración ni contrato nuevo; rama `fix/payroll-open-period-atomic-761`, tarjeta https://trello.com/c/fSv8pMzw.
 - 2026-12-24 — **Facturación electrónica: al cambiar de proveedor con facturas abiertas, el 409 dice de qué proyecto y cobro es cada una, para que la pantalla lleve a resolverla.**
   Sin migración, campos aditivos `projectId`, `projectChargeId` y `projectName`; rama `feature/open-invoice-project-charge-757`, tarjeta https://trello.com/c/aykIFAgC.
 - 2026-12-24 — **Cotizaciones, pedidos y tienda: un importe que no cabe en la columna es 422 y no 500, igual en la vista previa y al guardar; pagar un cobro espera a la anulación de su factura.**

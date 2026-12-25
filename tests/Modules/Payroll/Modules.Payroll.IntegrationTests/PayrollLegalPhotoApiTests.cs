@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Npgsql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
@@ -27,24 +26,13 @@ public sealed class PayrollLegalPhotoApiTests : IClassFixture<PayrollApiFixture>
 
     public PayrollLegalPhotoApiTests(PayrollApiFixture fixture) => _fixture = fixture;
 
-    private static async Task ExecuteAsync(PayrollApiFixture fixture, string sql)
-    {
-        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(Ct);
-        // La caché del pod (área apagada, 60 s) no ve el SQL a mano: sin esto la fila nueva queda invisible y la prueba pasa en vacío.
-        await fixture.Factory.Services.GetRequiredService<ILegalParameterCacheVersion>().BumpAsync(Ct);
-    }
-
     [Fact]
     public async Task ACorrectiveSmmlvAfterLiquidatingDoesNotChangeALiquidatedOrReopenedView()
     {
         var scene = await NewSceneAsync(_fixture);
         await TransitionAsync(scene, "liquidate", new { confirmNoAbsences = true });
 
-        await ExecuteAsync(_fixture, Insert);
+        await ChangeLegalValuesAsync(_fixture, Insert);
         try
         {
             // Liquidated: the employee is still a row (not «salary below minimum») and a capture is still accepted.
@@ -70,7 +58,7 @@ public sealed class PayrollLegalPhotoApiTests : IClassFixture<PayrollApiFixture>
         }
         finally
         {
-            await ExecuteAsync(_fixture, Delete);
+            await ChangeLegalValuesAsync(_fixture, Delete);
         }
 
         scene.Tenant.Dispose();
@@ -96,7 +84,7 @@ public sealed class PayrollLegalPhotoApiTests : IClassFixture<PayrollApiFixture>
         await SeedIllnessRatesAsync(_fixture);
         var scene = await NewSceneAsync(_fixture);
         await TransitionAsync(scene, "liquidate");
-        await ExecuteAsync(
+        await ChangeLegalValuesAsync(
             _fixture,
             $"UPDATE payroll.periods SET legal_values = legal_values - 'generalIllnessFirst90DaysRate' - 'generalIllnessAfter90DaysRate' WHERE id = '{scene.PeriodId}'");
         var before = await PhotoWithoutRatesAsync(scene.PeriodId);
@@ -111,7 +99,7 @@ public sealed class PayrollLegalPhotoApiTests : IClassFixture<PayrollApiFixture>
             new { type = "GeneralIllness", startDate = "2026-11-03", endDate = "2026-11-05" },
             Ct);
         Assert.True(created.StatusCode == HttpStatusCode.Created, await BodyAsync(created));
-        await ExecuteAsync(_fixture, Insert);
+        await ChangeLegalValuesAsync(_fixture, Insert);
         try
         {
             await TransitionAsync(scene, "liquidate");
@@ -129,7 +117,7 @@ public sealed class PayrollLegalPhotoApiTests : IClassFixture<PayrollApiFixture>
         }
         finally
         {
-            await ExecuteAsync(_fixture, Delete);
+            await ChangeLegalValuesAsync(_fixture, Delete);
         }
 
         scene.Tenant.Dispose();
