@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Proyectos: cada historia del tablero dice su fecha objetivo, sus horas estimadas, sus criterios y si va tarde o pasada de horas, sin abrirla.**
+  Campos nuevos en el tablero, sin migración; rama `feat/project-story-board-779`, tarjeta https://trello.com/c/8IzREyjz.
 - 2026-12-24 — **Cotizaciones: la guarda de `/quotations/{id}` se llama `ProjectQuotationGuard.EnsureNotProject`, por lo que comprueba; antes decía «sin plan» y rechazaba también las de proyecto sin plan.**
   Sólo nombres, sin cambio de contrato ni migración; rama `refactor/rename-project-quotation-guard-766`, tarjeta https://trello.com/c/cQtNWnOZ.
 - 2026-12-24 — **Cotizaciones y pedidos: se retiró el modelo de proyecto de noviembre; una cotización de proyecto sólo nace con plan, y `kind = Project` en `/quotations` es 422.**
