@@ -207,6 +207,8 @@ Decisión tomada: `Update` va antes de `Pause` y de `Resume` en las listas y ent
 
 Decisión tomada: la auditoría lleva los nombres de los campos y no los valores; alternativa: guardar también el valor anterior, que ninguna auditoría del módulo hace; se deshace con: ampliar `IProjectsAuditPublisher`.
 
+Decisión tomada: `ProjectWriteRules.ProjectName()` rechaza el carácter NUL con `WithoutNullCharacter`, como los motivos y las notas, y así las tres rutas que lo usan (las dos altas y esta) dan 422 en `name` y no 500; alternativa: dejarlo para otra tarjeta con la ruta nueva dando 500; se deshace con: quitar esa llamada.
+
 ### 2.13 Descartadas
 
 - **El camino corto:** reutilizar `CreateBlankProjectValidator` o validar a mano en el handler para no tocar el snapshot. Rompe la regla del validador y esconde
@@ -260,6 +262,7 @@ Decisión tomada: la auditoría lleva los nombres de los campos y no los valores
 - `P.Domain/Project.cs`: `ProjectEditField`, `Update` y una frase en el `<summary>` de la clase.
 - `P.Application/ProjectBoardDtos.cs`: `UpdateProjectRequest` y los comentarios de `AllowedActions` y `PausedActions`.
 - `P.Application/ProjectStories.cs`: `ProjectBoardAction.Update`, `ForBoard`, `ByStatus` y el `<summary>`.
+- `P.Application/ProjectWriteRules.cs`: `ProjectName()` rechaza el carácter NUL (prueba también en `T.UnitTests/CreateBlankProjectValidatorTests.cs`).
 - `P.Application/ProjectsAuditActions.cs`: `ProjectUpdated`.
 - `P.Api/ProjectsEndpoints.cs`: la ruta y `UpdateAsync`, justo antes de `pause`.
 - `src/Bootstrapper/Registration/ProjectsRegistration.cs`: el handler, justo antes del de pausar.
@@ -311,7 +314,10 @@ Cada paso deja su commit, con RED y GREEN literales. Si el fallo esperado es de 
    - `ANameOf201CharactersFailsOnNameAndOneOf200Passes`: el mismo texto que al crear, y 200 con espacios a los lados pasa.
    - `AMissingOrEmptyResponsibleFailsOnResponsibleMemberId`: `null` y `Guid.Empty` → `("ResponsibleMemberId", "Elige el responsable del proyecto.")`.
 
-   Cambio: `UpdateProjectRequest` y `UpdateProjectValidator`. Después, `ValidationErrorKeyTests.EveryValidatorRuleKeepsItsHttpKey` sale roja y nombra las dos
+   - `ANameWithANullCharacterFailsOnName`: `"Por\0tal"` → un error en `Name`, con el texto que ya usan las otras reglas del módulo. El mismo caso en
+     `CreateBlankProjectValidatorTests`.
+
+   Cambio: `UpdateProjectRequest`, `UpdateProjectValidator` y `WithoutNullCharacter` en `ProjectWriteRules.ProjectName()`. Después, `ValidationErrorKeyTests.EveryValidatorRuleKeepsItsHttpKey` sale roja y nombra las dos
    líneas de §2.10; se agregan a mano al snapshot y queda en verde, en este mismo commit.
 
 3. **El caso de uso (CA-1 a CA-5).** `UpdateProjectHandlerTests`, con los dobles que ya existen, el validador y el compositor de verdad:
