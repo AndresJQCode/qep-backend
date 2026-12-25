@@ -370,6 +370,20 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
   que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
   integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
   para esperar turno, `scripts\turno.ps1` del plugin.
+- **Excepción temporal: tarjetas `[backend]` de Proyectos 782, 784, 786, 788, 790, 792, 794, 796, 798, 800, 802, 804 y
+  806** (decisión del owner, 2026-12-25: «La idea es que no se corran las pruebas de integración ni completas, se hace al
+  final cuando no se tengan más cards» y «No crear video, todo esto es del mismo módulo»). Manda sobre los puntos de
+  arriba y sobre el gate de `cerrar-rama`, sólo en esas tarjetas; las demás siguen con el gate de siempre. Para cerrarlas:
+  - Se corren el build, las unitarias de los módulos tocados y `ArchitectureTests`, y `.\scripts\test-feature.ps1 -DryRun`
+    leyendo sus avisos: «Requiere autorización del owner» sigue frenando. Sin `-DryRun` no se corre: levanta integración.
+  - No se corre integración, tampoco la filtrada del implementador, ni `.\scripts\run-all-tests.ps1`. Las pruebas de
+    integración se escriben y deben compilar.
+  - Sin videos ni evaluación: `Evidencia: ninguna`.
+  - La revisión del diff y el merge a `develop` no cambian. El comentario de cierre dice «Integración no ejecutada; queda
+    para https://trello.com/c/lAJvDrRN».
+  - Con las 13 en «Code Review» se toma la 809 (<https://trello.com/c/lAJvDrRN>): una sola corrida de integración de los
+    módulos tocados, sobre `develop`, y se corrige lo que falle. **Esta excepción se quita al cerrar la 809,** aquí y en
+    `.claude/flujo.md`.
 - **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, **a mano**
   cuando el owner la pide, sin horario fijo; siempre antes de llevar `develop` a `main` (decisión del owner, 2026-12-01;
   el 2026-12-05 dejó de ir atada a la noche: «no debería estar sesgado a correr por la noche»). **No se lanza en el PC de
