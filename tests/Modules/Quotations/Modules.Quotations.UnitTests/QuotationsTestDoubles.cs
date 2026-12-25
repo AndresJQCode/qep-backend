@@ -491,6 +491,9 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     /// que los distingue después del hecho.</summary>
     public List<QuotationHistoryEntry> HistoryEntries { get; } = [];
 
+    /// <summary>Las cotizaciones que el handler dio de alta.</summary>
+    public List<Quotation> Added { get; } = [];
+
     public Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotation);
@@ -597,9 +600,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
-    public void Add(Quotation quotation)
-    {
-    }
+    public void Add(Quotation quotation) => Added.Add(quotation);
 
     /// <summary>El PDF que el caso de uso escribio, o el que ya estaba: se puede sembrar antes
     /// de ejercitar para probar el camino en que no hace falta regenerarlo.</summary>

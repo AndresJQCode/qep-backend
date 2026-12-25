@@ -80,19 +80,11 @@ public sealed class ProjectQuotationHandlerTests
         var audit = new RecordingQuotationAuditPublisher();
         var context = new StubExecutionContext(SubjectId, TenantId);
         var handler = new CreateProjectQuotationHandler(
-            new StubQuotationRepository(NewPlan()),
-            unitOfWork,
-            audit,
-            Customer(),
-            new FixedTenantDefaultCurrency(),
-            new StubQuotationWithholdingLookup(),
-            new SequentialQuotationNumberGenerator(),
-            new DefaultNumberingFormats(),
+            NewOpening(context, new StubQuotationRepository(NewPlan()), unitOfWork, audit, Customer()),
             // El líder está activo; el estimador no aparece (suspendido, de otro tenant o inexistente).
             new StubQuotationProjectMembers(Lead.Value),
             new StubMembershipDirectory(Lead.Value),
             context,
-            new FixedTenantClock(Now),
             FixedTenantModules.Simulated,
             new CreateProjectQuotationValidator(),
             NewComposer(context));
@@ -115,12 +107,8 @@ public sealed class ProjectQuotationHandlerTests
     {
         var unitOfWork = new TokenAwareQuotationsUnitOfWork();
         var context = new StubExecutionContext(SubjectId, TenantId);
-        var handler = new CreateProjectQuotationHandler(
-            new StubQuotationRepository(NewPlan()), unitOfWork, new RecordingQuotationAuditPublisher(), Customer(),
-            new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(), new SequentialQuotationNumberGenerator(),
-            new DefaultNumberingFormats(), new StubQuotationProjectMembers(Lead.Value, Estimator.Value),
-            new StubMembershipDirectory(Lead.Value), context, new FixedTenantClock(Now), FixedTenantModules.Simulated,
-            new CreateProjectQuotationValidator(), NewComposer(context));
+        var handler = NewCreateHandler(
+            context, new StubQuotationRepository(NewPlan()), unitOfWork, new RecordingQuotationAuditPublisher(), Customer());
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
             new CreateProjectQuotationCommand(
@@ -129,6 +117,119 @@ public sealed class ProjectQuotationHandlerTests
 
         Assert.Equal("Name", Assert.Single(error.Errors).PropertyName);
         Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    private static CreateProjectQuotationHandler NewCreateHandler(
+        IExecutionContext context,
+        StubQuotationRepository repository,
+        IQuotationsUnitOfWork unitOfWork,
+        IQuotationAuditPublisher audit,
+        IQuotationCustomerLookup customers) =>
+        new(
+            NewOpening(context, repository, unitOfWork, audit, customers),
+            new StubQuotationProjectMembers(Lead.Value, Estimator.Value), new StubMembershipDirectory(Lead.Value), context,
+            FixedTenantModules.Simulated, new CreateProjectQuotationValidator(), NewComposer(context));
+
+    private static CreateProjectQuotationCommand CreateCommand() =>
+        new(
+            TenantId,
+            new CreateProjectQuotationRequest(ClientId, "Portal de pacientes", "Un portal", Lead.Value, Estimator.Value, null));
+
+    [Fact]
+    public async Task CreatingLeavesOneQuotationWithItsHistoryAndAudit()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), repository, unitOfWork, audit, Customer());
+
+        var created = await handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, unitOfWork.Saves);
+        var quotation = Assert.Single(repository.Added);
+        Assert.Equal(created.Id, quotation.Id.Value);
+        Assert.Equal(1, quotation.Version);
+        Assert.Null(quotation.ExternalKey);
+        var entry = Assert.Single(repository.HistoryEntries);
+        Assert.Equal(
+            (QuotationHistoryEventType.Created, "Cotización creada para Ferretería El Tornillo, en COP."),
+            (entry.EventType, entry.Details));
+        Assert.Equal(["quotation.project.created"], audit.Actions);
+    }
+
+    [Fact]
+    public async Task AnInactiveClientOnCreateHasNoFieldErrors()
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var inactive = new StubQuotationCustomerLookup(new QuotationCustomerRef(
+            ClientId, TenantId, "CUC-1", false, "Ferretería El Tornillo", null, null, false, false));
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
+            new RecordingQuotationAuditPublisher(), inactive);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(
+            () => handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.quotation.client_inactive", error.Code);
+        Assert.Empty(error.FieldErrors);
+        Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    private static ProjectQuotationOpening NewOpening(
+        IExecutionContext context,
+        StubQuotationRepository repository,
+        IQuotationsUnitOfWork unitOfWork,
+        IQuotationAuditPublisher audit,
+        IQuotationCustomerLookup customers) =>
+        new(
+            repository, unitOfWork, audit, customers, new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(),
+            new SequentialQuotationNumberGenerator(), new DefaultNumberingFormats(), new FixedTenantClock(Now), context);
+
+    private static ProjectQuotationOpeningInput FromASource() =>
+        new(
+            TenantId, ClientId, Lead,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal", Estimator.Value, null),
+            ProjectPlanScope.Create(
+                [],
+                [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)])],
+                "Supuestos",
+                string.Empty),
+            Lead,
+            new ProjectQuotationSource("QUO-2026-0001", "project-duplicate:clave"));
+
+    [Fact]
+    public async Task OpeningFromASourceKeepsItsKeyAndScopeAndSaysDuplicated()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        var audit = new RecordingQuotationAuditPublisher();
+        var opening = NewOpening(
+            new StubExecutionContext(SubjectId, TenantId), repository, new TokenAwareQuotationsUnitOfWork(), audit,
+            Customer());
+        var input = FromASource();
+
+        var quotation = await opening.OpenAsync(input, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(quotation);
+        Assert.Same(quotation, Assert.Single(repository.Added));
+        Assert.Equal("project-duplicate:clave", quotation.ExternalKey);
+        Assert.Equal(input.Scope, quotation.ProjectPlan!.Scope);
+        Assert.Equal(
+            "Cotización creada duplicando QUO-2026-0001, para Ferretería El Tornillo, en COP.",
+            Assert.Single(repository.HistoryEntries).Details);
+        Assert.Equal(["quotation.project.duplicated"], audit.Actions);
+    }
+
+    [Fact]
+    public async Task OpeningFromASourceThatLosesTheKeyRaceReturnsNull()
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(
+            new QuotationsDomainException(ExternalQuotationErrors.ExternalKeyTaken, "Otra petición guardó primero."));
+        var opening = NewOpening(
+            new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        Assert.Null(await opening.OpenAsync(FromASource(), TestContext.Current.CancellationToken));
     }
 
     [Fact]

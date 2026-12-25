@@ -249,6 +249,8 @@ internal static class QuotationsRegistration
         services.AddScoped<IQueryHandler<GetShippingOptionsQuery, ShippingOptionsDto>, GetShippingOptionsHandler>();
         // Spec 2026-12-15 §2: la cotización de proyecto con plan, en las rutas de Proyectos. A mano, como el resto: un handler que falte
         // compila, mapea su endpoint y responde 500. Los validadores entran con AddValidatorsFromAssemblyContaining de abajo.
+        // Spec 794: el alta única de la cotización de proyecto.
+        services.AddScoped<ProjectQuotationOpening>();
         services.AddScoped<
             ICommandHandler<CreateProjectQuotationCommand, ProjectQuotationDto>,
             CreateProjectQuotationHandler>();

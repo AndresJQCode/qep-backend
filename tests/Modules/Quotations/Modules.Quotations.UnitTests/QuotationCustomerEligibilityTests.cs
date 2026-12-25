@@ -35,4 +35,40 @@ public sealed class QuotationCustomerEligibilityTests
     [Fact]
     public void ACompleteActiveCustomerWithCucPasses() =>
         QuotationCustomerEligibility.Ensure(Ref("CLI08000001"), TenantId, ClientId);
+
+    // Cliente de otra empresa, ficha incompleta, sin CUC e inactivo: los cuatro rechazos.
+    public static TheoryData<string?, bool, bool, bool, string> Rejections => new()
+    {
+        { "CLI08000001", true, true, true, "quotation.quotation.client_not_found" },
+        { null, true, false, false, "quotation.quotation.client_incomplete" },
+        { null, true, true, false, "quotation.quotation.client_cuc_missing" },
+        { "CLI08000001", false, true, false, "quotation.quotation.client_inactive" },
+    };
+
+    private static QuotationsDomainException Rejected(
+        string? cuc, bool isActive, bool isComplete, bool otherTenant, string? field) =>
+        Assert.Throws<QuotationsDomainException>(() => QuotationCustomerEligibility.Ensure(
+            Ref(cuc, isActive, isComplete, otherTenant ? Guid.CreateVersion7() : null), TenantId, ClientId, field));
+
+    [Theory]
+    [MemberData(nameof(Rejections))]
+    public void WithAFieldEachErrorMarksIt(string? cuc, bool isActive, bool isComplete, bool otherTenant, string code)
+    {
+        var error = Rejected(cuc, isActive, isComplete, otherTenant, "CustomerId");
+
+        Assert.Equal(code, error.Code);
+        var marked = Assert.Single(error.FieldErrors);
+        Assert.Equal("CustomerId", marked.Key);
+        Assert.Equal([error.Message], marked.Value);
+    }
+
+    [Theory]
+    [MemberData(nameof(Rejections))]
+    public void WithoutAFieldThereAreNoFieldErrors(string? cuc, bool isActive, bool isComplete, bool otherTenant, string code)
+    {
+        var error = Rejected(cuc, isActive, isComplete, otherTenant, field: null);
+
+        Assert.Equal(code, error.Code);
+        Assert.Empty(error.FieldErrors);
+    }
 }

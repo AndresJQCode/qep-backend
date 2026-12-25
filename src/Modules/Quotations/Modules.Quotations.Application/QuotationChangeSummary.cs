@@ -33,6 +33,12 @@ public static class QuotationChangeSummary
             ? $"Cotización creada en {currency}."
             : $"Cotización creada para {clientName}, en {currency}.");
 
+    /// <summary>La cotización de proyecto que nace de duplicar otra (spec 794): se creó, y el texto dice de cuál salió.</summary>
+    public static string ProjectDuplicated(string sourceNumber, string? clientName, string currency) =>
+        Trim(clientName is null
+            ? $"Cotización creada duplicando {sourceNumber}, en {currency}."
+            : $"Cotización creada duplicando {sourceNumber}, para {clientName}, en {currency}.");
+
     /// <summary>El borrador que crea un agente IA (spec 2026-10-29 §8.2): sin persona detrás, así que la fila no lleva miembro y el
     /// texto dice de dónde salió.</summary>
     public static string CreatedByAgent(string? clientName, string currency) =>
