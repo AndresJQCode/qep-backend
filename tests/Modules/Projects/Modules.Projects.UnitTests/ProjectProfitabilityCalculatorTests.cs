@@ -393,6 +393,42 @@ public sealed class ProjectProfitabilityCalculatorTests
         Assert.Equal((ProjectPhaseStatus.Done, (decimal?)435_000m), (done.Status, done.Margin));
     }
 
+    private static void Deliver(Project project, Guid phaseId) =>
+        project.DeliverEpic(
+            EpicOf(project, phaseId), new DateOnly(2026, 12, 22), "Marta Ruiz", null, null, new DateOnly(2026, 12, 23), Now);
+
+    [Fact]
+    public void ADeliveredPhaseKeepsItsMargin()
+    {
+        var project = Quotation();
+        var stories = StoriesOf(project, Discovery);
+        CostedHour[] hours = [Hour(stories[0], Ana, 60)];
+        Move(project, stories[0], StoryColumn.Done);
+        Move(project, stories[1], StoryColumn.Done);
+        Deliver(project, Discovery);
+
+        var delivered = Phase(Compute(project, hours, Quoted), project, Discovery);
+        Move(project, stories[1], StoryColumn.InProgress);
+        var reopened = Phase(Compute(project, hours, Quoted), project, Discovery);
+
+        Assert.Equal((ProjectPhaseStatus.Delivered, (decimal?)435_000m), (delivered.Status, delivered.Margin));
+        Assert.Equal((ProjectPhaseStatus.Delivered, (decimal?)435_000m), (reopened.Status, reopened.Margin));
+    }
+
+    [Fact]
+    public void ADeliveredPhaseWithUncostedMinutesHasNoMargin()
+    {
+        var project = Quotation();
+        var stories = StoriesOf(project, Discovery);
+        Move(project, stories[0], StoryColumn.Done);
+        Move(project, stories[1], StoryColumn.Done);
+        Deliver(project, Discovery);
+
+        var phase = Phase(Compute(project, [Hour(stories[0], Dora, 60)], Quoted), project, Discovery);
+
+        Assert.Equal((ProjectPhaseStatus.Delivered, 60, (decimal?)null), (phase.Status, phase.MinutesWithoutCost, phase.Margin));
+    }
+
     [Fact]
     public void ThePhaseStatusFollowsItsStoriesAndItsTime()
     {
