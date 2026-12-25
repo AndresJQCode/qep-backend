@@ -117,7 +117,9 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// <item><c>FirstViewedAt</c> y <c>LastViewedAt</c> (spec 796) son cuándo abrió el cliente la página del último envío, o <c>null</c> si
 /// nadie la abrió o no hay envío; nunca omitidos. Vuelven a <c>null</c> al reenviar, se conservan al editar, aprobar, anular o vencer
 /// (como <c>ClientResponse</c>) y <c>LastViewedAt</c> tiene precisión de un minuto. Viajan a todo lector. Son una señal, no una prueba:
-/// un correo que precarga enlaces puede marcarlos.</item>
+/// un correo que precarga enlaces puede marcarlos. Si al reenviar el proveedor rechaza el correo, la cotización sigue <c>Sent</c> con su
+/// <c>SentAt</c> anterior pero sin ningún enlace abierto: las dos viajan <c>null</c> y no salen avisos de seguimiento hasta que se
+/// reenvíe.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(

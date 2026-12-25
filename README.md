@@ -7582,6 +7582,10 @@ id del enlace y el tipo de la excepción. No sube la versión de la cotización 
 `lastViewedAt` es de un minuto (a lo sumo una escritura por minuto y enlace). No se guarda IP ni navegador, y es una señal, no una prueba: un
 correo que precarga enlaces puede marcarla.
 
+Si al reenviar el proveedor rechaza el correo, la cotización sigue `Sent` con su `sentAt` anterior, pero no le queda ningún enlace abierto (el
+anterior se revocó al reenviar y el nuevo, al fallar): `firstViewedAt` y `lastViewedAt` son `null` y no salen avisos de seguimiento hasta que
+se reenvíe.
+
 **Avisos de seguimiento al líder.** `ProjectQuotationFollowUpWorker` corre al arrancar y cada `Quotations:ProjectFollowUpSweepMinutes` (15 por
 defecto; mayor que cero o la API no arranca) y publica hasta dos avisos por envío, cada uno una sola vez aunque haya varias réplicas:
 
