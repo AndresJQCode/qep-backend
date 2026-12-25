@@ -1420,6 +1420,9 @@ Modules.Quotations.Application.CreateQuotationValidator | parties QuotationParti
 Modules.Quotations.Application.CreateQuotationValidator | parties QuotationPartiesRequestValidator | billing.personType
 Modules.Quotations.Application.CreateQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.CreateQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.DuplicateProjectQuotationValidator | . | clientRequestId
+Modules.Quotations.Application.DuplicateProjectQuotationValidator | . | customerId
+Modules.Quotations.Application.DuplicateProjectQuotationValidator | . | name
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedFrom
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedTo
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedTo
