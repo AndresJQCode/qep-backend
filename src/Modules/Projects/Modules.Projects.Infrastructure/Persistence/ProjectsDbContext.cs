@@ -438,9 +438,6 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         criterion.HasIndex(value => value.StoryId).HasDatabaseName("IX_project_story_criteria_story");
     }
 
-    // Append-only (calco de ConfigureHistory de Pipeline). La FK a la historia es NoAction y sin navegación: la rebanada que quita historias
-    // decide qué pasa con su actividad (mismo criterio que la FK de la épica). Sin CHECK sobre kind ni las columnas: un valor nuevo
-    // sería una migración de contrato.
     // Las dos foráneas en CASCADE y no NoAction: durante el despliegue un pod viejo borra historias, o purga una empresa, sin conocer la tabla.
     private static void ConfigureStoryDependency(ModelBuilder modelBuilder)
     {
@@ -458,6 +455,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         dependency.HasIndex(value => value.DependsOnStoryId).HasDatabaseName("IX_project_story_dependencies_depends_on");
     }
 
+    // Append-only (calco de ConfigureHistory de Pipeline). La FK a la historia es NoAction y sin navegación: la rebanada que quita historias
+    // decide qué pasa con su actividad (mismo criterio que la FK de la épica). Sin CHECK sobre kind ni las columnas: un valor nuevo
+    // sería una migración de contrato.
     private static void ConfigureStoryActivity(ModelBuilder modelBuilder)
     {
         var activity = modelBuilder.Entity<ProjectStoryActivity>();
