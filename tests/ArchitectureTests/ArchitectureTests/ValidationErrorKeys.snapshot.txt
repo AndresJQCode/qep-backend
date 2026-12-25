@@ -1218,6 +1218,8 @@ Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
 Modules.Projects.Application.SetProjectRoleCostValidator | . | currency
 Modules.Projects.Application.SetProjectRoleCostValidator | . | effectiveFrom
 Modules.Projects.Application.SetProjectRoleCostValidator | . | hourlyCost
+Modules.Projects.Application.SetStoryDependenciesValidator | . | dependsOnStoryIds
+Modules.Projects.Application.SetStoryDependenciesValidator | . | dependsOnStoryIds[]
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds

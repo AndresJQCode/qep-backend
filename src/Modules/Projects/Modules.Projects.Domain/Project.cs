@@ -308,34 +308,8 @@ public sealed class Project
         IReadOnlyList<StoryScheduleChange> changes, Guid actorMemberId, DateTimeOffset now)
     {
         EnsureNotPaused();
-        ArgumentNullException.ThrowIfNull(changes);
+        EnsureScheduleChanges(changes);
         var stories = _stories.ToDictionary(story => story.Id);
-        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        var seen = new HashSet<Guid>();
-        for (var index = 0; index < changes.Count; index++)
-        {
-            var change = changes[index];
-            if (!seen.Add(change.StoryId))
-            {
-                errors["Changes"] = [ProjectSchedule.RepeatedStoryMessage];
-            }
-
-            if (!stories.ContainsKey(change.StoryId))
-            {
-                errors[$"Changes[{index}].StoryId"] = ["Esa historia no está en el proyecto."];
-            }
-
-            if (ProjectStory.StartsAfterDue(change.StartDate, change.DueDate))
-            {
-                errors[$"Changes[{index}].StartDate"] = [ProjectStory.StartAfterDueMessage];
-            }
-        }
-
-        if (errors.Count > 0)
-        {
-            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The schedule changes are not valid.", errors);
-        }
-
         var edits = new List<StoryScheduleEdit>();
         foreach (var change in changes)
         {
@@ -354,6 +328,107 @@ public sealed class Project
         }
 
         return edits;
+    }
+
+    /// <summary>La revisión de las filas de un lote de fechas, sin tocar nada: <c>Changes</c> si una historia se repite, <c>Changes[i].StoryId</c> si
+    /// no es de este proyecto, <c>Changes[i].StartDate</c> si el inicio es posterior al fin. La comparten <see cref="RescheduleStories"/> y la vista
+    /// previa (tarjeta 786), que responde también con el proyecto pausado; por eso no mira la pausa.</summary>
+    public void EnsureScheduleChanges(IReadOnlyList<StoryScheduleChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        var known = _stories.Select(story => story.Id).ToHashSet();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var seen = new HashSet<Guid>();
+        for (var index = 0; index < changes.Count; index++)
+        {
+            var change = changes[index];
+            if (!seen.Add(change.StoryId))
+            {
+                errors["Changes"] = [ProjectSchedule.RepeatedStoryMessage];
+            }
+
+            if (!known.Contains(change.StoryId))
+            {
+                errors[$"Changes[{index}].StoryId"] = ["Esa historia no está en el proyecto."];
+            }
+
+            if (ProjectStory.StartsAfterDue(change.StartDate, change.DueDate))
+            {
+                errors[$"Changes[{index}].StartDate"] = [ProjectStory.StartAfterDueMessage];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The schedule changes are not valid.", errors);
+        }
+    }
+
+    /// <summary>Reemplaza las historias de las que depende una (tarjeta 786). Junta los errores sin tocar nada: <c>DependsOnStoryIds</c> si hay
+    /// repetidas, <c>DependsOnStoryIds[i]</c> si no es de este proyecto. Sólo después busca el ciclo, directo o indirecto, que es 422
+    /// <c>dependency_cycle</c> en cada índice culpable. Si el conjunto cambió deja una fila <c>Edited</c>, sube la versión y devuelve <c>true</c>; el
+    /// orden recibido no cuenta. La historia tiene que ser del agregado.</summary>
+    public bool SetStoryDependencies(
+        Guid storyId, IReadOnlyList<Guid> dependsOnStoryIds, Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        ArgumentNullException.ThrowIfNull(dependsOnStoryIds);
+        var story = RequireStory(storyId);
+        var known = _stories.Select(candidate => candidate.Id).ToHashSet();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (dependsOnStoryIds.Distinct().Count() != dependsOnStoryIds.Count)
+        {
+            errors["DependsOnStoryIds"] = [ProjectStory.RepeatedDependencyMessage];
+        }
+
+        for (var index = 0; index < dependsOnStoryIds.Count; index++)
+        {
+            if (!known.Contains(dependsOnStoryIds[index]))
+            {
+                errors[$"DependsOnStoryIds[{index}]"] = ["Esa historia no está en el proyecto."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The dependencies are not valid.", errors);
+        }
+
+        // La historia y todas las que dependen de ella.
+        var dependents = new StoryDependencyGraph(_stories).WithDependents([storyId]);
+        for (var index = 0; index < dependsOnStoryIds.Count; index++)
+        {
+            if (dependents.Contains(dependsOnStoryIds[index]))
+            {
+                errors[$"DependsOnStoryIds[{index}]"] = ["Con esta historia se cerraría un ciclo de dependencias."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ScheduleDependencyCycle, "The dependencies would close a cycle.", errors);
+        }
+
+        if (!story.ReplaceDependencies(dependsOnStoryIds, now))
+        {
+            return false;
+        }
+
+        _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>De cada historia, los ids de las historias cargadas de las que depende, por número. Es la lectura que sirve para mostrarlas:
+    /// <see cref="ProjectStory.Dependencies"/> son las filas guardadas, que en una carga con carrera pueden nombrar una historia que no
+    /// vino.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> DependsOnByStory()
+    {
+        var graph = new StoryDependencyGraph(_stories);
+        return _stories.ToDictionary(
+            story => story.Id,
+            story => (IReadOnlyList<Guid>)graph.PreviousOf(story).OrderBy(previous => previous.Number).Select(previous => previous.Id).ToList());
     }
 
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
@@ -445,6 +520,12 @@ public sealed class Project
 
         LastStoryNumber = NextStoryNumber() - 1;
         _stories.Remove(story);
+        // Las que dependían de ella dejan de hacerlo; no es una edición suya, así que no dejan actividad.
+        foreach (var other in _stories)
+        {
+            other.ForgetDependencyOn(story.Id);
+        }
+
         _removedStoryIds.Add(story.Id);
         Touch(now);
     }

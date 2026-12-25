@@ -271,6 +271,13 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   alguna y sube la versión una sola vez (ninguna si no cambia nada); no llames a `EditStory` en un bucle. Audita una entrada `projects.story.updated`
   por historia que cambió. En el lote una fecha ausente borra, a diferencia del `PUT` de una historia. `suggest` no escribe, y su orden y sus filas
   viven sólo en `ProjectScheduleSuggestion`: 0 minutos es sin estimado y la ventana es de cinco años desde `startsOn`, con 422 en `hoursPerDay` si no cabe.
+- **Dependencias y corrimiento** (spec `2026-12-25-project-story-dependencies-786-design.md`, tarjeta 786). La regla de choque vive sólo en
+  `ProjectScheduleShift.Clash` (la usan `dependencyConflict`, `conflicts` y el corrimiento): no compares fechas en otro sitio. El ciclo lo mira el
+  agregado (`Project.SetStoryDependencies`) y `projects.version` cubre la carrera; las foráneas de la tabla son `CASCADE` porque un pod viejo borra
+  historias sin conocerla. El `PUT …/schedule` no corre nada: guarda lo que recibe. En `preview` las filas del cuerpo son fijas; una historia hecha no
+  empuja a las que dependen de ella y una sin fechas corta la cadena. Para mostrar o recorrer dependencias usa `StoryDependencyGraph` (desde
+  Application, `Project.DependsOnByStory`), no `ProjectStory.Dependencies` contra un diccionario de historias: la carga va partida en consultas y con
+  una carrera llega una dependencia sin su historia.
 - **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
   handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
   `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último

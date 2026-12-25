@@ -70,6 +70,9 @@ Medición en curso del tiempo de una persona en una historia; uno por persona.
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Empresa** de la que sale el dinero.
 
+**Dependencia** (`StoryDependency`):
+Una **Historia** que no empieza hasta que otra termina.
+
 **Eliminación de empresa** (`TenantDeletion`):
 Borrado irreversible de un **Espacio de trabajo**, distinto de inactivarlo.
 

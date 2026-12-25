@@ -21,6 +21,10 @@ public sealed class ProjectsAccessApiTests
 
     private static object OneChange() => new { changes = new[] { new { storyId = Guid.CreateVersion7() } } };
 
+    private static object NoDependencies() => new { dependsOnStoryIds = Array.Empty<Guid>() };
+
+    private static string DependenciesUrl() => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/stories/{Guid.CreateVersion7()}/dependencies";
+
     private static object OneStart() => new { startsOn = "2026-12-24" };
 
     private static object OneCost() => new { hourlyCost = 1m, effectiveFrom = "2026-01-01" };
@@ -50,7 +54,16 @@ public sealed class ProjectsAccessApiTests
             outsider, HttpMethod.Put, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule", OneChange(), ifMatch: "\"1\"");
         using var suggestion = await SendAsync(
             outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/suggest", OneStart());
+        // Las dependencias y la vista previa (tarjeta 786).
+        using var dependencies = await SendAsync(
+            outsider, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
+        using var preview = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
 
+        Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(dependencies));
+        Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(preview));
         Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(saveSchedule));
         Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);
@@ -89,7 +102,15 @@ public sealed class ProjectsAccessApiTests
             manager, HttpMethod.Put, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule", OneChange(), ifMatch: "\"1\"");
         using var suggestion = await SendAsync(
             manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/suggest", OneStart());
+        using var dependencies = await SendAsync(
+            manager, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
+        using var preview = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
 
+        Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(dependencies));
+        Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(preview));
         Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(saveSchedule));
         Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);

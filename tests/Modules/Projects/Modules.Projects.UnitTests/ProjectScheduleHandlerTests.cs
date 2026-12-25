@@ -60,6 +60,8 @@ public sealed class ProjectScheduleHandlerTests
 
     private static DateOnly December(int day) => new(2026, 12, day);
 
+    private static DateOnly March(int day) => new(2027, 3, day);
+
     private Task<ProjectScheduleDto> ReadAsync(Project project, params string[] permissions) =>
         HandleAsync(new GetProjectScheduleQuery(Tenant, project.Id), permissions);
 
@@ -238,6 +240,31 @@ public sealed class ProjectScheduleHandlerTests
 
         Assert.Equal("authorization.denied", denied.Code);
         Assert.Equal("projects.project.not_found", missing.Code);
+    }
+
+    // Spec 2026-12-25 (tarjeta 786): la lista va por número de historia y el choque lo dice el backend, que cuenta las hechas y las fechas sueltas.
+    [Fact]
+    public async Task TheStoriesShowTheirDependenciesAndConflicts()
+    {
+        var project = Quoted(Item("Uno"), Item("Dos"), Item("Tres"));
+        var (first, second, third) = (project.Stories[0].Id, project.Stories[1].Id, project.Stories[2].Id);
+        Schedule(project, 0, March(1), March(5));
+        Schedule(project, 1, March(5), March(8));
+        Schedule(project, 2, March(9), March(10));
+        project.SetStoryDependencies(second, [first], MemberId, DateTimeOffset.UtcNow);
+        project.SetStoryDependencies(third, [second, first], MemberId, DateTimeOffset.UtcNow);
+
+        var schedule = await ReadAsync(project);
+        project.MoveStory(first, StoryColumn.Done, false, MemberId, DateTimeOffset.UtcNow);
+        var withTheFirstDone = await ReadAsync(project);
+
+        Assert.Collection(
+            schedule.Stories.Select(story => story.DependsOnStoryIds),
+            ids => Assert.Empty(ids),
+            ids => Assert.Equal([first], ids),
+            ids => Assert.Equal([first, second], ids));
+        Assert.Equal([false, true, false], schedule.Stories.Select(story => story.DependencyConflict));
+        Assert.Equal([false, false, false], withTheFirstDone.Stories.Select(story => story.DependencyConflict));
     }
 
     // De caracterización: ninguna lectura se repite por historia, por épica ni por día.

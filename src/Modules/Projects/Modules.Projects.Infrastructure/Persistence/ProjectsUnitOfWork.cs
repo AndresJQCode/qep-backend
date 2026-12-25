@@ -140,6 +140,18 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The story changed while time was being recorded on it.",
                 exception);
         }
+        // Dos guardados a la vez de la misma dependencia (la llave primaria), o la otra historia se borró mientras tanto (las dos foráneas). Dos
+        // cambios que sólo juntos cierran un ciclo los separa la versión del proyecto.
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.StoryDependencyPrimaryKey) ||
+            IsForeignKeyViolationOf(exception, ProjectsDbContext.StoryDependencyStoryForeignKey) ||
+            IsForeignKeyViolationOf(exception, ProjectsDbContext.StoryDependencyDependsOnForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The dependencies of the story changed while the operation was being committed.",
+                exception);
+        }
         // Dos altas a la vez sobre el mismo proyecto: EF puede mandar el INSERT de la historia o de la épica antes del UPDATE que revisa la
         // versión, y entonces la carrera asoma como un índice único y no como DbUpdateConcurrencyException.
         // Borrar una historia mientras otra petición le agrega actividad (la movió o la editó) entre la lectura y el DELETE: la FK es NoAction
