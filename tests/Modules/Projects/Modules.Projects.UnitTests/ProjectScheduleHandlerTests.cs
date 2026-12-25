@@ -70,10 +70,12 @@ public sealed class ProjectScheduleHandlerTests
             context,
             new FakeTenantModules(),
             _projects,
-            _members,
-            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _addedMilestones),
-            _clock,
-            _calendar);
+            new ProjectScheduleComposer(
+                context,
+                _members,
+                new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _addedMilestones),
+                _clock,
+                _calendar));
         return handler.HandleAsync(query, CancellationToken.None);
     }
 

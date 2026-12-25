@@ -49,33 +49,25 @@ public sealed record ProjectScheduleStoryDto(
 public sealed record ProjectScheduleMilestoneDto(Guid Id, string Name, DateOnly Date);
 
 /// <summary>
-/// Pide <c>projects.read</c>. Orden: permiso (403), el proyecto (404), los nombres, el plan de cobro, el «hoy» y, sólo si hay ventana, el
-/// calendario. Una consulta por cosa, nunca una por historia, épica o día.
+/// Arma el cronograma de un proyecto ya cargado: la respuesta del <c>GET</c> y la del <c>PUT</c> (tarjeta 784). Los nombres, el plan de cobro, el
+/// «hoy» y, sólo si hay ventana, el calendario: una consulta por cosa, nunca una por historia, épica o día.
 /// </summary>
-public sealed class GetProjectScheduleHandler(
+public sealed class ProjectScheduleComposer(
     IExecutionContext executionContext,
-    ITenantModules tenantModules,
-    IProjectRepository projects,
     IProjectsMemberDirectory members,
     ProjectBillingPlanReader plans,
     ITenantClock clock,
     IProjectsWorkCalendar calendar)
-    : IQueryHandler<GetProjectScheduleQuery, ProjectScheduleDto>
 {
-    public async Task<ProjectScheduleDto> HandleAsync(GetProjectScheduleQuery query, CancellationToken cancellationToken)
+    public async Task<ProjectScheduleDto> ComposeAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {
-        await ProjectsAuthorization.EnsureAsync(
-            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
-
-        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
-            ?? throw ProjectsNotFound.Project(query.Id);
         var names = await members.FindNamesAsync(
-            query.TenantId,
+            tenantId,
             project.Stories.Where(story => story.AssigneeMemberId is not null).Select(story => story.AssigneeMemberId!.Value)
                 .Distinct().ToList(),
             cancellationToken);
-        var plan = await plans.ReadAsync(query.TenantId, project, cancellationToken);
-        var today = (await clock.GetAsync(query.TenantId, cancellationToken)).Today;
+        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+        var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
 
         // OrderBy es estable: dos hitos del mismo día quedan en el orden del plan.
         var milestones = plan.Milestones
@@ -88,7 +80,7 @@ public sealed class GetProjectScheduleHandler(
         var window = ProjectSchedule.NonWorkingWindow(range, today);
         var nonWorkingDays = window is null
             ? []
-            : await calendar.ListNonWorkingDaysAsync(query.TenantId, window.StartsOn, window.EndsOn, cancellationToken);
+            : await calendar.ListNonWorkingDaysAsync(tenantId, window.StartsOn, window.EndsOn, cancellationToken);
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
 
         return new ProjectScheduleDto(
@@ -129,5 +121,24 @@ public sealed class GetProjectScheduleHandler(
             range?.EndsOn,
             stories.Count(story => story.Column == StoryColumn.Done),
             stories.Count);
+    }
+}
+
+/// <summary>Pide <c>projects.read</c>. Orden: permiso (403), el proyecto (404) y la respuesta (<see cref="ProjectScheduleComposer"/>).</summary>
+public sealed class GetProjectScheduleHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectScheduleComposer composer)
+    : IQueryHandler<GetProjectScheduleQuery, ProjectScheduleDto>
+{
+    public async Task<ProjectScheduleDto> HandleAsync(GetProjectScheduleQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.Id);
+        return await composer.ComposeAsync(query.TenantId, project, cancellationToken);
     }
 }

@@ -82,6 +82,8 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleDto>,
             Modules.Projects.Application.GetProjectScheduleHandler>();
+        // El cronograma lo arma el mismo compositor al leerlo y al guardarlo (tarjeta 784).
+        services.AddScoped<Modules.Projects.Application.ProjectScheduleComposer>();
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
