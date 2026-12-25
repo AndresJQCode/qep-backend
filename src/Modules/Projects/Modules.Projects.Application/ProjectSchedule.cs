@@ -12,7 +12,9 @@ public sealed record GetProjectScheduleQuery(Guid TenantId, Guid Id) : IQuery<Pr
 /// <c>endsOn</c> son la menor y la mayor fecha de las historias y los hitos por fecha, que la pantalla dibuja en el mismo eje; nulas sin ninguna
 /// fecha. <c>nonWorkingDays</c> viaja calculado porque los festivos los sabe el backend: cubre el rango con un margen a cada lado, recortado a
 /// pocos años de hoy. Las listas viajan siempre, vacías si no hay nada. <c>allowedActions</c> evita que la pantalla replique la regla de permisos
-/// y de estado.
+/// y de estado. <c>baseline</c> es la línea base (tarjeta 788), <c>null</c> sin ella; <c>delayBusinessDays</c> compara el último día de las historias
+/// de hoy contra <c>baseline.endsOn</c>, que es el fin de las historias al fijarla y no el <c>endsOn</c> de la raíz (un hito de pago posterior
+/// taparía el atraso). Viaja calculado porque el conteo depende de los festivos, que sabe el backend: la pantalla no resta fechas.
 /// </summary>
 public sealed record ProjectScheduleDto(
     long Version,
@@ -23,7 +25,13 @@ public sealed record ProjectScheduleDto(
     IReadOnlyList<ProjectScheduleEpicDto> Epics,
     IReadOnlyList<ProjectScheduleStoryDto> Stories,
     IReadOnlyList<ProjectScheduleMilestoneDto> Milestones,
+    ProjectScheduleBaselineDto? Baseline,
+    int? DelayBusinessDays,
     IReadOnlyList<string> AllowedActions);
+
+/// <summary>La línea base vigente: cuándo se fijó, quién (nunca <c>null</c>: «Sin nombre» si no lo hay) y el último día de las historias en ese
+/// momento, que no cambia aunque después se borre la última.</summary>
+public sealed record ProjectScheduleBaselineDto(DateTimeOffset SetAt, string SetByName, DateOnly EndsOn);
 
 /// <summary>Una épica no guarda fechas: <c>startsOn</c> y <c>endsOn</c> salen de sus historias y viajan calculadas, como sus conteos, para que la
 /// pantalla no agrupe ni sume.</summary>
@@ -34,7 +42,9 @@ public sealed record ProjectScheduleEpicDto(
 /// <c>null</c> sin responsable o sin nombre, como en el tablero. <c>estimatedMinutes</c> y <c>overdue</c> son reglas del dominio (la foto del
 /// alcance y el «hoy» de la empresa) que la pantalla no puede calcular. <c>dependsOnStoryIds</c> va por número de historia y vacía si no depende de
 /// ninguna. <c>dependencyConflict</c> es <c>true</c> si empieza antes de que termine alguna de ellas: viaja porque la regla cuenta historias hechas y
-/// fechas sueltas, y la pantalla no debe repetirla.</summary>
+/// fechas sueltas, y la pantalla no debe repetirla. <c>baselineStartDate</c> y <c>baselineDueDate</c> son las fechas de la línea base, <c>null</c>
+/// si no estaba en ella. <c>delayBusinessDays</c> son los días hábiles entre la fecha objetivo acordada y la de hoy (positivo es atraso, negativo
+/// adelanto), <c>null</c> si falta alguna o no se puede medir: viaja calculado porque los festivos los sabe el backend.</summary>
 public sealed record ProjectScheduleStoryDto(
     Guid Id,
     string Key,
@@ -47,7 +57,10 @@ public sealed record ProjectScheduleStoryDto(
     int? EstimatedMinutes,
     bool Overdue,
     IReadOnlyList<Guid> DependsOnStoryIds,
-    bool DependencyConflict);
+    bool DependencyConflict,
+    DateOnly? BaselineStartDate,
+    DateOnly? BaselineDueDate,
+    int? DelayBusinessDays);
 
 /// <summary>Un hito de pago por fecha: nombre y día, sin montos, porque esta lectura sólo pide <c>projects.read</c>.</summary>
 public sealed record ProjectScheduleMilestoneDto(Guid Id, string Name, DateOnly Date);
@@ -67,16 +80,24 @@ public sealed class ProjectScheduleComposer(
     {
         var names = await members.FindNamesAsync(
             tenantId,
-            project.Stories.Where(story => story.AssigneeMemberId is not null).Select(story => story.AssigneeMemberId!.Value)
-                .Distinct().ToList(),
+            project.Stories.Select(story => story.AssigneeMemberId).Append(project.BaselineSetByMemberId)
+                .OfType<Guid>().Distinct().ToList(),
             cancellationToken);
         var milestones = await ListDateMilestonesAsync(tenantId, project, cancellationToken);
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
         var range = RangeOf(project, milestones);
-        var window = ProjectSchedule.NonWorkingWindow(range, today);
+        // La ventana cubre también la línea base: la pantalla sombrea sus barras y el atraso se mide con la misma lectura. Sin línea base, sus
+        // fechas son nulas y la ventana es la del rango.
+        var window = ProjectSchedule.NonWorkingWindow(
+            ProjectSchedule.RangeOf(
+                new[] { range?.StartsOn, range?.EndsOn, project.BaselineEndsOn }
+                    .Concat(project.Stories.SelectMany(story => new[] { story.BaselineStartDate, story.BaselineDueDate }))),
+            today);
         var nonWorkingDays = window is null
             ? []
             : await calendar.ListNonWorkingDaysAsync(tenantId, window.StartsOn, window.EndsOn, cancellationToken);
+        var delay = new ScheduleDelay(window, nonWorkingDays.ToHashSet());
+        var baseline = project.ScheduleBaseline;
         var dependsOn = project.DependsOnByStory();
         var conflicted = ProjectScheduleShift.ConflictsOf(project).Select(conflict => conflict.StoryId).ToHashSet();
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
@@ -102,9 +123,19 @@ public sealed class ProjectScheduleComposer(
                     project.EstimatedMinutesOf(story),
                     story.IsOverdue(today),
                     dependsOn[story.Id],
-                    conflicted.Contains(story.Id)))
+                    conflicted.Contains(story.Id),
+                    story.BaselineStartDate,
+                    story.BaselineDueDate,
+                    story.BaselineDueDate is { } agreed && story.DueDate is { } due ? delay.Between(agreed, due) : null))
                 .ToList(),
             milestones,
+            baseline is null
+                ? null
+                : new ProjectScheduleBaselineDto(
+                    baseline.SetAt,
+                    (baseline.SetByMemberId is { } setBy ? names.GetValueOrDefault(setBy) : null) ?? ProjectBoardComposer.NoName,
+                    baseline.EndsOn),
+            baseline is not null && project.StoriesEndOn() is { } endsOn ? delay.Between(baseline.EndsOn, endsOn) : null,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
     }
 
