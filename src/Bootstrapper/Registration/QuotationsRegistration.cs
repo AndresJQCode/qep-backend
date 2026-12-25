@@ -357,6 +357,9 @@ internal static class QuotationsRegistration
             IQueryHandler<GetProjectCommentFileDownloadQuery, ProjectCommentDownloadDto>,
             GetProjectCommentFileDownloadHandler>();
         services.AddScoped<ProjectQuotationComposer>();
+        // Spec 796: qué aviso del seguimiento toca hoy, y marcarlo y publicarlo una sola vez.
+        services.AddScoped<ProjectQuotationFollowUpReader>();
+        services.AddScoped<ProjectQuotationFollowUpNotifier>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;
     }
