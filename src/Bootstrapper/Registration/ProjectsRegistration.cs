@@ -92,6 +92,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.SuggestProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleSuggestionDto>,
             Modules.Projects.Application.SuggestProjectScheduleHandler>();
+        // Tarjeta 786: las dependencias de una historia. El validador lo recoge AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetStoryDependenciesCommand, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.SetStoryDependenciesHandler>();
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,

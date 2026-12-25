@@ -117,6 +117,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-25 (tarjeta 786): reemplaza las dependencias de una historia. Sin ETag, como el PUT del cronograma: la versión va en el cuerpo.
+        group.MapPut("/{id:guid}/stories/{storyId:guid}/dependencies", SetStoryDependenciesAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
         group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -776,6 +786,17 @@ public static class ProjectsEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new SuggestProjectScheduleQuery(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> SetStoryDependenciesAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        SetStoryDependenciesRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetStoryDependenciesCommand(tenantId, id, storyId, RequireVersion(httpContext), request), cancellationToken));
 
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
