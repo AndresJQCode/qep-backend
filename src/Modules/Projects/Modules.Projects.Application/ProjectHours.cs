@@ -40,7 +40,8 @@ public sealed class ProjectHoursWriter(
 
         var sums = await timeEntries.SumInScopeMinutesByProjectAsync(tenantId, [projectId], cancellationToken);
         var logged = sums.GetValueOrDefault(projectId);
-        if (new HoursConsumption(logged, estimated).Status is not { } status)
+        var consumption = new HoursConsumption(logged, estimated);
+        if (consumption.Status is not { } status)
         {
             return;
         }
@@ -62,7 +63,7 @@ public sealed class ProjectHoursWriter(
         if (crossed)
         {
             events.PublishThresholdReached(
-                tenantId, projectId, facts.Name, facts.ResponsibleMemberId, status, logged, estimated, notice.Sent, now);
+                tenantId, projectId, facts.Name, facts.ResponsibleMemberId, consumption, notice.Sent, now);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -17,9 +17,7 @@ internal sealed class ProjectHoursEventPublisher(ProjectsDbContext dbContext) : 
         Guid projectId,
         string projectName,
         Guid responsibleMemberId,
-        HoursStatus status,
-        int loggedMinutes,
-        int estimatedMinutes,
+        HoursConsumption consumption,
         int notice,
         DateTimeOffset occurredAt) =>
         dbContext.Outbox.Add(new ProjectsOutboxMessage
@@ -27,8 +25,8 @@ internal sealed class ProjectHoursEventPublisher(ProjectsDbContext dbContext) : 
             Id = Guid.CreateVersion7(),
             EventName = ProjectsEventNames.HoursThresholdReached,
             PayloadJson = JsonSerializer.Serialize(new ThresholdReachedPayload(
-                tenantId, projectId, projectName, responsibleMemberId, status.ToString(), loggedMinutes, estimatedMinutes, notice,
-                occurredAt)),
+                tenantId, projectId, projectName, responsibleMemberId, consumption.Status!.Value.ToString(), consumption.LoggedMinutes,
+                consumption.EstimatedMinutes!.Value, notice, occurredAt)),
             CorrelationId = projectId.ToString("D"),
             OccurredAt = occurredAt,
             Attempts = 0,

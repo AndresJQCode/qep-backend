@@ -595,14 +595,13 @@ public interface IProjectHoursNoticeRepository
 /// horas.</summary>
 public interface IProjectHoursEventPublisher
 {
+    /// <summary><paramref name="consumption"/> es el que cruzó el umbral: siempre trae estimado.</summary>
     void PublishThresholdReached(
         Guid tenantId,
         Guid projectId,
         string projectName,
         Guid responsibleMemberId,
-        HoursStatus status,
-        int loggedMinutes,
-        int estimatedMinutes,
+        HoursConsumption consumption,
         int notice,
         DateTimeOffset occurredAt);
 }

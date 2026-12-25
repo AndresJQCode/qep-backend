@@ -1388,13 +1388,12 @@ internal sealed class FakeProjectHoursEventPublisher : IProjectHoursEventPublish
         Guid projectId,
         string projectName,
         Guid responsibleMemberId,
-        HoursStatus status,
-        int loggedMinutes,
-        int estimatedMinutes,
+        HoursConsumption consumption,
         int notice,
         DateTimeOffset occurredAt) =>
         Events.Add(new Published(
-            tenantId, projectId, projectName, responsibleMemberId, status, loggedMinutes, estimatedMinutes, notice));
+            tenantId, projectId, projectName, responsibleMemberId, consumption.Status!.Value, consumption.LoggedMinutes,
+            consumption.EstimatedMinutes!.Value, notice));
 }
 
 /// <summary>El <see cref="ProjectHoursWriter"/> de verdad sobre los dobles de sus puertos.</summary>
