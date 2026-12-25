@@ -9,7 +9,9 @@ namespace Modules.Quotations.Application;
 /// <item><c>State</c> es <c>Open</c> (se puede aprobar, pedir cambios o rechazar), <c>Approved</c> (sólo lectura, con
 /// <c>Approval</c>) o <c>Rejected</c> (sólo lectura, el cliente la rechazó por este enlace): la página decide qué botón dibuja sin
 /// conocer el estado del backend. Una cotización cerrada (editada, reenviada, anulada, vencida) no llega acá: es el 409
-/// <c>quotation.approval.closed</c>, que no dice por qué.</item>
+/// <c>quotation.approval.closed</c>, que no dice por qué. Con <c>Open</c>, pedir cambios todavía puede responder 409
+/// <c>quotation.approval.changes_limit_reached</c> si el enlace llegó a su tope (tarjeta 813): el cupo no viaja aquí porque un cliente
+/// normal no lo alcanza, y la página sigue sirviendo para aprobar o rechazar.</item>
 /// <item><c>ClientResponse</c> es la última respuesta vigente del cliente (spec 792), o <c>null</c>: con cambios pedidos la página
 /// sigue en <c>Open</c> y la muestra; aprobada siempre es <c>null</c>.</item>
 /// <item><c>Approval</c> no lleva el medio ni quién la registró: en esta página siempre fue el enlace. <c>AcceptedOptionalPhaseIds</c>
