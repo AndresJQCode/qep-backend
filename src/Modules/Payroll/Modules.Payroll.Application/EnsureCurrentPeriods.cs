@@ -127,20 +127,34 @@ internal static class ListComposer
         IReadOnlyList<PayrollPeriod> periods,
         PayrollCompanyRef company,
         DateOnly today,
+        CancellationToken cancellationToken) =>
+        Compose(await ComposeHeadersAsync(composer, actors, tenantId, periods, cancellationToken), periods, company, today);
+
+    /// <summary>Los encabezados de esas quincenas, de la más reciente a la más antigua.</summary>
+    public static async Task<IReadOnlyList<PayrollPeriodDto>> ComposeHeadersAsync(
+        PeriodComposer composer,
+        PeriodActors actors,
+        Guid tenantId,
+        IEnumerable<PayrollPeriod> periods,
         CancellationToken cancellationToken)
     {
         var caller = await actors.CurrentAsync(tenantId, cancellationToken);
         var permissions = actors.CallerPermissions();
-        var items = new List<PayrollPeriodDto>(periods.Count);
+        var items = new List<PayrollPeriodDto>();
         foreach (var period in periods.OrderByDescending(period => period.StartDate))
         {
             items.Add(await composer.ComposeHeaderAsync(period, caller, permissions, cancellationToken));
         }
 
-        return new PayrollPeriodListDto(PayrollCompanies.ToDto(company), items, PeriodPlan.FirstPeriodStartsOn(periods, today),
+        return items;
+    }
+
+    /// <summary>La respuesta con encabezados ya compuestos; <paramref name="periods"/> son todas las quincenas de la empresa.</summary>
+    public static PayrollPeriodListDto Compose(
+        IReadOnlyList<PayrollPeriodDto> items, IReadOnlyList<PayrollPeriod> periods, PayrollCompanyRef company, DateOnly today) =>
+        new(PayrollCompanies.ToDto(company), items, PeriodPlan.FirstPeriodStartsOn(periods, today),
             PeriodPlan.NextPeriodStartsOn(periods, today),
             PeriodPlan.CurrentPeriodId(periods, today));
-    }
 }
 
 public sealed record OpenNextPeriodCommand(Guid TenantId, Guid CompanyId) : ICommand<PayrollPeriodListDto>;

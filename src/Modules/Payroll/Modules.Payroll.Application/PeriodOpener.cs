@@ -5,8 +5,10 @@ using Modules.Tenancy.Application;
 namespace Modules.Payroll.Application;
 
 /// <summary>
-/// Abre las quincenas dadas, con su auditoría, y responde la lista. Guardar y componer van en una transacción: si armar la respuesta
-/// falla, no queda ninguna quincena nueva.
+/// Abre las quincenas dadas, con su auditoría, y responde la lista. Si armar la respuesta falla, no queda ninguna quincena nueva: lo
+/// ya guardado se compone antes de la transacción y lo que se abre, adentro. Así la transacción (y la espera de otra solicitud en
+/// <c>IX_periods_tenant_company_start</c>) depende de cuántas se abren y no de la historia. Card 763: componiendo todo adentro, con
+/// 300 empleados y 120 quincenas pasaba de 10 s proyectados (medida en <c>PeriodOpeningTransactionMeasurement</c>).
 /// </summary>
 public sealed class PeriodOpener(
     IExecutionContext executionContext,
@@ -32,6 +34,10 @@ public sealed class PeriodOpener(
             return await ComposeAsync(existing);
         }
 
+        // Un encabezado sólo mira su quincena y las anteriores, y las nuevas van después de la última guardada: componer las
+        // guardadas antes da lo mismo, y su 422 sale sin haber escrito nada.
+        var saved = await ListComposer.ComposeHeadersAsync(composer, actors, tenantId, existing, cancellationToken);
+        var savedIds = existing.Select(period => period.Id).ToHashSet();
         var actor = await actors.CurrentAsync(tenantId, cancellationToken);
         await using (await unitOfWork.BeginTransactionAsync(cancellationToken))
         {
@@ -57,9 +63,12 @@ public sealed class PeriodOpener(
 
             if (sent)
             {
-                var opened = await ComposeAsync(await periods.ListAsync(tenantId, company.Id, cancellationToken));
+                var all = await periods.ListAsync(tenantId, company.Id, cancellationToken);
+                var opened = await ListComposer.ComposeHeadersAsync(
+                    composer, actors, tenantId, all.Where(period => !savedIds.Contains(period.Id)), cancellationToken);
+                var response = ListComposer.Compose([.. opened, .. saved], all, company, calendar.Today);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
-                return opened;
+                return response;
             }
         }
 

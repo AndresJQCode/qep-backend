@@ -54,7 +54,7 @@ public sealed class PeriodOpeningTransactionMeasurement
     [Fact(Skip = Off, SkipUnless = nameof(Enabled))]
     public async Task MeasureTheOpeningTransaction()
     {
-        await using var fixture = new MeasurementFixture();
+        await using var fixture = new OpeningTransactionFixture();
         await fixture.InitializeAsync();
         await SayCommandTimeoutAsync(fixture);
 
@@ -82,7 +82,7 @@ public sealed class PeriodOpeningTransactionMeasurement
     }
 
     // La API crea un original de cada cosa y SQL lo clona: el JSON guardado es el del motor.
-    private static async Task<Scene> SeedAsync(MeasurementFixture fixture)
+    private static async Task<Scene> SeedAsync(OpeningTransactionFixture fixture)
     {
         var tenant = await NewTenantAsync(fixture);
         var setup = await SeedSetupAsync(tenant);
@@ -203,7 +203,7 @@ public sealed class PeriodOpeningTransactionMeasurement
     }
 
     /// <summary>Una repetición de calentamiento, que se descarta, y tres medidas. Devuelve el T máximo en milisegundos.</summary>
-    private static async Task<double> MeasureCaseAsync(MeasurementFixture fixture, Scene scene, string name, DateOnly liquidatedSince)
+    private static async Task<double> MeasureCaseAsync(OpeningTransactionFixture fixture, Scene scene, string name, DateOnly liquidatedSince)
     {
         await using var connection = await OpenConnectionAsync(fixture);
         await ExecuteAsync(
@@ -278,123 +278,124 @@ public sealed class PeriodOpeningTransactionMeasurement
         await using var command = new NpgsqlCommand(sql, connection);
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
+}
 
-    private sealed class MeasurementFixture : PayrollApiFixture
+/// <summary>El host de Payroll con el <see cref="OpeningTransactionProbe"/> puesto en los cinco contextos.</summary>
+public sealed class OpeningTransactionFixture : PayrollApiFixture
+{
+    internal OpeningTransactionProbe Probe { get; } = new();
+
+    protected override void ConfigureExtraServices(IServiceCollection services)
     {
-        public OpeningTransactionProbe Probe { get; } = new();
+        services.ConfigureDbContext<PayrollDbContext>(options => options.AddInterceptors(Probe));
+        services.ConfigureDbContext<HrDbContext>(options => options.AddInterceptors(Probe));
+        services.ConfigureDbContext<CompaniesDbContext>(options => options.AddInterceptors(Probe));
+        services.ConfigureDbContext<TenancyDbContext>(options => options.AddInterceptors(Probe));
+        services.ConfigureDbContext<IdentityDbContext>(options => options.AddInterceptors(Probe));
+    }
+}
 
-        protected override void ConfigureExtraServices(IServiceCollection services)
-        {
-            services.ConfigureDbContext<PayrollDbContext>(options => options.AddInterceptors(Probe));
-            services.ConfigureDbContext<HrDbContext>(options => options.AddInterceptors(Probe));
-            services.ConfigureDbContext<CompaniesDbContext>(options => options.AddInterceptors(Probe));
-            services.ConfigureDbContext<TenancyDbContext>(options => options.AddInterceptors(Probe));
-            services.ConfigureDbContext<IdentityDbContext>(options => options.AddInterceptors(Probe));
-        }
+/// <summary>
+/// El lapso de la transacción de <see cref="PayrollDbContext"/> (T) y los comandos de los cinco contextos mientras está abierta (N).
+/// Sólo cuenta lo que corre dentro de una petición HTTP, para no sumar los workers del host.
+/// </summary>
+internal sealed class OpeningTransactionProbe : DbCommandInterceptor, IDbTransactionInterceptor
+{
+    private readonly HttpContextAccessor _http = new();
+    private long _started;
+    private volatile bool _open;
+    private int _commands;
+
+    public TimeSpan Elapsed { get; private set; }
+
+    public int Committed { get; private set; }
+
+    public int Commands => _commands;
+
+    public void Reset()
+    {
+        _open = false;
+        _commands = 0;
+        Elapsed = TimeSpan.Zero;
+        Committed = 0;
     }
 
-    /// <summary>
-    /// El lapso de la transacción de <see cref="PayrollDbContext"/> (T) y los comandos de los cinco contextos mientras está abierta (N).
-    /// Sólo cuenta lo que corre dentro de una petición HTTP, para no sumar los workers del host.
-    /// </summary>
-    private sealed class OpeningTransactionProbe : DbCommandInterceptor, IDbTransactionInterceptor
+    public ValueTask<DbTransaction> TransactionStartedAsync(
+        DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
     {
-        private readonly HttpContextAccessor _http = new();
-        private long _started;
-        private volatile bool _open;
-        private int _commands;
-
-        public TimeSpan Elapsed { get; private set; }
-
-        public int Committed { get; private set; }
-
-        public int Commands => _commands;
-
-        public void Reset()
+        if (IsMeasured(eventData.Context))
         {
+            _started = Stopwatch.GetTimestamp();
+            _open = true;
+        }
+
+        return ValueTask.FromResult(result);
+    }
+
+    public Task TransactionCommittedAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        if (IsMeasured(eventData.Context))
+        {
+            Elapsed = Stopwatch.GetElapsedTime(_started);
             _open = false;
-            _commands = 0;
-            Elapsed = TimeSpan.Zero;
-            Committed = 0;
+            Committed++;
         }
 
-        public ValueTask<DbTransaction> TransactionStartedAsync(
-            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        return Task.CompletedTask;
+    }
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        Count();
+        return ValueTask.FromResult(result);
+    }
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Count();
+        return ValueTask.FromResult(result);
+    }
+
+    public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+        CancellationToken cancellationToken = default)
+    {
+        Count();
+        return ValueTask.FromResult(result);
+    }
+
+    public override InterceptionResult<DbDataReader> ReaderExecuting(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+    {
+        Count();
+        return result;
+    }
+
+    public override InterceptionResult<int> NonQueryExecuting(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+    {
+        Count();
+        return result;
+    }
+
+    public override InterceptionResult<object> ScalarExecuting(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+    {
+        Count();
+        return result;
+    }
+
+    private bool IsMeasured(DbContext? context) => context is PayrollDbContext && _http.HttpContext is not null;
+
+    private void Count()
+    {
+        if (_open && _http.HttpContext is not null)
         {
-            if (IsMeasured(eventData.Context))
-            {
-                _started = Stopwatch.GetTimestamp();
-                _open = true;
-            }
-
-            return ValueTask.FromResult(result);
-        }
-
-        public Task TransactionCommittedAsync(
-            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
-        {
-            if (IsMeasured(eventData.Context))
-            {
-                Elapsed = Stopwatch.GetElapsedTime(_started);
-                _open = false;
-                Committed++;
-            }
-
-            return Task.CompletedTask;
-        }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Count();
-            return ValueTask.FromResult(result);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            Count();
-            return ValueTask.FromResult(result);
-        }
-
-        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
-            CancellationToken cancellationToken = default)
-        {
-            Count();
-            return ValueTask.FromResult(result);
-        }
-
-        public override InterceptionResult<DbDataReader> ReaderExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
-        {
-            Count();
-            return result;
-        }
-
-        public override InterceptionResult<int> NonQueryExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
-        {
-            Count();
-            return result;
-        }
-
-        public override InterceptionResult<object> ScalarExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
-        {
-            Count();
-            return result;
-        }
-
-        private bool IsMeasured(DbContext? context) => context is PayrollDbContext && _http.HttpContext is not null;
-
-        private void Count()
-        {
-            if (_open && _http.HttpContext is not null)
-            {
-                Interlocked.Increment(ref _commands);
-            }
+            Interlocked.Increment(ref _commands);
         }
     }
 }
