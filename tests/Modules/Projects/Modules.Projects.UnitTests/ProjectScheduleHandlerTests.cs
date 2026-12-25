@@ -81,6 +81,155 @@ public sealed class ProjectScheduleHandlerTests
         return handler.HandleAsync(query, CancellationToken.None);
     }
 
+    // Los no laborables de marzo de 2027 (spec de la 788, §2.3): fines de semana, el festivo del 22 y Semana Santa.
+    private static readonly DateOnly[] MarchNonWorking =
+    [
+        March(6), March(7), March(13), March(14), March(20), March(21), March(22), March(25), March(26), March(27), March(28),
+    ];
+
+    /// <summary>HU-1 del 1 al 5, HU-2 del 8 al 12 y HU-3 sin fechas, fijadas como línea base.</summary>
+    private Project Baselined()
+    {
+        _calendar = new FakeProjectsWorkCalendar { Days = MarchNonWorking };
+        var project = Quoted(Item("Uno"), Item("Dos"), Item("Tres"));
+        Schedule(project, 0, March(1), March(5));
+        Schedule(project, 1, March(8), March(12));
+        project.SetScheduleBaseline(MemberId, Noon);
+        return project;
+    }
+
+    private static IEnumerable<int?> DelaysOf(ProjectScheduleDto schedule) => schedule.Stories.Select(story => story.DelayBusinessDays);
+
+    [Fact]
+    public async Task WithoutABaselineTheNewFieldsAreNull()
+    {
+        var project = Quoted(Item("Uno"));
+        Schedule(project, 0, March(1), March(5));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Null(schedule.Baseline);
+        Assert.Null(schedule.DelayBusinessDays);
+        var story = Assert.Single(schedule.Stories);
+        Assert.Null(story.BaselineStartDate);
+        Assert.Null(story.BaselineDueDate);
+        Assert.Null(story.DelayBusinessDays);
+    }
+
+    [Fact]
+    public async Task TheDelayIsMeasuredAgainstTheBaseline()
+    {
+        var project = Baselined();
+        Schedule(project, 0, March(1), March(9));
+        Schedule(project, 1, March(8), March(11));
+        project.AddStory("Cuatro", null, Guid.CreateVersion7(), MemberId, Noon);
+        Schedule(project, 3, March(10), March(18));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal([2, -1, null, null], DelaysOf(schedule));
+        Assert.Equal(4, schedule.DelayBusinessDays);
+        Assert.Equal(March(12), schedule.Baseline?.EndsOn);
+        Assert.Equal(Noon, schedule.Baseline?.SetAt);
+        Assert.Equal([March(1), March(8), null, null], schedule.Stories.Select(story => story.BaselineStartDate));
+        Assert.Equal([March(5), March(12), null, null], schedule.Stories.Select(story => story.BaselineDueDate));
+    }
+
+    [Fact]
+    public async Task AnEarlierEndIsNegative()
+    {
+        var project = Baselined();
+        Schedule(project, 0, March(1), March(4));
+        Schedule(project, 1, March(8), March(10));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal([-1, -2, null], DelaysOf(schedule));
+        Assert.Equal(-2, schedule.DelayBusinessDays);
+    }
+
+    [Fact]
+    public async Task APaymentMilestoneDoesNotHideTheDelay()
+    {
+        _plans = PlansWith(Milestone("Cierre", ProjectMilestoneTrigger.Date, March(31)));
+        var project = Baselined();
+        Schedule(project, 1, March(8), March(15));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal(March(31), schedule.EndsOn);
+        Assert.Equal(March(12), schedule.Baseline?.EndsOn);
+        Assert.Equal(1, schedule.DelayBusinessDays);
+    }
+
+    [Fact]
+    public async Task DoneOverdueAndUndatedStories()
+    {
+        _clock = new FakeTenantClock(new DateTimeOffset(2027, 3, 10, 12, 0, 0, TimeSpan.Zero));
+        _calendar = new FakeProjectsWorkCalendar { Days = MarchNonWorking };
+        var project = Quoted(Item("Uno"), Item("Dos"), Item("Tres"));
+        Schedule(project, 0, March(1), March(5));
+        Schedule(project, 1, March(8), March(9));
+        Schedule(project, 2, March(8), March(12));
+        project.SetScheduleBaseline(MemberId, Noon);
+        project.MoveStory(project.Stories[1].Id, StoryColumn.Done, false, MemberId, Noon);
+        Schedule(project, 2, March(8), null);
+
+        var schedule = await ReadAsync(project);
+        Schedule(project, 0, null, null);
+        Schedule(project, 1, null, null);
+        Schedule(project, 2, null, null);
+        var undated = await ReadAsync(project);
+
+        Assert.True(schedule.Stories[0].Overdue);
+        Assert.Equal([0, 0, null], DelaysOf(schedule));
+        Assert.Equal(March(12), schedule.Stories[2].BaselineDueDate);
+        Assert.Null(undated.DelayBusinessDays);
+    }
+
+    [Fact]
+    public async Task ADateTooFarAwayIsNotMeasured()
+    {
+        var project = Baselined();
+        Schedule(project, 1, March(8), new DateOnly(2099, 3, 12));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal([0, null, null], DelaysOf(schedule));
+        Assert.Null(schedule.DelayBusinessDays);
+    }
+
+    [Fact]
+    public async Task TheCalendarCoversTheBaselineInOneRead()
+    {
+        var project = Quoted(Item("Uno"));
+        Schedule(project, 0, new DateOnly(2026, 6, 10), new DateOnly(2026, 6, 12));
+        project.SetScheduleBaseline(MemberId, Noon);
+        Schedule(project, 0, December(1), December(18));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal((Tenant, new DateOnly(2026, 4, 11), new DateOnly(2027, 2, 16)), Assert.Single(_calendar.Calls));
+        Assert.Equal(December(1), schedule.StartsOn);
+        Assert.Equal(December(18), schedule.EndsOn);
+    }
+
+    [Fact]
+    public async Task WhoSetTheBaselineIsNamed()
+    {
+        var project = Baselined();
+        _members.Names[MemberId] = "Lina Líder";
+
+        var named = await ReadAsync(project);
+        var nameCalls = _members.NameCalls;
+        _members.Names.Clear();
+        var unnamed = await ReadAsync(project);
+
+        Assert.Equal("Lina Líder", named.Baseline?.SetByName);
+        Assert.Equal(1, nameCalls);
+        Assert.Equal("Sin nombre", unnamed.Baseline?.SetByName);
+    }
+
     [Fact]
     public async Task StoriesKeepTheDatesTheyHave()
     {
@@ -220,12 +369,14 @@ public sealed class ProjectScheduleHandlerTests
         project.Pause(MemberId, DateTimeOffset.UtcNow);
         var paused = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 
-        Assert.Equal(["EditSchedule"], manager.AllowedActions);
+        Assert.Equal(["EditSchedule", "SetBaseline"], manager.AllowedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(paused.AllowedActions);
         Assert.DoesNotContain("EditSchedule", board.AllowedActions);
+        Assert.DoesNotContain("SetBaseline", board.AllowedActions);
         Assert.Contains("EditStory", detail.Story.AllowedActions);
         Assert.DoesNotContain("EditSchedule", detail.Story.AllowedActions);
+        Assert.DoesNotContain("SetBaseline", detail.Story.AllowedActions);
     }
 
     [Fact]
@@ -278,6 +429,8 @@ public sealed class ProjectScheduleHandlerTests
         {
             Schedule(project, story, December(1), December(19), MemberId);
         }
+
+        project.SetScheduleBaseline(MemberId, Noon);
 
         var schedule = await ReadAsync(project);
 

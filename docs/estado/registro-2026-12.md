@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Proyectos: el cronograma guarda las fechas acordadas como línea base y dice cuántos días hábiles de atraso lleva cada historia y el proyecto.**
+  Migración aditiva `AddScheduleBaseline`, integración sin correr (809); rama `feat/project-schedule-baseline-788`, tarjeta https://trello.com/c/QIibDwGo.
 - 2026-12-25 — **Proyectos: una historia puede depender de otras, y una vista previa muestra qué fechas se corren en cadena antes de guardar.**
   Migración aditiva `AddStoryDependencies`, integración sin correr (809); rama `feat/project-story-dependencies-786`, tarjeta https://trello.com/c/c8Xrtrlf.
 - 2026-12-25 — **Proyectos: ya se pueden cambiar el nombre y el responsable; no va a `main` antes de congelar a quién se le cuentan las ventas facturadas (817).**

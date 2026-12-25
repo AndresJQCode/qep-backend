@@ -66,6 +66,9 @@ public sealed class ProjectsAccessApiTests
         // La entrega de una fase y su reversión (tarjeta 802).
         using var delivery = await SendAsync(outsider, HttpMethod.Post, DeliveryUrl(), OneDelivery(), ifMatch: "\"1\"");
         using var revertDelivery = await SendAsync(outsider, HttpMethod.Delete, DeliveryUrl(), ifMatch: "\"1\"");
+        // La línea base (tarjeta 788).
+        using var baseline = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
 
         Assert.Equal(HttpStatusCode.Forbidden, delivery.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(delivery));
@@ -75,6 +78,8 @@ public sealed class ProjectsAccessApiTests
         Assert.Equal("authorization.denied", await CodeOfAsync(dependencies));
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(preview));
+        Assert.Equal(HttpStatusCode.Forbidden, baseline.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(baseline));
         Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(saveSchedule));
         Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);
@@ -119,6 +124,8 @@ public sealed class ProjectsAccessApiTests
             manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
         using var delivery = await SendAsync(manager, HttpMethod.Post, DeliveryUrl(), OneDelivery(), ifMatch: "\"1\"");
         using var revertDelivery = await SendAsync(manager, HttpMethod.Delete, DeliveryUrl(), ifMatch: "\"1\"");
+        using var baseline = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
 
         Assert.Equal(HttpStatusCode.Forbidden, delivery.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(delivery));
@@ -128,6 +135,8 @@ public sealed class ProjectsAccessApiTests
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(dependencies));
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(preview));
+        Assert.Equal(HttpStatusCode.Forbidden, baseline.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(baseline));
         Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(saveSchedule));
         Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);

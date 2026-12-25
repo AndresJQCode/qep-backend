@@ -92,6 +92,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.SuggestProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleSuggestionDto>,
             Modules.Projects.Application.SuggestProjectScheduleHandler>();
+        // Tarjeta 788: fijar la línea base del cronograma.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetScheduleBaselineCommand, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.SetScheduleBaselineHandler>();
         // Tarjeta 786: la vista previa del corrimiento. Reutiliza el validador del PUT del cronograma.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.PreviewProjectScheduleQuery, Modules.Projects.Application.ProjectSchedulePreviewDto>,

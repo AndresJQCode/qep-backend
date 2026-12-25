@@ -173,5 +173,8 @@ public static class ProjectsErrorCodes
     /// <summary>409: revertir una entrega cuyo hito tiene un cobro vivo (tarjeta 802).</summary>
     public const string EpicDeliveryCharged = "projects.epic.delivery_charged";
 
+    /// <summary>422: fijar la línea base sin ninguna historia con fecha de inicio y fecha objetivo (tarjeta 788).</summary>
+    public const string ScheduleNothingScheduled = "projects.schedule.nothing_scheduled";
+
     public const string ValidationFailed = "validation.failed";
 }

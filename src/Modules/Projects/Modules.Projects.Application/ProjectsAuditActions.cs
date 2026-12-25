@@ -30,6 +30,9 @@ internal static class ProjectsAuditActions
 
     public const string ProjectUpdated = "projects.project.updated";
 
+    /// <summary>Se fijó o se reemplazó la línea base del cronograma (tarjeta 788).</summary>
+    public const string ProjectBaselineSet = "projects.project.baseline_set";
+
     public const string OptionalPhaseAdded = "projects.project.optional_phase_added";
 
     // Tarjeta 638. No se llama como el código de error projects.project.advance_not_pending; el motivo no viaja: queda en project_advance_waivers.

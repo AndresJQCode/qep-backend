@@ -265,6 +265,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
     /// <summary>Quién hizo cada entrada, en el mismo orden que <see cref="Entries"/>.</summary>
     public List<Guid> Actors { get; } = [];
 
+    /// <summary>Cuándo pasó cada entrada, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<DateTimeOffset> OccurredAt { get; } = [];
+
     public void Publish(
         Guid tenantId,
         Guid actorId,
@@ -278,6 +281,7 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
         ChangedFields.Add(changedFields.ToArray());
         Actors.Add(actorId);
+        OccurredAt.Add(occurredAt);
     }
 
     /// <summary>Las entradas sin una persona detrás (tarjeta 640): ninguna prueba unitaria las lee; la auditoría del proceso se afirma contra

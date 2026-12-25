@@ -88,7 +88,7 @@ public sealed class SaveProjectScheduleHandlerTests
         Assert.Equal(["HU-1", "HU-2", "HU-3"], schedule.Stories.Select(story => story.Key));
         Assert.Equal([March(1), null, null], schedule.Stories.Select(story => story.StartDate));
         Assert.Equal([March(5), March(9), null], schedule.Stories.Select(story => story.DueDate));
-        Assert.Equal(["EditSchedule"], schedule.AllowedActions);
+        Assert.Equal(["EditSchedule", "SetBaseline"], schedule.AllowedActions);
         Assert.Equal(1, _unitOfWork.Saves);
         Assert.Equal(
             [

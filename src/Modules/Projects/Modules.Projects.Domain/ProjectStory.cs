@@ -103,6 +103,12 @@ public sealed class ProjectStory
 
     public DateOnly? DueDate { get; private set; }
 
+    /// <summary>La fecha de inicio de la línea base; <c>null</c> si no estaba en ella.</summary>
+    public DateOnly? BaselineStartDate { get; private set; }
+
+    /// <summary>La fecha objetivo de la línea base; <c>null</c> si no estaba en ella.</summary>
+    public DateOnly? BaselineDueDate { get; private set; }
+
     /// <summary>Cuántas filas de actividad lleva la historia: la siguiente toma <c>ActivityCount + 1</c> como ordinal. Viaja con la
     /// historia y lo protege la versión del proyecto (calco de <c>Deal.HistoryCount</c>).</summary>
     public int ActivityCount { get; private set; }
@@ -226,6 +232,13 @@ public sealed class ProjectStory
         }
 
         return changed;
+    }
+
+    /// <summary>Copia las fechas de hoy como línea base. No toca <see cref="UpdatedAt"/>: nadie editó la historia.</summary>
+    internal void CaptureBaseline()
+    {
+        BaselineStartDate = StartDate;
+        BaselineDueDate = DueDate;
     }
 
     /// <summary>Deja exactamente las que llegan: quita las que sobran, agrega las que faltan y no toca las demás. Devuelve si algo cambió. Las

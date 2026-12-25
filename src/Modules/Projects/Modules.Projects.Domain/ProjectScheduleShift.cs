@@ -188,7 +188,7 @@ public static class ProjectScheduleShift
             return null;
         }
 
-        var first = FirstAfter(workingDays, latestEnd);
+        var first = ProjectSchedule.CountWorkingDaysThrough(workingDays, latestEnd);
         if (first >= workingDays.Length)
         {
             return null;
@@ -202,7 +202,7 @@ public static class ProjectScheduleShift
         }
 
         var from = Array.BinarySearch(workingDays, start);
-        var count = FirstAfter(workingDays, due) - (from < 0 ? ~from : from);
+        var count = ProjectSchedule.CountWorkingDaysThrough(workingDays, due) - (from < 0 ? ~from : from);
         var last = first + Math.Max(count, 1) - 1;
         if (last >= workingDays.Length)
         {
@@ -211,13 +211,6 @@ public static class ProjectScheduleShift
 
         var newDue = workingDays[last] > due ? workingDays[last] : due;
         return current with { StartDate = workingDays[first], DueDate = newDue };
-    }
-
-    /// <summary>La posición del primer día hábil posterior a <paramref name="day"/>.</summary>
-    private static int FirstAfter(DateOnly[] workingDays, DateOnly day)
-    {
-        var index = Array.BinarySearch(workingDays, day);
-        return index < 0 ? ~index : index + 1;
     }
 
     /// <summary>Una historia no puede terminar antes de empezar: sin fecha objetivo, su fin es el inicio.</summary>
