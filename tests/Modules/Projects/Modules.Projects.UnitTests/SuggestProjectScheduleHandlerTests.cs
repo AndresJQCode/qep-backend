@@ -98,6 +98,20 @@ public sealed class SuggestProjectScheduleHandlerTests
     }
 
     [Fact]
+    public async Task APastStartDateIsAccepted()
+    {
+        var project = Quoted(1, hours: 8);
+
+        // Un lunes de hace años: el proyecto pudo empezar antes de cargar sus fechas.
+        var suggestion = await HandleAsync(
+            Query(project) with { Request = new SuggestProjectScheduleRequest(new DateOnly(2020, 3, 2), null) });
+
+        var change = Assert.Single(suggestion.Changes);
+        Assert.Equal(new DateOnly(2020, 3, 2), change.StartDate);
+        Assert.Equal(new DateOnly(2020, 3, 2), change.DueDate);
+    }
+
+    [Fact]
     public async Task APausedProjectStillGetsAProposal()
     {
         var project = Quoted(1);

@@ -101,6 +101,25 @@ public sealed class ProjectScheduleSuggestionTests
     }
 
     [Fact]
+    public void AnAssigneeWhoIsNoLongerAMemberIsStillItsOwnLine()
+    {
+        var project = Quoted([Item(8), Item(8), Item(8)]);
+        // La propuesta no consulta membresías: una historia puede seguir asignada a quien ya salió.
+        var former = Guid.Parse("01900000-0000-7000-8000-0000000000f9");
+        foreach (var number in new[] { 1, 2 })
+        {
+            var story = Story(project, number);
+            project.EditStory(story.Id, former, new StoryEdit(story.Title, null, story.EpicId, null, null, []), Actor, Created);
+        }
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal(
+            [("HU-1", December(24), December(24)), ("HU-2", December(28), December(28)), ("HU-3", December(24), December(24))],
+            Rows(project, proposal));
+    }
+
+    [Fact]
     public void TheOrderFollowsTheEpicsAndThenTheNumber()
     {
         var project = Quoted([Item(16), Item(4), Item(12)], [Item(8.5m), Item(8)], [Item()]);

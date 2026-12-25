@@ -102,6 +102,30 @@ public sealed class ProjectRescheduleTests
     }
 
     [Fact]
+    public void AStoryOfAnotherProjectIsRejected()
+    {
+        var project = ThreeStories();
+        var other = ThreeStories();
+        var version = project.Version;
+        var otherVersion = other.Version;
+
+        var exception = Assert.Throws<ProjectsDomainException>(() => project.RescheduleStories(
+            [Change(project, 1, March(1), March(5)), Change(other, 2, March(1), March(5))], Actor, Later));
+
+        Assert.Equal("validation.failed", exception.Code);
+        Assert.Equal(["Changes[1].StoryId"], exception.FieldErrors.Keys);
+        Assert.All(project.Stories.Concat(other.Stories), story =>
+        {
+            Assert.Null(story.StartDate);
+            Assert.Null(story.DueDate);
+        });
+        Assert.Equal(version, project.Version);
+        Assert.Equal(otherVersion, other.Version);
+        Assert.Empty(project.PullActivity());
+        Assert.Empty(other.PullActivity());
+    }
+
+    [Fact]
     public void ARepeatedStoryIsRejected()
     {
         var project = ThreeStories();

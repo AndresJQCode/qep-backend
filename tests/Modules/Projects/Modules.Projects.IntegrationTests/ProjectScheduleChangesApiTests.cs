@@ -109,6 +109,56 @@ public sealed class ProjectScheduleChangesApiTests
     }
 
     [Fact]
+    public async Task DatesAbsentFromTheJsonClearTheSavedOnes()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var saved = await SendAsync(
+            lina,
+            HttpMethod.Put,
+            ScheduleUrl(opened),
+            Changes(Change(opened.Stories["HU-1"], "2027-03-01", "2027-03-05")),
+            ifMatch: "\"1\"");
+        await JsonOfAsync(saved);
+
+        using var cleared = await SendAsync(
+            lina, HttpMethod.Put, ScheduleUrl(opened), Changes(new { storyId = opened.Stories["HU-1"] }), ifMatch: "\"2\"");
+
+        var schedule = await JsonOfAsync(cleared);
+        Assert.Equal(3, schedule.GetProperty("version").GetInt64());
+        Assert.Equal(("HU-1", null, null), RowsOf(schedule)[0]);
+    }
+
+    [Fact]
+    public async Task AValueOfTheWrongTypeIs400()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var badDate = await SendAsync(
+            lina,
+            HttpMethod.Put,
+            ScheduleUrl(opened),
+            Changes(Change(opened.Stories["HU-1"], "mañana", null)),
+            ifMatch: "\"1\"");
+        using var badStory = await SendAsync(
+            lina, HttpMethod.Put, ScheduleUrl(opened), Changes(new { storyId = "HU-1" }), ifMatch: "\"1\"");
+        using var fraction = await SendAsync(
+            lina, HttpMethod.Post, SuggestUrl(opened), new { startsOn = "2026-12-24", hoursPerDay = 4.5 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, badDate.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, badStory.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, fraction.StatusCode);
+        Assert.Equal(1, (await GetScheduleAsync(lina, opened)).GetProperty("version").GetInt64());
+    }
+
+    [Fact]
     public async Task TheVersionAndThePauseAreChecked()
     {
         var (database, factory) = await OpenAsync();
