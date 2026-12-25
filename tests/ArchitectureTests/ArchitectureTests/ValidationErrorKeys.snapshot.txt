@@ -1177,6 +1177,10 @@ Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules 
 Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesValidator | . | comment
 Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | answer
 Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | comment
+Modules.Projects.Application.SaveProjectScheduleValidator | . | changes
+Modules.Projects.Application.SaveProjectScheduleValidator | . | changes[]
+Modules.Projects.Application.SaveProjectScheduleValidator | changes[] ChildRules | startDate
+Modules.Projects.Application.SaveProjectScheduleValidator | changes[] ChildRules | storyId
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.assumptions
