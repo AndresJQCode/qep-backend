@@ -287,3 +287,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `IProjectNoticeRecipients` (adaptador `ProjectNoticeRecipients`: módulo Proyectos encendido, tarjeta 815, `projects.read` y membresía activa; tarjeta 812) antes de crear la
   entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje). Guardar horas nunca falla por el alcance roto:
   `ProjectHoursWriter` usa `ProjectEstimate.MinutesOf` y `FindHoursFactsAsync` devuelve `null` si no lo puede leer (tarjeta 812); sale sin aviso.
+- **La entrega de una fase y su cobro** (spec `2026-12-25-project-phase-delivery-802-design.md`, tarjeta 802). El cobro del hito nace `Confirmed` con
+  la entrega, bajo el candado del consecutivo y en la misma transacción. Revertir nunca anula ni borra un cobro: con uno vivo es 409. Entregar vuelve
+  a cobrar un cobro que se marcó y se anuló, al revés que el proceso por fecha, pero no el que nació anulado (`ProjectCharge.CanChargeOnDelivery`).
+  Los hitos de una fase salen sólo de `ProjectPhaseMilestones.Of`, que quita los ids repetidos antes de filtrar. `Delivered` no se quita al reabrir
+  una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada.
