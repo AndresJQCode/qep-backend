@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -41,5 +42,28 @@ public sealed class ProjectsRoutesTests
             .Order(StringComparer.Ordinal)
             .ToList();
         Assert.True(missing.Count == 0, "These writes do not declare the 412: " + string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void TheUpdateRouteDeclaresItsPolicyAndItsAnswers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var route = Assert.Single(
+            ((IEndpointRouteBuilder)app).DataSources
+                .SelectMany(source => source.Endpoints)
+                .OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText == Base + "/{id:guid}"
+                && endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single() == HttpMethods.Put);
+
+        Assert.Equal(
+            ["projects.manage"],
+            route.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(data => data.Policy));
+        Assert.Equal(
+            [200, 403, 404, 412, 422, 428],
+            route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
 }
