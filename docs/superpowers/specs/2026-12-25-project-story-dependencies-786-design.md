@@ -127,6 +127,10 @@ viernes no choca.
   ciclo sin fallar.
 - `ProjectsUnitOfWork`: la llave primaria (dos guardados a la vez) y las dos foráneas (la otra historia se borró mientras tanto) son 412
   `concurrency.conflict`. Dos cambios que sólo juntos cierran un ciclo los separa `projects.version`.
+- **Lectura con carrera:** `FindAsync` va partida en consultas (`AsSplitQuery`). Si entre la de historias y la de dependencias otra petición crea la
+  historia X y guarda A→X, el agregado trae esa dependencia sin X. `StoryDependencyGraph.PreviousOf` (§2.5) la ignora, así que el `GET …/schedule` y
+  `preview` responden en vez de fallar. La fila sigue en `ProjectStory.Dependencies`: guardar dependencias y borrar historias usan la colección real, y
+  una escritura sobre esa lectura choca con `projects.version`.
 - `ProjectsTenantDataPurger`: la tabla en `Tables` y su `DELETE` antes que las historias.
 - **Migración `AddStoryDependencies`:** aditiva. Su `Up` sólo crea la tabla y el índice: sin SQL, sin tocar otras tablas ni datos. El `Down` borra la tabla.
   Se despliega sin corte y no hay nada que declarar fuera de la línea del README.
@@ -170,6 +174,10 @@ fechas sueltas, y la pantalla no debe repetirla. El `PUT …/schedule` no cambia
 
 **Domain:** `P.Domain/ProjectScheduleShift.cs`, nuevo, puro, sin reloj ni puertos.
 
+- `internal sealed class StoryDependencyGraph` (`P.Domain/StoryDependencyGraph.cs`): las dependencias de las historias cargadas en los dos sentidos.
+  `PreviousOf(story)` (ignora las que nombran una historia que no vino, §2.3), `DependentsOf(storyId)` y `WithDependents(roots)`, el cierre transitivo
+  que usan el ciclo del agregado y el orden del corrimiento. Hacia Application sale como `Project.DependsOnByStory()`, que usa el compositor.
+
 - `public sealed record StoryDependencyConflict(Guid StoryId, Guid DependsOnStoryId);`
 - `public sealed record ShiftedStory(Guid StoryId, DateOnly? StartDate, DateOnly? DueDate, bool Moved);`
 - `public sealed record ProjectScheduleShiftResult(IReadOnlyList<ShiftedStory> Changes, IReadOnlyList<StoryDependencyConflict> Conflicts, DateOnly? StoriesEndOn);`
@@ -203,7 +211,8 @@ fechas sueltas, y la pantalla no debe repetirla. El `PUT …/schedule` no cambia
 - `PreviewProjectScheduleHandler`, sin unidad de trabajo ni auditoría: permiso `projects.manage`; validador; `FindAsync` (404); `EnsureScheduleChanges`; ventana; una
   lectura de `IProjectsWorkCalendar` si hay ventana; `Shift`; hitos.
 - `ProjectScheduleComposer.ListDateMilestonesAsync(Guid tenantId, Project project, CancellationToken cancellationToken)`: los hitos por fecha, extraído de `ComposeAsync`,
-  que también lo usa. `endsOn` y `previousEndsOn` son `ProjectSchedule.RangeOf` de las historias (con las fechas nuevas y con las guardadas) más esos hitos.
+  que también lo usa. `endsOn` y `previousEndsOn` salen de `ProjectScheduleComposer.RangeOf` (las historias, con las fechas nuevas y con las guardadas,
+  más esos hitos), el mismo cálculo del `GET`.
 
 **Api:** `MapPost("/{id:guid}/schedule/preview", PreviewScheduleAsync)`, `projects.manage`, `QueryAsync`. Declara 200, 403, 404 y 422; `ProjectsRoutesTests` la exceptúa
 del 412 por nombre, como a `suggest`.
@@ -224,7 +233,9 @@ del 412 por nombre, como a `suggest`.
 | Un corrimiento a más de cinco años | 422 `validation.failed` en `changes` |
 | Proyecto pausado | Responde igual: no escribe. El `PUT` sí lo rechaza |
 
-El mensaje de lo que no cabe: «El corrimiento no cabe en los cinco años anteriores y siguientes a esas fechas. Revisa las fechas que cambiaste.»
+El mensaje de lo que no cabe nombra por su clave la historia que se iba a correr y su anterior no hecha con el fin más tardío (si empatan, la de menor
+número), porque la fecha culpable puede estar guardada en cualquiera de las dos: «HU-2 no se puede correr después de HU-1: no cabe en los cinco años
+anteriores y siguientes a las fechas que cambiaste. Revisa las fechas de las dos historias.»
 
 ### 2.6 Desviaciones y precisiones del contrato
 
@@ -338,6 +349,7 @@ Decisión tomada: `dependency_cycle` lleva `errors` en cada `dependsOnStoryIds[i
 
 - `P.Domain/StoryDependency.cs`: la dependencia.
 - `P.Domain/ProjectScheduleShift.cs`: la regla de choque, la ventana y el corrimiento.
+- `P.Domain/StoryDependencyGraph.cs`: la lectura de las dependencias y su cierre transitivo.
 - `P.Application/ProjectStoryDependencies.cs`: cuerpo, validador, comando y handler del `PUT`.
 - `P.Application/ProjectSchedulePreview.cs`: DTO, consulta y handler de `preview`.
 - `P.Infrastructure/Persistence/Migrations/<fecha>_AddStoryDependencies.cs` y su `.Designer.cs`: generados.
