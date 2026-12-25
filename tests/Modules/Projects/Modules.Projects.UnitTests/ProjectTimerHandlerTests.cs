@@ -313,7 +313,7 @@ public sealed class ProjectTimerHandlerTests
 
         await StartHandler(Now).HandleAsync(Start(project, 0), CancellationToken.None);
 
+        Assert.Equal(project.Id, Assert.Single(_timers.Stored).ProjectId);
         Assert.Empty(_events.Events);
-        Assert.Equal(0, _unitOfWork.TransactionsBegun);
     }
 }

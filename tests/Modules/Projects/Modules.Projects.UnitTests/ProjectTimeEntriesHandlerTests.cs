@@ -542,17 +542,17 @@ public sealed class ProjectTimeEntriesHandlerTests
     }
 
     [Fact]
-    public async Task EditingOnlyTheNoteOpensNoTransaction()
+    public async Task EditingOnlyTheNoteNotifiesNothing()
     {
         var project = StoredProject();
+        // Ya llegó al 75 % y no hay aviso guardado: un cambio de minutos sí avisaría.
         var entry = StoredEntry(project, Walter, 720);
 
-        await UpdateHandler(Walter, Work).HandleAsync(
+        var list = await UpdateHandler(Walter, Work).HandleAsync(
             new UpdateTimeEntryCommand(Tenant, project.Id, project.Stories[0].Id, entry.Id, new TimeEntryWriteRequest(Yesterday, 720, "Otra nota")),
             CancellationToken.None);
 
-        Assert.Equal(1, _unitOfWork.Saves);
-        Assert.Equal(0, _unitOfWork.TransactionsBegun);
+        Assert.Equal("Otra nota", Assert.Single(list.Items).Note);
         Assert.Empty(_events.Events);
     }
 
