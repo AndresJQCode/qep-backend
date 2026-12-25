@@ -2,6 +2,7 @@ using BuildingBlocks.Domain.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
 using Npgsql;
@@ -278,7 +279,7 @@ public sealed class ProjectQuotationsMigrationTests
         }
 
         await using var reading = NewContext(connectionString);
-        var quotations = await new QuotationRepository(reading).FindIdsRequiringShippingAsync(
+        var quotations = await new QuotationRepository(reading, NullLogger<QuotationRepository>.Instance).FindIdsRequiringShippingAsync(
             plan.TenantId, [plan.Id, standard.Id], TestContext.Current.CancellationToken);
         var orders = await new OrderRepository(reading).FindIdsRequiringShippingAsync(
             physicalOrder.TenantId, [physicalOrder.Id, serviceOrder.Id], TestContext.Current.CancellationToken);
@@ -458,7 +459,7 @@ public sealed class ProjectQuotationsMigrationTests
         }
 
         await using var reading = NewContext(connectionString);
-        var repository = new QuotationRepository(reading);
+        var repository = new QuotationRepository(reading, NullLogger<QuotationRepository>.Instance);
         var found = await repository.FindByEstimationTaskAsync(
             quotation.TenantId, taskId, TestContext.Current.CancellationToken);
         var elsewhere = await repository.FindByEstimationTaskAsync(
