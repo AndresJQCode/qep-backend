@@ -1,5 +1,7 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
@@ -46,5 +48,65 @@ public sealed class SaveProjectScheduleValidator : AbstractValidator<SaveProject
     {
         var ids = changes!.Select(change => change?.StoryId).OfType<Guid>().Where(id => id != Guid.Empty).ToList();
         return ids.Distinct().Count() == ids.Count;
+    }
+}
+
+/// <summary>Responde el cronograma completo, con la <c>version</c> nueva: la pantalla repinta sin releer.</summary>
+public sealed record SaveProjectScheduleCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion, SaveProjectScheduleRequest Request)
+    : ICommand<ProjectScheduleDto>;
+
+/// <summary>
+/// Pide <c>projects.manage</c>. Orden: permiso (403), validador, membresía (403), proyecto 404, versión 412, 422 <c>paused</c> y las reglas del
+/// agregado. Audita una entrada por historia que cambió, como el <c>PUT</c> de una historia, y todo va en un solo guardado. Sin cambios no audita ni
+/// guarda. Cambiar fechas no toca minutos ni estimado, así que no pasa por <see cref="ProjectHoursWriter"/>.
+/// </summary>
+public sealed class SaveProjectScheduleHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<SaveProjectScheduleRequest> validator,
+    ProjectsCaller caller,
+    ProjectScheduleComposer composer)
+    : ICommandHandler<SaveProjectScheduleCommand, ProjectScheduleDto>
+{
+    public async Task<ProjectScheduleDto> HandleAsync(SaveProjectScheduleCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
+
+        // El validador ya garantizó la lista, sus filas y sus historias.
+        var changes = command.Request.Changes!
+            .Select(change => new StoryScheduleChange(change!.StoryId!.Value, change.StartDate, change.DueDate))
+            .ToList();
+        var now = clock.UtcNow;
+        var edits = project.RescheduleStories(changes, actorMemberId, now);
+        if (edits.Count > 0)
+        {
+            foreach (var edit in edits)
+            {
+                auditPublisher.Publish(
+                    command.TenantId,
+                    executionContext.SubjectId,
+                    ProjectsAuditActions.StoryUpdated,
+                    ProjectsAuditActions.Resources.Story,
+                    edit.StoryId.ToString(),
+                    "success",
+                    ProjectStoryEditFields.ContractNames(edit.Fields),
+                    now);
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }
 }
