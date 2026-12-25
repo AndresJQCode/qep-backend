@@ -5,8 +5,9 @@ using Modules.Tenancy.Application;
 namespace Modules.Quotations.Application;
 
 /// <summary>
-/// Spec 2026-11-18 §5.5: el pedido visto por un facturador externo. <see cref="GetForInvoicingAsync"/> repite las precondiciones de
-/// <see cref="InvoiceOrderHandler"/> —y lanza los mismos 422— antes de armar la foto; <see cref="MarkInvoicedAsync"/> marca con
+/// Spec 2026-11-18 §5.5: el pedido visto por un facturador externo. <see cref="GetForInvoicingAsync"/> exige las precondiciones de
+/// <see cref="OrderInvoicingPreconditions"/>, las mismas de <see cref="InvoiceOrderHandler"/> —y lanza los mismos 422— antes de armar la
+/// foto; <see cref="GetStateAsync"/> informa la que falta sin lanzarla; <see cref="MarkInvoicedAsync"/> marca con
 /// <see cref="Order.InvoiceExternally"/>, que no vuelve a exigir el pago: se validó una vez, al armar, y la factura ya existe afuera.
 /// <see cref="RevertExternalInvoicingAsync"/> quita esa marca cuando la factura se anuló afuera.
 /// </summary>
@@ -34,11 +35,8 @@ public sealed class ExternalOrderInvoicingService(
         }
 
         var settings = await settingsStore.GetOrderSettingsAsync(tenantId, cancellationToken);
-        order.EnsureCanInvoice(settings.RequireFullPaymentToInvoice);
-        // Un pedido guardado antes del tope no se factura como factura simplificada.
-        order.EnsureFinalConsumerWithinLimit();
-        await BilledPersonTypeRequired.EnsureSatisfiedAsync(tenantDirectory, customerLookup, tenantId, order, cancellationToken);
-        await BilledCustomerFieldsRequired.EnsureSatisfiedAsync(tenantDirectory, customerLookup, tenantId, order, cancellationToken);
+        await OrderInvoicingPreconditions.EnsureSatisfiedAsync(
+            tenantDirectory, customerLookup, tenantId, order, settings.RequireFullPaymentToInvoice, cancellationToken);
 
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
         var party = await BilledPartyResolver.ResolveAsync(
@@ -95,6 +93,22 @@ public sealed class ExternalOrderInvoicingService(
             advisors.GetValueOrDefault(order.AdvisorId.Value)?.Label,
             shippingAddress,
             shippingCity);
+    }
+
+    public async Task<ExternalInvoicingOrderState?> GetStateAsync(
+        Guid tenantId, Guid orderId, CancellationToken cancellationToken)
+    {
+        var order = await orders.FindUntrackedByIdAsync(tenantId, new OrderId(orderId), cancellationToken);
+        if (order is null)
+        {
+            return null;
+        }
+
+        var settings = await settingsStore.GetOrderSettingsAsync(tenantId, cancellationToken);
+        var unmet = await OrderInvoicingPreconditions.FindUnmetAsync(
+            tenantDirectory, customerLookup, tenantId, order, settings.RequireFullPaymentToInvoice, cancellationToken);
+        return new ExternalInvoicingOrderState(
+            order.Id.Value, order.Currency, order.BillingAccount?.CompanyId, order.Version, unmet);
     }
 
     // La ciudad de la ficha del cliente: sin país o CO, el nombre que da Geography; fuera de Colombia, el texto de la ficha.
