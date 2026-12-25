@@ -48,8 +48,11 @@ public sealed class PublicProjectApprovals(
     IQuotationCustomerLookup customers,
     ITenantDirectory tenantDirectory,
     ITenantClock tenantClock,
-    IProjectQuotationBranding branding)
+    IProjectQuotationBranding branding,
+    IQuotationsUnitOfWork unitOfWork)
 {
+    // Cuántos choques seguidos se deciden de nuevo antes del 412, para aprobar, pedir cambios y rechazar.
+    private const int SaveAttempts = 3;
     /// <summary>La empresa del slug, el enlace del token y la cotización a la que apunta, o el 404. Con <paramref name="tracked"/> el
     /// enlace y la cotización quedan rastreados (quien aprueba los va a guardar); sin él, son sólo lectura.</summary>
     public async Task<(ProjectPublicTenant Tenant, ProjectApprovalLink Link, Quotation Quotation)> FindAsync(
@@ -77,16 +80,53 @@ public sealed class PublicProjectApprovals(
     }
 
     /// <summary>
-    /// El enlace y la cotización se leen en dos consultas: si otra aprobación por este mismo enlace confirma en medio, se ven juntos un
-    /// enlace sin aprobar y una cotización aprobada, y parece cerrado. Antes de decirlo se relee una vez, sin rastreo.
+    /// El enlace y la cotización se leen en dos consultas: si otra aprobación o un comentario por este mismo enlace confirman en medio,
+    /// se ven juntos un enlace viejo y una cotización nueva, y parece cerrado. Antes de decirlo se relee una vez, con el mismo
+    /// <paramref name="tracked"/>: quien va a guardar necesita las entidades rastreadas. Con rastreo se suelta primero lo leído, o EF
+    /// devolvería las instancias viejas.
     /// </summary>
     public async Task<(ProjectPublicTenant Tenant, ProjectApprovalLink Link, Quotation Quotation)> FindSettledAsync(
         string? tenantSlug, string? token, bool tracked, CancellationToken cancellationToken)
     {
         var found = await FindAsync(tenantSlug, token, tracked, cancellationToken);
-        return found.Link.Approved(found.Quotation) || found.Link.IsOpenFor(found.Quotation)
-            ? found
-            : await FindAsync(tenantSlug, token, tracked: false, cancellationToken);
+        if (found.Link.Approved(found.Quotation)
+            || found.Link.Rejected(found.Quotation)
+            || found.Link.IsOpenFor(found.Quotation))
+        {
+            return found;
+        }
+
+        return await FindAsync(tenantSlug, token, tracked: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Corre <paramref name="attempt"/> (leer, decidir y guardar) y, si el guardado choca por la versión, descarta lo pendiente y
+    /// decide de nuevo encima de lo que quedó: si el enlace ya se cerró, el intento siguiente no escribe y responde lo que corresponda.
+    /// Tras <see cref="SaveAttempts"/> choques con el enlace todavía abierto sale el 412, porque decir «cerrada» sería falso.
+    /// </summary>
+    internal async Task<PublicProjectQuotationDto> RetryOnCollisionAsync(
+        string? tenantSlug, string? token, Func<Task<PublicProjectQuotationDto>> attempt, CancellationToken cancellationToken)
+    {
+        for (var collisions = 1; ; collisions++)
+        {
+            try
+            {
+                return await attempt();
+            }
+            catch (RequestConcurrencyException)
+            {
+                unitOfWork.DiscardPendingChanges();
+                if (collisions >= SaveAttempts)
+                {
+                    var (_, link, quotation) =
+                        await FindSettledAsync(tenantSlug, token, tracked: false, cancellationToken);
+                    if (link.IsOpenFor(quotation))
+                    {
+                        throw;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -137,12 +177,14 @@ public sealed class PublicProjectApprovals(
         return calendar.UtcNow;
     }
 
-    /// <summary>La página: <c>Approved</c> si este enlace aprobó la cotización, <c>Open</c> si sigue abierto, y el 409 sin motivo si no.</summary>
+    /// <summary>La página: <c>Approved</c> si este enlace aprobó la cotización, <c>Rejected</c> si por él se rechazó, <c>Open</c> si sigue
+    /// abierto, y el 409 sin motivo si no.</summary>
     public async Task<PublicProjectQuotationDto> ComposeAsync(
         ProjectPublicTenant tenant, ProjectApprovalLink link, Quotation quotation, CancellationToken cancellationToken)
     {
         var approved = link.Approved(quotation);
-        if (!approved && !link.IsOpenFor(quotation))
+        var rejected = link.Rejected(quotation);
+        if (!approved && !rejected && !link.IsOpenFor(quotation))
         {
             throw Closed();
         }
@@ -154,11 +196,12 @@ public sealed class PublicProjectApprovals(
         return new PublicProjectQuotationDto(
             tenant.Name,
             await branding.LogoUrlAsync(tenant.TenantId, cancellationToken),
-            approved ? "Approved" : "Open",
+            approved ? "Approved" : rejected ? "Rejected" : "Open",
             view,
             approved && quotation.ProjectApproval is { } approval
                 ? new PublicProjectApprovalDto(approval.ApprovedOn, approval.AcceptedOptionalPhaseIds)
                 : null,
+            ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()),
             new PublicProjectRegionalFormatDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));
     }
 

@@ -336,3 +336,12 @@ public sealed record ProjectCommentAttachmentStatusDto(string Status);
 
 /// <summary>La URL firmada de 5 minutos para bajar un archivo de un comentario.</summary>
 public sealed record ProjectCommentDownloadDto(string Url);
+
+/// <summary>La respuesta del cliente desde el enlace de aprobación (spec 792). Nota BFF: <c>Answer</c> viaja por nombre
+/// (<c>ChangesRequested</c> o <c>Rejected</c>), el texto es plano y completo (quien lo dibuja lo escapa) y el enlace por el que
+/// llegó no sale.</summary>
+public sealed record ProjectClientResponseDto(string Answer, string? Comment, DateTimeOffset At)
+{
+    public static ProjectClientResponseDto? From(Domain.ProjectClientResponse? response) =>
+        response is null ? null : new ProjectClientResponseDto(response.Answer.ToString(), response.Comment, response.At);
+}

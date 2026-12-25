@@ -170,6 +170,16 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             quotation.Total, quotation.Currency, occurredAt), occurredAt);
     }
 
+    public void PublishProjectClientResponded(Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        var response = quotation.ProjectClientResponse
+            ?? throw new InvalidOperationException("Only a quotation with a client response publishes this event.");
+        Add(ProjectQuotationEventNames.ClientResponded, quotation.Id.Value, new ProjectClientRespondedPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ProjectName ?? string.Empty,
+            quotation.AdvisorId.Value, response.Answer.ToString(), quotation.Version, occurredAt), occurredAt);
+    }
+
     // Los dos eventos que mueven la tarea de estimación llevan lo mínimo para que Soporte la encuentre y la ordene (spec 2026-12-15 §2).
     private void AddEstimationTaskEvent(string eventName, Quotation quotation, DateTimeOffset occurredAt)
     {
@@ -268,6 +278,11 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record ProjectScopeSubmittedPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
         Guid submittedByMemberId, long version, DateTimeOffset occurredAt, Guid? estimationTaskId);
+
+    // Spec 792: la campanita del líder. Sin el texto del cliente, que no sale de la cotización.
+    private sealed record ProjectClientRespondedPayload(
+        Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
+        string answer, long version, DateTimeOffset occurredAt);
 
     // Spec 2026-12-15 §2: lo que Soporte necesita para mover la tarea de estimación de la cotización.
     private sealed record ProjectEstimationTaskPayload(
