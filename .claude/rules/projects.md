@@ -248,3 +248,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   cotización. Las horas se vuelven minutos sólo en `QuotedEstimate.MinutesOf` (la comparten el tablero y la rentabilidad): suma, por 60, un solo
   redondeo. Un ítem da una sola historia (`EachQuotedItemGivesItsEstimateToASingleStory`), así que el estimado no se reparte; partir una historia
   obliga a decidir el reparto. **El total del proyecto no se obtiene sumando historias**: se suman las horas del alcance y se redondea una vez.
+- **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
+  handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
+  `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último
+  que se toma; leer antes pierde el aviso cuando dos registros sólo juntos cruzan. El nivel avisado no se guarda en `projects` (subiría la versión del
+  tablero), sino en `project_hours_notices`. Cuadra con Rentabilidad: `loggedMinutes` es `minutes - outOfScope.minutes` y cada épica es su fila de
+  `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez.
