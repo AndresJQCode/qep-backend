@@ -112,6 +112,74 @@ public sealed class RecordEpicDeliveryHandler(
     }
 }
 
+public sealed record RevertEpicDeliveryCommand(Guid TenantId, Guid ProjectId, Guid EpicId, long ExpectedVersion)
+    : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Revierte la entrega de una fase (spec 2026-12-25, tarjeta 802). Orden: permiso de gestionar (403), proyecto y épica 404, versión 412, pausa
+/// 422 y, ya bajo el candado del consecutivo, 409 <c>delivery_charged</c> si algún hito de la fase tiene un cobro vivo, lo haya creado la
+/// entrega o no. Nunca anula ni borra un cobro: quien quiera revertir lo anula antes en «Cobros», con <c>projects.billing.manage</c>. Sin
+/// entrega responde el tablero sin guardar ni auditar.
+/// </summary>
+public sealed class RevertEpicDeliveryHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    ProjectBillingPlanReader planReader,
+    ProjectChargeWriter writer,
+    IProjectsAuditPublisher auditPublisher,
+    ProjectBoardComposer composer)
+    : ICommandHandler<RevertEpicDeliveryCommand, ProjectBoardDto>
+{
+    // Sólo nombres de campos, nunca sus valores.
+    private static readonly string[] ChangedFields = ["acceptedOn", "acceptedByName", "note"];
+
+    public async Task<ProjectBoardDto> HandleAsync(RevertEpicDeliveryCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var epic = project.Epics.FirstOrDefault(candidate => candidate.Id == command.EpicId)
+            ?? throw ProjectsNotFound.Epic(command.EpicId);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
+
+        if (epic.IsDelivered)
+        {
+            IReadOnlyList<Guid> milestoneIds = [];
+            if (epic.SourcePhaseId is { } phaseId)
+            {
+                var plan = await planReader.ReadAsync(command.TenantId, project, cancellationToken);
+                milestoneIds = ProjectPhaseMilestones.Of(plan, phaseId).Select(milestone => milestone.Id).ToList();
+            }
+
+            var now = clock.UtcNow;
+            await writer.SaveDeliveryRevertAsync(
+                command.TenantId,
+                project.Id,
+                milestoneIds,
+                () =>
+                {
+                    project.RevertEpicDelivery(epic.Id, now);
+                    auditPublisher.Publish(
+                        command.TenantId,
+                        executionContext.SubjectId,
+                        ProjectsAuditActions.EpicDeliveryReverted,
+                        ProjectsAuditActions.Resources.Epic,
+                        epic.Id.ToString(),
+                        "success",
+                        ChangedFields,
+                        now);
+                },
+                cancellationToken);
+        }
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+}
+
 /// <summary>Los hitos que la entrega de una fase deja cobrables (tarjeta 802). El único sitio que lo decide.</summary>
 internal static class ProjectPhaseMilestones
 {

@@ -376,4 +376,155 @@ public sealed class ProjectEpicDeliveryHandlerTests
         Assert.Equal("projects.epic.already_delivered", error.Code);
         AssertNothingHappened();
     }
+
+    private RevertEpicDeliveryHandler Reverter(IExecutionContext? context = null)
+    {
+        context ??= Manager();
+        return new(
+            context,
+            new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            Reader(),
+            Writer(context),
+            _audit,
+            Composer(context));
+    }
+
+    private static RevertEpicDeliveryCommand RevertCommand(Project project, long? version = null) =>
+        new(Tenant, project.Id, project.Epics[0].Id, version ?? project.Version);
+
+    private Task<ProjectBoardDto> RevertAsync(Project project) => Reverter().HandleAsync(RevertCommand(project), CancellationToken.None);
+
+    private static void DeliverInTheAggregate(Project project) =>
+        project.DeliverEpic(project.Epics[0].Id, Today, "Marta Ruiz", "Acta firmada", MemberId, Today, Now);
+
+    [Fact]
+    public async Task RevertingWithoutAChargeClearsTheDelivery()
+    {
+        SeedPlan(Milestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval));
+        var project = DonePhase();
+        DeliverInTheAggregate(project);
+        var version = project.Version;
+
+        var board = await RevertAsync(project);
+
+        Assert.Null(Assert.Single(board.Epics).Delivery);
+        Assert.Equal(version + 1, board.Version);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal(
+            ("projects.epic.delivery_reverted", "epic", project.Epics[0].Id.ToString()),
+            (entry.Action, entry.ResourceType, entry.ResourceId));
+        Assert.Equal(["acceptedOn", "acceptedByName", "note"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal((1, 0), (_unitOfWork.Saves, _unitOfWork.TransactionsBegun));
+    }
+
+    // CA-2: con un cobro vivo del hito no se toca nada, lo haya creado la entrega o no.
+    [Theory]
+    [InlineData("CreatedByTheDelivery")]
+    [InlineData("Confirmed")]
+    [InlineData("Invoiced")]
+    [InlineData("Paid")]
+    public async Task ALiveChargeBlocksTheRevert(string state)
+    {
+        SeedPlan();
+        var project = DonePhase();
+        if (state == "CreatedByTheDelivery")
+        {
+            await RecordAsync(project);
+        }
+        else
+        {
+            Charged(project, DeliveryId, state);
+            DeliverInTheAggregate(project);
+        }
+
+        var charge = Assert.Single(_charges.Stored);
+        var before = (charge.Status, charge.Version);
+        var saves = _unitOfWork.Saves;
+        var commits = _unitOfWork.Commits;
+        var audited = _audit.Entries.Count;
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => RevertAsync(project));
+
+        Assert.Equal("projects.epic.delivery_charged", error.Code);
+        Assert.Equal(before, (charge.Status, charge.Version));
+        Assert.True(project.Epics[0].IsDelivered);
+        Assert.Equal((saves, commits, audited), (_unitOfWork.Saves, _unitOfWork.Commits, _audit.Entries.Count));
+    }
+
+    [Fact]
+    public async Task AfterVoidingTheChargeItRevertsAndTheNextDeliveryChargesAgain()
+    {
+        SeedPlan();
+        var project = DonePhase();
+        await RecordAsync(project);
+        _charges.Stored[0].Void("La entrega se registró por error", InvoiceGates.Of(), Now.AddHours(1));
+
+        await RevertAsync(project);
+        await RecordAsync(project);
+
+        Assert.Equal(
+            [ProjectChargeStatus.Voided, ProjectChargeStatus.Confirmed], _charges.Stored.Select(charge => charge.Status));
+        Assert.True(project.Epics[0].IsDelivered);
+    }
+
+    [Fact]
+    public async Task OneLiveMilestoneOfTwoBlocksTheRevert()
+    {
+        SeedPlan(
+            Milestone(DeliveryId, "Primera parte", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase),
+            Milestone(SecondDeliveryId, "Segunda parte", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase));
+        var project = DonePhase();
+        await RecordAsync(project);
+        _charges.Stored[0].Void("No va", InvoiceGates.Of(), Now.AddHours(1));
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => RevertAsync(project));
+
+        Assert.Equal("projects.epic.delivery_charged", error.Code);
+        Assert.True(project.Epics[0].IsDelivered);
+    }
+
+    [Fact]
+    public async Task RevertingWhatIsNotDeliveredChangesNothing()
+    {
+        SeedPlan();
+        var project = DonePhase();
+        var version = project.Version;
+
+        var board = await RevertAsync(project);
+
+        Assert.Equal(version, board.Version);
+        AssertNothingHappened();
+    }
+
+    [Fact]
+    public async Task TheRevertErrorsComeInOrder()
+    {
+        SeedPlan();
+        var project = DonePhase();
+        DeliverInTheAggregate(project);
+        var command = RevertCommand(project);
+
+        var reader = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Reverter(new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work))
+                .HandleAsync(command with { ProjectId = Guid.CreateVersion7() }, CancellationToken.None));
+        var noProject = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Reverter().HandleAsync(command with { ProjectId = Guid.CreateVersion7() }, CancellationToken.None));
+        var noEpic = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Reverter().HandleAsync(command with { EpicId = Guid.CreateVersion7(), ExpectedVersion = 99 }, CancellationToken.None));
+        project.Pause(MemberId, Now);
+        var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            Reverter().HandleAsync(command with { ExpectedVersion = 99 }, CancellationToken.None));
+        var paused = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
+            Reverter().HandleAsync(command with { ExpectedVersion = project.Version }, CancellationToken.None));
+
+        Assert.Equal("authorization.denied", reader.Code);
+        Assert.Equal("projects.project.not_found", noProject.Code);
+        Assert.Equal("projects.epic.not_found", noEpic.Code);
+        Assert.Equal("concurrency.conflict", stale.Code);
+        Assert.Equal("projects.project.paused", paused.Code);
+        Assert.True(project.Epics[0].IsDelivered);
+        AssertNothingHappened();
+    }
 }

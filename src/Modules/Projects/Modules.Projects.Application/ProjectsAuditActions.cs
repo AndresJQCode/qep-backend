@@ -56,6 +56,8 @@ internal static class ProjectsAuditActions
     // Tarjeta 802: sólo nombres de campos (la fecha, quién aceptó y la nota).
     public const string EpicDeliveryRecorded = "projects.epic.delivery_recorded";
 
+    public const string EpicDeliveryReverted = "projects.epic.delivery_reverted";
+
     public const string TimerStarted = "projects.timer.started";
 
     public const string TimerStopped = "projects.timer.stopped";

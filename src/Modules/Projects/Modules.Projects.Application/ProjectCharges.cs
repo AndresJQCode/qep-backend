@@ -589,6 +589,34 @@ public sealed class ProjectChargeWriter(
         await transaction.CommitAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Guarda la reversión de una entrega (tarjeta 802): <paramref name="revert"/> la aplica al agregado. Con hitos, bajo el mismo candado del
+    /// consecutivo que marcar a mano, y sólo si ninguno tiene un cobro vivo; si alguno lo tiene, 409 <c>delivery_charged</c> sin haber tocado
+    /// nada. Ningún cobro se anula ni se borra.
+    /// </summary>
+    internal async Task SaveDeliveryRevertAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, Action revert, CancellationToken cancellationToken)
+    {
+        if (milestoneIds.Count == 0)
+        {
+            revert();
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await numbers.LockAsync(tenantId, cancellationToken);
+        if ((await charges.ListLiveMilestonesAsync(tenantId, projectId, milestoneIds, cancellationToken)).Count > 0)
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.EpicDeliveryCharged, "The delivery already has a charge. Void it before reverting.");
+        }
+
+        revert();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     private void PublishPreInvoice(
         Guid tenantId, string action, ProjectPreInvoice preInvoice, string[] fields, DateTimeOffset now) =>
         auditPublisher.Publish(
