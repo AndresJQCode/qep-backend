@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Siigo.Application;
-using Modules.Siigo.Application.CallFailures;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Application.Products;
 using Modules.Siigo.Application.Settings;
@@ -25,7 +24,6 @@ internal static class SiigoRegistration
         // Siigo que sus selectores leen en vivo. Los puertos de Siigo hacia Integrations, Companies y Catalog (SiigoPorts.cs) se unen acá:
         // Siigo no referencia ninguno de esos módulos (SiigoLayerTests).
         services.AddScoped<IQueryHandler<GetSiigoSettingsQuery, SiigoSettingsDto>, GetSiigoSettingsHandler>();
-        services.AddScoped<ICommandHandler<AssignSiigoCompanyCommand, SiigoSettingsDto>, AssignSiigoCompanyHandler>();
         services.AddScoped<ICommandHandler<UpdateSiigoDocumentCommand, SiigoSettingsDto>, UpdateSiigoDocumentHandler>();
         services.AddScoped<ICommandHandler<UpdateSiigoTaxesCommand, SiigoSettingsDto>, UpdateSiigoTaxesHandler>();
         services.AddScoped<ICommandHandler<UpdateSiigoPaymentsCommand, SiigoSettingsDto>, UpdateSiigoPaymentsHandler>();
@@ -40,22 +38,6 @@ internal static class SiigoRegistration
         services.AddScoped<ICommandHandler<UnlinkSiigoVariantCommand, SiigoCoverageDto>, UnlinkSiigoVariantHandler>();
         services.AddScoped<ICommandHandler<AutoLinkSiigoVariantsByCodeCommand, SiigoAutoLinkResultDto>, AutoLinkSiigoVariantsByCodeHandler>();
         services.AddValidatorsFromAssemblyContaining<UpdateSiigoDocumentValidator>();
-        // Tareas 8 a 10: vista previa, generar, consultar, estampar y resolver la factura de un pedido.
-        services.AddScoped<IQueryHandler<PreviewSiigoInvoiceQuery, SiigoInvoicePreviewDto>, PreviewSiigoInvoiceHandler>();
-        services.AddScoped<IQueryHandler<SiigoInvoiceAvailabilityQuery, SiigoInvoiceAvailabilityDto>, SiigoInvoiceAvailabilityHandler>();
-        services.AddScoped<IQueryHandler<GetSiigoInvoicesQuery, IReadOnlyList<SiigoInvoiceDto>>, GetSiigoInvoicesHandler>();
-        // Spec 2026-11-21: las llamadas a Siigo que fallaron. El validador entra con AddValidatorsFromAssemblyContaining del módulo.
-        services.AddScoped<IQueryHandler<ListSiigoCallFailuresQuery, SiigoCallFailurePageDto>, ListSiigoCallFailuresHandler>();
-        services.AddScoped<IQueryHandler<GetSiigoCallFailureQuery, SiigoCallFailureDetailDto>, GetSiigoCallFailureHandler>();
-        services.AddScoped<IQueryHandler<GetSiigoInvoicePdfQuery, SiigoInvoicePdfDto>, GetSiigoInvoicePdfHandler>();
-        services.AddScoped<ICommandHandler<StampSiigoInvoiceCommand, SiigoInvoiceDto>, StampSiigoInvoiceHandler>();
-        services.AddScoped<ICommandHandler<ResolveSiigoInvoiceCommand, SiigoInvoiceDto>, ResolveSiigoInvoiceHandler>();
-        services.AddScoped<ICommandHandler<ConfirmSiigoAnnulmentCommand, IReadOnlyList<SiigoInvoiceDto>>, ConfirmSiigoAnnulmentHandler>();
-        services.AddScoped<ICommandHandler<SendSiigoInvoiceWhatsAppCommand, SiigoInvoiceWhatsAppSent>, SendSiigoInvoiceWhatsAppHandler>();
-        // Spec 2026-11-21: la tanda de facturación. Las rutas responden desde Facturación electrónica (ISiigoInvoicing).
-        services.AddScoped<ICommandHandler<CreateSiigoInvoiceBatchCommand, SiigoInvoiceBatchDto>, CreateSiigoInvoiceBatchHandler>();
-        services.AddScoped<IQueryHandler<GetSiigoInvoiceBatchQuery, SiigoInvoiceBatchDto>, GetSiigoInvoiceBatchHandler>();
-        services.AddScoped<IQueryHandler<ListSiigoInvoiceBatchesQuery, SiigoInvoiceBatchPageDto>, ListSiigoInvoiceBatchesHandler>();
         return services;
     }
 
@@ -80,8 +62,6 @@ internal static class SiigoRegistration
         // Spec 2026-11-26: anotar en la bandeja del operador la ciudad del exterior sin vincular. Escribe; sólo la vista previa y la
         // emisión lo reciben (la disponibilidad no).
         services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();
-        // Spec 2026-12-15 (facturas y tandas): las rutas viejas de facturas y tandas leen y escriben en Facturación electrónica.
-        services.AddScoped<ISiigoInvoicing, SiigoInvoicingGateway>();
         // Spec 2026-12-16: las llamadas fallidas del cliente de Siigo se guardan en Facturación electrónica.
         services.AddScoped<ISiigoCallFailureLog, SiigoInvoicingCallFailureLog>();
         // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
@@ -89,7 +69,7 @@ internal static class SiigoRegistration
         services.AddScoped<SiigoInvoicingFacts>();
         services.AddScoped<SiigoInvoicingOperations>();
         services.AddScoped<SiigoCompanyMirror>();
-        // La ruta vieja PUT …/company y la emisión leen y escriben la asignación de Invoicing por este puerto.
+        // La asignación de Invoicing, vista desde Siigo.
         services.AddScoped<ISiigoCompanyAssignments, SiigoCompanyAssignments>();
         return services;
     }

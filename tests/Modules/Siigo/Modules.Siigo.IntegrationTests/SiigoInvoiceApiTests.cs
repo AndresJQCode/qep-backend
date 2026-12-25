@@ -662,25 +662,6 @@ public sealed class SiigoInvoiceApiTests
         Assert.Equal("factura.pdf", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName);
     }
 
-    // Las rutas viejas responden igual: sin número, el archivo se sigue llamando como antes.
-    [Fact]
-    public async Task ThePdfOfAnInvoiceWithoutNumberKeepsTheSiigoFileName()
-    {
-        await using var lease = await RentAsync();
-        var database = lease.Database;
-        using var world = await ArrangeAsync(database);
-        await IssueRowsThroughBatchAsync(world);
-        world.Siigo.On($"/v1/invoices/{SiigoInvoiceGuid}/pdf", HttpStatusCode.OK, """{"base64":"JVBERi0xLjQ="}""");
-        var id = await InvoiceIdAsync(world);
-        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET number = NULL");
-
-        var response = await world.Client.GetAsync(
-            $"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/siigo-invoice/{id}/pdf", Ct);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("factura-siigo.pdf", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName);
-    }
-
     [Fact]
     public async Task ARejectedInvoiceHasNoPdfAndItsDownloadIs404WithoutCallingSiigo()
     {

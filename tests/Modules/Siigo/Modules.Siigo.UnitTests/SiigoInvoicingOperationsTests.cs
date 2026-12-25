@@ -215,19 +215,6 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal(0, harness.Api.Calls);
     }
 
-    [Fact]
-    public async Task PrepareWithTheOrderAtHandGivesTheSameDraftAsByItsId()
-    {
-        var harness = new Harness();
-
-        var byId = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Preview));
-        var withTheOrder = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareAsync(
-            TenantId, ConnectionId, harness.Input, [], SiigoPreparationMode.Preview, CancellationToken.None));
-
-        var (first, second) = (Assert.Single(byId.Drafts), Assert.Single(withTheOrder.Drafts));
-        Assert.Equal((first.Request.Json, first.Total, byId.OrderVersion), (second.Request.Json, second.Total, withTheOrder.OrderVersion));
-    }
-
     // Spec 2026-12-15 (cambiar de proveedor): pausar es dejar de emitir, no perder lo ya emitido.
     [Fact]
     public async Task APausedConnectionStillGivesThePdfTheStampAndTheLookupOfAnIssuedInvoice()

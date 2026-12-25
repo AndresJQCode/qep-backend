@@ -125,30 +125,6 @@ public sealed class SiigoSettingsApiTests
     }
 
     [Fact]
-    public async Task TwoConnectionsCannotShareACompany()
-    {
-        await using var lease = await RentAsync();
-        var database = lease.Database;
-        var world = await ArrangeAsync(database, new FakeSiigoApi());
-        using var factory = world.Factory;
-        using var client = Manager(factory, world.Tenant);
-        var company = await CreateCompanyAsync(client, world.TenantId);
-        var second = await LinkSiigoConnectionAsync(factory, world.TenantId, "Siigo secundario");
-        await client.GetAsync(SettingsRoute(world.TenantId, world.ConnectionId), Ct);
-        await client.GetAsync(SettingsRoute(world.TenantId, second), Ct);
-
-        var first = await PutAsync(client, SettingsRoute(world.TenantId, world.ConnectionId, "company"), new { companyId = company.Id }, "\"0\"");
-        var conflict = await PutAsync(client, SettingsRoute(world.TenantId, second, "company"), new { companyId = company.Id }, "\"0\"");
-
-        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        Assert.Equal("\"1\"", first.Headers.ETag?.Tag);
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
-        Assert.Equal("siigo.settings.company_taken", await CodeAsync(conflict));
-        var read = await client.GetFromJsonAsync<JsonObject>(SettingsRoute(world.TenantId, second), Ct);
-        Assert.Null(read!["companyId"]);
-    }
-
-    [Fact]
     public async Task ACompanyHeldByADeletedConnectionCanBeTakenAgain()
     {
         await using var lease = await RentAsync();
@@ -171,22 +147,6 @@ public sealed class SiigoSettingsApiTests
         Assert.Equal(
             0L,
             await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.settings WHERE connection_id = @id", ("id", world.ConnectionId)));
-    }
-
-    [Fact]
-    public async Task ACompanyThatDoesNotExistIs422()
-    {
-        await using var lease = await RentAsync();
-        var database = lease.Database;
-        var world = await ArrangeAsync(database, new FakeSiigoApi());
-        using var factory = world.Factory;
-        using var client = Manager(factory, world.Tenant);
-        await client.GetAsync(SettingsRoute(world.TenantId, world.ConnectionId), Ct);
-
-        var response = await PutAsync(client, SettingsRoute(world.TenantId, world.ConnectionId, "company"), new { companyId = Guid.CreateVersion7() }, "\"0\"");
-
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal("siigo.settings.company_invalid", await CodeAsync(response));
     }
 
     [Fact]

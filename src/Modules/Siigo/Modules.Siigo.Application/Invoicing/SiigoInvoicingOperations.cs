@@ -166,8 +166,8 @@ public sealed class SiigoInvoicingOperations(
         Guid tenantId, Guid connectionId, SiigoInvoiceInput input, SiigoPreparationMode mode, CancellationToken cancellationToken) =>
         PrepareAsync(tenantId, connectionId, input, [], mode, cancellationToken);
 
-    /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
-    public async Task<SiigoPreparation> PrepareAsync(
+    /// <summary>La preparación con el pedido o el cobro ya leído.</summary>
+    private async Task<SiigoPreparation> PrepareAsync(
         Guid tenantId,
         Guid connectionId,
         SiigoInvoiceInput input,
@@ -214,7 +214,7 @@ public sealed class SiigoInvoicingOperations(
 
     /// <summary>
     /// Sólo lo que hace que Siigo rechace un pedido en esa moneda con esa conexión (moneda y configuración), sin armar, escribir ni llamar
-    /// a Siigo; <c>null</c> si nada lo rechaza. La usan las dos disponibilidades, la vieja y la neutra.
+    /// a Siigo; <c>null</c> si nada lo rechaza. La usa la disponibilidad de Facturación electrónica.
     /// </summary>
     public async Task<SiigoPreparationRefusal?> RefusalForAsync(
         Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken)

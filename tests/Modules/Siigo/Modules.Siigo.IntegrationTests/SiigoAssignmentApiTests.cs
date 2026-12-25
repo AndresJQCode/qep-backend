@@ -13,17 +13,13 @@ using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-12-15 (Facturación electrónica, rebanada 1), bloque 3: las rutas <c>/siigo…</c> que el frontend viejo todavía usa conviven con
-/// la asignación común de Invoicing. La ruta vieja <c>PUT /siigo/connections/{id}/company</c> escribe en la misma asignación que la nueva
-/// (CA-5), Siigo emite con la asignación vigente (CA-5) y nadie pierde acceso con los permisos viejos ni con los nuevos (CA-1, CA-2).
+/// Spec 2026-12-15 (Facturación electrónica): Siigo emite con la asignación vigente de Invoicing, la configuración de Siigo la espeja y la
+/// emisión y la reasignación de la misma empresa se serializan.
 /// Datos inventados: «Café La Montaña SAS» y «Distribuidora Norte SAS», conexiones «Siigo principal» y «Siigo norte».
 /// </summary>
 public sealed class SiigoAssignmentApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static string SiigoRoute(Guid tenantId, Guid connectionId, string step = "settings") =>
-        $"/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}/{step}";
 
     private static string InvoicingRoute(Guid tenantId) => $"/api/v1/tenants/{tenantId}/invoicing/companies";
 
@@ -42,12 +38,10 @@ public sealed class SiigoAssignmentApiTests
     private static async Task<string?> CodeAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))?["code"]?.GetValue<string>();
 
-    /// <summary>Un tenant con <c>siigo</c> e <c>invoicing</c> prendidos, dos conexiones de Siigo y dos empresas, y un cliente con los
-    /// permisos de configuración de los dos módulos.</summary>
+    /// <summary>Un tenant con <c>siigo</c> e <c>invoicing</c> prendidos, dos conexiones de Siigo y una empresa, y un cliente con el
+    /// permiso de configuración de Facturación electrónica.</summary>
     private sealed class World : IDisposable
     {
-        private readonly bool _ownsFactory;
-
         private World(
             WebApplicationFactory<Program> factory,
             RegisteredTenant tenant,
@@ -55,18 +49,14 @@ public sealed class SiigoAssignmentApiTests
             Guid main,
             Guid north,
             Guid cafe,
-            Guid distributor,
-            HttpClient client,
-            bool ownsFactory)
+            HttpClient client)
         {
-            _ownsFactory = ownsFactory;
             Factory = factory;
             Tenant = tenant;
             ConnectionString = connectionString;
             MainConnection = main;
             NorthConnection = north;
             CafeCompany = cafe;
-            NorthCompany = distributor;
             Client = client;
         }
 
@@ -87,28 +77,13 @@ public sealed class SiigoAssignmentApiTests
         /// <summary>«Café La Montaña SAS».</summary>
         public Guid CafeCompany { get; }
 
-        /// <summary>«Distribuidora Norte SAS».</summary>
-        public Guid NorthCompany { get; }
-
         public HttpClient Client { get; }
 
-        public static async Task<World> ArrangeAsync(TestDatabase database, WebApplicationFactory<Program>? factory = null)
+        public static async Task<World> ArrangeAsync(TestDatabase database)
         {
             var connectionString = database.GetConnectionString();
-            factory ??= FactoryFor(connectionString);
+            var factory = FactoryFor(connectionString);
             var tenant = await RegisterTenantAsync(factory);
-            return await ArrangeAsync(factory, connectionString, tenant, ownsFactory: true);
-        }
-
-        /// <summary>Otro tenant en el mismo host, para comparar la ruta nueva contra la vieja con las mismas condiciones.</summary>
-        public static async Task<World> ArrangeAnotherTenantAsync(World first)
-        {
-            var tenant = await RegisterTenantAsync(first.Factory);
-            return await ArrangeAsync(first.Factory, first.ConnectionString, tenant, ownsFactory: false);
-        }
-
-        private static async Task<World> ArrangeAsync(WebApplicationFactory<Program> factory, string connectionString, RegisteredTenant tenant, bool ownsFactory)
-        {
             await EnableSiigoAsync(connectionString, tenant.TenantId);
             var main = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
             var north = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo norte");
@@ -118,39 +93,7 @@ public sealed class SiigoAssignmentApiTests
                 tenant.TenantId,
                 [InvoicingPermissions.SettingsManage, .. SeedPermissions]);
             var cafe = await CreateCompanyAsync(client, tenant.TenantId, "Café La Montaña SAS");
-            var distributor = await CreateCompanyAsync(client, tenant.TenantId, "Distribuidora Norte SAS");
-            return new World(factory, tenant, connectionString, main, north, cafe.Id, distributor.Id, client, ownsFactory);
-        }
-
-        public Task<(HttpRequestMessage Request, HttpResponseMessage Response)> PutOldRouteAsync(
-            Guid connectionId, Guid companyId, string ifMatch) =>
-            PutAsync(Client, SiigoRoute(TenantId, connectionId, "company"), new { companyId }, ifMatch);
-
-        /// <summary>La fila de esa empresa en <c>GET /invoicing/companies</c>, tal como la pantalla nueva la lee.</summary>
-        public async Task<JsonElement> InvoicingRowAsync(Guid companyId)
-        {
-            var response = await Client.GetAsync(InvoicingRoute(TenantId), Ct);
-            await EnsureSuccessAsync(response);
-            var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
-            return body.GetProperty("companies").EnumerateArray().Single(row => row.GetProperty("companyId").GetGuid() == companyId);
-        }
-
-        /// <summary>Lo guardado en las dos tablas para la empresa: lo que escribe Invoicing y lo que espeja Siigo.</summary>
-        public async Task<(string? ProviderKey, Guid? ConnectionId, long Version)> AssignmentRowAsync(Guid companyId)
-        {
-            await using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new Npgsql.NpgsqlCommand(
-                "SELECT provider_key, connection_id, version FROM invoicing.company_providers WHERE tenant_id = @tenant AND company_id = @company",
-                connection);
-            command.Parameters.AddWithValue("tenant", TenantId);
-            command.Parameters.AddWithValue("company", companyId);
-            await using var reader = await command.ExecuteReaderAsync(Ct);
-            Assert.True(await reader.ReadAsync(Ct), "The company has no row in invoicing.company_providers.");
-            return (
-                await reader.IsDBNullAsync(0, Ct) ? null : reader.GetString(0),
-                await reader.IsDBNullAsync(1, Ct) ? null : reader.GetGuid(1),
-                reader.GetInt64(2));
+            return new World(factory, tenant, connectionString, main, north, cafe.Id, client);
         }
 
         public async Task<Guid?> MirrorOfAsync(Guid connectionId)
@@ -168,45 +111,10 @@ public sealed class SiigoAssignmentApiTests
             ScalarAsync<long>(
                 ConnectionString, "SELECT version FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
 
-        /// <summary>Una factura de Siigo sembrada a mano (<c>Pending</c> o <c>Unknown</c>) de un pedido inventado, sin llamar a Siigo.</summary>
-        public async Task SeedOpenInvoiceAsync(Guid connectionId, string status)
-        {
-            var orderId = Guid.CreateVersion7();
-            await ExecuteAsync(
-                ConnectionString,
-                """
-                INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
-                    order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
-                    created_by, created_at, updated_at)
-                VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
-                    @order, 'Order', @status, @key, '{}', NULL,
-                    1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
-                    now() - interval '10 minutes', now() - interval '5 minutes')
-                """,
-                ("tenant", TenantId),
-                ("connection", connectionId),
-                ("order", orderId),
-                ("status", status),
-                ("key", $"seed-{orderId:N}"[..24]));
-        }
-
-        public async Task AssignOkAsync(Guid connectionId, Guid companyId, string ifMatch)
-        {
-            var (request, response) = await PutOldRouteAsync(connectionId, companyId, ifMatch);
-            using (request)
-            using (response)
-            {
-                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            }
-        }
-
         public void Dispose()
         {
             Client.Dispose();
-            if (_ownsFactory)
-            {
-                Factory.Dispose();
-            }
+            Factory.Dispose();
         }
     }
 
@@ -353,175 +261,6 @@ public sealed class SiigoAssignmentApiTests
         Assert.DoesNotContain(world.Siigo.Calls, call => call.Path == "/v1/customers");
     }
 
-    private static readonly string[] NewPermissions =
-        [InvoicingPermissions.SettingsManage, InvoicingPermissions.InvoiceIssue, InvoicingPermissions.CallsRead];
-
-    private static readonly string[] OldPermissions =
-        [SiigoPermissions.SettingsManage, SiigoPermissions.InvoiceIssue, SiigoPermissions.CallsRead];
-
-    /// <summary>Las tres rutas de Siigo que cada permiso protege: la configuración, la vista previa de la factura y las llamadas fallidas.</summary>
-    private static string[] SiigoRoutes(SiigoInvoicingHarness.InvoicingWorld world) =>
-    [
-        SiigoRoute(world.TenantId, world.ConnectionId),
-        $"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/siigo-invoice/preview",
-        $"/api/v1/tenants/{world.TenantId}/siigo/call-failures",
-    ];
-
-    private static async Task<HttpStatusCode[]> StatusesAsync(HttpClient client, IEnumerable<string> routes)
-    {
-        var statuses = new List<HttpStatusCode>();
-        foreach (var route in routes)
-        {
-            using var response = await client.GetAsync(route, Ct);
-            statuses.Add(response.StatusCode);
-        }
-
-        return [.. statuses];
-    }
-
-    // CA-2: un rol que sólo tiene los permisos nuevos usa las rutas /siigo equivalentes.
-    [Fact]
-    public async Task ARoleWithOnlyTheNewPermissionsUsesTheSiigoRoutes()
-    {
-        await using var lease = await RentAsync();
-        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
-        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, NewPermissions);
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, SiigoRoute(world.TenantId, world.ConnectionId));
-        using (var settings = await client.SendAsync(request, Ct))
-        {
-            await ApiEvidence.WriteAsync("siigo_settings_with_invoicing_permission.json", request, null, settings);
-            Assert.Equal(HttpStatusCode.OK, settings.StatusCode);
-            var body = (await settings.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
-            Assert.Equal(world.Company.Id, body["companyId"]!.GetValue<Guid>());
-        }
-
-        Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
-    }
-
-    // CA-1: el frontend viejo, con los permisos de siempre, sigue entrando.
-    [Fact]
-    public async Task ARoleWithOnlyTheOldPermissionsStillWorks()
-    {
-        await using var lease = await RentAsync();
-        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
-        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, OldPermissions);
-
-        Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
-    }
-
-    [Fact]
-    public async Task WithOnlyTheInvoicingModuleTheSiigoRoutesAnswer()
-    {
-        await using var lease = await RentAsync();
-        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
-        await ExecuteAsync(
-            world.ConnectionString,
-            "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = 'siigo'",
-            ("tenant", world.TenantId));
-        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, NewPermissions);
-
-        Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
-    }
-
-    [Fact]
-    public async Task WithNeitherModuleTheSiigoRoutesAre403()
-    {
-        await using var lease = await RentAsync();
-        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
-        await ExecuteAsync(
-            world.ConnectionString,
-            "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key IN ('siigo', 'invoicing')",
-            ("tenant", world.TenantId));
-        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, [.. NewPermissions, .. OldPermissions]);
-
-        foreach (var route in SiigoRoutes(world))
-        {
-            using var response = await client.GetAsync(route, Ct);
-            // Sin ninguno de los dos módulos la máscara de módulos quita también los permisos: la política responde 403 sin cuerpo.
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task TheOldRouteWritesTheSameAssignment()
-    {
-        await using var lease = await RentAsync();
-        using var world = await World.ArrangeAsync(lease.Database);
-
-        var (request, response) = await world.PutOldRouteAsync(world.MainConnection, world.CafeCompany, "\"0\"");
-        using (request)
-        using (response)
-        {
-            await ApiEvidence.WriteAsync("siigo_company_put_old_route.json", request, new { companyId = world.CafeCompany }, response);
-
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal("\"1\"", response.Headers.ETag?.Tag);
-            var settings = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
-            Assert.Equal(world.CafeCompany, settings["companyId"]!.GetValue<Guid>());
-            Assert.Equal(1L, settings["version"]!.GetValue<long>());
-        }
-
-        var row = await world.InvoicingRowAsync(world.CafeCompany);
-        Assert.Equal("siigo", row.GetProperty("provider").GetProperty("key").GetString());
-        Assert.Equal(world.MainConnection, row.GetProperty("connection").GetProperty("id").GetGuid());
-        var stored = await world.AssignmentRowAsync(world.CafeCompany);
-        Assert.Equal(("siigo", (Guid?)world.MainConnection), (stored.ProviderKey, stored.ConnectionId));
-        Assert.Equal(world.CafeCompany, await world.MirrorOfAsync(world.MainConnection));
-    }
-
-    [Fact]
-    public async Task BothRoutesLeaveTheSameRows()
-    {
-        await using var lease = await RentAsync();
-        using var oldWorld = await World.ArrangeAsync(lease.Database);
-        using var newWorld = await World.ArrangeAnotherTenantAsync(oldWorld);
-
-        await oldWorld.AssignOkAsync(oldWorld.MainConnection, oldWorld.CafeCompany, "\"0\"");
-
-        var (newRequest, newResponse) = await PutAsync(
-            newWorld.Client,
-            $"{InvoicingRoute(newWorld.TenantId)}/{newWorld.CafeCompany}/provider",
-            new { connectionId = newWorld.MainConnection },
-            "\"0\"");
-        using (newRequest)
-        using (newResponse)
-        {
-            Assert.Equal(HttpStatusCode.OK, newResponse.StatusCode);
-        }
-
-        var viaOld = await oldWorld.AssignmentRowAsync(oldWorld.CafeCompany);
-        var viaNew = await newWorld.AssignmentRowAsync(newWorld.CafeCompany);
-        Assert.Equal(("siigo", (Guid?)oldWorld.MainConnection, 1L), (viaOld.ProviderKey, viaOld.ConnectionId, viaOld.Version));
-        Assert.Equal(("siigo", (Guid?)newWorld.MainConnection, 1L), (viaNew.ProviderKey, viaNew.ConnectionId, viaNew.Version));
-        Assert.Equal(oldWorld.CafeCompany, await oldWorld.MirrorOfAsync(oldWorld.MainConnection));
-        Assert.Equal(newWorld.CafeCompany, await newWorld.MirrorOfAsync(newWorld.MainConnection));
-        Assert.Null(await oldWorld.MirrorOfAsync(oldWorld.NorthConnection));
-        Assert.Null(await newWorld.MirrorOfAsync(newWorld.NorthConnection));
-    }
-
-    [Fact]
-    public async Task TheOldRouteMovesTheConnectionFromItsPreviousCompany()
-    {
-        await using var lease = await RentAsync();
-        using var world = await World.ArrangeAsync(lease.Database);
-        await world.AssignOkAsync(world.MainConnection, world.CafeCompany, "\"0\"");
-
-        var (request, response) = await world.PutOldRouteAsync(world.MainConnection, world.NorthCompany, "\"1\"");
-        using (request)
-        using (response)
-        {
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        }
-
-        var previous = await world.InvoicingRowAsync(world.CafeCompany);
-        Assert.Equal("NotInvoicing", previous.GetProperty("status").GetString());
-        Assert.Equal(JsonValueKind.Null, previous.GetProperty("connection").ValueKind);
-        var current = await world.InvoicingRowAsync(world.NorthCompany);
-        Assert.Equal(world.MainConnection, current.GetProperty("connection").GetProperty("id").GetGuid());
-        Assert.Equal(world.NorthCompany, await world.MirrorOfAsync(world.MainConnection));
-    }
-
     [Fact]
     public async Task ChangingTheConnectionOfACompanyReleasesTheOldOneOnce()
     {
@@ -547,58 +286,6 @@ public sealed class SiigoAssignmentApiTests
         Assert.Equal(2L, await world.SettingsVersionAsync(world.MainConnection));
     }
 
-    [Fact]
-    public async Task TheOldRouteKeepsCompanyTakenAndCompanyInvalid()
-    {
-        await using var lease = await RentAsync();
-        using var world = await World.ArrangeAsync(lease.Database);
-        await world.AssignOkAsync(world.MainConnection, world.CafeCompany, "\"0\"");
-
-        var (takenRequest, taken) = await world.PutOldRouteAsync(world.NorthConnection, world.CafeCompany, "\"0\"");
-        using (takenRequest)
-        using (taken)
-        {
-            Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
-            Assert.Equal("siigo.settings.company_taken", await CodeAsync(taken));
-        }
-
-        var (invalidRequest, invalid) = await world.PutOldRouteAsync(world.NorthConnection, Guid.CreateVersion7(), "\"0\"");
-        using (invalidRequest)
-        using (invalid)
-        {
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
-            Assert.Equal("siigo.settings.company_invalid", await CodeAsync(invalid));
-        }
-
-        // Ninguna de las dos escribió: la empresa sigue con su conexión y la otra conexión no factura para nadie.
-        Assert.Equal(world.MainConnection, (await world.AssignmentRowAsync(world.CafeCompany)).ConnectionId);
-        Assert.Null(await world.MirrorOfAsync(world.NorthConnection));
-    }
-
-    [Fact]
-    public async Task TheOldRouteRefusesWithOpenInvoices()
-    {
-        await using var lease = await RentAsync();
-        using var world = await World.ArrangeAsync(lease.Database);
-        await world.AssignOkAsync(world.MainConnection, world.CafeCompany, "\"0\"");
-
-        await world.SeedOpenInvoiceAsync(world.MainConnection, "Pending");
-
-        var (request, response) = await world.PutOldRouteAsync(world.MainConnection, world.NorthCompany, "\"1\"");
-        using (request)
-        using (response)
-        {
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
-            Assert.Equal("invoicing.assignment.open_invoices", body.GetProperty("code").GetString());
-            Assert.Equal("Sending", body.GetProperty("openInvoices")[0].GetProperty("status").GetString());
-        }
-
-        // Nada cambió: la conexión sigue con la primera empresa en las dos tablas.
-        Assert.Equal(world.MainConnection, (await world.AssignmentRowAsync(world.CafeCompany)).ConnectionId);
-        Assert.Equal(world.CafeCompany, await world.MirrorOfAsync(world.MainConnection));
-    }
-
     // Tarjeta 516, pendiente 1: la emisión y la reasignación de la misma empresa se serializan con un candado de la asignación.
     private static readonly TimeSpan LockWindow = TimeSpan.FromSeconds(10);
 
@@ -622,19 +309,6 @@ public sealed class SiigoAssignmentApiTests
                   AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)
                 """,
                 ("key", key));
-
-    /// <summary>Toma el candado exclusivo de la clave en una transacción aparte y lo sostiene hasta que la prueba la confirme.</summary>
-    private static async Task<(Npgsql.NpgsqlConnection Connection, Npgsql.NpgsqlTransaction Transaction)> HoldExclusiveAsync(
-        string connectionString, string key)
-    {
-        var connection = new Npgsql.NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var transaction = await connection.BeginTransactionAsync(Ct);
-        await using var command = new Npgsql.NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction);
-        command.Parameters.AddWithValue("key", key);
-        await command.ExecuteNonQueryAsync(Ct);
-        return (connection, transaction);
-    }
 
     /// <summary>Espera, sin dormir a ciegas, a que la condición se cumpla; falso si pasa el plazo.</summary>
     private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition, TimeSpan timeout)
@@ -723,108 +397,6 @@ public sealed class SiigoAssignmentApiTests
             ("tenant", world.TenantId),
             ("company", world.Company.Id));
         Assert.Equal(world.ConnectionId, stored);
-    }
-
-    // Criterio 2 de la tarjeta 516: el If-Match del PUT viejo viaja hasta el espejo. La configuración cambia después de que el handler
-    // comparó en memoria y antes de que el espejo la relea: sin la versión esperada en el espejo, la escritura pasaba con la versión nueva.
-    [Fact]
-    public async Task TheOldPutWithAStaleIfMatchIs412EvenIfTheSettingsChangeBeforeTheMirror()
-    {
-        await using var lease = await RentAsync();
-        using var world = await World.ArrangeAsync(lease.Database);
-        // Calentamiento: la primera lectura crea la configuración vacía (versión 0).
-        (await world.Client.GetAsync(SiigoRoute(world.TenantId, world.MainConnection), Ct)).EnsureSuccessStatusCode();
-        await using var holder = new Npgsql.NpgsqlConnection(world.ConnectionString);
-        await holder.OpenAsync(Ct);
-        await using var holding = await holder.BeginTransactionAsync(Ct);
-        await using (var command = new Npgsql.NpgsqlCommand(
-            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, holding))
-        {
-            command.Parameters.AddWithValue("key", BuildingBlocks.Infrastructure.CompanyReferenceLock.Protocol.KeyFor(world.TenantId, world.CafeCompany));
-            await command.ExecuteNonQueryAsync(Ct);
-        }
-
-        // El PUT viejo ya pasó la comparación en memoria del handler y espera en el guardado de la asignación.
-        var put = world.PutOldRouteAsync(world.MainConnection, world.CafeCompany, "\"0\"");
-        Assert.True(
-            await WaitUntilAsync(async () => await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 0, LockWindow),
-            "The old PUT never queued behind the company lock.");
-        var (taxesRequest, taxes) = await PutAsync(
-            world.Client, SiigoRoute(world.TenantId, world.MainConnection, "taxes"), new { vat = Array.Empty<object>(), withholdings = Array.Empty<object>() }, "\"0\"");
-        using (taxesRequest)
-        using (taxes)
-        {
-            Assert.Equal(HttpStatusCode.OK, taxes.StatusCode);
-        }
-
-        var versionAfterTaxes = await world.SettingsVersionAsync(world.MainConnection);
-        Assert.True(versionAfterTaxes > 0, "The taxes PUT did not change the settings.");
-        await holding.CommitAsync(Ct);
-
-        var (request, response) = await put;
-        using (request)
-        using (response)
-        {
-            Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
-            Assert.Equal("concurrency.conflict", await CodeAsync(response));
-        }
-
-        // Nada de la asignación quedó: ni la fila de Invoicing ni el espejo.
-        Assert.Equal("NotInvoicing", (await world.InvoicingRowAsync(world.CafeCompany)).GetProperty("status").GetString());
-        Assert.Null(await world.MirrorOfAsync(world.MainConnection));
-        Assert.Equal(versionAfterTaxes, await world.SettingsVersionAsync(world.MainConnection));
-    }
-
-    // Lo mismo cuando la conexión viene de otra empresa: el cambio que la suelta corre primero y es el que compara la versión esperada
-    // (la que la asigna después ya la vería subida por la suelta). La configuración cambia mientras el PUT viejo espera el candado de la
-    // asignación, ya pasada la comparación en memoria del handler.
-    [Fact]
-    public async Task TheOldPutThatMovesAConnectionFromAnotherCompanyWithAStaleIfMatchIs412()
-    {
-        await using var lease = await RentAsync();
-        using var world = await World.ArrangeAsync(lease.Database);
-        await world.AssignOkAsync(world.MainConnection, world.CafeCompany, "\"0\"");
-        var staleVersion = await world.SettingsVersionAsync(world.MainConnection);
-        var (holder, holding) = await HoldExclusiveAsync(
-            world.ConnectionString, BuildingBlocks.Infrastructure.InvoicingAssignmentLock.KeyFor(world.TenantId, world.CafeCompany));
-        await using var _c = holder;
-        await using var _t = holding;
-
-        var put = world.PutOldRouteAsync(world.MainConnection, world.NorthCompany, $"\"{staleVersion}\"");
-        Assert.True(
-            await WaitUntilAsync(
-                async () => await UngrantedAdvisoryLocksAsync(
-                    world.ConnectionString, BuildingBlocks.Infrastructure.InvoicingAssignmentLock.KeyFor(world.TenantId, world.CafeCompany)) > 0,
-                LockWindow),
-            "The old PUT never queued behind the assignment lock.");
-        var (taxesRequest, taxes) = await PutAsync(
-            world.Client,
-            SiigoRoute(world.TenantId, world.MainConnection, "taxes"),
-            new { vat = Array.Empty<object>(), withholdings = Array.Empty<object>() },
-            $"\"{staleVersion}\"");
-        using (taxesRequest)
-        using (taxes)
-        {
-            Assert.Equal(HttpStatusCode.OK, taxes.StatusCode);
-        }
-
-        var versionAfterTaxes = await world.SettingsVersionAsync(world.MainConnection);
-        Assert.True(versionAfterTaxes > staleVersion);
-        await holding.CommitAsync(Ct);
-
-        var (request, response) = await put;
-        using (request)
-        using (response)
-        {
-            Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
-            Assert.Equal("concurrency.conflict", await CodeAsync(response));
-        }
-
-        // Nada cambió: la conexión sigue con la primera empresa en las dos tablas y la segunda no factura.
-        Assert.Equal(world.MainConnection, (await world.AssignmentRowAsync(world.CafeCompany)).ConnectionId);
-        Assert.Equal("NotInvoicing", (await world.InvoicingRowAsync(world.NorthCompany)).GetProperty("status").GetString());
-        Assert.Equal(world.CafeCompany, await world.MirrorOfAsync(world.MainConnection));
-        Assert.Equal(versionAfterTaxes, await world.SettingsVersionAsync(world.MainConnection));
     }
 
     // La otra mitad: si la reasignación gana, la emisión que llega después espera el candado y factura con la conexión nueva.
