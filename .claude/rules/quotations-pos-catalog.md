@@ -339,6 +339,17 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
   (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
   antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+- **El cliente también pide cambios o rechaza desde ese enlace (spec 792).** Las dos suben la `Version` de la cotización, que es lo que las
+  hace competir con aprobar, editar, reenviar, anular y vencer. **Pedir cambios mueve el enlace** a la versión nueva (`KeepOpenFor`) y el
+  cliente todavía puede aprobar o volver a comentar; **rechazar no lo mueve** y queda cerrado por la versión (sin columna ni estado nuevo), y
+  por él se sigue viendo la respuesta (`Rejected`). Un choque ya no quiere decir «cerrada»: aprobar y responder releen **con rastreo**
+  (`DiscardPendingChanges` antes) y reintentan hasta tres veces; luego es `412 concurrency.conflict`. Aprobar sobre una entidad leída sin
+  rastreo guardaría historial y evento sin la cotización (`AnApprovalThatReadsTheLinkBeforeACommentStillSavesTheQuotation`,
+  `ThreeCollisionsWithTheLinkStillOpenAre412`, `ApprovingAndRejectingAtOnceLeavesOne`).
+  **`ActiveProjectClientResponse()` es la única lectura** de la respuesta para la consola y la página: nunca la propiedad directa en un DTO.
+  Con aprobación o con un envío posterior deja de estar vigente (`EditingResendingOrApprovingLeavesNoActiveResponse`,
+  `ARejectedResendBringsTheResponseBack`); sólo editar la cabecera la borra de la columna. El texto del cliente no va a logs, evento, campana
+  ni auditoría (`TheTextOfTheClientIsPlainAndNowhereElse`).
 - **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
   pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
   vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).

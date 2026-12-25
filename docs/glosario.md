@@ -194,6 +194,9 @@ Diferencia entre lo facturado y cobrable de un **Proyecto** y el costo de sus ho
 **Responsable del proyecto** (`ResponsibleMemberId`):
 Miembro que responde por el proyecto.
 
+**Respuesta del cliente** (`ClientResponse`):
+Lo que contesta el cliente desde el **Enlace de aprobación** sin aprobar: pide cambios o rechaza.
+
 **Rol** (`ProjectRole`):
 Perfil que trabaja en un proyecto, con su tarifa por hora.
 _Evitar:_ cargo, rol de permisos.
