@@ -45,6 +45,18 @@ public sealed class ProjectsWorkCalendarTests
     }
 
     [Fact]
+    public async Task TheRangeCanEndOnTheLastDate()
+    {
+        var unitedStates = new ProjectsWorkCalendar(new Directory("US"));
+
+        // Jueves y viernes, los dos últimos días que admite DateOnly.
+        var days = await unitedStates.ListNonWorkingDaysAsync(
+            Guid.CreateVersion7(), new DateOnly(9999, 12, 30), new DateOnly(9999, 12, 31), CancellationToken.None);
+
+        Assert.Empty(days);
+    }
+
+    [Fact]
     public async Task ItFailsForATenantWithoutRegionalSettings()
     {
         var calendar = new ProjectsWorkCalendar(new Directory(null));

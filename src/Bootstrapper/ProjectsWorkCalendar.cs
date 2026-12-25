@@ -19,8 +19,10 @@ internal sealed class ProjectsWorkCalendar(ITenantDirectory tenants) : IProjects
         var calendar = SupportBusinessCalendar.From(regional.Country);
 
         var days = new List<DateOnly>();
-        for (var day = from; day <= through; day = day.AddDays(1))
+        // Por número de día: AddDays lanzaría al pasar del último día de DateOnly.
+        for (var number = from.DayNumber; number <= through.DayNumber; number++)
         {
+            var day = DateOnly.FromDayNumber(number);
             if (!calendar.IsBusinessDay(day))
             {
                 days.Add(day);
