@@ -987,6 +987,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_at");
 
+                    b.Property<DateTimeOffset?>("AwaitingReplyNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("awaiting_reply_notified_at");
+
                     b.Property<int>("ChangeRequestCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -996,6 +1000,24 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("ExpiringNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expiring_notified_at");
+
+                    b.Property<DateTimeOffset?>("FirstViewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_viewed_at");
+
+                    b.Property<bool>("FollowUp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("follow_up");
+
+                    b.Property<DateTimeOffset?>("LastViewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_viewed_at");
 
                     b.Property<Guid>("QuotationId")
                         .HasColumnType("uuid")
@@ -1026,6 +1048,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.HasIndex("TokenHash")
                         .IsUnique()
                         .HasDatabaseName("IX_project_approval_links_token_hash");
+
+                    b.HasIndex("TenantId", "Id")
+                        .HasDatabaseName("IX_project_approval_links_follow_up")
+                        .HasFilter("follow_up AND revoked_at IS NULL AND approved_at IS NULL");
 
                     b.HasIndex("TenantId", "QuotationId")
                         .HasDatabaseName("IX_project_approval_links_tenant_quotation");
