@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Proyectos: el cronograma guarda varias fechas de una vez, todo o nada, y propone fechas en días hábiles para lo que no tiene.**
+  Sin migración, integración sin correr (809); rama `feat/project-schedule-changes-784`, tarjeta https://trello.com/c/pVS9pxIU.
 - 2026-12-25 — **Facturación electrónica: se retiraron las rutas, los permisos y el módulo viejos de Siigo; queda un solo camino, el de `invoicing`.**
   Dos migraciones que sólo agregan; correr las consultas del README antes de desplegar; rama `refactor/retire-siigo-legacy-511`, tarjeta https://trello.com/c/S4DrND1u.
 - 2026-12-25 — **Avisos de Proyectos: el líder de una cotización sólo los recibe si puede leerla, y con el módulo apagado ya no salen los de horas, cobros ni líder.**
