@@ -59,14 +59,27 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        await PersistAsync(cancellationToken);
+
+        // Con la transacción de BeginTransactionAsync abierta, guardar es confirmar (y soltar el candado).
+        if (dbContext.Database.CurrentTransaction is { } transaction)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+    }
+
+    public Task FlushAsync(CancellationToken cancellationToken) =>
+        dbContext.Database.CurrentTransaction is null
+            ? throw new InvalidOperationException("FlushAsync exige la transacción de BeginTransactionAsync.")
+            : PersistAsync(cancellationToken);
+
+    public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
+    private async Task PersistAsync(CancellationToken cancellationToken)
+    {
         try
         {
             await SaveHoldingCompanyReferencesAsync(cancellationToken);
-            // Con la transacción de BeginTransactionAsync abierta, guardar es confirmar (y soltar el candado).
-            if (dbContext.Database.CurrentTransaction is { } transaction)
-            {
-                await transaction.CommitAsync(cancellationToken);
-            }
         }
         // Traducido acá y no en Application, que no referencia EF Core. La versión del período (y la de la configuración) es el
         // token de concurrencia de toda escritura (412).
