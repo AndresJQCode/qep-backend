@@ -905,15 +905,15 @@ public sealed class SiigoInvoiceApiTests
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
         await ExecuteAsync(
-            world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key IN ('siigo', 'invoicing')");
+            world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key = 'invoicing'");
 
         var manual = await world.Client.PostAsync($"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/invoice", null, Ct);
 
         Assert.Equal(HttpStatusCode.OK, manual.StatusCode);
     }
 
-    // Tarjeta 516: con sólo «invoicing» prendido las rutas de Siigo siguen respondiendo (misma regla que SiigoAuthorization hasta la rebanada
-    // 7), así que la factura viva sigue bloqueando la marca manual: sin esto, un pedido con una factura por confirmar se podría facturar dos veces.
+    // Tarjeta 516: con «invoicing» prendido la factura viva bloquea la marca manual: sin esto, un pedido con una factura por confirmar se
+    // podría facturar dos veces.
     [Fact]
     public async Task WithOnlyTheInvoicingModuleALiveSiigoInvoiceStillBlocksTheManualMark()
     {
@@ -922,15 +922,6 @@ public sealed class SiigoInvoiceApiTests
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
-        await ExecuteAsync(
-            world.ConnectionString,
-            """
-            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-            VALUES (@tenantId, 'invoicing', now(), 'manual')
-            ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
-            """,
-            ("tenantId", world.TenantId));
-        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key = 'siigo'");
 
         var manual = await world.Client.PostAsync($"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/invoice", null, Ct);
 
@@ -1082,7 +1073,7 @@ public sealed class SiigoInvoiceApiTests
         await using var lease = await RentAsync();
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
-        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key IN ('siigo', 'invoicing')");
+        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key = 'invoicing'");
 
         var preview = await world.Client.GetAsync(world.BaseRoute + "/preview", Ct);
 

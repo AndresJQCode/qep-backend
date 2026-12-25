@@ -157,7 +157,7 @@ internal static class SiigoApiHarness
             connectionString,
             """
             INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-            VALUES (@tenantId, 'siigo', now(), 'manual'), (@tenantId, 'invoicing', now(), 'manual')
+            VALUES (@tenantId, 'invoicing', now(), 'manual')
             ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
             """,
             ("tenantId", tenantId));

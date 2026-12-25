@@ -194,18 +194,14 @@ internal static class InvoicingApiHarness
     /// prender después de apagarlos.</summary>
     public static async Task EnableModulesAsync(string connectionString, Guid tenantId)
     {
-        foreach (var module in new[] { "siigo", "invoicing" })
-        {
-            await ExecuteAsync(
-                connectionString,
-                """
-                INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-                VALUES (@tenantId, @module, now(), 'manual')
-                ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
-                """,
-                ("tenantId", tenantId),
-                ("module", module));
-        }
+        await ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
+            VALUES (@tenantId, 'invoicing', now(), 'manual')
+            ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
+            """,
+            ("tenantId", tenantId));
     }
 
     /// <summary>Una conexión de Siigo creada por los servicios de Integrations (repositorio, cifrado y unidad de trabajo), sin pasar por el

@@ -1169,7 +1169,7 @@ public sealed class SiigoInvoiceBatchApiTests
             await other.PostAsJsonAsync(BatchesRoute(world), new { orderIds = new[] { world.OrderId } }, Ct),
             await other.GetAsync($"{BatchesRoute(world)}/{created.GetProperty("id").GetGuid()}", Ct),
         };
-        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key IN ('siigo', 'invoicing')");
+        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key = 'invoicing'");
         var moduleOff = await PostBatchAsync(world, world.OrderId);
 
         Assert.All(withoutPermission, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
