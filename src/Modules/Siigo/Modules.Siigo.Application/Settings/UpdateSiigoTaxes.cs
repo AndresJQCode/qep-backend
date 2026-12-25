@@ -11,7 +11,7 @@ public sealed record SiigoVatLinkInput(int TaxPercentage, string? SiigoTaxId);
 /// <summary>Una retención de QEP (la tasa del catálogo) y el impuesto de Siigo que la representa; <c>null</c> es «sin vincular».</summary>
 public sealed record SiigoWithholdingLinkInput(Guid TaxRateId, string? SiigoTaxId);
 
-/// <summary><c>PUT …/taxes</c> (<c>siigo.settings.manage</c>). La lista vuelve entera y en orden: lo que no viene se quita.</summary>
+/// <summary><c>PUT …/taxes</c> (<c>invoicing.settings.manage</c>). La lista vuelve entera y en orden: lo que no viene se quita.</summary>
 public sealed record UpdateSiigoTaxesCommand(
     Guid TenantId,
     Guid ConnectionId,

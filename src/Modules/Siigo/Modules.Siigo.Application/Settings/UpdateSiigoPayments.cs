@@ -9,7 +9,7 @@ namespace Modules.Siigo.Application.Settings;
 /// <c>null</c> es «sin vincular».</summary>
 public sealed record SiigoAccountLinkInput(string? BankAccountKey, string? SiigoPaymentTypeId);
 
-/// <summary><c>PUT …/payments</c> (<c>siigo.settings.manage</c>): las cuentas, la forma de pago a crédito con sus días, la de contraentrega
+/// <summary><c>PUT …/payments</c> (<c>invoicing.settings.manage</c>): las cuentas, la forma de pago a crédito con sus días, la de contraentrega
 /// y la que usa un pedido sin banco en la foto. Reemplaza el paso entero.</summary>
 public sealed record UpdateSiigoPaymentsCommand(
     Guid TenantId,

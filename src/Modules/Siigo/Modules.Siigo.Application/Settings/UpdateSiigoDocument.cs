@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Settings;
 
-/// <summary><c>PUT …/document</c> (<c>siigo.settings.manage</c>): comprobante, centro de costo, bodega, los interruptores y el
+/// <summary><c>PUT …/document</c> (<c>invoicing.settings.manage</c>): comprobante, centro de costo, bodega, los interruptores y el
 /// producto del flete. Reemplaza el paso entero; <paramref name="ExpectedVersion"/> llega por <c>If-Match</c>.</summary>
 public sealed record UpdateSiigoDocumentCommand(
     Guid TenantId,
