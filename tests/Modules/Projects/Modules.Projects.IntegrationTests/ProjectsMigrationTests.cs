@@ -337,6 +337,19 @@ public sealed class ProjectsMigrationTests
         Assert.Equal(500, column.MaxLength);
     }
 
+    /// <summary>La migración <c>AddStoryStartDate</c> (tarjeta 782): su <c>Up</c> sólo agrega la columna nula <c>start_date</c> a
+    /// <c>project_stories</c>.</summary>
+    [Fact]
+    public void TheStoryStartDateUpOnlyAddsANullableColumn()
+    {
+        var column = Assert.IsType<AddColumnOperation>(Assert.Single(new AddStoryStartDate().UpOperations));
+        Assert.Equal(("projects", "project_stories", "start_date"), (column.Schema, column.Table, column.Name));
+        Assert.Equal("date", column.ColumnType);
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Null(column.DefaultValueSql);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

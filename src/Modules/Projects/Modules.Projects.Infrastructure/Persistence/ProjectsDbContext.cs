@@ -385,6 +385,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         story.Property(value => value.ServiceTypeId).HasColumnName("service_type_id");
         story.Property(value => value.OutOfScope).HasColumnName("out_of_scope");
         story.Property(value => value.Description).HasColumnName("description").HasMaxLength(ProjectStory.DescriptionMaxLength);
+        story.Property(value => value.StartDate).HasColumnName("start_date").HasColumnType("date");
         story.Property(value => value.DueDate).HasColumnName("due_date").HasColumnType("date");
         story.Property(value => value.ActivityCount).HasColumnName("activity_count").HasDefaultValue(0);
         story.Property(value => value.CreatedAt).HasColumnName("created_at");

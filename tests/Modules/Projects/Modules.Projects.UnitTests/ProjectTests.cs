@@ -522,7 +522,7 @@ public sealed class ProjectTests
         {
             () => project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later),
             () => project.MoveStory(first.Id, first.Column, false, Responsible, later),
-            () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later),
+            () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, null, []), Responsible, later),
             () => project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later),
             () => project.RemoveStory(added.Id, false, later),
             () => project.AddEpic("Soporte", later),
@@ -555,7 +555,7 @@ public sealed class ProjectTests
         var first = project.Stories[0];
 
         project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later);
-        project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later);
+        project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, null, []), Responsible, later);
         project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later);
         project.RemoveStory(added.Id, false, later);
         project.AddEpic("Soporte", later);

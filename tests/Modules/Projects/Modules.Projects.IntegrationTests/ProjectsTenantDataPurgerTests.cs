@@ -69,7 +69,7 @@ public sealed class ProjectsTenantDataPurgerTests
         var storyId = saved.Stories[0].Id;
         saved.EditStory(
             storyId, null,
-            new StoryEdit(saved.Stories[0].Title, null, null, null, [new AcceptanceCriterionInput(null, "Acta firmada", false)]),
+            new StoryEdit(saved.Stories[0].Title, null, null, null, null, [new AcceptanceCriterionInput(null, "Acta firmada", false)]),
             actor, DateTimeOffset.UtcNow);
         saved.MoveStory(storyId, StoryColumn.InProgress, false, actor, DateTimeOffset.UtcNow);
         // Un registro de tiempo y un cronómetro: las dos tablas de la rebanada 7 llegan con filas.

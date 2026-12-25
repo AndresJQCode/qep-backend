@@ -12,7 +12,7 @@ public enum StoryColumn
 }
 
 /// <summary>Qué campo de una historia cambió al editarla. El orden de los valores es el del contrato —título, descripción, responsable,
-/// épica, fecha, criterios y tipo de servicio— y <c>Project.EditStory</c> devuelve la lista ordenada por él. Cómo se llama cada campo en el contrato HTTP
+/// épica, fecha de inicio, fecha objetivo, criterios y tipo de servicio— y <c>Project.EditStory</c> devuelve la lista ordenada por él. Cómo se llama cada campo en el contrato HTTP
 /// lo decide la capa Application, no el dominio.</summary>
 public enum StoryEditField
 {
@@ -20,6 +20,7 @@ public enum StoryEditField
     Description,
     Assignee,
     Epic,
+    StartDate,
     DueDate,
     Criteria,
     ServiceType,
@@ -34,6 +35,7 @@ public sealed record StoryEdit(
     string Title,
     string? Description,
     Guid? EpicId,
+    DateOnly? StartDate,
     DateOnly? DueDate,
     IReadOnlyList<AcceptanceCriterionInput> Criteria,
     Guid? ServiceTypeId = null);
@@ -48,6 +50,9 @@ public sealed class ProjectStory
     public const int DescriptionMaxLength = 4000;
 
     public const int MaxCriteria = 50;
+
+    /// <summary>El texto del 422 en <c>startDate</c>; lo comparten el agregado y el validador del <c>PUT</c>.</summary>
+    public const string StartAfterDueMessage = "La fecha de inicio no puede ser posterior a la fecha objetivo.";
 
     private readonly List<AcceptanceCriterion> _criteria = [];
 
@@ -87,6 +92,9 @@ public sealed class ProjectStory
 
     public string? Description { get; private set; }
 
+    /// <summary>La fecha de inicio del cronograma (tarjeta 782). Puede ir sola, sin fecha objetivo, y al revés.</summary>
+    public DateOnly? StartDate { get; private set; }
+
     public DateOnly? DueDate { get; private set; }
 
     /// <summary>Cuántas filas de actividad lleva la historia: la siguiente toma <c>ActivityCount + 1</c> como ordinal. Viaja con la
@@ -104,6 +112,11 @@ public sealed class ProjectStory
     /// <summary>Atrasada: la fecha objetivo ya pasó y la historia no está hecha. Vencer hoy no es atraso. <paramref name="today"/> es el día de
     /// la empresa, en su zona.</summary>
     public bool IsOverdue(DateOnly today) => DueDate is { } due && due < today && Column != StoryColumn.Done;
+
+    /// <summary>Hay las dos fechas y el inicio es posterior al fin (empezar y vencer el mismo día vale). Es la única regla: la usan el
+    /// validador del <c>PUT</c> y <see cref="Edit"/>, que además ve la fecha que ya estaba guardada.</summary>
+    public static bool StartsAfterDue(DateOnly? startDate, DateOnly? dueDate) =>
+        startDate is { } start && dueDate is { } due && start > due;
 
     /// <summary>Pasada de horas: hay estimado y lo registrado es mayor. Igualarlo no cuenta, y una historia hecha también puede estarlo.</summary>
     public static bool IsOverEstimate(int loggedMinutes, int? estimatedMinutes) =>
@@ -135,13 +148,22 @@ public sealed class ProjectStory
         return true;
     }
 
-    /// <summary>Aplica título, descripción, épica, fecha, criterios y tipo de servicio (el responsable va por <see cref="Assign"/>). Devuelve los campos que
+    /// <summary>Aplica título, descripción, épica, fechas, criterios y tipo de servicio (el responsable va por <see cref="Assign"/>). Devuelve los campos que
     /// cambiaron (sin el responsable, que va por <see cref="Assign"/>); si cambió algo, <c>UpdatedAt</c> toma <paramref name="now"/>. La épica ya viene validada por el agregado.</summary>
     internal List<StoryEditField> Edit(StoryEdit edit, DateTimeOffset now)
     {
         var title = NormalizeTitle(edit.Title);
         var description = NormalizeDescription(edit.Description);
         var changed = new List<StoryEditField>();
+        // Antes de tocar los criterios: un par de fechas inválido no deja nada a medias.
+        if (StartsAfterDue(edit.StartDate, edit.DueDate))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                "The story cannot start after its due date.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { [nameof(StartDate)] = [StartAfterDueMessage] });
+        }
+
         var criteriaChanged = ReplaceCriteria(edit.Criteria);
         if (Title != title)
         {
@@ -159,6 +181,12 @@ public sealed class ProjectStory
         {
             EpicId = edit.EpicId;
             changed.Add(StoryEditField.Epic);
+        }
+
+        if (StartDate != edit.StartDate)
+        {
+            StartDate = edit.StartDate;
+            changed.Add(StoryEditField.StartDate);
         }
 
         if (DueDate != edit.DueDate)

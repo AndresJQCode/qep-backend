@@ -295,6 +295,7 @@ public sealed class UpdateProjectStoryHandler(
             request.Title!,
             request.Description,
             request.EpicId,
+            story.StartDate,
             request.DueDate,
             request.Criteria!.Select(criterion => new AcceptanceCriterionInput(criterion!.Id, criterion.Text!, criterion.Done)).ToList(),
             request.ServiceTypeId);
@@ -393,6 +394,7 @@ internal static class ProjectStoryEditFields
             StoryEditField.Description => "description",
             StoryEditField.Assignee => "assigneeMemberId",
             StoryEditField.Epic => "epicId",
+            StoryEditField.StartDate => "startDate",
             StoryEditField.DueDate => "dueDate",
             StoryEditField.Criteria => "criteria",
             StoryEditField.ServiceType => "serviceTypeId",
