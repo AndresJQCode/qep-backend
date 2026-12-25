@@ -92,6 +92,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.SuggestProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleSuggestionDto>,
             Modules.Projects.Application.SuggestProjectScheduleHandler>();
+        // Tarjeta 786: la vista previa del corrimiento. Reutiliza el validador del PUT del cronograma.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.PreviewProjectScheduleQuery, Modules.Projects.Application.ProjectSchedulePreviewDto>,
+            Modules.Projects.Application.PreviewProjectScheduleHandler>();
         // Tarjeta 786: las dependencias de una historia. El validador lo recoge AddValidatorsFromAssemblyContaining.
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.SetStoryDependenciesCommand, Modules.Projects.Application.ProjectScheduleDto>,

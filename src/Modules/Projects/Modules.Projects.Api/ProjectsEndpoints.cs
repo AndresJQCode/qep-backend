@@ -117,6 +117,14 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 786: cómo quedaría el cronograma al guardar unas fechas, con las dependientes corridas. POST porque lleva cuerpo, pero no escribe.
+        group.MapPost("/{id:guid}/schedule/preview", PreviewScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectSchedulePreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Spec 2026-12-25 (tarjeta 786): reemplaza las dependencias de una historia. Sin ETag, como el PUT del cronograma: la versión va en el cuerpo.
         group.MapPut("/{id:guid}/stories/{storyId:guid}/dependencies", SetStoryDependenciesAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
@@ -786,6 +794,14 @@ public static class ProjectsEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new SuggestProjectScheduleQuery(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> PreviewScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SaveProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewProjectScheduleQuery(tenantId, id, request), cancellationToken));
 
     private static async Task<IResult> SetStoryDependenciesAsync(
         Guid tenantId,
