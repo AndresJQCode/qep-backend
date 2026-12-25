@@ -646,7 +646,7 @@ public sealed class ProjectTests
     {
         var project = CreateWithCleanActivity();
         var assigned = project.Stories[0];
-        project.EditStory(assigned.Id, Responsible, new StoryEdit(assigned.Title, null, assigned.EpicId, null, []), Responsible, Now);
+        project.EditStory(assigned.Id, Responsible, new StoryEdit(assigned.Title, null, assigned.EpicId, null, null, []), Responsible, Now);
         project.PullActivity();
         var version = project.Version;
         var scope = project.QuotedScope;
