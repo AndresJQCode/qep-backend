@@ -58,4 +58,14 @@ public enum QuotationHistoryEventType
     /// completos. Va al final: se guarda como texto.
     /// </summary>
     MarkedReady,
+
+    /// <summary>
+    /// El cliente pidió cambios desde el enlace de aprobación (spec 792). Sin miembro: no hay una persona de la empresa detrás.
+    /// Va al final: se guarda como texto.
+    /// </summary>
+    ClientChangesRequested,
+
+    /// <summary>El cliente rechazó la cotización desde el enlace de aprobación (spec 792). Sin miembro. Va al final: se guarda
+    /// como texto.</summary>
+    ClientRejected,
 }

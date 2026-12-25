@@ -24,4 +24,8 @@ public static class ProjectQuotationEventNames
     /// <c>advisorMemberId</c>, <c>total</c>, <c>currency</c>, <c>occurredAt</c>), con el <c>total</c> del documento aprobado: Pipeline
     /// lo lee con el mismo lector y gana el negocio sin pedido.</summary>
     public const string Approved = "quotations.project-quotation.approved.v1";
+
+    /// <summary>El cliente pidió cambios o rechazó desde el enlace (spec 792). Payload <c>{ tenantId, quotationId, quotationNumber, name,
+    /// leadMemberId, answer, version, occurredAt }</c>, sin el texto: la pantalla lo lee en la cotización.</summary>
+    public const string ClientResponded = "quotations.project-quotation.client-responded.v1";
 }

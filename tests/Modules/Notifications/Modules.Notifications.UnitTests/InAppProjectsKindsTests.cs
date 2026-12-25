@@ -157,6 +157,35 @@ public sealed class InAppProjectsKindsTests
         Assert.False(data.TryGetProperty("amount", out _));
     }
 
+    [Fact]
+    public async Task ClientRespondedServesOnlyItsFourKeys()
+    {
+        var quotationId = Guid.CreateVersion7();
+        var stored = JsonSerializer.Serialize(new
+        {
+            answer = "Rejected",
+            name = "Portal de pacientes",
+            quotationId,
+            quotationNumber = "COT-100",
+            comment = "secret",
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), InAppNotificationKind.ProjectQuotationClientResponded, quotationId, stored, "k", null,
+            DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal("ProjectQuotationClientResponded", dtos[0].Kind);
+        Assert.Equal(
+            ["answer", "name", "quotationId", "quotationNumber"],
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("Rejected", data.GetProperty("answer").GetString());
+        Assert.Equal(quotationId, data.GetProperty("quotationId").GetGuid());
+        Assert.False(data.TryGetProperty("comment", out _));
+    }
+
     private sealed class NoNames : IInAppNotificationNames
     {
         public Task<IReadOnlyDictionary<Guid, string>> MemberNamesAsync(

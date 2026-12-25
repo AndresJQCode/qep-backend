@@ -53,4 +53,8 @@ public enum InAppNotificationKind
     // responsable. Se guardan por nombre (varchar(64), sin CHECK): sin migración. Van al final del enum.
     ProjectHoursAtRisk,
     ProjectHoursOver,
+
+    // Spec 792 (Proyectos): el cliente pidió cambios o rechazó la cotización desde el enlace y se avisa al líder.
+    // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
+    ProjectQuotationClientResponded,
 }

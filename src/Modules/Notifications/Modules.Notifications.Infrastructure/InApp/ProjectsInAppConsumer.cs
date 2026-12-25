@@ -33,6 +33,12 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// The draft being confirmed or deleted resolves nothing.
 /// </para>
 /// <para>
+/// Spec 792 §2.7: <c>quotations.project-quotation.client-responded.v1</c> becomes
+/// <see cref="InAppNotificationKind.ProjectQuotationClientResponded"/> for <c>leadMemberId</c>. The key is the quotation and the version
+/// the answer left, so each answer notifies once and a republished message does not duplicate it. The text of the client is not in the
+/// event nor in the entry.
+/// </para>
+/// <para>
 /// Card 790: <c>projects.hours.threshold-reached.v1</c> becomes <see cref="InAppNotificationKind.ProjectHoursAtRisk"/> or
 /// <see cref="InAppNotificationKind.ProjectHoursOver"/> for <c>responsibleMemberId</c> (already a member), even when they logged the hours.
 /// The key is the project and the notice number (<c>notice</c>): a republished event finds the entry, a new crossing notifies again. An
@@ -47,8 +53,10 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     protected override string Consumer => "notifications.in-app.projects";
 
     protected override IReadOnlyCollection<string> EventNames =>
-        [ProjectQuotationEvents.ScopeSubmitted, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due, ProjectCutEvents.Ready,
-            ProjectHoursEvents.ThresholdReached];
+        [
+            ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectTimerEvents.RunningLong,
+            ProjectMilestoneEvents.Due, ProjectCutEvents.Ready, ProjectHoursEvents.ThresholdReached,
+        ];
 
     protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
         OutboxRecord record, InAppContext context, CancellationToken cancellationToken)
@@ -68,6 +76,11 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         if (record.EventName == ProjectTimerEvents.RunningLong)
         {
             return BuildTimerRunningLong(record, root, context);
+        }
+
+        if (record.EventName == ProjectQuotationEvents.ClientResponded)
+        {
+            return BuildClientResponded(record, root, context);
         }
 
         if (record.EventName == ProjectHoursEvents.ThresholdReached)
@@ -176,6 +189,30 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
                 dedupeKey,
                 sourceMessageId: record.Id,
                 createdAt)),
+        ];
+    }
+
+    private static IReadOnlyList<InAppNotification> BuildClientResponded(OutboxRecord record, JsonElement root, InAppContext context)
+    {
+        var quotationId = root.GetProperty("quotationId").GetGuid();
+        var data = JsonSerializer.Serialize(new
+        {
+            answer = root.GetProperty("answer").GetString(),
+            quotationId,
+            quotationNumber = root.GetProperty("quotationNumber").GetString(),
+            name = root.GetProperty("name").GetString(),
+        });
+        return
+        [
+            InAppNotification.Create(
+                root.GetProperty("tenantId").GetGuid(),
+                root.GetProperty("leadMemberId").GetGuid(),
+                InAppNotificationKind.ProjectQuotationClientResponded,
+                resourceId: quotationId,
+                data,
+                dedupeKey: $"project-quotation:{quotationId:D}:client-responded:{root.GetProperty("version").GetInt64()}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
         ];
     }
 
