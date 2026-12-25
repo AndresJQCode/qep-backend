@@ -835,7 +835,8 @@ public sealed class ProjectChargeWriter(
         ProjectsErrorCodes.ChargeMilestoneAlreadyCharged, "That milestone or the support already has a live charge.");
 }
 
-/// <summary>Los nombres con los que viajan a la auditoría los campos de la factura de un cobro: los de su respuesta.</summary>
+/// <summary>Los nombres con los que viajan a la auditoría los campos de la factura de un cobro. Son propios de la auditoría: la respuesta del
+/// cobro no los trae así.</summary>
 internal static class ProjectInvoiceFields
 {
     public static IReadOnlyCollection<string> ContractNames(IReadOnlyList<ProjectInvoiceField> fields) =>

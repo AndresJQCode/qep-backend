@@ -8439,10 +8439,10 @@ cambiar al responsable, la venta se le sigue contando al anterior. Repetir el re
 
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las
-fechas, la nota ni el motivo. En `invoice_set`, facturar nombra `status`, `invoiceNumber`, `invoiceIssuedOn`, `invoiceSource` e
-`invoicedResponsibleMemberId`, y corregir la factura, sólo lo que cambió: `invoiceNumber`, `invoiceIssuedOn` o los dos. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. Quién facturó o pagó queda en la
-auditoría, no en columnas. No toma el candado del consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de
-concurrencia de `version`, y la segunda es 412.
+fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. En `invoice_set`, facturar nombra
+`status`, `invoiceNumber`, `invoiceIssuedOn`, `invoiceSource` e `invoicedResponsibleMemberId`, y corregir la factura, sólo lo que cambió:
+`invoiceNumber`, `invoiceIssuedOn` o los dos. Quién facturó o pagó queda en la auditoría, no en columnas. No toma el candado del
+consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de concurrencia de `version`, y la segunda es 412.
 
 **Migración `AddProjectChargeInvoiceAndPayment`:** aditiva, su `Up` sólo agrega siete columnas que admiten nulo a `projects.project_charges`
 (`invoice_number`, `invoice_issued_on`, `invoice_source`, `invoice_removed_reason`, `invoice_removed_at`, `paid_on`, `payment_note`), sin valor por
