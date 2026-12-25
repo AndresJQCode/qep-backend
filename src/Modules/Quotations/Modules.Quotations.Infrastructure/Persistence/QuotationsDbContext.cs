@@ -833,7 +833,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         });
         // Tarjeta 756: el pedido ya no tiene tipo ni alcance. Las dos columnas quedan como propiedades sombra, sin propiedad de
         // dominio: EF no genera un DropColumn, un pod viejo las sigue leyendo y el DEFAULT cubre el NOT NULL de kind, que el
-        // INSERT nuevo no nombra. Las quita una migración de contrato.
+        // INSERT nuevo no nombra. Ninguna migración las quita sin la decisión del owner.
         order.Property<string>("Kind")
             .HasColumnName("kind")
             .IsRequired()
