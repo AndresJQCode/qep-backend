@@ -6890,17 +6890,18 @@ WHERE ('siigo.invoice.issue' = ANY(permissions) AND NOT ('invoicing.invoice.issu
 Si **después del rollout** alguna da más de 0 (alguien prendió `siigo` o guardó un rol contra un pod viejo), la migración no se repite:
 prende `invoicing` a ese tenant en la consola, o agrega al rol el permiso `invoicing.*` equivalente en el editor de roles.
 
-Antes de desplegar, mira además qué roles **ganan acceso nuevo**: los de un tenant con `siigo` apagado e `invoicing` activo que tengan un
+Antes de desplegar, mira además qué roles **ganan acceso nuevo**: los de un tenant con `siigo` apagado o sin él e `invoicing` activo que tengan un
 `siigo.*` sin su equivalente. Hoy ese permiso no les abre nada y el `Up` les agrega el que sí.
 
 ```sql
 SELECT r.tenant_id, r.key, r.permissions
 FROM "authorization".roles r
-JOIN tenancy.tenant_modules s ON s.tenant_id = r.tenant_id AND s.module_key = 'siigo' AND s.status <> 'active'
 JOIN tenancy.tenant_modules i ON i.tenant_id = r.tenant_id AND i.module_key = 'invoicing' AND i.status = 'active'
-WHERE ('siigo.invoice.issue' = ANY(r.permissions) AND NOT ('invoicing.invoice.issue' = ANY(r.permissions)))
-   OR ('siigo.settings.manage' = ANY(r.permissions) AND NOT ('invoicing.settings.manage' = ANY(r.permissions)))
-   OR ('siigo.calls.read' = ANY(r.permissions) AND NOT ('invoicing.calls.read' = ANY(r.permissions)))
+WHERE NOT EXISTS (SELECT 1 FROM tenancy.tenant_modules s
+                  WHERE s.tenant_id = r.tenant_id AND s.module_key = 'siigo' AND s.status = 'active')
+  AND (('siigo.invoice.issue' = ANY(r.permissions) AND NOT ('invoicing.invoice.issue' = ANY(r.permissions)))
+    OR ('siigo.settings.manage' = ANY(r.permissions) AND NOT ('invoicing.settings.manage' = ANY(r.permissions)))
+    OR ('siigo.calls.read' = ANY(r.permissions) AND NOT ('invoicing.calls.read' = ANY(r.permissions))))
 ORDER BY r.tenant_id, r.key;
 ```
 
