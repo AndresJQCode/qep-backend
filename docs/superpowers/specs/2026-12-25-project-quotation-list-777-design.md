@@ -73,7 +73,7 @@ Términos: ninguno.
 
 | Pieza | Capa y patrón | Qué hace |
 | --- | --- | --- |
-| `Quotation.HasProjectPrice()` | Domain, consulta pura | Hay precio: el global en `Global`, o el de alguna fase en `PerPhase` |
+| `Quotation.HasProjectPrice()` | Domain, consulta pura | Hay precio escrito de los que suman: global o fase según el modo, soporte o valor de ítem |
 | `Quotation.IsProjectOverdue(DateOnly today)` | Domain, consulta pura | `Status == Draft` y `ProjectPlan.PromisedOn < today` |
 | `Quotation.IsPastValidity(DateOnly today)` | Domain, consulta pura | `Status == Expired`, o `Sent` con `ValidUntil < today` |
 | `ProjectPricingTotals.Of(Quotation)` | Application, `internal static` | El único cálculo del total: el del plan, o el congelado si está aprobada |
@@ -180,7 +180,7 @@ leyendo `plan.PromisedOn`: la columna sólo ordena.
 
 Decisión tomada: `total` es el total del detalle (con IVA, sin opcionales no aceptadas), calculado desde el plan; alternativa: la columna `quotations.total`, que queda vieja al devolver a estimación; se deshace con: cambiar la fuente en `ComposeRowsAsync`.
 
-Decisión tomada: hay precio guardado si existe el global o el de alguna fase, así que haber guardado sólo la vista del cliente, o un precio en blanco, da `total: null`; alternativa: `ProjectPricing != null`, que mostraría 0; se deshace con: cambiar `HasProjectPrice`.
+Decisión tomada: hay precio guardado si alguien escribió uno de los que suman al total (el global en `Global` o el de alguna fase en `PerPhase` y, en cualquier modo, el del soporte o el valor de un ítem: `ProjectPlanLines` suma esos dos solos), así que haber guardado sólo la vista del cliente, o un precio en blanco, da `total: null`; alternativa: `ProjectPricing != null`, que mostraría 0; se deshace con: cambiar `HasProjectPrice`.
 
 Decisión tomada: `promised` y `validUntil` ordenan ascendente, lo más urgente primero, sin parámetro de sentido; alternativa: descendente o un `sortDirection`; se deshace con: cambiar dos `OrderBy` del repositorio.
 
