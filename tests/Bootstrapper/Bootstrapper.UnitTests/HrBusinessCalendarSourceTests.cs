@@ -1,7 +1,7 @@
 namespace Bootstrapper.UnitTests;
 
 /// <summary>
-/// Spec 2026-11-23 (medical exams) Â§5.5: the exit exam is due on the 5th business day strictly after the termination. Monday to
+/// Spec 2026-11-23 (medical exams) §5.5: the exit exam is due on the 5th business day strictly after the termination. Monday to
 /// Friday, minus the national holidays when the tenant country is Colombia (same rule as <c>SupportBusinessCalendar</c>).
 /// </summary>
 public sealed class HrBusinessCalendarSourceTests
