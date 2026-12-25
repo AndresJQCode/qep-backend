@@ -145,7 +145,6 @@ public sealed class GetInvoiceAvailabilityHandlerTests
             new GetInvoiceAvailabilityHandler(
                 new IssuerContext(CallerTenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new MarkedOrders { Order = new InvoicingOrderRef(OrderId, "COP", OrderCompanyId, 1) },
                 Companies,
                 Assignments,

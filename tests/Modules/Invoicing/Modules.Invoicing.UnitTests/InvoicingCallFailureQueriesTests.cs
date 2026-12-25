@@ -31,7 +31,6 @@ public sealed class InvoicingCallFailureQueriesTests
         new ListInvoicingCallFailuresHandler(
                 new FakeExecutionContext(Tenant, InvoicingPermissions.CallsRead),
                 FakeModules.AllEnabled(),
-                new InvoicingAccess([], []),
                 _repository,
                 new ListInvoicingCallFailuresValidator(),
                 [Alpha, Beta],
@@ -44,7 +43,6 @@ public sealed class InvoicingCallFailureQueriesTests
         new GetInvoicingCallFailureHandler(
                 new FakeExecutionContext(Tenant, InvoicingPermissions.CallsRead),
                 FakeModules.AllEnabled(),
-                new InvoicingAccess([], []),
                 _repository,
                 new InvoiceDtoReader([Alpha, Beta], new InvoicingStoredCodes([])))
             .HandleAsync(new GetInvoicingCallFailureQuery(Tenant, id), CancellationToken.None);

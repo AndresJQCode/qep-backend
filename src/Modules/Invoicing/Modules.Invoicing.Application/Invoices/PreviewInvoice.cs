@@ -32,7 +32,6 @@ public sealed record InvoicePreviewDto(
 public sealed class PreviewInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoicingOrders orders,
     ICompanyInvoicingProviderRepository assignments,
     IEnumerable<IInvoicingProvider> providers) : IQueryHandler<PreviewInvoiceQuery, InvoicePreviewDto>
@@ -40,7 +39,7 @@ public sealed class PreviewInvoiceHandler(
     public async Task<InvoicePreviewDto> HandleAsync(PreviewInvoiceQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var target = await InvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
         if (target is not InvoiceTarget.Resolved resolved)

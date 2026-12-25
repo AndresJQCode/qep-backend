@@ -13,7 +13,6 @@ public sealed record GetProjectChargeInvoicePdfQuery(Guid TenantId, Guid Project
 public sealed class GetProjectChargeInvoicePdfHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     IEnumerable<IInvoicingProvider> providers,
@@ -22,7 +21,7 @@ public sealed class GetProjectChargeInvoicePdfHandler(
     public async Task<InvoicePdfDto> HandleAsync(GetProjectChargeInvoicePdfQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
         var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
         await charges.EnsureAccessAsync(key, cancellationToken);
         _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, query.TenantId, cancellationToken)

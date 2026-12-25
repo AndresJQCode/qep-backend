@@ -17,15 +17,13 @@ internal abstract record InvoiceTarget(InvoicingOrderRef Order)
 /// lectura de las filas de un pedido.</summary>
 internal static class InvoiceSupport
 {
-    /// <summary>Tenant de la ruta, permiso <c>invoicing.invoice.issue</c> (o su alias) y módulo <c>invoicing</c> (o su alias): 403, nunca
-    /// 404.</summary>
+    /// <summary>Tenant de la ruta, permiso <c>invoicing.invoice.issue</c> y módulo <c>invoicing</c>: 403, nunca 404.</summary>
     public static Task AuthorizeAsync(
         IExecutionContext executionContext,
         ITenantModules tenantModules,
-        InvoicingAccess access,
         Guid tenantId,
         CancellationToken cancellationToken) =>
-        InvoicingAuthorization.EnsureAsync(executionContext, tenantModules, access, tenantId, InvoicingPermissions.InvoiceIssue, cancellationToken);
+        InvoicingAuthorization.EnsureAsync(executionContext, tenantModules, tenantId, InvoicingPermissions.InvoiceIssue, cancellationToken);
 
     /// <summary>
     /// El proveedor con que se pidió esa fila (<see cref="Invoice.ProviderKey"/>): todo lo que vuelve a hablar con el proveedor sobre una fila

@@ -644,7 +644,6 @@ public sealed class IssueInvoiceHandlerTests
             _resolver = new ResolveInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
                 invoices,
@@ -658,7 +657,6 @@ public sealed class IssueInvoiceHandlerTests
             _handler = new IssueInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
                 // El camino de reanudación no lee la asignación de la empresa.

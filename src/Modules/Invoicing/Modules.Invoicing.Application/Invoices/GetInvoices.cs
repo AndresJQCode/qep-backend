@@ -18,7 +18,6 @@ public sealed record GetInvoicesQuery(Guid TenantId, Guid OrderId) : IQuery<IRea
 public sealed partial class GetInvoicesHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoiceRepository invoices,
     IInvoicingUnitOfWork unitOfWork,
     IClock clock,
@@ -31,7 +30,7 @@ public sealed partial class GetInvoicesHandler(
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(GetInvoicesQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var rows = await invoices.ListByOrderAsync(query.TenantId, query.OrderId, cancellationToken);
         if (rows.Count == 0)

@@ -15,7 +15,6 @@ public sealed record ConfirmProjectChargeInvoiceAnnulmentCommand(Guid TenantId, 
 public sealed partial class ConfirmProjectChargeInvoiceAnnulmentHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     IInvoiceRepository invoices,
@@ -31,7 +30,7 @@ public sealed partial class ConfirmProjectChargeInvoiceAnnulmentHandler(
         ConfirmProjectChargeInvoiceAnnulmentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
         await charges.EnsureAccessAsync(key, cancellationToken);
         _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)

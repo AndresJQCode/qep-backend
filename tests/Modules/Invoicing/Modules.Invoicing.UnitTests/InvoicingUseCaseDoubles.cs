@@ -25,11 +25,6 @@ internal sealed class IssuerContext(Guid tenantId, bool canIssue = true) : IExec
     public bool HasPermission(string permission) => canIssue && permission == InvoicingPermissions.InvoiceIssue;
 }
 
-internal static class InvoicingDoubles
-{
-    public static InvoicingAccess Access() => new([], []);
-}
-
 /// <summary>Un proveedor de facturación que sólo programa lo que la prueba pide: lo demás no se llama.</summary>
 internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : IInvoicingProvider
 {

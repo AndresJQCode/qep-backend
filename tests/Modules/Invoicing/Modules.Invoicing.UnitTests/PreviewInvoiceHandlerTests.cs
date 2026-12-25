@@ -104,7 +104,6 @@ public sealed class PreviewInvoiceHandlerTests
             new PreviewInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new MarkedOrders { Order = new InvoicingOrderRef(OrderId, "COP", _companyId, 1) },
                 _assignments,
                 [_provider])

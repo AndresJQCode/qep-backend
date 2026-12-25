@@ -14,7 +14,6 @@ public sealed record GetInvoicingCallFailureQuery(Guid TenantId, Guid Id) : IQue
 public sealed class GetInvoicingCallFailureHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoicingCallFailureRepository repository,
     InvoiceDtoReader reader) : IQueryHandler<GetInvoicingCallFailureQuery, InvoicingCallFailureDetailDto>
 {
@@ -23,7 +22,7 @@ public sealed class GetInvoicingCallFailureHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await InvoicingAuthorization.EnsureAsync(
-            executionContext, tenantModules, access, query.TenantId, InvoicingPermissions.CallsRead, cancellationToken);
+            executionContext, tenantModules, query.TenantId, InvoicingPermissions.CallsRead, cancellationToken);
 
         var failure = await repository.FindAsync(query.TenantId, query.Id, providerKey: null, cancellationToken)
             ?? throw new ResourceNotFoundException(InvoicingErrorCodes.CallFailureNotFound, "The failed call was not found.");

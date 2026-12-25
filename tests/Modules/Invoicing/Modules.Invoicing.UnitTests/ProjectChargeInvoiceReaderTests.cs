@@ -80,8 +80,8 @@ public sealed class ProjectChargeInvoiceReaderTests
             _registered ? [_provider] : []);
         var context = new IssuerContext(TenantId);
         return (
-            new GetProjectChargeInvoiceAvailabilityHandler(context, new NoModuleRegistry(), InvoicingDoubles.Access(), reader),
-            new PreviewProjectChargeInvoiceHandler(context, new NoModuleRegistry(), InvoicingDoubles.Access(), reader));
+            new GetProjectChargeInvoiceAvailabilityHandler(context, new NoModuleRegistry(), reader),
+            new PreviewProjectChargeInvoiceHandler(context, new NoModuleRegistry(), reader));
     }
 
     private Task<ProjectChargeInvoiceAvailabilityDto> AvailabilityAsync() =>

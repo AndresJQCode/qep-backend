@@ -29,7 +29,6 @@ public sealed class StampInvoiceValidator : AbstractValidator<StampInvoiceComman
 public sealed class StampInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices,
     IInvoicingUnitOfWork unitOfWork,
@@ -43,7 +42,7 @@ public sealed class StampInvoiceHandler(
     public async Task<InvoiceDto> HandleAsync(StampInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var kind = InvoiceSupport.ParseKind(command.Kind);
 

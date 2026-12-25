@@ -16,14 +16,13 @@ public sealed record GetInvoicePdfQuery(Guid TenantId, Guid OrderId, Guid Invoic
 public sealed class GetInvoicePdfHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices) : IQueryHandler<GetInvoicePdfQuery, InvoicePdfDto>
 {
     public async Task<InvoicePdfDto> HandleAsync(GetInvoicePdfQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var row = await InvoiceSupport.FindWithPdfAsync(invoices, query.TenantId, query.OrderId, query.InvoiceId, cancellationToken);
         var content = await InvoiceSupport.LoadPdfAsync(providers, row, cancellationToken);

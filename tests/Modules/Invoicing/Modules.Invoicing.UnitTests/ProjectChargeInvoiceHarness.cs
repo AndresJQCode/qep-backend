@@ -96,7 +96,6 @@ internal sealed class ProjectChargeInvoiceHarness
     public IssueProjectChargeInvoiceHandler Issue() => new(
         Context,
         new NoModuleRegistry(),
-        InvoicingDoubles.Access(),
         new Membership(_isMember),
         Charges,
         Assignments,
@@ -113,23 +112,23 @@ internal sealed class ProjectChargeInvoiceHarness
         new IssueProjectChargeInvoiceCommand(TenantId, ProjectId, ChargeId), cancellationToken ?? CancellationToken.None);
 
     public StampProjectChargeInvoiceHandler Stamp() => new(
-        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, [Provider], Invoices, UnitOfWork,
+        Context, new NoModuleRegistry(), new Membership(_isMember), Charges, [Provider], Invoices, UnitOfWork,
         new FakeClock(Now), View);
 
     public ResolveProjectChargeInvoiceHandler Resolve() => new(
-        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, Invoices, UnitOfWork, Audit,
+        Context, new NoModuleRegistry(), new Membership(_isMember), Charges, Invoices, UnitOfWork, Audit,
         new FakeClock(Now), new ResolveProjectChargeInvoiceValidator(), View,
         NullLogger<ResolveProjectChargeInvoiceHandler>.Instance);
 
     public ConfirmProjectChargeInvoiceAnnulmentHandler Annulment() => new(
-        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, Invoices, UnitOfWork, Audit, [Provider],
+        Context, new NoModuleRegistry(), new Membership(_isMember), Charges, Invoices, UnitOfWork, Audit, [Provider],
         new FakeClock(Now), View, NullLogger<ConfirmProjectChargeInvoiceAnnulmentHandler>.Instance);
 
     public GetProjectChargeInvoicePdfHandler Pdf() =>
-        new(Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, [Provider], Invoices);
+        new(Context, new NoModuleRegistry(), new Membership(_isMember), Charges, [Provider], Invoices);
 
     public GetProjectChargeInvoiceHandler Get() =>
-        new(Context, new NoModuleRegistry(), InvoicingDoubles.Access(), Charges, Invoices, UnitOfWork, new FakeClock(Now), View);
+        new(Context, new NoModuleRegistry(), Charges, Invoices, UnitOfWork, new FakeClock(Now), View);
 
     public Task<InvoiceDto> StampAsync() => Stamp().HandleAsync(
         new StampProjectChargeInvoiceCommand(TenantId, ProjectId, ChargeId), CancellationToken.None);
