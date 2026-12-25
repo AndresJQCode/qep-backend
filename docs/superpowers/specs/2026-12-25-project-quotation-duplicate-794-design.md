@@ -122,13 +122,14 @@ public sealed record DuplicateProjectQuotationCommand(Guid TenantId, Guid Quotat
 /// De qué cotización sale la nueva y con qué clave se reconoce el reintento.
 public sealed record ProjectQuotationSource(string QuotationNumber, string ExternalKey);
 public sealed record ProjectQuotationOpeningInput(
-    Guid TenantId, Guid ClientId, MemberId LeadId, ProjectPlanHeader Header, ProjectPlanScope Scope, MemberId CreatedBy,
-    ProjectQuotationSource? Source = null);
+    Guid TenantId, Guid ClientId, MemberId LeadId, ProjectPlanHeader Header, ProjectPlanScope Scope, MemberId CreatedBy);
 
 public sealed class ProjectQuotationOpening(/* 2.4 */)
 {
-    // null sólo si Source trae clave y otra petición con esa clave guardó primero.
-    public Task<Quotation?> OpenAsync(ProjectQuotationOpeningInput input, CancellationToken cancellationToken);
+    public Task<Quotation> OpenAsync(ProjectQuotationOpeningInput input, CancellationToken cancellationToken);
+    // null sólo si otra petición con la clave de source guardó primero.
+    public Task<Quotation?> OpenCopyAsync(
+        ProjectQuotationOpeningInput input, ProjectQuotationSource source, CancellationToken cancellationToken);
 }
 
 public static void Ensure(
@@ -165,21 +166,25 @@ el del original: así la pantalla marca el selector con que se corrige.
 
 No lleva `If-Match`: no cambia el original. Se copia lo que haya guardado en ese momento.
 
-**Límite que se acepta:** si el cliente se borra o se fusiona justo durante el guardado, el candado de `QuotationsUnitOfWork` responde
-`client_not_found` sin el mapa `errors`, igual que hoy al crear.
+Si el cliente se borra o se fusiona justo durante el guardado, el candado de `QuotationsUnitOfWork` responde `client_not_found` sin
+campo: `ProjectQuotationOpening` lo traduce a `errors.customerId` al duplicar, como `CreateProjectFromQuotationHandler` con su campo. Al
+crear sigue sin el mapa `errors`.
 
 ### 2.4 El alta única
 
 `ProjectQuotationOpening` recibe lo que hoy tiene `CreateProjectQuotationHandler`: repositorio, unidad de trabajo, auditoría, cliente, moneda
-por defecto, retenciones, consecutivo, formato del número, reloj de la empresa y contexto. Pasos, los mismos y en el mismo orden:
+por defecto, retenciones, consecutivo, formato del número, reloj de la empresa y contexto. Tiene dos entradas sobre un mismo alta:
+`OpenAsync` (crear) y `OpenCopyAsync` (duplicar), que sólo se distinguen en la clave externa, la acción de auditoría, el campo del cliente y
+el texto del historial. Pasos:
 
-1. Cliente: `FindAsync` y `Ensure`, con `field: "CustomerId"` sólo si hay `Source`.
-2. Moneda por defecto de la empresa, calendario, retenciones del cliente y formato del número.
-3. Abre la transacción, toma el consecutivo y arma la cotización con `CreateProjectPlan`.
-4. Con `Source`, `AssignExternalKey(Source.ExternalKey)`.
-5. Historial `Created`, auditoría y guardado; confirma.
-6. Si el guardado lanza `ExternalKeyTaken` y hay `Source`: deshace la transacción (el consecutivo vuelve atrás), `DiscardPendingChanges` y
-   devuelve `null`. Sin `Source`, la excepción se propaga. Es lo que hace `KeyedOrderCommit`.
+1. Cliente: `FindAsync` y `Ensure`, con `field: "CustomerId"` sólo al duplicar.
+2. Moneda por defecto de la empresa.
+3. `KeyedQuotationCommit`, gemelo de `KeyedOrderCommit`: calendario de la empresa, formato del número, transacción, consecutivo, cotización
+   (retenciones del cliente y `CreateProjectPlan`; al duplicar, `AssignExternalKey`), historial `Created`, auditoría y guardado; confirma.
+4. Si el guardado lanza `ExternalKeyTaken` y hay clave: deshace la transacción (el consecutivo vuelve atrás), `DiscardPendingChanges` y
+   devuelve `null`. Sin clave, la excepción se propaga.
+
+`KeyedQuotationCommit` lo usa también `ExternalQuotationService`, que además descarta lo pendiente ante cualquier otro fallo, como antes.
 
 `CreateProjectQuotationHandler` queda con autorización, validador, `ProjectPlanMembers.EnsureEligibleAsync`, resolver quién crea, abrir y
 componer. Su contrato no cambia: mismos códigos, mismo historial y misma auditoría, y sus errores de cliente siguen sin mapa `errors`.
@@ -329,6 +334,7 @@ Términos: ninguno.
 **Crear en `src`**
 
 - `Q.Application/ProjectQuotationOpening.cs`: el servicio de alta, su entrada y `ProjectQuotationSource`.
+- `Q.Application/KeyedQuotationCommit.cs`: el guardado con consecutivo y clave externa (revisión).
 - `Q.Application/DuplicateProjectQuotation.cs`: comando y handler, con el método que arma la clave.
 
 **Modificar en `src`**
@@ -336,7 +342,9 @@ Términos: ninguno.
 - `Q.Domain/ProjectPlan.cs`: `ProjectPlanScope.CopyForNewQuotation`.
 - `Q.Domain/Quotation.cs`: el parámetro `scope` de `CreateProjectPlan`, y el `<summary>` de `ExternalKey` (ya no es sólo de integraciones).
 - `Q.Application/CreateProjectQuotation.cs`: el handler usa `ProjectQuotationOpening`.
-- `Q.Application/QuotationCustomerEligibility.cs`: el parámetro `field` y sus mensajes.
+- `Q.Application/QuotationCustomerEligibility.cs`: el parámetro `field`, `NotFound` y sus mensajes, neutros porque también los usan
+  cambiar de cliente, enviar, marcar enviada y convertir (revisión).
+- `Q.Application/IExternalQuotationWriter.cs`: `ExternalQuotationService` usa `KeyedQuotationCommit` (revisión).
 - `Q.Application/QuotationChangeSummary.cs`: `ProjectDuplicated`.
 - `Q.Application/ProjectQuotationDtos.cs`: `DuplicateProjectQuotationRequest`, con su nota BFF.
 - `Q.Application/ProjectQuotationValidators.cs`: `DuplicateProjectQuotationValidator` y la regla del nombre compartida.
@@ -359,6 +367,7 @@ Términos: ninguno.
 - `TU/ProjectQuotationValidatorsTests.cs`: el validador.
 - `TU/ProjectQuotationActionsTests.cs`: `Duplicate` en los casos de quien gestiona.
 - `TU/ProjectQuotationHandlerTests.cs`: el constructor de `CreateProjectQuotationHandler` (dos sitios) y la prueba que fija el alta.
+- `TU/ExternalQuotationServiceTests.cs`: el alta sin sesión, antes de extraer el guardado (revisión).
 - `TU/QuotationsTestDoubles.cs`: `StubQuotationRepository` guarda en `Added` lo que recibe `Add`, y busca por clave y por id en `Stored`,
   que cada prueba llena con lo ya confirmado; sin nada ahí, responde como hoy.
 - `TI/ProjectQuotationPlanApiTests.cs`, `TI/ProjectQuotationScopeApiTests.cs` (la anulada), `TI/ProjectApprovalApiTests.cs` y
@@ -372,8 +381,8 @@ Términos: ninguno.
 - `.claude/rules/quotations-pos-catalog.md`: el alta de una cotización de proyecto pasa siempre por `ProjectQuotationOpening`; un campo nuevo
   de precio en una fase o un ítem se limpia en `CopyForNewQuotation`; los dos usos de `external_key`. Con el nombre de sus pruebas.
 
-No se tocan: `docs/estado.md` ni su registro, `docs/glosario.md`, las migraciones, `Q.Infrastructure`, `src/Modules/Projects` ni
-Notifications.
+No se tocan: `docs/estado.md` ni su registro, `docs/glosario.md`, las migraciones, `src/Modules/Projects` ni Notifications. En
+`Q.Infrastructure` y en `Q.Domain/ExternalQuotationErrors.cs` sólo cambian comentarios sobre la clave externa (revisión).
 
 ## 6. Pasos
 
