@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
 using Npgsql;
@@ -229,28 +228,19 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
     }
 
     // The request's INSERT waits on the unique index for the other transaction; if it finishes first, there was no race to test.
-    private async Task WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(Task pending)
-    {
-        await using var probe = await OpenConnectionAsync();
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline)
-        {
-            Assert.False(pending.IsCompleted, "The request finished without waiting for the other transaction.");
-            await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted", probe);
-            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(50, Ct);
-        }
-
-        Assert.Fail("The request never waited on the other transaction.");
-    }
+    private Task WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(Task pending) =>
+        WaitUntilBlockedAsync(
+            _fixture, pending, "The request", "the other transaction",
+            """
+            SELECT count(*) FROM pg_locks l
+            JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'transactionid' AND NOT l.granted
+                AND a.datname = current_database() AND a.query LIKE '%INSERT INTO payroll.periods (%'
+            """);
 
     // The 2027 values are a copy of the ones in force from 2026-01-01.
     private Task LoadValuesOf2027Async() => ChangeLegalValuesAsync(
+        _fixture,
         """
         INSERT INTO hr.legal_parameters (key, effective_from, value)
         SELECT key, DATE '2027-01-01', value FROM hr.legal_parameters WHERE effective_from = DATE '2026-01-01';
@@ -260,19 +250,11 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
         """);
 
     private Task RemoveValuesOf2027Async() => ChangeLegalValuesAsync(
+        _fixture,
         """
         DELETE FROM hr.legal_parameters WHERE effective_from = DATE '2027-01-01';
         DELETE FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2027-01-01';
         """);
-
-    private async Task ChangeLegalValuesAsync(string sql)
-    {
-        await using var connection = await OpenConnectionAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(Ct);
-        // The pod's cache (area off, 60 s) does not see rows written by hand.
-        await _fixture.Factory.Services.GetRequiredService<ILegalParameterCacheVersion>().BumpAsync(Ct);
-    }
 
     // Both halves of December 2026 open and today in the second one.
     private async Task<List<(Guid Id, string StartDate, long Version)>> OpenDecemberAsync(PayrollTenant tenant, Guid companyId)

@@ -359,22 +359,62 @@ internal static class PayrollApiSeeds
     /// Los dos porcentajes de incapacidad que el operador carga por la consola: ninguna migración los siembra (R-1 del spec
     /// 2026-12-03). La tabla es global a la base de la clase; repetirlo no hace nada.
     /// </summary>
-    public static async Task SeedIllnessRatesAsync(PayrollApiFixture fixture)
+    public static Task SeedIllnessRatesAsync(PayrollApiFixture fixture) => ChangeLegalValuesAsync(
+        fixture,
+        """
+        INSERT INTO hr.legal_parameters (key, effective_from, value)
+        VALUES ('GeneralIllnessFirst90DaysRate', '2025-01-01', 0.6667), ('GeneralIllnessAfter90DaysRate', '2025-01-01', 0.5)
+        ON CONFLICT DO NOTHING
+        """);
+
+    /// <summary>
+    /// Changes legal values by hand (the legal tables, or a period's legal photo). The legal tables are global to the class's
+    /// database, so whoever changes them for one test removes the change in <c>finally</c>.
+    /// </summary>
+    public static async Task ChangeLegalValuesAsync(PayrollApiFixture fixture, string sql)
     {
         var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(
-            """
-            INSERT INTO hr.legal_parameters (key, effective_from, value)
-            VALUES ('GeneralIllnessFirst90DaysRate', '2025-01-01', 0.6667), ('GeneralIllnessAfter90DaysRate', '2025-01-01', 0.5)
-            ON CONFLICT DO NOTHING
-            """,
-            connection);
+        await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(Ct);
 
-        // The pod's cache (area off, 60 s) does not see rows written by hand.
+        // The pod's cache (area off, 60 s) does not see rows written by hand: without this a test can pass without seeing them.
         await fixture.Factory.Services.GetRequiredService<ILegalParameterCacheVersion>().BumpAsync(Ct);
+    }
+
+    /// <summary>
+    /// Waits until some backend is blocked, as <paramref name="probeSql"/> counts it. If <paramref name="pending"/> finishes first it
+    /// never waited, and the test fails saying so.
+    /// </summary>
+    /// <param name="request">Who is expected to wait, for the failure messages.</param>
+    /// <param name="awaited">What it is expected to wait on, for the failure messages.</param>
+    public static async Task WaitUntilBlockedAsync(
+        PayrollApiFixture fixture, Task pending, string request, string awaited, string probeSql,
+        params (string Name, object Value)[] parameters)
+    {
+        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var probe = new NpgsqlConnection(connectionString);
+        await probe.OpenAsync(Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            Assert.False(pending.IsCompleted, $"{request} finished without waiting for {awaited}.");
+            await using var command = new NpgsqlCommand(probeSql, probe);
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.Fail($"{request} never waited on {awaited}.");
     }
 
     public static Guid EmployeeIdOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("id").GetGuid();
