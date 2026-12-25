@@ -35,6 +35,7 @@ public sealed class PublicProjectClientResponseHandlerTests
         Assert.Equal(
             ["El cliente pidió cambios: Quitar la app móvil", "El cliente pidió cambios: Mejor dejarla"],
             world.History.Select(entry => entry.Details));
+        Assert.Equal([ProjectClientAnswer.ChangesRequested, ProjectClientAnswer.ChangesRequested], world.PublishedAnswers);
     }
 
     [Fact]
@@ -49,6 +50,60 @@ public sealed class PublicProjectClientResponseHandlerTests
         Assert.Equal(("Open", "ChangesRequested", "Quitar la app móvil"), Answer(again));
         Assert.Equal(version, world.Quotation.Version);
         Assert.Single(world.History);
+        Assert.Equal([ProjectClientAnswer.ChangesRequested], world.PublishedAnswers);
+    }
+
+    [Fact]
+    public async Task TwoEqualCommentsAtOnceLeaveOne()
+    {
+        var world = new World();
+        var version = world.Quotation.Version;
+        world.Collide(times: 1, onLast: world.CommentFromElsewhere);
+
+        var page = await world.RequestChangesAsync(World.CommentOfTheOtherTab);
+
+        Assert.Equal(("Open", "ChangesRequested", World.CommentOfTheOtherTab), Answer(page));
+        // La otra petición subió la versión una vez; la que chocó no escribe fila ni publica evento.
+        Assert.Equal(version + 1, world.Quotation.Version);
+        Assert.Empty(world.History);
+        Assert.Empty(world.PublishedAnswers);
+    }
+
+    [Fact]
+    public async Task AskingForChangesAgainstAnApprovalByTheLinkThatWonIs409()
+    {
+        var world = new World();
+        world.Collide(times: 1, onLast: world.ApproveByTheLinkFromElsewhere);
+
+        await AssertClosedAsync(() => world.RequestChangesAsync("Quitar la app móvil"));
+
+        Assert.Equal(QuotationStatus.Approved, world.Quotation.Status);
+        Assert.Null(world.Quotation.ProjectClientResponse);
+        Assert.Empty(world.History);
+        Assert.Empty(world.PublishedAnswers);
+    }
+
+    // La cotización vence el 2027-01-15: pasada la vigencia sin barrido sigue enviada; con el barrido queda Expired.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnExpiredQuotationTakesNoAnswer(bool swept)
+    {
+        var world = new World(new DateTimeOffset(2027, 1, 16, 16, 0, 0, TimeSpan.Zero));
+        if (swept)
+        {
+            world.Quotation.Expire(ClockNow);
+        }
+
+        var version = world.Quotation.Version;
+
+        await AssertClosedAsync(() => world.RequestChangesAsync("Quitar la app móvil"));
+        await AssertClosedAsync(() => world.RejectAsync("No"));
+
+        Assert.Equal(version, world.Quotation.Version);
+        Assert.Null(world.Quotation.ProjectClientResponse);
+        Assert.Empty(world.History);
+        Assert.Empty(world.PublishedAnswers);
     }
 
     [Fact]
@@ -71,6 +126,7 @@ public sealed class PublicProjectClientResponseHandlerTests
         Assert.Single(world.History);
         await AssertClosedAsync(() => world.ApproveAsync());
         await AssertClosedAsync(() => world.RequestChangesAsync("Ya no"));
+        Assert.Equal([ProjectClientAnswer.Rejected], world.PublishedAnswers);
     }
 
     [Fact]
@@ -120,6 +176,7 @@ public sealed class PublicProjectClientResponseHandlerTests
         world.Collide(times: 3);
         await Assert.ThrowsAsync<RequestConcurrencyException>(ActAsync);
         Assert.Empty(world.History);
+        Assert.Empty(world.PublishedAnswers);
         Assert.Null(world.Quotation.ProjectClientResponse);
         Assert.Equal(QuotationStatus.Sent, world.Quotation.Status);
 
@@ -128,6 +185,13 @@ public sealed class PublicProjectClientResponseHandlerTests
 
         Assert.Equal(route switch { "changes" => "Open", "reject" => "Rejected", _ => "Approved" }, page.State);
         Assert.Single(world.History);
+        ProjectClientAnswer?[] published = route switch
+        {
+            "changes" => [ProjectClientAnswer.ChangesRequested],
+            "reject" => [ProjectClientAnswer.Rejected],
+            _ => []
+        };
+        Assert.Equal(published, world.PublishedAnswers);
     }
 
     [Theory]
@@ -218,7 +282,11 @@ public sealed class PublicProjectClientResponseHandlerTests
     private sealed class World : IProjectApprovalLinkRepository, IQuotationsUnitOfWork, ITenantSlugDirectory, ITenantDirectory,
         IProjectQuotationBranding
     {
+        public const string CommentOfTheOtherTab = "Otra pestaña";
+
         private readonly string _token = PublicLinkTokens.NewToken();
+        private readonly RecordingQuotationLifecycleEventPublisher _lifecycle = new();
+        private readonly DateTimeOffset _now;
         private readonly List<QuotationHistoryEntry> _pendingHistory = [];
         private Quotation? _trackedQuotation;
         private ProjectApprovalLink? _trackedLink;
@@ -226,8 +294,9 @@ public sealed class PublicProjectClientResponseHandlerTests
         private Action? _onLastCollision;
         private Action? _afterLinkRead;
 
-        public World()
+        public World(DateTimeOffset? now = null)
         {
+            _now = now ?? ClockNow;
             Quotation = ProjectClientResponseTests.Sent();
             Link = ProjectApprovalLink.Issue(
                 Quotation.TenantId, Quotation.Id, PublicLinkTokens.HashOf(_token), Quotation.Version, IssuedAt);
@@ -239,6 +308,9 @@ public sealed class PublicProjectClientResponseHandlerTests
 
         public List<QuotationHistoryEntry> History { get; } = [];
 
+        /// <summary>Las respuestas cuyo evento se confirmó: lo pedido antes de un guardado que choca se descarta, como el outbox.</summary>
+        public List<ProjectClientAnswer?> PublishedAnswers { get; } = [];
+
         public void Collide(int times, Action? onLast = null) => (_collisions, _onLastCollision) = (times, onLast);
 
         public void AfterTheNextLinkRead(Action other) => _afterLinkRead = other;
@@ -246,7 +318,7 @@ public sealed class PublicProjectClientResponseHandlerTests
         public void CommentFromElsewhere()
         {
             var (quotation, link) = (Copy(Quotation), Copy(Link));
-            quotation.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, "Otra pestaña", link.Id, ClockNow);
+            quotation.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, CommentOfTheOtherTab, link.Id, ClockNow);
             link.KeepOpenFor(quotation);
             (Quotation, Link) = (quotation, link);
         }
@@ -267,6 +339,15 @@ public sealed class PublicProjectClientResponseHandlerTests
             Quotation = quotation;
         }
 
+        public void ApproveByTheLinkFromElsewhere()
+        {
+            var (quotation, link) = (Copy(Quotation), Copy(Link));
+            quotation.ApproveProject(
+                new DateOnly(2026, 12, 15), ProjectApprovalChannel.Link, new HashSet<Guid>(), recordedBy: null, ClockNow);
+            link.MarkApproved(ClockNow);
+            (Quotation, Link) = (quotation, link);
+        }
+
         // Cada petición llega con un contexto limpio, como en un scope nuevo.
         private PublicProjectApprovals NewRequest()
         {
@@ -282,12 +363,12 @@ public sealed class PublicProjectClientResponseHandlerTests
             new StubQuotationCustomerLookup(new QuotationCustomerRef(
                 Quotation.ClientId, Quotation.TenantId, null, true, "Cliente", null, null, false, false)),
             this,
-            new FixedTenantClock(ClockNow),
+            new FixedTenantClock(_now),
             this,
             this);
 
         private PublicProjectClientResponses Responses(PublicProjectApprovals approvals) => new(
-            approvals, Repository(), this, new NoOpQuotationAuditPublisher(), new RecordingQuotationLifecycleEventPublisher());
+            approvals, Repository(), this, new NoOpQuotationAuditPublisher(), _lifecycle);
 
         public Task<PublicProjectQuotationDto> LookupAsync() =>
             new LookupPublicProjectQuotationHandler(NewRequest()).HandleAsync(
@@ -304,7 +385,7 @@ public sealed class PublicProjectClientResponseHandlerTests
         public Task<PublicProjectQuotationDto> ApproveAsync() =>
             new ApprovePublicProjectQuotationHandler(
                     NewRequest(), Repository(), this, new NoOpQuotationAuditPublisher(),
-                    new RecordingQuotationLifecycleEventPublisher(), new ApprovePublicProjectQuotationValidator())
+                    _lifecycle, new ApprovePublicProjectQuotationValidator())
                 .HandleAsync(new ApprovePublicProjectQuotationCommand(Slug, _token, []), CancellationToken.None);
 
         private IQuotationRepository Repository()
@@ -367,6 +448,7 @@ public sealed class PublicProjectClientResponseHandlerTests
             Quotation = _trackedQuotation ?? Quotation;
             Link = _trackedLink ?? Link;
             History.AddRange(_pendingHistory);
+            PublishedAnswers.AddRange(_lifecycle.ProjectClientResponses.Select(published => published.Answer));
             DiscardPendingChanges();
             return Task.FromResult(1);
         }
@@ -378,6 +460,7 @@ public sealed class PublicProjectClientResponseHandlerTests
         {
             (_trackedQuotation, _trackedLink) = (null, null);
             _pendingHistory.Clear();
+            _lifecycle.ProjectClientResponses.Clear();
         }
 
         public Task<TenantId?> FindIdBySlugAsync(string normalizedSlug, CancellationToken cancellationToken) =>

@@ -597,10 +597,11 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
         var setup = await SetUpAsync();
         using var _ = setup.Manager;
         using var __ = setup.Estimator;
-        using var client = PublicClient(setup.Factory);
 
         async Task AssertTakesNoAnswerAsync(Sent sent)
         {
+            // Un visitante por caso: con uno solo, los doce envíos pasan el cupo de 10 por minuto y saldría un 429.
+            using var client = PublicClient(setup.Factory);
             await ExpectClosedAsync(ChangesAsync(client, sent.Slug, sent.Token, "Quitar la app móvil"));
             await ExpectClosedAsync(RejectAsync(client, sent.Slug, sent.Token, "No"));
             Assert.Empty(await EventsOfAsync(setup.Factory, RespondedEvent, sent.Quotation.Id));
