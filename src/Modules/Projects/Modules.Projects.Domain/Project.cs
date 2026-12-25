@@ -95,7 +95,9 @@ public sealed class Project
 
     /// <summary>La línea base vigente; <c>null</c> si nunca se fijó.</summary>
     public ScheduleBaseline? ScheduleBaseline =>
-        BaselineSetAt is { } setAt && BaselineEndsOn is { } endsOn ? new ScheduleBaseline(setAt, BaselineSetByMemberId, endsOn) : null;
+        BaselineSetAt is { } setAt && BaselineSetByMemberId is { } setBy && BaselineEndsOn is { } endsOn
+            ? new ScheduleBaseline(setAt, setBy, endsOn)
+            : null;
 
     public long Version { get; private set; }
 

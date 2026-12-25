@@ -133,7 +133,7 @@ public sealed class ProjectScheduleComposer(
                 ? null
                 : new ProjectScheduleBaselineDto(
                     baseline.SetAt,
-                    (baseline.SetByMemberId is { } setBy ? names.GetValueOrDefault(setBy) : null) ?? ProjectBoardComposer.NoName,
+                    names.GetValueOrDefault(baseline.SetByMemberId) ?? ProjectBoardComposer.NoName,
                     baseline.EndsOn),
             baseline is not null && project.StoriesEndOn() is { } endsOn ? delay.Between(baseline.EndsOn, endsOn) : null,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
