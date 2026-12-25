@@ -53,6 +53,13 @@ public sealed class InvoicingConcurrencyApiTests
                 world.ConnectionString,
                 "SELECT count(*) FROM siigo.settings WHERE tenant_id = @tenant AND company_id IS NOT NULL",
                 ("tenant", world.TenantId)));
+        // El espejo de Siigo nombra a la misma empresa que la asignación.
+        var holder = await InvoicingApiHarness.ScalarAsync<Guid>(
+            world.ConnectionString,
+            "SELECT company_id FROM invoicing.company_providers WHERE tenant_id = @tenant AND connection_id = @connection",
+            ("tenant", world.TenantId),
+            ("connection", world.MainConnection));
+        Assert.Equal(holder, await world.SettingsCompanyAsync(world.MainConnection));
     }
 
     [Fact]
