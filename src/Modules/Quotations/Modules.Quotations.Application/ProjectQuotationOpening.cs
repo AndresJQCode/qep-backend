@@ -131,6 +131,8 @@ public sealed class ProjectQuotationOpening(
 
     // Spec 814: se cuenta dentro de la transacción, ya con el candado de la fila del consecutivo, para que dos altas a la
     // vez no lean el mismo número; al rechazar, el consecutivo vuelve atrás.
+    // Límite aceptado: el candado es la fila (empresa, año), así que dos altas simultáneas justo en el cambio de año del
+    // formato (o al cambiar IncludeYear) bloquean filas distintas y pueden pasar del tope por las que coincidan.
     private async Task EnsureWithinCreationLimitAsync(
         ProjectQuotationOpeningInput input, string? externalKey, DateTimeOffset now, CancellationToken cancellationToken)
     {

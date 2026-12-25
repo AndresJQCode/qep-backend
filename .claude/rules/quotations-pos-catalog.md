@@ -370,3 +370,5 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   El tope de 30 por miembro y hora (spec 814) se cuenta ahí mismo, **dentro de la transacción y después del consecutivo**, que
   hace de candado: contar antes deja pasar peticiones simultáneas (`TwoAtOnceOnTheLastSlotLeaveOne`). Con el tope lleno, una
   clave ya guardada se deja seguir para que responda la ganadora (`LosingTheRaceOnTheLastSlotReturnsTheWinner`).
+  Límite aceptado: el candado es la fila (empresa, año) del consecutivo, así que dos altas simultáneas justo en el cambio de año
+  del formato (o al cambiar `IncludeYear`) bloquean filas distintas y pueden pasar del tope por las que coincidan.
