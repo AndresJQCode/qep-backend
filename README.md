@@ -7927,6 +7927,10 @@ valor es `422 validation.failed` en `hoursStatus` y un proyecto sin estimado no 
 estimado, `GET /` responde `200` y ese proyecto sale con sus `loggedMinutes` y con `estimatedMinutes` y `hoursStatus` en `null`: tampoco sale con
 ningún valor de `hoursStatus`. Cada lectura de la lista registra un error con el id del proyecto. Su tablero (`GET /{id}`) sigue fallando.
 
+Tampoco rechaza el tiempo: en ese proyecto las horas se guardan sin aviso y queda el error registrado. Si el alcance ni siquiera se puede leer, las
+rutas que cargan el proyecto (registrar, editar o borrar un registro y arrancar el cronómetro en él) fallan como el tablero; detener el cronómetro
+funciona, también cuando lo detiene arrancar en otro proyecto.
+
 **Cómo cuadra con Rentabilidad.** `loggedMinutes` es `minutes - outOfScope.minutes`, y las cifras de una épica son las de su fila de `byPhase`. Hay dos
 diferencias a propósito: `minutes` de Rentabilidad incluye lo fuera del alcance porque mide costo, y el estimado del proyecto se redondea una sola vez,
 así que puede diferir en minutos de la suma de `byPhase[].estimatedMinutes`.

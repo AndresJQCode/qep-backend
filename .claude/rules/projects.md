@@ -98,7 +98,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
   quien registra; la lista muestra ese proyecto sin anticipo pendiente. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
   lee los `quoted_scope` en una consulta aparte y, ante un jsonb ilegible, relee proyecto por proyecto; el estimado que no se puede calcular lo aísla
-  `ListProjectsHandler`. Ese proyecto sale sin estimado y registrado, y su tablero sigue fallando: no vuelvas tolerante el converter ni el dominio.
+  `ProjectEstimate.MinutesOf`. Ese proyecto sale sin estimado y registrado, y su tablero sigue fallando: no vuelvas tolerante el converter ni el dominio.
+  La relectura de a una vive sólo en `ReadableRows` (`BuildingBlocks.Infrastructure`): no la copies. Las cotizaciones aprobadas sin proyecto pasan por
+  ahí también (`ListApprovedProjectPlansAsync`).
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
@@ -263,4 +265,5 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tablero), sino en `project_hours_notices`. Cuadra con Rentabilidad: `loggedMinutes` es `minutes - outOfScope.minutes` y cada épica es su fila de
   `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez. La campana pregunta a
   `IProjectHoursNoticeRecipients` (adaptador `ProjectHoursNoticeRecipients`: `projects.read` y membresía activa; tarjeta 812) antes de crear la
-  entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje).
+  entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje). Guardar horas nunca falla por el alcance roto:
+  `ProjectHoursWriter` usa `ProjectEstimate.MinutesOf` y `FindHoursFactsAsync` devuelve `null` si no lo puede leer (tarjeta 812); sale sin aviso.

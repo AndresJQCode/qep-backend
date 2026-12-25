@@ -87,11 +87,12 @@ Términos del glosario, sin nuevos: **Alcance cotizado** (`QuotedScope`), **Cons
 
 Si la segunda falla con un `JsonException` (la excepción o su `GetBaseException()`), se relee **proyecto por proyecto** y sólo el que vuelve a fallar
 queda con `QuotedScope` nulo y un `LogError`. Las fallas de base y la cancelación suben. Son dos consultas para cualquier tamaño; las lecturas de a una
-sólo ocurren mientras haya un dato roto.
+sólo ocurren mientras haya un dato roto. Esa relectura vive en un solo sitio, `BuildingBlocks.Infrastructure.ReadableRows`, que también usan
+`ProjectsBillingPlanSource`, `FindHoursFactsAsync` y `ListApprovedProjectPlansAsync` (§2.8).
 
-**Application, `ListProjectsHandler`** (caso de uso): un método privado `EstimatedMinutesOf(ProjectListRow row)` llama a
-`row.QuotedScope?.EstimatedMinutes()`. Es un cálculo puro, en memoria: lo que lance es un dato de ese proyecto, así que se registra y da `null`. El
-handler gana un `ILogger<ListProjectsHandler>` obligatorio y pasa a `partial` por `LoggerMessage`.
+**Application, `ListProjectsHandler`** (caso de uso): llama a `ProjectEstimate.MinutesOf`, la única pieza de Application que calcula el estimado
+aislado. Es un cálculo puro, en memoria: lo que lance es un dato de ese proyecto, así que se registra y da `null`. La comparte con
+`ProjectHoursWriter`. El handler gana un `ILogger<ListProjectsHandler>` obligatorio.
 
 **Los dos registros** llevan el id del proyecto y el nombre del tipo de la excepción. Nunca el nombre del proyecto, el contenido, la excepción ni su
 mensaje, que puede traer el dato. Cada proyecto roto deja uno por lectura de la lista.
@@ -161,10 +162,22 @@ con el host real.
 
 ### 2.7 Visto y fuera de esta tarjeta
 
-- `quotationsWithoutProject`, en la misma respuesta y sólo con `projects.manage`, carga cotizaciones enteras (`ListApprovedProjectPlansAsync`): una con
-  su `jsonb` ilegible también tumbaría la lista. Es dato de Cotizaciones, no el alcance del proyecto.
-- Desde la 790, registrar tiempo o detener el cronómetro lee el alcance de ese proyecto (`FindHoursFactsAsync`): con uno ilegible, detenerlo falla.
 - El aviso de respuesta del cliente y el de «Pasar a precio» tampoco revisan el permiso del líder.
+
+### 2.8 Ampliación de la revisión
+
+La revisión de la rama sumó cuatro puntos. Dos estaban antes fuera de la tarjeta (registrar tiempo con el alcance roto y
+`quotationsWithoutProject`) y quedan resueltos aquí; los otros dos quitan duplicación.
+
+- **Relectura de a una:** `ReadableRows.ReadAsync` (ids, consulta por lote y un aviso con el id y el tipo de la excepción). El predicado de «ilegible»
+  vive sólo ahí.
+- **Pruebas de la campana:** el interruptor de fallo (`SwitchablePort`) y el ciclo «falla, vence el plazo, reintenta» viven en `InAppTestSupport`.
+- **Registrar tiempo con el alcance roto:** sin estimado calculable (`{}`, horas que desbordan) o con el jsonb ilegible al leer
+  `FindHoursFactsAsync`, `ProjectHoursWriter` registra el id y el tipo de la excepción, guarda el tiempo y no avisa. Con el jsonb ilegible siguen
+  fallando, como el tablero, los casos de uso que cargan el proyecto entero (`FindAsync`): registrar, editar y borrar un registro y arrancar el
+  cronómetro en ese proyecto. Detenerlo no lo carga y funciona, también cuando lo detiene arrancar en otro proyecto.
+- **`quotationsWithoutProject`:** `ListApprovedProjectPlansAsync` trae los ids en orden y después las entidades; una cotización ilegible se omite y se
+  registra con su id.
 
 ## 3. Código a imitar
 
@@ -203,6 +216,10 @@ con el host real.
 
 **Modificar en `src`**
 
+- `src/BuildingBlocks/BuildingBlocks.Infrastructure/ReadableRows.cs` (nuevo): la relectura de a una (§2.8).
+- `src/Bootstrapper/ProjectsBillingPlanSource.cs`: la usa, sin cambiar su comportamiento.
+- `P.Application/ProjectHours.cs`: `ProjectEstimate` y `ProjectHoursWriter` sin rechazar el tiempo.
+- `src/Modules/Quotations/.../QuotationRepository.cs` e `IQuotationRepository.cs`: omite y registra la cotización aprobada ilegible.
 - `P.Infrastructure/Persistence/ProjectsRepositories.cs`: `ProjectRepository` recibe su logger; `ListAsync` lee los alcances aparte y aísla el ilegible.
 - `P.Application/ProjectReads.cs`: `ListProjectsHandler` aísla y registra el estimado que no se puede calcular.
 - `P.Application/ProjectsPorts.cs`: comentarios de `ProjectListRow` e `IProjectRepository.ListAsync` (dos consultas, y cuándo el alcance es nulo).
@@ -217,6 +234,11 @@ con el host real.
 - `T.IntegrationTests/ProjectHoursPersistenceTests.cs`: el alcance ilegible en el repositorio y las consultas constantes.
 - `T.IntegrationTests/ProjectHoursApiTests.cs`: CA-1 por HTTP.
 - `NT.IntegrationTests/InAppProjectHoursTests.cs`: el responsable con permiso, sin él y el reintento.
+- `NT.IntegrationTests/InAppTestSupport.cs` e `InAppProjectMilestoneDueTests.cs`: el interruptor y el reintento compartidos.
+- `tests/Bootstrapper/Bootstrapper.UnitTests/ReadableRowsTests.cs`: el helper.
+- `T.UnitTests/ProjectHoursWriterTests.cs` y `ProjectsTestDoubles.cs`: el writer con un estimado roto.
+- `T.IntegrationTests/ProjectsReadApiTests.cs`: la cotización ilegible por HTTP.
+- `Modules.Quotations.IntegrationTests`: `ApprovedProjectPlansReadTests.cs` y `ProjectQuotationsMigrationTests.cs` (el argumento nuevo).
 
 **Documentos**
 
@@ -284,6 +306,16 @@ nombre: `dotnet test <proyecto> --filter "FullyQualifiedName~<Prueba>"`; la inte
    Al cerrar el bloque: `Modules.Notifications.UnitTests`, `Bootstrapper.UnitTests`, `ArchitectureTests`, y las clases `InAppProjectHoursTests` e
    `InAppProjectMilestoneDueTests`. El gate lo corre la sesión que cierra la rama.
 
+### Bloque C: la revisión (§2.8)
+
+5. **Relectura compartida.** Unitarias `ReadableRowsTests` (RED: no compila). Commit `refactor:`.
+6. **Reintento compartido en las pruebas de la campana,** sin perder ningún assert. Commit `test:`.
+7. **Registrar tiempo con el alcance roto.** `ProjectHoursWriterTests.AnEstimateThatOverflowsSavesTheChangeWithoutANotice` y, en
+   `ProjectHoursApiTests`, `TimeOnAScopeWithoutAComputableEstimateIsSavedWithoutNotice` y `AnUnreadableScopeDoesNotStopTheTimerFromSavingItsTime`.
+   RED: `OverflowException` y 500. Commit `fix:`.
+8. **Cotización aprobada ilegible.** `ProjectsReadApiTests.AnUnreadableApprovedQuotationIsLeftOutOfTheListInsteadOfBreakingIt` (RED: 500) y
+   `ApprovedProjectPlansReadTests` (RED: no compila sin el logger). Commit `fix:`.
+
 | Criterio | Pasos |
 | --- | --- |
 | CA-1 | 1, 2 |
@@ -302,7 +334,7 @@ nombre: `dotnet test <proyecto> --filter "FullyQualifiedName~<Prueba>"`; la inte
 - Resolver el puerto en el scope del lote, comparar nombres de rol o consultar Tenancy desde Notifications.
 - Probar los destinatarios con un doble del puerto que responda verdadero o falso.
 - Arreglar `TheResponsibleGetsOneEntryPerNotice` con el rol `admin` para no sembrar el permiso: no probaría un rol propio.
-- Resolver de paso lo de §2.7.
+- Resolver de paso lo de §2.7 (lo de §2.8 ya no está fuera).
 
 ## 8. Lo que queda al criterio del implementador
 
