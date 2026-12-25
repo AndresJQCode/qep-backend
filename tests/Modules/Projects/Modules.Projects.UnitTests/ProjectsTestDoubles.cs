@@ -364,6 +364,18 @@ internal sealed class FakeProjectRepository : IProjectRepository
             .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
             .FirstOrDefault());
 
+    public Task<Guid?> FindResponsibleAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(project => project.TenantId == tenantId && project.Id == projectId)
+            .Select(project => (Guid?)project.ResponsibleMemberId)
+            .FirstOrDefault());
+
+    /// <summary>Una copia del proyecto, para simular lo que otra petición guardó sin tocar la instancia que ya se cargó.</summary>
+    internal static Project Snapshot(Project project) =>
+        (Project)typeof(object)
+            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(project, null)!;
+
     public int FindCalls { get; private set; }
 
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)

@@ -170,6 +170,36 @@ public sealed class ProjectChargePersistenceTests
         Assert.NotEqual(snapshot.Version, tracked.Version);
     }
 
+    // Tarjeta 817: el responsable que se congela al facturar no puede salir del proyecto que la petición ya tenía cargado.
+    [Fact]
+    public async Task TheResponsibleIsReadFromTheDatabaseAndNotFromTheContext()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var before = Guid.CreateVersion7();
+        var after = Guid.CreateVersion7();
+        var projectId = await InsertBlankProjectAsync(factory, before);
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var projects = scope.ServiceProvider.GetRequiredService<IProjectRepository>();
+        Assert.NotNull(await projects.FindAsync(Tenant, projectId, ct));
+
+        await using (var other = factory.Services.CreateAsyncScope())
+        {
+            var loaded = await other.ServiceProvider.GetRequiredService<IProjectRepository>().FindAsync(Tenant, projectId, ct);
+            Assert.NotNull(loaded);
+            loaded.Update(loaded.Name, after, DateTimeOffset.UtcNow);
+            await other.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(ct);
+        }
+
+        var tracked = await projects.FindAsync(Tenant, projectId, ct);
+        Assert.Equal(before, tracked!.ResponsibleMemberId);
+        Assert.Equal(after, await projects.FindResponsibleAsync(Tenant, projectId, ct));
+        Assert.Null(await projects.FindResponsibleAsync(Guid.CreateVersion7(), projectId, ct));
+        Assert.Null(await projects.FindResponsibleAsync(Tenant, Guid.CreateVersion7(), ct));
+    }
+
     private static void SignIn(IServiceProvider services) =>
         services.GetRequiredService<IHttpContextAccessor>().HttpContext = new DefaultHttpContext
         {
