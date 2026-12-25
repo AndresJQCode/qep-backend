@@ -253,6 +253,7 @@ public sealed class ProjectBoardComposer(
         var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
         // «Hoy» en la zona de la empresa, una sola vez para todo el tablero.
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
+        var hours = project.HoursOf(logged);
 
         return new ProjectBoardDto(
             project.Id,
@@ -267,7 +268,7 @@ public sealed class ProjectBoardComposer(
             names.GetValueOrDefault(project.ResponsibleMemberId) ?? NoName,
             project.Epics
                 .OrderBy(epic => epic.Position)
-                .Select(epic => new ProjectEpicDto(epic.Id, epic.Name, epic.Position, epic.SourcePhaseId))
+                .Select(epic => EpicOf(project, epic, logged))
                 .ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
@@ -290,7 +291,17 @@ public sealed class ProjectBoardComposer(
             actions.Allowed,
             actions.Paused,
             plan.BillingMode.ToString(),
-            HoldOf(pending));
+            HoldOf(pending),
+            hours.LoggedMinutes,
+            hours.EstimatedMinutes,
+            hours.Status?.ToString());
+    }
+
+    private static ProjectEpicDto EpicOf(Project project, ProjectEpic epic, IReadOnlyDictionary<Guid, int> logged)
+    {
+        var hours = project.HoursOf(epic, logged);
+        return new ProjectEpicDto(
+            epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString());
     }
 
     private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)

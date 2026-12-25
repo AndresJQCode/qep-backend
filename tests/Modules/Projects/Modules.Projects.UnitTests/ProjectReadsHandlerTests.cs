@@ -319,6 +319,44 @@ public sealed class ProjectReadsHandlerTests
         Assert.False(added.Overdue);
     }
 
+    // Tarjeta 790: el consumo de horas del proyecto y de cada épica.
+    [Fact]
+    public async Task TheBoardCarriesTheHoursOfTheProjectAndEachEpic()
+    {
+        var project = WithHoursScope();
+        var today = new DateOnly(2026, 12, 20);
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, new TimeEntryValues(today, 1440, null), today, DateTimeOffset.UtcNow));
+        project.AddEpic("Soporte", DateTimeOffset.UtcNow);
+        _projects.Add(project);
+
+        var board = await BoardWithTimeAsync(project, MemberId);
+
+        Assert.Equal((1440, 1920, "AtRisk"), (board.LoggedMinutes, board.EstimatedMinutes, board.HoursStatus));
+        var discovery = board.Epics[0];
+        Assert.Equal((1440, 960, "Over"), (discovery.LoggedMinutes, discovery.EstimatedMinutes, discovery.HoursStatus));
+        var added = board.Epics[^1];
+        Assert.Equal("Soporte", added.Name);
+        Assert.Equal((0, null, null), (added.LoggedMinutes, added.EstimatedMinutes, added.HoursStatus));
+    }
+
+    /// <summary>1920 minutos: «Descubrimiento» con dos ítems de 8 h, «App móvil» con uno y uno suelto.</summary>
+    private static Project WithHoursScope() =>
+        Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0006", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [
+                    new QuotedPhase(Guid.CreateVersion7(), "Descubrimiento", false, true, [EightHourItem(), EightHourItem()]),
+                    new QuotedPhase(Guid.CreateVersion7(), "App móvil", false, true, [EightHourItem()]),
+                ],
+                [EightHourItem()],
+                string.Empty,
+                string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+
     // CA-1 (tarjeta 779): armar los datos de cada historia no cuesta una consulta por historia. Los criterios ya vienen con el proyecto.
     [Theory]
     [InlineData(1)]

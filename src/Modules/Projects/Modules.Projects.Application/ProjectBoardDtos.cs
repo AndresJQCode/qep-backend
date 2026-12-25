@@ -103,6 +103,10 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// <see cref="ProjectAdvanceHoldDto"/>) viajan siempre y los ve cualquiera con <c>projects.read</c>: la pantalla escribe «Por lo ejecutado» o
 /// «Precio fijo» y dibuja el aviso del anticipo sin pedir Cobros. Esperar el anticipo no pausa el proyecto ni cambia <c>AllowedActions</c>: mover
 /// a «En progreso» responde 422 <c>advance_unpaid</c> y el aviso explica por qué.
+/// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) viajan siempre, en el tablero y en cada
+/// épica: la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sólo cuentan las historias dentro del alcance; la raíz
+/// incluye las que no tienen épica y los ítems sueltos, así que las épicas no suman la raíz. <c>HoursStatus</c> viaja por nombre
+/// (<c>OnTrack</c>, <c>AtRisk</c>, <c>Over</c>) y es <c>null</c>, como <c>EstimatedMinutes</c>, sin estimado. No es dinero.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
 /// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
@@ -135,7 +139,10 @@ public sealed record ProjectBoardDto(
     IReadOnlyList<string> AllowedActions,
     IReadOnlyList<string> PausedActions,
     string BillingMode,
-    ProjectAdvanceHoldDto? AdvanceHold);
+    ProjectAdvanceHoldDto? AdvanceHold,
+    int LoggedMinutes,
+    int? EstimatedMinutes,
+    string? HoursStatus);
 
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
@@ -156,7 +163,12 @@ public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, st
 /// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>
 public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int ItemsCount);
 
-public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
+/// <param name="LoggedMinutes">Consumo de horas (tarjeta 790): los minutos de las historias que hoy están en la épica y dentro del alcance; los
+/// calcula el servidor para que la pantalla no repita cuáles cuentan.</param>
+/// <param name="EstimatedMinutes">Las horas de la fase de la que nació, en minutos; <c>null</c> en una épica creada en el proyecto.</param>
+/// <param name="HoursStatus">El estado del consumo por nombre, o <c>null</c> sin estimado: la pantalla no repite los umbrales.</param>
+public sealed record ProjectEpicDto(
+    Guid Id, string Name, int Position, Guid? SourcePhaseId, int LoggedMinutes, int? EstimatedMinutes, string? HoursStatus);
 
 /// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
 /// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por
