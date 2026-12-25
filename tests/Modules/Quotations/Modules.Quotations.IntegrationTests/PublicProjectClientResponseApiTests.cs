@@ -778,6 +778,101 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
         Assert.Equal(HttpStatusCode.NotFound, otherIp.StatusCode);
     }
 
+    private const string LimitReached = "quotation.approval.changes_limit_reached";
+
+    private static Task<int> SetChangeRequestCountAsync(QepApiFactory factory, Guid quotationId, int count) =>
+        ExecuteSqlAsync(
+            factory,
+            $"UPDATE quotations.project_approval_links SET change_request_count = {count} WHERE quotation_id = '{quotationId}'");
+
+    private static async Task<int> ChangeRequestCountAsync(QepApiFactory factory, Guid quotationId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        return await dbContext.ProjectApprovalLinks
+            .AsNoTracking()
+            .Where(link => link.QuotationId == new QuotationId(quotationId) && link.RevokedAt == null)
+            .Select(link => link.ChangeRequestCount)
+            .SingleAsync(Ct);
+    }
+
+    // Spec 813: el tope es del enlace, así que cambiar de IP no lo salta; el pedido 21 no escribe nada y aprobar sigue valiendo.
+    [Fact]
+    public async Task ALinkTakesTwentyChangeRequestsWhateverTheIp()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+
+        for (var block = 0; block < 4; block++)
+        {
+            // Un visitante nuevo cada cinco: así no se llega al cupo de 10 por minuto por IP.
+            using var visitor = PublicClient(setup.Factory);
+            for (var request = 1; request <= 5; request++)
+            {
+                await PageAsync(ChangesAsync(visitor, sent.Slug, sent.Token, $"Cambio {(block * 5) + request}"));
+            }
+        }
+
+        using var another = PublicClient(setup.Factory);
+        using var refused = await ChangesAsync(another, sent.Slug, sent.Token, "Cambio 21");
+
+        await ProblemAsync(refused, HttpStatusCode.Conflict, LimitReached);
+        Assert.Equal("no-store", refused.Headers.CacheControl?.ToString());
+        Assert.Equal(sent.Quotation.Version + 20, (await StoredAsync(setup.Factory, sent.Quotation.Id)).Version);
+        Assert.Equal(
+            20, (await HistoryOfAsync(setup.Factory, sent.Quotation.Id)).Count(entry => entry == "ClientChangesRequested"));
+        Assert.Equal(20, (await EventsOfAsync(setup.Factory, RespondedEvent, sent.Quotation.Id)).Count);
+        Assert.Equal(20, (await AuditEntriesOfAsync(setup.Factory, sent.Quotation.Id, ChangesAudit)).Count);
+
+        var approved = await PageAsync(PublicApproveAsync(another, sent.Slug, sent.Token));
+        Assert.Equal("Approved", approved.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task TwoCommentsForTheLastPlaceLeaveOne()
+    {
+        await using var race = await Race.StartAsync();
+        var setup = await ProjectPricingSupport.SetUpAsync(race.Factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        await SetChangeRequestCountAsync(race.Factory, sent.Quotation.Id, 19);
+        using var colliding = VisitorOf(race.Colliding);
+        using var other = PublicClient(race.Factory);
+        race.Collisions.BeforeSave(async () => await PageAsync(ChangesAsync(other, sent.Slug, sent.Token, "Otra pestaña")));
+
+        await ExpectAsync(
+            ChangesAsync(colliding, sent.Slug, sent.Token, "Quitar la app móvil"), HttpStatusCode.Conflict, LimitReached);
+
+        Assert.Equal(sent.Quotation.Version + 1, (await StoredAsync(race.Factory, sent.Quotation.Id)).Version);
+        Assert.Single(await EventsOfAsync(race.Factory, RespondedEvent, sent.Quotation.Id));
+        Assert.Single(await HistoryOfAsync(race.Factory, sent.Quotation.Id), entry => entry == "ClientChangesRequested");
+        Assert.Equal(20, await ChangeRequestCountAsync(race.Factory, sent.Quotation.Id));
+    }
+
+    [Fact]
+    public async Task ResendingGivesTheNewLinkItsOwnLimit()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        await SetChangeRequestCountAsync(setup.Factory, sent.Quotation.Id, 20);
+        using var client = PublicClient(setup.Factory);
+        await ExpectAsync(
+            ChangesAsync(client, sent.Slug, sent.Token, "Quitar la app móvil"), HttpStatusCode.Conflict, LimitReached);
+
+        using var resent = await PostSendAsync(setup, sent.Quotation);
+        Assert.Equal(HttpStatusCode.OK, resent.StatusCode);
+        var newToken = TokenOf(setup.Factory.Email.SentTo(sent.Address)[^1]);
+
+        var page = await PageAsync(ChangesAsync(client, sent.Slug, newToken, "Quitar la app móvil"));
+        Assert.Equal(("Open", "ChangesRequested", "Quitar la app móvil"), AnswerOf(page));
+        await ExpectClosedAsync(ChangesAsync(client, sent.Slug, sent.Token, "Otro cambio"));
+    }
+
     // CA-1: el texto se guarda tal cual, como texto plano, y no aparece en los logs, el outbox, la auditoría ni las fallas.
     [Fact]
     public async Task TheTextOfTheClientIsPlainAndNowhereElse()
