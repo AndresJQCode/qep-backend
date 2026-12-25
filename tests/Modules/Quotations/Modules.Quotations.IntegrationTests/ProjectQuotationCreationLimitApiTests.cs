@@ -102,6 +102,34 @@ public sealed class ProjectQuotationCreationLimitApiTests(SharedQuotationsHost s
     }
 
     [Fact]
+    public async Task TheIpLimiterAnswers429AndBothRoutesShareIt()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        using var visitor = PublicProjectApprovalApiTests.PublicClient(factory);
+        using var other = PublicProjectApprovalApiTests.PublicClient(factory);
+        var createUrl = QuotationsOf(Guid.CreateVersion7());
+        var duplicateUrl = $"{createUrl}/{Guid.CreateVersion7()}/duplicate";
+
+        // Sin sesión: el limitador corre antes de autenticar, así que un 401 es una petición que pasó.
+        for (var attempt = 0; attempt < 120; attempt++)
+        {
+            using var allowed = await SendAsync(
+                visitor, HttpMethod.Post, attempt % 2 == 0 ? createUrl : duplicateUrl, new { });
+            Assert.Equal(HttpStatusCode.Unauthorized, allowed.StatusCode);
+        }
+
+        foreach (var url in new[] { createUrl, duplicateUrl })
+        {
+            using var limited = await SendAsync(visitor, HttpMethod.Post, url, new { });
+            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+            Assert.Empty(await limited.Content.ReadAsStringAsync(Ct));
+        }
+
+        using var otherIp = await SendAsync(other, HttpMethod.Post, createUrl, new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, otherIp.StatusCode);
+    }
+
+    [Fact]
     public async Task TwoAtOnceOnTheLastSlotLeaveOne()
     {
         var setup = await NewTenantAsync();
