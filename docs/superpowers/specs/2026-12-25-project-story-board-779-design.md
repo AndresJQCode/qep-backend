@@ -244,20 +244,8 @@ Cada tarea deja su commit, con RED y GREEN literales. Si el fallo esperado es de
      ya es 20: `true`. Con la historia en `Done`, `false` en las dos.
 
    Cambio: los campos del DTO, `ITenantClock` en el composer y los dobles.
-5. **Sin consultas por historia (CA-1).** `ProjectReadsHandlerTests.TheBoardAsksTheSameNumberOfQueriesForAnySize`, teoría con 1 y 40 historias, todas con fecha y
-   criterios: el tablero trae ese número de historias y se pidió una vez el reloj, una la suma de minutos y una los nombres.
-   Es una prueba de caracterización: nace en verde. Su RED se demuestra moviendo por un momento la llamada al reloj dentro del armado de cada
-   historia, y se deja la salida como evidencia. La carga de criterios ya es constante (`FindAsync`) y no se toca.
-6. **El contrato por HTTP (CA-3, CA-4).** `ProjectBoardStoryFieldsApiTests`, con `MutableTenantClock` en 2026-12-20 04:30 UTC (el 19 a las 23:30 en Bogotá):
-   - `TheBoardShowsDueDateEstimateCriteriaAndOverdue`: con el proyecto recién creado, `HU-1` trae `estimatedMinutes` 480, `dueDate` `null`,
-     `criteriaTotal` 0 y los dos avisos en `false`. Se edita `HU-1` con `dueDate` `"2026-12-19"` y dos criterios (uno hecho), y se registran 481 minutos: el
-     tablero trae `dueDate` `"2026-12-19"`, `criteriaDone` 1, `criteriaTotal` 2, `overEstimate` `true` y `overdue` `false`. Se
-     adelanta el reloj a 2026-12-20 05:00 UTC: `overdue` `true`. Se mueve a `Done`: `false`.
-   - `EveryBoardResponseCarriesTheStoryFields`: agregar la fase «Integraciones» responde con `HU-5` y `estimatedMinutes` 480, y ese cuerpo es igual al del
-     `GET` siguiente.
-
-   El RED de HTTP se ve corriéndolas antes del cambio del paso 4 (falta la propiedad). `TheBoardRoutesStillCarryNoMoney`,
-   `NoResponseCarriesPricesRatesOrAmounts` y `TheBoardReadsTheEpicsAndStories` siguen en verde **sin tocarlas**: son la prueba de CA-4.
+5. **Sin consultas por historia (CA-1).** `TheBoardAsksTheSameNumberOfQueriesForAnySize` (1 y 40 historias, con anticipo sin pagar) cuenta una sola lectura de reloj, minutos, nombres, cronómetro, plan de cobro, hitos agregados, exigencias quitadas y pagos; es de caracterización y su RED se ve rompiéndola un momento.
+6. **El contrato por HTTP (CA-3, CA-4).** `ProjectBoardStoryFieldsApiTests.TheBoardShowsDueDateEstimateCriteriaAndOverdue` recorre en un solo host los campos, el atraso en la zona de la empresa, `Done` y la fase «Integraciones» (201, `HU-5` con 480); `TheBoardRoutesStillCarryNoMoney`, `NoResponseCarriesPricesRatesOrAmounts` y `TheBoardReadsTheEpicsAndStories` siguen en verde sin tocarlas (CA-4).
 7. **Cierre del bloque.** README y regla, en un commit `docs:`. Después `Modules.Projects.UnitTests` completo, `ProjectsReadApiTests` y
    `ProjectBoardStoryFieldsApiTests` completas y `.\scripts\test-feature.ps1 -DryRun`. El gate real lo corre la sesión que cierra la rama.
 
