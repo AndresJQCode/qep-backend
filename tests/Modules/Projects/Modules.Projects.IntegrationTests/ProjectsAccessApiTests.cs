@@ -23,6 +23,10 @@ public sealed class ProjectsAccessApiTests
 
     private static object NoDependencies() => new { dependsOnStoryIds = Array.Empty<Guid>() };
 
+    private static object OneDelivery() => new { acceptedOn = "2026-01-15", acceptedByName = "Marta Ruiz" };
+
+    private static string DeliveryUrl() => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/epics/{Guid.CreateVersion7()}/delivery";
+
     private static string DependenciesUrl() => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/stories/{Guid.CreateVersion7()}/dependencies";
 
     private static object OneStart() => new { startsOn = "2026-12-24" };
@@ -59,7 +63,14 @@ public sealed class ProjectsAccessApiTests
             outsider, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
         using var preview = await SendAsync(
             outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
+        // La entrega de una fase y su reversión (tarjeta 802).
+        using var delivery = await SendAsync(outsider, HttpMethod.Post, DeliveryUrl(), OneDelivery(), ifMatch: "\"1\"");
+        using var revertDelivery = await SendAsync(outsider, HttpMethod.Delete, DeliveryUrl(), ifMatch: "\"1\"");
 
+        Assert.Equal(HttpStatusCode.Forbidden, delivery.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(delivery));
+        Assert.Equal(HttpStatusCode.Forbidden, revertDelivery.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(revertDelivery));
         Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(dependencies));
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
@@ -106,7 +117,13 @@ public sealed class ProjectsAccessApiTests
             manager, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
         using var preview = await SendAsync(
             manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
+        using var delivery = await SendAsync(manager, HttpMethod.Post, DeliveryUrl(), OneDelivery(), ifMatch: "\"1\"");
+        using var revertDelivery = await SendAsync(manager, HttpMethod.Delete, DeliveryUrl(), ifMatch: "\"1\"");
 
+        Assert.Equal(HttpStatusCode.Forbidden, delivery.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(delivery));
+        Assert.Equal(HttpStatusCode.Forbidden, revertDelivery.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(revertDelivery));
         Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(dependencies));
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
