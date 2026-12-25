@@ -1,9 +1,9 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using BuildingBlocks.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Modules.Invoicing.Application;
 using Modules.Siigo.Application;
 using Npgsql;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
@@ -25,14 +25,7 @@ public sealed class CompanyReferenceLockApiTests
         $"/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}/{step}";
 
     private static HttpClient Manager(WebApplicationFactory<Program> factory, RegisteredTenant tenant) =>
-        CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, [SiigoPermissions.SettingsManage, .. SeedPermissions]);
-
-    private static async Task<HttpResponseMessage> PutAsync(HttpClient client, string route, object body, string ifMatch)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Put, route) { Content = JsonContent.Create(body) };
-        request.Headers.IfMatch.Add(new EntityTagHeaderValue(ifMatch));
-        return await client.SendAsync(request, Ct);
-    }
+        CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, [InvoicingPermissions.SettingsManage, .. SeedPermissions]);
 
     private static async Task<string?> CodeAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))?["code"]?.GetValue<string>();
@@ -83,14 +76,14 @@ public sealed class CompanyReferenceLockApiTests
         await using var _c = connection;
         await using var _t = transaction;
 
-        var put = PutAsync(client, SettingsRoute(tenant.TenantId, connectionId, "company"), new { companyId = company.Id }, "\"0\"");
+        var put = AssignConnectionAsync(client, tenant.TenantId, company.Id, connectionId);
 
         Assert.NotSame(put, await Task.WhenAny(put, Task.Delay(NoAnswerWindow, Ct)));
         await transaction.CommitAsync(Ct);
 
         var response = await put;
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal("siigo.settings.company_invalid", await CodeAsync(response));
+        Assert.Equal("invoicing.assignment.company_invalid", await CodeAsync(response));
         Assert.Equal(
             0L,
             await ScalarAsync<long>(
@@ -107,8 +100,7 @@ public sealed class CompanyReferenceLockApiTests
         var company = await CreateCompanyAsync(client, tenant.TenantId);
         (await client.GetAsync(SettingsRoute(tenant.TenantId, connectionId), Ct)).EnsureSuccessStatusCode();
 
-        var response = await PutAsync(
-            client, SettingsRoute(tenant.TenantId, connectionId, "company"), new { companyId = company.Id }, "\"0\"");
+        var response = await AssignConnectionAsync(client, tenant.TenantId, company.Id, connectionId);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(

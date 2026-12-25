@@ -116,7 +116,7 @@ public sealed class SiigoForeignCityInvoiceTests
 
         var item = await IssueThroughBatchAsync(world);
 
-        Assert.Equal(("Skipped", "siigo.invoice.not_ready"), Outcome(item));
+        Assert.Equal(("Skipped", "invoicing.invoice.not_ready"), Outcome(item));
         Assert.Contains("customer_city_unlinked", MissingCodes(item.GetProperty("missing")));
         Assert.DoesNotContain(world.Siigo.Calls, call => call.Path is "/v1/customers" or "/v1/invoices");
         Assert.Equal(1, await OccurrencesOfTheOrderAsync(world));
@@ -136,7 +136,7 @@ public sealed class SiigoForeignCityInvoiceTests
         var afterPreview = await ScalarAsync<string>(world.ConnectionString, rowSql);
         var item = await IssueThroughBatchAsync(world);
 
-        Assert.Equal(("Skipped", "siigo.invoice.not_ready"), Outcome(item));
+        Assert.Equal(("Skipped", "invoicing.invoice.not_ready"), Outcome(item));
         Assert.Equal(1, await CountAsync(world, "SELECT count(*) FROM geography.unresolved_foreign_cities"));
         Assert.Equal(1, await OccurrencesOfTheOrderAsync(world));
         Assert.Equal(afterPreview, await ScalarAsync<string>(world.ConnectionString, rowSql));

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Modules.Integrations.Application;
+using Modules.Invoicing.Application;
 using Modules.Quotations.Domain;
 using Modules.Siigo.Application;
 using Modules.Invoicing.Infrastructure.Batches;
@@ -44,7 +45,7 @@ public sealed class SiigoNoLeakTests
             factory,
             world.Tenant.OwnerUserId,
             world.TenantId,
-            [.. InvoicerPermissions, IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage, SiigoPermissions.CallsRead]);
+            [.. InvoicerPermissions, IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage, InvoicingPermissions.CallsRead]);
 
         var customer = await ReadAsync(await client.GetAsync($"/api/v1/tenants/{world.TenantId}/customers/{world.CustomerId}", Ct));
         var documentNumber = customer.GetProperty("identificationNumber").GetString()!;
@@ -67,7 +68,7 @@ public sealed class SiigoNoLeakTests
         await CallAsync("GET options", () => client.GetAsync($"{tenantRoute}/siigo/connections/{world.ConnectionId}/options/taxes", Ct));
 
         // La tanda la crea el cliente y la procesa el worker del host que graba los logs: la emisión entera queda a la vista.
-        var batches = $"{tenantRoute}/siigo/invoice-batches";
+        var batches = $"{tenantRoute}/invoicing/batches";
         var worker = factory.Services.GetServices<IHostedService>().OfType<InvoiceBatchWorker>().Single();
         async Task IssueAsync(string attempt)
         {
@@ -87,7 +88,7 @@ public sealed class SiigoNoLeakTests
         await IssueAsync("created");
         await CallAsync("GET invoices", () => client.GetAsync(world.BaseRoute, Ct));
         // Spec 2026-11-21: la lista de fallas no lleva el curl ni la respuesta (que repiten la dirección y el documento del cliente).
-        await CallAsync("GET call-failures", () => client.GetAsync($"{tenantRoute}/siigo/call-failures", Ct));
+        await CallAsync("GET call-failures", () => client.GetAsync($"{tenantRoute}/invoicing/call-failures", Ct));
 
         // La prueba ejerció el camino de las credenciales y de los datos: Siigo recibió el token y el cliente, y cada llamada llegó a su
         // handler (no un 500 ni un 401 que no diga nada).
@@ -151,7 +152,7 @@ public sealed class SiigoNoLeakTests
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
             HttpStatusCode.BadRequest, """{"Errors":[{"Code":"documents_service","Message":"CLIENTE-SENTINEL"}]}"""));
-        var batches = $"/api/v1/tenants/{world.TenantId}/siigo/invoice-batches";
+        var batches = $"/api/v1/tenants/{world.TenantId}/invoicing/batches";
 
         var created = await world.Client.PostAsJsonAsync(batches, new { orderIds = new[] { world.OrderId } }, Ct);
         Assert.Equal(HttpStatusCode.Accepted, created.StatusCode);
@@ -167,7 +168,7 @@ public sealed class SiigoNoLeakTests
         using var detailJson = JsonDocument.Parse(detail);
         Assert.Equal(
             ["documents_service"],
-            detailJson.RootElement.GetProperty("items")[0].GetProperty("siigoErrors").EnumerateArray().Select(code => code.GetString()));
+            detailJson.RootElement.GetProperty("items")[0].GetProperty("providerErrors").EnumerateArray().Select(code => code.GetString()));
         var key = await ScalarAsync<string>(world.ConnectionString, "SELECT idempotency_key FROM invoicing.invoices");
         Assert.False(string.IsNullOrWhiteSpace(key));
         foreach (var body in new[] { createdBody, list, detail, invoices })
@@ -197,7 +198,7 @@ public sealed class SiigoNoLeakTests
         using var factory = host.WithWebHostBuilder(builder => builder
             .ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs))
             .ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddFilter<RecordingLoggerProvider>(null, LogLevel.Trace)));
-        using var client = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, [.. InvoicerPermissions, SiigoPermissions.CallsRead]);
+        using var client = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, [.. InvoicerPermissions, InvoicingPermissions.CallsRead]);
 
         var bodies = new List<(string Call, string Body)>();
         async Task<HttpStatusCode> CallAsync(string call, Func<Task<HttpResponseMessage>> send)
@@ -212,7 +213,7 @@ public sealed class SiigoNoLeakTests
         doubles.Sender.Failure = new QuotationsDomainException("invoice.whatsapp.send_failed", "The WhatsApp send failed.");
         await CallAsync("POST send failed", () => client.PostAsync(route, null, Ct));
         await CallAsync("GET invoices", () => client.GetAsync(world.BaseRoute, Ct));
-        await CallAsync("GET call-failures", () => client.GetAsync($"/api/v1/tenants/{world.TenantId}/siigo/call-failures", Ct));
+        await CallAsync("GET call-failures", () => client.GetAsync($"/api/v1/tenants/{world.TenantId}/invoicing/call-failures", Ct));
 
         // Control positivo: cada envío publicó su copia (el malo también: publica antes de mandar), el bueno llevó el teléfono y el malo
         // contestó su 422; si no, buscar acá no probaría nada.
@@ -272,7 +273,7 @@ public sealed class SiigoNoLeakTests
         var body = await response.Content.ReadAsStringAsync(Ct);
 
         Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {body}");
-        Assert.Contains("siigo.invoice.annulment_unclear", body, StringComparison.Ordinal);
+        Assert.Contains("invoicing.invoice.annulment_unclear", body, StringComparison.Ordinal);
         // Control positivo: el host registró en Trace y el dato sí llegó desde Siigo (quedó en la falla guardada).
         Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Trace);
         Assert.Contains(

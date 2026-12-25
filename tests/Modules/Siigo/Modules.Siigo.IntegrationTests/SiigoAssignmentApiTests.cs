@@ -18,7 +18,7 @@ namespace Modules.Siigo.IntegrationTests;
 /// (CA-5), Siigo emite con la asignación vigente (CA-5) y nadie pierde acceso con los permisos viejos ni con los nuevos (CA-1, CA-2).
 /// Datos inventados: «Café La Montaña SAS» y «Distribuidora Norte SAS», conexiones «Siigo principal» y «Siigo norte».
 /// </summary>
-public sealed class SiigoInvoicingCompatibilityApiTests
+public sealed class SiigoAssignmentApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -110,21 +110,13 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         private static async Task<World> ArrangeAsync(WebApplicationFactory<Program> factory, string connectionString, RegisteredTenant tenant, bool ownsFactory)
         {
             await EnableSiigoAsync(connectionString, tenant.TenantId);
-            await ExecuteAsync(
-                connectionString,
-                """
-                INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-                VALUES (@tenantId, 'invoicing', now(), 'manual')
-                ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
-                """,
-                ("tenantId", tenant.TenantId));
             var main = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
             var north = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo norte");
             var client = CreateClient(
                 factory,
                 tenant.OwnerUserId,
                 tenant.TenantId,
-                [SiigoPermissions.SettingsManage, InvoicingPermissions.SettingsManage, .. SeedPermissions]);
+                [InvoicingPermissions.SettingsManage, .. SeedPermissions]);
             var cafe = await CreateCompanyAsync(client, tenant.TenantId, "Café La Montaña SAS");
             var distributor = await CreateCompanyAsync(client, tenant.TenantId, "Distribuidora Norte SAS");
             return new World(factory, tenant, connectionString, main, north, cafe.Id, distributor.Id, client, ownsFactory);
@@ -218,21 +210,6 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         }
     }
 
-    /// <summary>El mundo de facturación de Siigo (pedido pagado, conexión configurada) con <c>invoicing</c> prendido.</summary>
-    private static async Task<SiigoInvoicingHarness.InvoicingWorld> ArrangeInvoicingAsync(TestDatabase database, string currency = "COP")
-    {
-        var world = await SiigoInvoicingHarness.ArrangeAsync(database, currency: currency);
-        await ExecuteAsync(
-            world.ConnectionString,
-            """
-            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-            VALUES (@tenantId, 'invoicing', now(), 'manual')
-            ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
-            """,
-            ("tenantId", world.TenantId));
-        return world;
-    }
-
     /// <summary>Un cliente que sólo configura Facturación electrónica.</summary>
     private static HttpClient InvoicingManager(SiigoInvoicingHarness.InvoicingWorld world) =>
         CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, InvoicingPermissions.SettingsManage);
@@ -252,7 +229,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task InvoicingFollowsTheCurrentAssignment()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         var north = await LinkSiigoConnectionAsync(world.Factory, world.TenantId, "Siigo norte");
         await SiigoInvoicingHarness.ConfigureConnectionAsync(world, north);
         using var manager = InvoicingManager(world);
@@ -281,7 +258,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task TheEmissionReadsTheAssignmentOfInvoicingNotTheMirror()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         // El proveedor se quita sin pasar por la ruta (que también limpiaría el espejo): queda sólo el espejo diciendo que factura.
         await ExecuteAsync(
             world.ConnectionString,
@@ -295,21 +272,21 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         var availability = await SiigoInvoicingHarness.ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, preview.StatusCode);
-        Assert.Equal("siigo.invoice.no_connection", await CodeAsync(preview));
+        Assert.Equal("invoicing.invoice.no_connection", await CodeAsync(preview));
         Assert.False(availability.GetProperty("available").GetBoolean());
-        Assert.Equal("siigo.invoice.no_connection", availability.GetProperty("reason").GetString());
+        Assert.Equal("invoicing.invoice.no_connection", availability.GetProperty("reason").GetString());
         Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
     }
 
     // Tarjeta 520 (CA-1): las tres miran las precondiciones en el orden de la emisión (pedido, empresa, conexión y después lo que decide el
     // Proveedor de facturación), así que un mismo pedido da un mismo código. Sin la conexión, el pedido en USD dice que falta la conexión; con ella, la moneda.
     [Theory]
-    [InlineData("NoConnection", "siigo.invoice.no_connection")]
-    [InlineData("Currency", "siigo.invoice.currency_unsupported")]
+    [InlineData("NoConnection", "invoicing.invoice.no_connection")]
+    [InlineData("Currency", "invoicing.invoice.currency_unsupported")]
     public async Task AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder(string shape, string expected)
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database, currency: "USD");
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database, currency: "USD");
         if (shape == "NoConnection")
         {
             await ExecuteAsync(
@@ -347,7 +324,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task APreviewPreparationThroughTheProviderPortNeverWritesInSiigo()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         var (providerKey, connectionId) = (
             await ScalarAsync<string>(
                 world.ConnectionString, "SELECT provider_key FROM invoicing.company_providers WHERE tenant_id = @tenant AND company_id = @company",
@@ -368,7 +345,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task ThePreviewNeverWritesInSiigo()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
 
         using var preview = await world.Client.GetAsync(world.BaseRoute + "/preview", Ct);
 
@@ -386,7 +363,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     private static string[] SiigoRoutes(SiigoInvoicingHarness.InvoicingWorld world) =>
     [
         SiigoRoute(world.TenantId, world.ConnectionId),
-        $"{world.BaseRoute}/preview",
+        $"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}/siigo-invoice/preview",
         $"/api/v1/tenants/{world.TenantId}/siigo/call-failures",
     ];
 
@@ -407,7 +384,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task ARoleWithOnlyTheNewPermissionsUsesTheSiigoRoutes()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, NewPermissions);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, SiigoRoute(world.TenantId, world.ConnectionId));
@@ -427,7 +404,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task ARoleWithOnlyTheOldPermissionsStillWorks()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, OldPermissions);
 
         Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
@@ -437,7 +414,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task WithOnlyTheInvoicingModuleTheSiigoRoutesAnswer()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         await ExecuteAsync(
             world.ConnectionString,
             "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = 'siigo'",
@@ -451,7 +428,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task WithNeitherModuleTheSiigoRoutesAre403()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         await ExecuteAsync(
             world.ConnectionString,
             "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key IN ('siigo', 'invoicing')",
@@ -550,7 +527,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     {
         await using var lease = await RentAsync();
         using var world = await World.ArrangeAsync(lease.Database);
-        await world.AssignOkAsync(world.MainConnection, world.CafeCompany, "\"0\"");
+        (await AssignConnectionAsync(world.Client, world.TenantId, world.CafeCompany, world.MainConnection)).EnsureSuccessStatusCode();
         Assert.Equal(1L, await world.SettingsVersionAsync(world.MainConnection));
 
         var (request, response) = await PutAsync(
@@ -695,7 +672,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task AReassignmentDuringAnIssueNeverLeavesAnOpenInvoiceOnTheReleasedConnection()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         var north = await LinkSiigoConnectionAsync(world.Factory, world.TenantId, "Siigo norte");
         await SiigoInvoicingHarness.ConfigureConnectionAsync(world, north);
         using var manager = InvoicingManager(world);
@@ -855,7 +832,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     public async Task AnIssueThatStartsDuringAReassignmentInvoicesWithTheNewConnection()
     {
         await using var lease = await RentAsync();
-        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
         var north = await LinkSiigoConnectionAsync(world.Factory, world.TenantId, "Siigo norte");
         await SiigoInvoicingHarness.ConfigureConnectionAsync(world, north);
         using var manager = InvoicingManager(world);

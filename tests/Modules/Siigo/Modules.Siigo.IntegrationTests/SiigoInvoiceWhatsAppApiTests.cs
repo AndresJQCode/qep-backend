@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Invoicing.Application;
 using Modules.Quotations.Application;
 using Modules.Siigo.Application;
 using static Modules.Siigo.IntegrationTests.InvoiceWhatsAppHarness;
@@ -10,7 +11,7 @@ using static Modules.Siigo.IntegrationTests.SiigoInvoicingHarness;
 namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-11-21: <c>POST …/siigo-invoice/{invoiceId}/send-whatsapp</c> de punta a punta con el host entero. Siigo, los canales, el sender
+/// Spec 2026-11-21: <c>POST …/electronic-invoices/{invoiceId}/send-whatsapp</c> de punta a punta con el host entero. Siigo, los canales, el sender
 /// y R2 son dobles; el envío, el canal y el teléfono son de Quotations y acá sólo se ve el contrato HTTP y que nada se guarde.
 /// </summary>
 // Host propio, fuera del pool: casi todas las pruebas derivan el host del mundo con los dobles de WhatsApp (InvoiceWhatsAppHarness.Host, con WithWebHostBuilder), y la fábrica del pool guardaría esos hosts derivados todo el ensamblado.
@@ -86,7 +87,7 @@ public sealed class SiigoInvoiceWhatsAppApiTests
         var (_, doubles, invoiceId) = await ArrangeSendAsync(world, Meta);
         var calls = world.Siigo.Calls.Count;
         var (factory, _) = Host(world, Meta);
-        using var other = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, SiigoPermissions.SettingsManage);
+        using var other = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, InvoicingPermissions.SettingsManage);
 
         var response = await other.PostAsync(SendRoute(world, invoiceId), null, Ct);
 
@@ -108,7 +109,7 @@ public sealed class SiigoInvoiceWhatsAppApiTests
 
         var viaForeignRoute = await client.PostAsync(SendRoute(world, invoiceId), null, Ct);
         var viaOwnRoute = await client.PostAsync(
-            $"/api/v1/tenants/{intruder.TenantId}/orders/{world.OrderId}/siigo-invoice/{invoiceId}/send-whatsapp", null, Ct);
+            $"/api/v1/tenants/{intruder.TenantId}/orders/{world.OrderId}/electronic-invoices/{invoiceId}/send-whatsapp", null, Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, viaForeignRoute.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, viaOwnRoute.StatusCode);
@@ -127,7 +128,7 @@ public sealed class SiigoInvoiceWhatsAppApiTests
         var response = await client.PostAsync(SendRoute(world, Guid.NewGuid()), null, Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("siigo.invoice.not_found", await CodeAsync(response));
+        Assert.Equal("invoicing.invoice.not_found", await CodeAsync(response));
         Assert.Equal(calls, world.Siigo.Calls.Count);
         Assert.Empty(doubles.Sender.Invoices);
     }

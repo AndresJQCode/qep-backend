@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using BuildingBlocks.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Integrations.Application;
+using Modules.Invoicing.Application;
 using Modules.Siigo.Application;
 using Npgsql;
 using Qep.Testing;
@@ -36,7 +37,7 @@ public sealed class SiigoAccountChangeApiTests
             factory,
             tenant.OwnerUserId,
             tenant.TenantId,
-            [SiigoPermissions.SettingsManage, IntegrationsPermissions.ConnectionManage, IntegrationsPermissions.ConnectionRead, .. SeedPermissions]);
+            [InvoicingPermissions.SettingsManage, IntegrationsPermissions.ConnectionManage, IntegrationsPermissions.ConnectionRead, .. SeedPermissions]);
 
     private static async Task<HttpResponseMessage> PutAsync(HttpClient client, string route, object body, string ifMatch)
     {

@@ -17,7 +17,7 @@ using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>
-/// Lo que necesitan las pruebas de facturación (spec 2026-11-18 §5.4): un tenant con Siigo prendido, una conexión configurada de punta a
+/// Lo que necesitan las pruebas de facturación (spec 2026-11-18 §5.4): un tenant con Facturación electrónica prendida, una conexión configurada de punta a
 /// punta (empresa, comprobante, impuestos, formas de pago y vínculo del producto) y un pedido pagado de verdad, creado por las APIs de
 /// Customers, Catalog, Companies y Quotations. La API de Siigo es el doble <see cref="FakeSiigoApi"/>.
 /// </summary>
@@ -27,8 +27,8 @@ internal static class SiigoInvoicingHarness
 
     public static readonly string[] InvoicerPermissions =
     [
-        SiigoPermissions.InvoiceIssue,
-        SiigoPermissions.SettingsManage,
+        InvoicingPermissions.InvoiceIssue,
+        InvoicingPermissions.SettingsManage,
         OrdersPermissions.OrderRead,
         OrdersPermissions.OrderManage,
         OrdersPermissions.OrderApprove,
@@ -55,7 +55,7 @@ internal static class SiigoInvoicingHarness
     {
         public Guid TenantId => Tenant.TenantId;
 
-        public string BaseRoute => $"/api/v1/tenants/{TenantId}/orders/{OrderId}/siigo-invoice";
+        public string BaseRoute => $"/api/v1/tenants/{TenantId}/orders/{OrderId}/electronic-invoices";
 
         public void Dispose()
         {
@@ -217,11 +217,16 @@ internal static class SiigoInvoicingHarness
     {
         await using var scope = factory.Services.CreateAsyncScope();
         // Con qué conexión factura la empresa lo dice la asignación de Facturación electrónica (spec 2026-12-15): se escribe por el mismo
-        // servicio que usa la ruta vieja, que también refleja la empresa en la configuración de Siigo.
+        // escritor que usa la ruta, que también refleja la empresa en la configuración de Siigo.
         if (assignCompany)
         {
-            await scope.ServiceProvider.GetRequiredService<InvoicingAssignments>().MoveConnectionAsync(
-                tenant.TenantId, tenant.OwnerUserId, IntegrationProviders.Siigo.Key, connectionId, company.Id, null, TestContext.Current.CancellationToken);
+            var current = await scope.ServiceProvider.GetRequiredService<ICompanyInvoicingProviderRepository>()
+                .FindAsync(tenant.TenantId, company.Id, TestContext.Current.CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<AssignmentWriter>().ApplyAsync(
+                tenant.TenantId,
+                tenant.OwnerUserId,
+                [new AssignmentStep(company.Id, current, IntegrationProviders.Siigo.Key, connectionId)],
+                TestContext.Current.CancellationToken);
         }
 
         var repository = scope.ServiceProvider.GetRequiredService<ISiigoSettingsRepository>();
@@ -266,7 +271,7 @@ internal static class SiigoInvoicingHarness
 
     /// <summary>
     /// Factura el pedido del mundo como lo hace la pantalla (spec 2026-11-24, etapa contract): una tanda de ese pedido y una pasada del
-    /// worker. Devuelve el <c>GET …/siigo-invoice</c> del pedido, o el ítem de la tanda cuando salió <c>Skipped</c> o <c>Failed</c> (ahí
+    /// worker. Devuelve el <c>GET …/electronic-invoices</c> del pedido, o el ítem de la tanda cuando salió <c>Skipped</c> o <c>Failed</c> (ahí
     /// puede no haber fila). <paramref name="payments"/> son las formas de pago elegidas.
     /// </summary>
     public static async Task<JsonElement> IssueThroughBatchAsync(InvoicingWorld world, object? payments = null)
@@ -290,7 +295,7 @@ internal static class SiigoInvoicingHarness
     public static async Task<JsonElement> RunBatchOfOneAsync(InvoicingWorld world, object? payments = null)
     {
         var ct = TestContext.Current.CancellationToken;
-        var route = $"/api/v1/tenants/{world.TenantId}/siigo/invoice-batches";
+        var route = $"/api/v1/tenants/{world.TenantId}/invoicing/batches";
         var created = await ReadAsync(await world.Client.PostAsJsonAsync(route, new { orderIds = new[] { world.OrderId }, payments }, ct));
         await BatchWorkerOf(world.Factory).DrainAsync(ct);
         var batch = await ReadAsync(await world.Client.GetAsync($"{route}/{created.GetProperty("id").GetGuid()}", ct));

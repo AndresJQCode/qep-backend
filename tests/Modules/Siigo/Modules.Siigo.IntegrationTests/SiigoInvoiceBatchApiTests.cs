@@ -19,7 +19,7 @@ public sealed class SiigoInvoiceBatchApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static string BatchesRoute(InvoicingWorld world) => $"/api/v1/tenants/{world.TenantId}/siigo/invoice-batches";
+    private static string BatchesRoute(InvoicingWorld world) => $"/api/v1/tenants/{world.TenantId}/invoicing/batches";
 
     private static Task<HttpResponseMessage> PostBatchAsync(InvoicingWorld world, params Guid[] orderIds) =>
         world.Client.PostAsJsonAsync(BatchesRoute(world), new { orderIds }, Ct);
@@ -38,8 +38,8 @@ public sealed class SiigoInvoiceBatchApiTests
     private static (string? OrderNumber, string? CustomerName) Label(JsonElement item) =>
         (item.GetProperty("orderNumber").GetString(), item.GetProperty("customerName").GetString());
 
-    private static string[] SiigoErrors(JsonElement item) =>
-        [.. item.GetProperty("siigoErrors").EnumerateArray().Select(code => code.GetString()!)];
+    private static string[] ProviderErrors(JsonElement item) =>
+        [.. item.GetProperty("providerErrors").EnumerateArray().Select(code => code.GetString()!)];
 
     private static string[] Counts(JsonElement batch) =>
         [.. batch.GetProperty("statusCounts").EnumerateArray()
@@ -56,7 +56,7 @@ public sealed class SiigoInvoiceBatchApiTests
     {
         var other = await RegisterTenantAsync(world.Factory);
         await EnableSiigoAsync(world.ConnectionString, other.TenantId);
-        return (other.TenantId, CreateClient(world.Factory, other.OwnerUserId, other.TenantId, SiigoPermissions.InvoiceIssue));
+        return (other.TenantId, CreateClient(world.Factory, other.OwnerUserId, other.TenantId, InvoicingPermissions.InvoiceIssue));
     }
 
     // Un worker lo reclamó y murió sin guardar nada: el lease ya venció.
@@ -109,7 +109,7 @@ public sealed class SiigoInvoiceBatchApiTests
     private static Task<HttpResponseMessage> PostBatchWithPaymentsAsync(InvoicingWorld world, object[] payments, params Guid[] orderIds) =>
         world.Client.PostAsJsonAsync(BatchesRoute(world), new { orderIds, payments }, Ct);
 
-    private static object Payment(Guid proofId, string? siigoPaymentTypeId = "5101") => new { kind = "Order", proofId, siigoPaymentTypeId };
+    private static object Payment(Guid proofId, string? providerPaymentTypeId = "5101") => new { kind = "Order", proofId, providerPaymentTypeId };
 
     private static async Task<JsonElement> ReadValidationErrorsAsync(HttpResponseMessage response)
     {
@@ -124,7 +124,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{(int)response.StatusCode}: {text}");
         using var problem = JsonDocument.Parse(text);
-        Assert.Equal("siigo.invoice_batch.order_in_progress", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("invoicing.batch.order_in_progress", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(
             orderIds,
             problem.RootElement.GetProperty("details").GetProperty("orderIds").EnumerateArray().Select(value => value.GetGuid()));
@@ -149,7 +149,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var batch = await GetBatchAsync(world, created.GetProperty("id").GetGuid());
         Assert.Equal(
-            ("Skipped", "siigo.invoice.payments_mismatch"),
+            ("Skipped", "invoicing.invoice.payments_mismatch"),
             (Item(batch, 0).GetProperty("status").GetString(), Item(batch, 0).GetProperty("errorCode").GetString()));
         Assert.Empty(InvoiceCalls(world.Siigo));
     }
@@ -166,7 +166,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         Assert.True((await ReadValidationErrorsAsync(twoOrders)).TryGetProperty("payments", out _));
         // Las mismas claves por elemento que el comando de emisión.
-        Assert.True((await ReadValidationErrorsAsync(withoutType)).TryGetProperty("payments[0].siigoPaymentTypeId", out _));
+        Assert.True((await ReadValidationErrorsAsync(withoutType)).TryGetProperty("payments[0].providerPaymentTypeId", out _));
         Assert.Equal(0, await BatchCountAsync(world));
     }
 
@@ -343,7 +343,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var batch = await GetBatchAsync(world, created.GetProperty("id").GetGuid());
         var item = Item(batch, 0);
-        Assert.Equal(("Skipped", "siigo.invoice.not_ready"), (item.GetProperty("status").GetString(), item.GetProperty("errorCode").GetString()));
+        Assert.Equal(("Skipped", "invoicing.invoice.not_ready"), (item.GetProperty("status").GetString(), item.GetProperty("errorCode").GetString()));
         Assert.Equal(["seller_unlinked"], item.GetProperty("missing").EnumerateArray().Select(code => code.GetString()));
         Assert.Empty(InvoiceCalls(world.Siigo));
         Assert.Equal("Finished", batch.GetProperty("status").GetString());
@@ -362,12 +362,12 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var text = await world.Client.GetStringAsync($"{BatchesRoute(world)}/{created.GetProperty("id").GetGuid()}", Ct);
         using var batch = JsonDocument.Parse(text);
-        Assert.Equal(("Failed", "siigo.invoice.rejected"), (Item(batch.RootElement, 0).GetProperty("status").GetString(), Item(batch.RootElement, 0).GetProperty("errorCode").GetString()));
+        Assert.Equal(("Failed", "invoicing.invoice.rejected"), (Item(batch.RootElement, 0).GetProperty("status").GetString(), Item(batch.RootElement, 0).GetProperty("errorCode").GetString()));
         Assert.DoesNotContain("SENTINEL", text, StringComparison.Ordinal);
         var item = await StoredItemAsync(world);
         Assert.Equal(("Failed", await StoredInvoiceIdAsync(world)), (item.Status, item.InvoiceId));
         Assert.Equal(item.InvoiceId, Item(batch.RootElement, 0).GetProperty("invoiceId").GetGuid());
-        Assert.Equal(["invalid_item"], SiigoErrors(Item(batch.RootElement, 0)));
+        Assert.Equal(["invalid_item"], ProviderErrors(Item(batch.RootElement, 0)));
     }
 
     // La factura existe pero el pedido quedó marcado a mano en medio: el ítem es Invoiced y lo avisa.
@@ -645,7 +645,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var failed = await RunBatchOfOneAsync(world);
 
         Assert.Equal(
-            ("Failed", "siigo.invoice.freight_pending", JsonValueKind.Null),
+            ("Failed", "invoicing.invoice.freight_pending", JsonValueKind.Null),
             (failed.GetProperty("status").GetString(), failed.GetProperty("errorCode").GetString(),
                 failed.GetProperty("invoiceId").ValueKind));
         Assert.True((await GetOrderAsync(world)).GetProperty("invoiced").GetBoolean());
@@ -679,7 +679,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var batch = await GetBatchAsync(world, batchId);
         var item = batch.GetProperty("items")[0];
         Assert.Equal(
-            ("Failed", "siigo.invoice.freight_pending", false),
+            ("Failed", "invoicing.invoice.freight_pending", false),
             (item.GetProperty("status").GetString(), item.GetProperty("errorCode").GetString(),
                 item.GetProperty("orderMarkFailed").GetBoolean()));
         var summary = (await ReadAsync(await world.Client.GetAsync(BatchesRoute(world), Ct))).GetProperty("items")[0];
@@ -717,7 +717,7 @@ public sealed class SiigoInvoiceBatchApiTests
         await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET sending_since = now() - interval '9 minutes'");
         var expired = Item(await GetBatchAsync(world, batchId), 0);
         Assert.Equal(
-            ("ToConfirm", "siigo.invoice.interrupted"),
+            ("ToConfirm", "invoicing.invoice.interrupted"),
             (expired.GetProperty("status").GetString(), expired.GetProperty("errorCode").GetString()));
         await DrainAsync(world);
         Assert.Single(InvoiceCalls(world.Siigo));
@@ -790,7 +790,7 @@ public sealed class SiigoInvoiceBatchApiTests
             (0, "Invoiced", "FV-1-123"),
             (item.GetProperty("position").GetInt32(), item.GetProperty("status").GetString(), item.GetProperty("invoiceNumber").GetString()));
         Assert.Equal(await StoredInvoiceIdAsync(world), item.GetProperty("invoiceId").GetGuid());
-        Assert.Empty(SiigoErrors(item));
+        Assert.Empty(ProviderErrors(item));
         Assert.False(item.GetProperty("orderMarkFailed").GetBoolean());
         Assert.False(item.GetProperty("canResend").GetBoolean());
         Assert.False(item.GetProperty("canResolve").GetBoolean());
@@ -805,7 +805,7 @@ public sealed class SiigoInvoiceBatchApiTests
         using var world = await ArrangeAsync(database);
         var (otherTenantId, otherClient) = await OtherTenantAsync(world);
         using var disposable = otherClient;
-        var route = $"/api/v1/tenants/{otherTenantId}/siigo/invoice-batches";
+        var route = $"/api/v1/tenants/{otherTenantId}/invoicing/batches";
 
         // Un pedido de otro tenant y uno que no existe.
         var created = await ReadAsync(await otherClient.PostAsJsonAsync(route, new { orderIds = new[] { world.OrderId, Guid.NewGuid() } }, Ct));
@@ -914,14 +914,14 @@ public sealed class SiigoInvoiceBatchApiTests
         await CreateBatchAsync(world, world.OrderId);
         var (otherTenantId, otherClient) = await OtherTenantAsync(world);
         using var disposable = otherClient;
-        using var withoutPermission = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, SiigoPermissions.SettingsManage);
+        using var withoutPermission = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, InvoicingPermissions.SettingsManage);
 
         var forbidden = new[]
         {
             await withoutPermission.GetAsync(BatchesRoute(world), Ct),
             await otherClient.GetAsync(BatchesRoute(world), Ct),
         };
-        var own = await ReadAsync(await otherClient.GetAsync($"/api/v1/tenants/{otherTenantId}/siigo/invoice-batches", Ct));
+        var own = await ReadAsync(await otherClient.GetAsync($"/api/v1/tenants/{otherTenantId}/invoicing/batches", Ct));
 
         Assert.All(forbidden, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
         Assert.Equal((0, 1, 25), PageOf(own));
@@ -943,7 +943,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var pending = Item(await GetBatchAsync(world, first), 0);
         Assert.Equal(
-            ("ToConfirm", "siigo.invoice.unavailable"),
+            ("ToConfirm", "invoicing.invoice.unavailable"),
             (pending.GetProperty("status").GetString(), pending.GetProperty("errorCode").GetString()));
         Assert.True(pending.GetProperty("canResend").GetBoolean());
         Assert.True(pending.GetProperty("canResolve").GetBoolean());
@@ -957,7 +957,7 @@ public sealed class SiigoInvoiceBatchApiTests
             var batch = await GetBatchAsync(world, batchId);
             var item = Item(batch, 0);
             Assert.Equal(
-                ("Failed", "siigo.invoice.resolved_missing"),
+                ("Failed", "invoicing.invoice.resolved_missing"),
                 (item.GetProperty("status").GetString(), item.GetProperty("errorCode").GetString()));
             Assert.False(item.GetProperty("canResend").GetBoolean());
             Assert.False(item.GetProperty("canResolve").GetBoolean());
@@ -1095,15 +1095,15 @@ public sealed class SiigoInvoiceBatchApiTests
         await DrainAsync(world);
 
         var batch = await GetBatchAsync(world, created.GetProperty("id").GetGuid());
-        Assert.Equal(("Failed", "siigo.invoice_batch.forbidden"), (Item(batch, 0).GetProperty("status").GetString(), Item(batch, 0).GetProperty("errorCode").GetString()));
+        Assert.Equal(("Failed", "invoicing.batch.forbidden"), (Item(batch, 0).GetProperty("status").GetString(), Item(batch, 0).GetProperty("errorCode").GetString()));
         Assert.Empty(InvoiceCalls(world.Siigo));
     }
 
     // La factura pudo haber quedado creada: que el reenvío no se pueda hacer no la da por fallida.
     [Theory]
-    [InlineData("connection", "invoicing.connection_unavailable", "siigo.connection_unavailable")]
-    [InlineData("permission", "invoicing.batch.forbidden", "siigo.invoice_batch.forbidden")]
-    public async Task AResendThatCannotBeMadeLeavesTheAwaitingInvoiceToConfirm(string lost, string storedCode, string code)
+    [InlineData("connection", "invoicing.connection_unavailable")]
+    [InlineData("permission", "invoicing.batch.forbidden")]
+    public async Task AResendThatCannotBeMadeLeavesTheAwaitingInvoiceToConfirm(string lost, string code)
     {
         await using var lease = await RentAsync();
         var database = lease.Database;
@@ -1121,7 +1121,7 @@ public sealed class SiigoInvoiceBatchApiTests
         await DrainAsync(world);
 
         Assert.Equal(
-            $"ToConfirm|{storedCode}|{await StoredInvoiceIdAsync(world)}",
+            $"ToConfirm|{code}|{await StoredInvoiceIdAsync(world)}",
             await ScalarAsync<string>(
                 world.ConnectionString,
                 "SELECT concat(status, '|', error_code, '|', invoice_id) FROM invoicing.invoice_batch_items WHERE batch_id = @batch",
@@ -1162,14 +1162,14 @@ public sealed class SiigoInvoiceBatchApiTests
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
-        using var other = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, SiigoPermissions.SettingsManage);
+        using var other = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, InvoicingPermissions.SettingsManage);
 
         var withoutPermission = new[]
         {
             await other.PostAsJsonAsync(BatchesRoute(world), new { orderIds = new[] { world.OrderId } }, Ct),
             await other.GetAsync($"{BatchesRoute(world)}/{created.GetProperty("id").GetGuid()}", Ct),
         };
-        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key = 'siigo'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key IN ('siigo', 'invoicing')");
         var moduleOff = await PostBatchAsync(world, world.OrderId);
 
         Assert.All(withoutPermission, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));

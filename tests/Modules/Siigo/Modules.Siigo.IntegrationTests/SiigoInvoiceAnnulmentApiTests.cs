@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Invoicing.Application;
 using Modules.Siigo.Application;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 using static Modules.Siigo.IntegrationTests.SiigoInvoicingHarness;
@@ -66,7 +67,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
                 other.ConnectionString, "SELECT count(*) FROM invoicing.invoices WHERE kind = 'Order' AND status = 'Annulled'"));
     }
 
-    // --- POST …/siigo-invoice/annulment (spec §3) ---
+    // --- POST …/electronic-invoices/annulment (spec §3) ---
 
     [Fact]
     public async Task AnInvoiceAnnulledInSiigoReleasesTheOrderAndItCanBeInvoicedAgain()
@@ -81,7 +82,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var row = Assert.Single(rows.EnumerateArray());
         Assert.Equal(
-            ("Order", "Annulled", "FV-1-123", "siigo.invoice.annulled_in_siigo"),
+            ("Order", "Annulled", "FV-1-123", "invoicing.invoice.annulled_by_provider"),
             (Text(row, "kind"), Text(row, "status"), Text(row, "number"), Text(row, "errorCode")));
         var order = await GetOrderAsync(world);
         Assert.False(order.GetProperty("invoiced").GetBoolean());
@@ -123,7 +124,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var response = await PostAnnulmentAsync(world);
 
-        await AssertRejectedAnnulmentAsync(response, "siigo.invoice.not_annulled", "Freight", "FV-1-124");
+        await AssertRejectedAnnulmentAsync(response, "invoicing.invoice.not_annulled", "Freight", "FV-1-124");
         Assert.Equal("Order:Created,Freight:Created", await StatusesAsync(world));
         await AssertStillMarkedAsync(world);
 
@@ -150,7 +151,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var response = await PostAnnulmentAsync(world);
 
-        await AssertRejectedAnnulmentAsync(response, "siigo.invoice.not_annulled", "Order", "FV-1-123");
+        await AssertRejectedAnnulmentAsync(response, "invoicing.invoice.not_annulled", "Order", "FV-1-123");
         await AssertNothingChangedAsync(world);
     }
 
@@ -166,7 +167,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var response = await PostAnnulmentAsync(world);
 
-        await AssertRejectedAnnulmentAsync(response, "siigo.invoice.annulment_unclear", "Order", "FV-1-123");
+        await AssertRejectedAnnulmentAsync(response, "invoicing.invoice.annulment_unclear", "Order", "FV-1-123");
         await AssertNothingChangedAsync(world);
         Assert.Equal(
             1,
@@ -187,7 +188,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var response = await PostAnnulmentAsync(world);
 
-        await AssertRejectedAnnulmentAsync(response, "siigo.invoice.annulment_unclear", "Order", "FV-1-123");
+        await AssertRejectedAnnulmentAsync(response, "invoicing.invoice.annulment_unclear", "Order", "FV-1-123");
         await AssertNothingChangedAsync(world);
     }
 
@@ -202,7 +203,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var pending = await PostAnnulmentAsync(world);
 
-        await AssertRejectedAnnulmentAsync(pending, "siigo.invoice.annulment_unverifiable", "Order", null);
+        await AssertRejectedAnnulmentAsync(pending, "invoicing.invoice.annulment_unverifiable", "Order", null);
         Assert.Equal("Order:Pending", await StatusesAsync(world));
         Assert.Equal(0, InvoiceReads(world));
 
@@ -212,7 +213,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var byHand = await PostAnnulmentAsync(world);
 
-        await AssertRejectedAnnulmentAsync(byHand, "siigo.invoice.annulment_unverifiable", "Order", "FV-1-777");
+        await AssertRejectedAnnulmentAsync(byHand, "invoicing.invoice.annulment_unverifiable", "Order", "FV-1-777");
         Assert.Equal("Order:Created", await StatusesAsync(world));
         Assert.True((await GetOrderAsync(world)).GetProperty("invoiced").GetBoolean());
         Assert.Equal(0, InvoiceReads(world));
@@ -235,7 +236,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.Conflict, text);
         using var problem = JsonDocument.Parse(text);
-        Assert.Equal("siigo.invoice_batch.order_in_progress", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("invoicing.batch.order_in_progress", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(
             world.OrderId,
             Assert.Single(problem.RootElement.GetProperty("details").GetProperty("orderIds").EnumerateArray()).GetGuid());
@@ -254,7 +255,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var response = await PostAnnulmentAsync(world);
 
-        await AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable, "siigo.unavailable");
+        await AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable, "invoicing.provider_unavailable");
         await AssertNothingChangedAsync(world);
     }
 
@@ -273,7 +274,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var row = Assert.Single(rows.EnumerateArray());
         Assert.Equal(
-            ("Order", "Annulled", "FV-1-123", "siigo.invoice.annulled_in_siigo"),
+            ("Order", "Annulled", "FV-1-123", "invoicing.invoice.annulled_by_provider"),
             (Text(row, "kind"), Text(row, "status"), Text(row, "number"), Text(row, "errorCode")));
         Assert.False((await GetOrderAsync(world)).GetProperty("invoiced").GetBoolean());
         Assert.Equal(1, InvoiceReads(world));
@@ -297,7 +298,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var response = await PostAnnulmentAsync(world);
 
-        await AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable, "siigo.unavailable");
+        await AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable, "invoicing.provider_unavailable");
         Assert.Equal(1, world.Siigo.CallsTo($"/v1/invoices/{OrderInvoiceId}"));
         Assert.Equal(1, world.Siigo.CallsTo("/v1/invoices/id-f"));
         await AssertNothingChangedAsync(world, "Order:Created,Freight:Created");
@@ -334,14 +335,14 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
-        await AssertProblemAsync(await PostAnnulmentAsync(world), HttpStatusCode.NotFound, "siigo.invoice.not_found");
+        await AssertProblemAsync(await PostAnnulmentAsync(world), HttpStatusCode.NotFound, "invoicing.invoice.not_found");
 
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
             HttpStatusCode.BadRequest, """{"Errors":[{"Code":"invalid_total_payments","Message":"El total de pagos debe ser 288490.5"}]}"""));
         await IssueThroughBatchAsync(world);
 
         await AssertProblemAsync(
-            await PostAnnulmentAsync(world), HttpStatusCode.UnprocessableEntity, "siigo.invoice.state_invalid");
+            await PostAnnulmentAsync(world), HttpStatusCode.UnprocessableEntity, "invoicing.invoice.state_invalid");
         Assert.Equal("Order:Rejected", await StatusesAsync(world));
         Assert.Equal(0, InvoiceReads(world));
     }
@@ -379,7 +380,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
             world.Factory,
             world.Tenant.OwnerUserId,
             world.TenantId,
-            [.. InvoicerPermissions.Where(permission => permission != SiigoPermissions.InvoiceIssue)]);
+            [.. InvoicerPermissions.Where(permission => permission != InvoicingPermissions.InvoiceIssue)]);
 
         var response = await client.PostAsync(world.BaseRoute + "/annulment", null, Ct);
 
@@ -428,7 +429,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         var item = await RunBatchOfOneAsync(other);
 
         // La tanda no lo da por facturado: la de flete no salió.
-        Assert.Equal(("Failed", "siigo.invoice.freight_pending"), (Text(item, "status"), Text(item, "errorCode")));
+        Assert.Equal(("Failed", "invoicing.invoice.freight_pending"), (Text(item, "status"), Text(item, "errorCode")));
         Assert.Equal("Order:Created,Freight:Pending", await StatusesAsync(other));
         Assert.Equal(["Order:False:False", "Freight:False:False"], await FlagsAsync(other));
     }

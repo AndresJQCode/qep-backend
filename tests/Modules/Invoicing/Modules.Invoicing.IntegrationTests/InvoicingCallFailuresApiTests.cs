@@ -97,11 +97,27 @@ public sealed class InvoicingCallFailuresApiTests
         Assert.Equal((3, int.MaxValue / 100, 100), Paging(huge));
     }
 
+    [Fact]
+    public async Task ADateWithoutTimeIsReadAsUtcMidnight()
+    {
+        await using var setup = await CreateAsync();
+        var id = await setup.World.SeedCallFailureAsync(minutesAgo: 10);
+        var tomorrow = DateTimeOffset.UtcNow.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var yesterday = DateTimeOffset.UtcNow.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Empty(Ids(await setup.OkAsync(HttpMethod.Get, setup.Failures($"?from={tomorrow}"))));
+        Assert.Equal([id], Ids(await setup.OkAsync(HttpMethod.Get, setup.Failures($"?from={yesterday}"))));
+    }
+
     [Theory]
     [InlineData("provider=nadie", "provider", "invoicing_call_failures_list_validation.json")]
     [InlineData("operation=Nope", "operation", null)]
+    [InlineData("operation=3", "operation", null)]
+    [InlineData("operation=Auth,ListRead", "operation", null)]
     [InlineData("status=abc", "status", null)]
+    [InlineData("status=99", "status", null)]
     [InlineData("from=ayer", "from", null)]
+    [InlineData("to=ayer", "to", null)]
     [InlineData("page=x", "page", null)]
     [InlineData("pageSize=x", "pageSize", null)]
     public async Task AnUnreadableOrUnknownFilterIs422WithItsField(string query, string field, string? evidence)
