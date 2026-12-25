@@ -27,6 +27,7 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforePromisedOn = "AllowZeroMinimumUnits";
     private const string LastMigrationBeforeClientResponse = "AddQuotationPromisedOn";
     private const string LastMigrationBeforeChangeRequestCount = "AddProjectClientResponse";
+    private const string LastMigrationBeforeFollowUp = "AddApprovalLinkChangeRequestCount";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -296,6 +297,68 @@ public sealed class ProjectQuotationsMigrationTests
         await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
 
         Assert.Empty(await ListAsync(connectionString, counterColumn));
+        Assert.Equal(withBoth, await ListAsync(connectionString, links));
+    }
+
+    /// <summary><c>AddApprovalLinkFollowUp</c> (spec 796, CA-3): las aperturas y las marcas de aviso llegan en <c>NULL</c> y
+    /// <c>follow_up</c> en <c>false</c> a los enlaces que ya existen y a los que inserte un pod viejo, así que las cotizaciones de
+    /// antes no se avisan. El <c>Up</c> no toca ningún dato; el <c>Down</c> quita las columnas y deja las filas.</summary>
+    [Fact]
+    public async Task TheFollowUpMigrationOnlyAddsColumnsAndAnIndex()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeFollowUp}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        static string InsertLink(string hash) =>
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{OldQuotation}', '\\x{hash}'::bytea, 2, '{CreatedAt}')";
+        await ExecuteAsync(connectionString, InsertLink("0a0b"));
+        const string links =
+            "SELECT id::text || '|' || tenant_id::text || '|' || quotation_id::text || '|' || encode(token_hash, 'hex') || '|' "
+            + "|| quotation_version::text || '|' || created_at::text || '|' || coalesce(revoked_at::text, '-') || '|' "
+            + "|| coalesce(approved_at::text, '-') || '|' || change_request_count::text "
+            + "FROM quotations.project_approval_links ORDER BY token_hash";
+        const string columns =
+            "SELECT column_name || '|' || data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'project_approval_links' AND column_name IN "
+            + "('first_viewed_at', 'last_viewed_at', 'follow_up', 'awaiting_reply_notified_at', 'expiring_notified_at') "
+            + "ORDER BY column_name";
+        const string values =
+            "SELECT follow_up::text || '|' || coalesce(first_viewed_at::text, '-') || '|' || coalesce(last_viewed_at::text, '-') "
+            + "|| '|' || coalesce(awaiting_reply_notified_at::text, '-') || '|' || coalesce(expiring_notified_at::text, '-') "
+            + "FROM quotations.project_approval_links ORDER BY token_hash";
+        const string index =
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'quotations' "
+            + "AND indexname = 'IX_project_approval_links_follow_up'";
+        var before = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, links));
+        Assert.Equal(
+            [
+                "awaiting_reply_notified_at|timestamp with time zone|YES", "expiring_notified_at|timestamp with time zone|YES",
+                "first_viewed_at|timestamp with time zone|YES", "follow_up|boolean|NO",
+                "last_viewed_at|timestamp with time zone|YES"
+            ],
+            await ListAsync(connectionString, columns));
+        Assert.Equal(["false|-|-|-|-"], await ListAsync(connectionString, values));
+        await ExecuteAsync(connectionString, InsertLink("0c0d"));
+        Assert.Equal(["false|-|-|-|-", "false|-|-|-|-"], await ListAsync(connectionString, values));
+        var definition = Assert.Single(await ListAsync(connectionString, index));
+        Assert.Contains("(tenant_id, id)", definition, StringComparison.Ordinal);
+        Assert.Contains("WHERE (follow_up AND (revoked_at IS NULL) AND (approved_at IS NULL))", definition, StringComparison.Ordinal);
+        var withBoth = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ListAsync(connectionString, columns));
+        Assert.Empty(await ListAsync(connectionString, index));
         Assert.Equal(withBoth, await ListAsync(connectionString, links));
     }
 
@@ -665,7 +728,10 @@ public sealed class ProjectQuotationsMigrationTests
             [
                 "id|uuid|NO", "tenant_id|uuid|NO", "quotation_id|uuid|NO", "token_hash|bytea|NO", "quotation_version|bigint|NO",
                 "created_at|timestamp with time zone|NO", "revoked_at|timestamp with time zone|YES",
-                "approved_at|timestamp with time zone|YES", "change_request_count|integer|NO"
+                "approved_at|timestamp with time zone|YES", "change_request_count|integer|NO",
+                "awaiting_reply_notified_at|timestamp with time zone|YES", "expiring_notified_at|timestamp with time zone|YES",
+                "first_viewed_at|timestamp with time zone|YES", "follow_up|boolean|NO",
+                "last_viewed_at|timestamp with time zone|YES"
             ],
             await ListAsync(
                 connectionString,
@@ -678,17 +744,17 @@ public sealed class ProjectQuotationsMigrationTests
             connectionString,
             "SELECT indexname || '|' || indexdef FROM pg_indexes "
             + "WHERE schemaname = 'quotations' AND tablename = 'project_approval_links' AND indexname LIKE 'IX\\_%' ORDER BY indexname");
-        // Además de los dos del spec, EF crea el de la FK sobre quotation_id.
+        // Además de los dos del spec, EF crea el de la FK sobre quotation_id; el de seguimiento es del 796.
         Assert.Equal(
             [
-                "IX_project_approval_links_quotation_id", "IX_project_approval_links_tenant_quotation",
-                "IX_project_approval_links_token_hash"
+                "IX_project_approval_links_follow_up", "IX_project_approval_links_quotation_id",
+                "IX_project_approval_links_tenant_quotation", "IX_project_approval_links_token_hash"
             ],
             indexes.Select(index => index.Split('|')[0]));
-        Assert.Contains("CREATE INDEX", indexes[1], StringComparison.Ordinal);
-        Assert.Contains("(tenant_id, quotation_id)", indexes[1], StringComparison.Ordinal);
-        Assert.Contains("CREATE UNIQUE INDEX", indexes[2], StringComparison.Ordinal);
-        Assert.Contains("(token_hash)", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("CREATE INDEX", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("(tenant_id, quotation_id)", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("CREATE UNIQUE INDEX", indexes[3], StringComparison.Ordinal);
+        Assert.Contains("(token_hash)", indexes[3], StringComparison.Ordinal);
 
         // La FK borra en cascada: borrar la cotización se lleva sus enlaces.
         await ExecuteAsync(

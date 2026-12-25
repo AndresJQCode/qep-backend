@@ -100,7 +100,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
             var composer = new ProjectQuotationComposer(
                 Customers, new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
                 new StubProjectRoleDirectory(Catalog), Modules, new StubMembershipDirectory(Duplicator), Context,
-                new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), new StubQuotationProjectLookup());
+                new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), new StubQuotationProjectLookup(),
+                new StubProjectApprovalLinks());
             var handler = new DuplicateProjectQuotationHandler(
                 Repository, opening, new StubQuotationProjectMembers(Eligible), new StubMembershipDirectory(Duplicator), Context,
                 Modules, new DuplicateProjectQuotationValidator(), composer);
@@ -505,7 +506,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
         var composer = new ProjectQuotationComposer(
             Customer(), new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"), new StubProjectRoleDirectory(roles),
             FixedTenantModules.Simulated, new StubMembershipDirectory(Duplicator), context,
-            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), new StubQuotationProjectLookup());
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), new StubQuotationProjectLookup(),
+            new StubProjectApprovalLinks());
         var handler = new SaveProjectScopeHandler(
             new StubQuotationRepository(quotation), new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
             new RecordingQuotationLifecycleEventPublisher(), new StubProjectRoleDirectory(roles),

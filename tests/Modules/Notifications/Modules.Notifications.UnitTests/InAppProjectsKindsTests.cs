@@ -186,6 +186,38 @@ public sealed class InAppProjectsKindsTests
         Assert.False(data.TryGetProperty("comment", out _));
     }
 
+    // Spec 796: los dos avisos de seguimiento. Cada uno sirve sus cuatro claves; lo demás que haya guardado no sale.
+    [Theory]
+    [InlineData(InAppNotificationKind.ProjectQuotationAwaitingReply, "sentAt", "2026-12-04T15:00:00+00:00")]
+    [InlineData(InAppNotificationKind.ProjectQuotationExpiring, "validUntil", "2026-12-20")]
+    public async Task TheFollowUpNoticesServeOnlyTheirKeys(InAppNotificationKind kind, string dateKey, string date)
+    {
+        var quotationId = Guid.CreateVersion7();
+        var stored = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = "Portal de pacientes",
+            ["quotationId"] = quotationId,
+            ["quotationNumber"] = "COT-100",
+            [dateKey] = date,
+            ["linkId"] = Guid.CreateVersion7(),
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), kind, quotationId, stored, "k", null, DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal(kind.ToString(), dtos[0].Kind);
+        Assert.Equal(
+            new[] { "name", "quotationId", "quotationNumber", dateKey }.Order(StringComparer.Ordinal),
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("Portal de pacientes", data.GetProperty("name").GetString());
+        Assert.Equal(quotationId, data.GetProperty("quotationId").GetGuid());
+        Assert.Equal("COT-100", data.GetProperty("quotationNumber").GetString());
+        Assert.Equal(date, data.GetProperty(dateKey).GetString());
+    }
+
     private sealed class NoNames : IInAppNotificationNames
     {
         public Task<IReadOnlyDictionary<Guid, string>> MemberNamesAsync(

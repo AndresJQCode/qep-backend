@@ -11,6 +11,7 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure.Excel;
 using Modules.Quotations.Infrastructure.Expiration;
 using Modules.Quotations.Infrastructure.Exports;
+using Modules.Quotations.Infrastructure.FollowUp;
 using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Pdf;
 using Modules.Quotations.Infrastructure.Persistence;
@@ -42,6 +43,8 @@ public static class QuotationsInfrastructureExtensions
         // Spec 2026-12-15 de envío: los enlaces de aprobación (sólo el hash del token), en su tabla propia.
         services.AddScoped<IProjectApprovalLinkRepository, ProjectApprovalLinkRepository>();
         services.AddScoped<IQuotationsUnitOfWork, QuotationsUnitOfWork>();
+        // Spec 796: las candidatas del seguimiento de cotizaciones de proyecto y la marca de cada aviso.
+        services.AddScoped<IProjectQuotationFollowUpStore, ProjectQuotationFollowUpStore>();
         // Spec 2026-12-08: lo que el alta siembra y la eliminación de una empresa borra.
         services.AddScoped<ITenantDataPurger, QuotationsTenantDataPurger>();
         // Spec 2026-12-09 §2.5: suelta el vínculo de los pedidos mayoristas de otra empresa cuando se elimina el distribuidor.
@@ -110,6 +113,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<IValidateOptions<QuotationsOptions>, QuotationsOptionsValidator>();
         services.AddScoped<IQuotationExpirationProcessor, QuotationExpirationProcessor>();
         services.AddHostedService<QuotationExpirationWorker>();
+        // Spec 796: los avisos al líder de las cotizaciones de proyecto enviadas.
+        services.AddHostedService<ProjectQuotationFollowUpWorker>();
         // Spec 2026-12-05 §5 (D-10): la IP del navegador vive 180 días.
         services.AddScoped<IOrderBrowserIpPurgeProcessor, OrderBrowserIpPurgeProcessor>();
         services.AddHostedService<OrderBrowserIpPurgeWorker>();

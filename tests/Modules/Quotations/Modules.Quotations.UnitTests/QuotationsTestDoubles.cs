@@ -2046,6 +2046,16 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));
 
+    /// <summary>Los avisos del seguimiento (spec 796), con el líder que tenía la cotización al publicarlos.</summary>
+    public List<(ProjectFollowUpNotice Notice, Guid QuotationId, Guid LinkId, MemberId LeadId)> FollowUps { get; } = [];
+
+    public void PublishProjectAwaitingReply(
+        Quotation quotation, Guid linkId, DateTimeOffset sentAt, DateTimeOffset occurredAt) =>
+        FollowUps.Add((ProjectFollowUpNotice.AwaitingReply, quotation.Id.Value, linkId, quotation.AdvisorId));
+
+    public void PublishProjectExpiring(Quotation quotation, Guid linkId, DateTimeOffset occurredAt) =>
+        FollowUps.Add((ProjectFollowUpNotice.Expiring, quotation.Id.Value, linkId, quotation.AdvisorId));
+
     /// <summary>Las líneas de cada aprobación, tal como las arma el contrato del evento.</summary>
     public List<IReadOnlyList<WholesaleApprovedLineData>> WholesaleApproved { get; } = [];
 
@@ -2519,4 +2529,39 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
         Calls++;
         return Task.FromResult(assignees.Any(assignee => assignee.MemberId == memberId));
     }
+}
+
+/// <summary>Del repositorio de enlaces, sólo lo que lee el armado de la cotización de proyecto (spec 796): las aperturas que se le den,
+/// anotando qué cotizaciones se pidieron en cada consulta.</summary>
+internal sealed class StubProjectApprovalLinks(params (Guid QuotationId, ProjectQuotationViews Views)[] views)
+    : IProjectApprovalLinkRepository
+{
+    public List<IReadOnlyCollection<Guid>> ViewQueries { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ProjectQuotationViews>> ListViewsAsync(
+        Guid tenantId, IReadOnlyCollection<QuotationId> quotationIds, CancellationToken cancellationToken)
+    {
+        ViewQueries.Add([.. quotationIds.Select(id => id.Value)]);
+        IReadOnlyDictionary<Guid, ProjectQuotationViews> found = views
+            .Where(view => quotationIds.Any(id => id.Value == view.QuotationId))
+            .ToDictionary(view => view.QuotationId, view => view.Views);
+        return Task.FromResult(found);
+    }
+
+    public Task<ProjectApprovalLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<ProjectApprovalLink?> FindUntrackedByTokenHashAsync(
+        Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ProjectApprovalLink>> ListUnrevokedAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public void Add(ProjectApprovalLink link) => throw new NotSupportedException();
+
+    public Task RevokeAsync(Guid tenantId, Guid linkId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task RecordViewAsync(Guid tenantId, Guid linkId, DateTimeOffset viewedAt, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 }

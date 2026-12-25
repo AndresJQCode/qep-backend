@@ -7632,6 +7632,44 @@ El tope de pedidos de cambios se cuenta en `project_approval_links.change_reques
 aditiva: agrega esa columna `integer NOT NULL DEFAULT 0`, así que los enlaces que ya existen y los que inserte un pod anterior empiezan en
 cero; los pedidos que atienda ese pod no se cuentan.
 
+**Si el cliente la abrió (spec `docs/superpowers/specs/2026-12-25-project-quotation-followup-796-design.md`).** El detalle y cada fila de la
+lista traen `firstViewedAt` y `lastViewedAt` (instantes o `null`, nunca omitidos), para todo lector. Son del enlace sin revocar más reciente:
+reenviar los vuelve a `null`; editar, aprobar, anular o vencer los conservan. Los registra `quotation/lookup` cuando el enlace sigue abierto, después de armar
+la respuesta: una página en sólo lectura (aprobada o rechazada), `preview`, las respuestas del cliente y la vista previa de la consola
+(`GET …/client-view`) no cuentan. Si registrar falla o pasa de 2 segundos, el cliente recibe su página igual y queda un aviso en el log con el
+id del enlace y el tipo de la excepción. No sube la versión de la cotización ni cambia `updatedAt`, así que no produce un 412. La precisión de
+`lastViewedAt` es de un minuto (a lo sumo una escritura por minuto y enlace). No se guarda IP ni navegador, y es una señal, no una prueba: un
+correo que precarga enlaces puede marcarla.
+
+Si al reenviar el proveedor rechaza el correo, la cotización sigue `Sent` con su `sentAt` anterior, pero no le queda ningún enlace abierto (el
+anterior se revocó al reenviar y el nuevo, al fallar): `firstViewedAt` y `lastViewedAt` son `null` y no salen avisos de seguimiento hasta que
+se reenvíe.
+
+**Avisos de seguimiento al líder.** `ProjectQuotationFollowUpWorker` corre al arrancar y cada `Quotations:ProjectFollowUpSweepMinutes` (15 por
+defecto; mayor que cero o la API no arranca) y publica hasta dos avisos por envío, cada uno una sola vez aunque haya varias réplicas:
+
+| Aviso | Sale desde | `data` de la campana |
+| --- | --- | --- |
+| `ProjectQuotationAwaitingReply` | el quinto día hábil de la empresa (país de su configuración regional) después del envío | `{ name, quotationId, quotationNumber, sentAt }` |
+| `ProjectQuotationExpiring` | 3 días de calendario antes de `validUntil`, pero nunca el mismo día del envío (con menos margen, al día siguiente); sin `validUntil` no sale | `{ name, quotationId, quotationNumber, validUntil }` |
+
+Los días se cuentan en la zona horaria de la empresa, y un día con el proceso apagado se recupera mientras la cotización siga vigente. No sale
+ninguno si la cotización ya no está `Sent`, si está aprobada o pasó su vigencia, si el enlace se revocó, o si el cliente pidió cambios o rechazó
+desde ese envío (aunque después se edite la cabecera). Editar sin reenviar no los frena, y van al líder que la cotización tenga en ese momento.
+Una empresa que no está activa, con la eliminación pedida o con `projects` apagado no se toca ni se marca. No se le escribe nada al cliente y no
+se escribe historial ni auditoría.
+
+Cada aviso escribe en el outbox, en la misma transacción que su marca en el enlace, `quotations.project-quotation.awaiting-reply.v1`
+(`{ tenantId, quotationId, quotationNumber, name, leadMemberId, linkId, sentAt, occurredAt }`) o
+`quotations.project-quotation.expiring.v1` (igual, con `validUntil` en vez de `sentAt`); `linkId` es el id de la fila y no abre nada. La campana
+crea la entrada para el líder sólo si la empresa tiene Proyectos encendido, su membresía está activa y tiene `projects.read` (si no, el mensaje queda procesado y nadie toma su
+lugar), con `resourceId` de la cotización y la llave `project-quotation:{quotationId}:{awaiting-reply|expiring}:{linkId}`. No se resuelven solos.
+
+La migración `AddApprovalLinkFollowUp` es aditiva: agrega a `project_approval_links` las columnas nulas `first_viewed_at`, `last_viewed_at`,
+`awaiting_reply_notified_at` y `expiring_notified_at`, `follow_up boolean NOT NULL DEFAULT false` y el índice filtrado
+`IX_project_approval_links_follow_up`. Sólo los envíos posteriores al despliegue nacen con `follow_up` en `true`: las cotizaciones ya enviadas no
+avisan hasta que se reenvíen, y tampoco las que envíe un pod anterior. Las aperturas sí se registran en los enlaces viejos.
+
 ### Proyectos (crear el proyecto desde la cotización aprobada)
 
 Rebanada 1 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-from-quotation-design.md`, tarjeta 557 del

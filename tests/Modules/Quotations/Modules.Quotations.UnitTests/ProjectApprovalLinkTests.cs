@@ -209,6 +209,18 @@ public sealed class ProjectApprovalLinkTests
         Assert.False(link.IsOpenFor(quotation));
     }
 
+    // Spec 796: un envío nuevo entra al seguimiento y todavía nadie lo abrió.
+    [Fact]
+    public void ANewLinkIsFollowedAndNobodyHasOpenedIt()
+    {
+        var (_, link) = SentWithItsLink();
+
+        Assert.True(link.FollowUp);
+        Assert.Equal(
+            (null, null, null, null),
+            (link.FirstViewedAt, link.LastViewedAt, link.AwaitingReplyNotifiedAt, link.ExpiringNotifiedAt));
+    }
+
     [Fact]
     public void RevokingIsIdempotentAndNeverReopens()
     {

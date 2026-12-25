@@ -145,6 +145,9 @@ internal static class InAppNotificationMapper
             ["name", "quotationId", "quotationNumber", "submittedByMemberId"],
         // Sin el texto del cliente: la pantalla lo lee en la cotización, donde además sabe si sigue vigente.
         InAppNotificationKind.ProjectQuotationClientResponded => ["answer", "name", "quotationId", "quotationNumber"],
+        // Sin montos ni el enlace: la pantalla lee la cotización para saber cómo va.
+        InAppNotificationKind.ProjectQuotationAwaitingReply => ["name", "quotationId", "quotationNumber", "sentAt"],
+        InAppNotificationKind.ProjectQuotationExpiring => ["name", "quotationId", "quotationNumber", "validUntil"],
         // Sin título de la historia ni nombre del proyecto: la campana no guarda nombres (contrato).
         InAppNotificationKind.ProjectTimerRunningLong => ["projectId", "storyId", "storyKey", "startedAt"],
         // Los nombres se guardan (el proyecto no se renombra y el hito sale de lo congelado al aprobar) y no hay montos: el permiso

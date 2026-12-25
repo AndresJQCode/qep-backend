@@ -48,6 +48,13 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// The key is the project and the notice number (<c>notice</c>): a republished event finds the entry, a new crossing notifies again. An
 /// unknown <c>status</c> throws. The figures are the ones of that moment and the entry resolves nothing.
 /// </para>
+/// <para>
+/// Spec 796: <c>quotations.project-quotation.awaiting-reply.v1</c> becomes
+/// <see cref="InAppNotificationKind.ProjectQuotationAwaitingReply"/> and <c>quotations.project-quotation.expiring.v1</c> becomes
+/// <see cref="InAppNotificationKind.ProjectQuotationExpiring"/>, both for <c>leadMemberId</c>, only if they can still read projects (same
+/// check as the hours notice). The key is the quotation and the link of that send (<c>linkId</c>): a republished event finds the entry, a
+/// new send notifies again. No amounts travel and the entry resolves nothing.
+/// </para>
 /// </summary>
 internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
@@ -58,8 +65,9 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
 
     protected override IReadOnlyCollection<string> EventNames =>
         [
-            ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectTimerEvents.RunningLong,
-            ProjectMilestoneEvents.Due, ProjectCutEvents.Ready, ProjectHoursEvents.ThresholdReached,
+            ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectQuotationEvents.AwaitingReply,
+            ProjectQuotationEvents.Expiring, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due, ProjectCutEvents.Ready,
+            ProjectHoursEvents.ThresholdReached,
         ];
 
     protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
@@ -85,6 +93,19 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         if (record.EventName == ProjectQuotationEvents.ClientResponded)
         {
             return await BuildClientRespondedAsync(record, root, context, cancellationToken);
+        }
+
+        if (record.EventName == ProjectQuotationEvents.AwaitingReply)
+        {
+            return await BuildQuotationFollowUpAsync(
+                record, root, context, InAppNotificationKind.ProjectQuotationAwaitingReply, "awaiting-reply", "sentAt",
+                cancellationToken);
+        }
+
+        if (record.EventName == ProjectQuotationEvents.Expiring)
+        {
+            return await BuildQuotationFollowUpAsync(
+                record, root, context, InAppNotificationKind.ProjectQuotationExpiring, "expiring", "validUntil", cancellationToken);
         }
 
         if (record.EventName == ProjectHoursEvents.ThresholdReached)
@@ -235,7 +256,50 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     }
 
     /// <summary>
-    /// The question of the notices addressed to one person (the hours and the two of the lead): whether they can still read projects
+    /// One entry for the lead of a sent project quotation, only if they can still read projects (<see cref="CanReceiveAsync"/>). The
+    /// two follow-up notices differ only in their kind, the name of the notice in the key and the date they carry
+    /// (<paramref name="dateKey"/>, copied as the event wrote it).
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> BuildQuotationFollowUpAsync(
+        OutboxRecord record,
+        JsonElement root,
+        InAppContext context,
+        InAppNotificationKind kind,
+        string notice,
+        string dateKey,
+        CancellationToken cancellationToken)
+    {
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
+        if (!await CanReceiveAsync(tenantId, leadMemberId, cancellationToken))
+        {
+            return [];
+        }
+
+        var quotationId = root.GetProperty("quotationId").GetGuid();
+        var data = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["name"] = root.GetProperty("name").GetString(),
+            ["quotationId"] = quotationId,
+            ["quotationNumber"] = root.GetProperty("quotationNumber").GetString(),
+            [dateKey] = root.GetProperty(dateKey).GetString(),
+        });
+        return
+        [
+            InAppNotification.Create(
+                tenantId,
+                leadMemberId,
+                kind,
+                resourceId: quotationId,
+                data,
+                dedupeKey: $"project-quotation:{quotationId:D}:{notice}:{root.GetProperty("linkId").GetGuid():D}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
+        ];
+    }
+
+    /// <summary>
+    /// The question of the notices addressed to one person (the hours and the four of the lead): whether they can still read projects
     /// (<see cref="IProjectNoticeRecipients"/>). The one of the timer (<see cref="BuildTimerRunningLong"/>) is the exception: it does not
     /// ask. Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>.
     /// </summary>

@@ -114,6 +114,12 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// <item><c>ClientResponse</c> es lo que contestó el cliente desde el enlace sin aprobar (spec 792), o <c>null</c> si no hay una
 /// respuesta vigente (nunca respondió, ya aprobó, o la cotización se editó o se reenvió); nunca omitido. Viaja a todo lector, como
 /// <c>Approval</c>: la pantalla avisa que pidió cambios o rechazó sin leer el historial. <c>AllowedActions</c> no cambia con ella.</item>
+/// <item><c>FirstViewedAt</c> y <c>LastViewedAt</c> (spec 796) son cuándo abrió el cliente la página del último envío, o <c>null</c> si
+/// nadie la abrió o no hay envío; nunca omitidos. Vuelven a <c>null</c> al reenviar, se conservan al editar, aprobar, anular o vencer
+/// (como <c>ClientResponse</c>) y <c>LastViewedAt</c> tiene precisión de un minuto. Viajan a todo lector. Son una señal, no una prueba:
+/// un correo que precarga enlaces puede marcarlos. Si al reenviar el proveedor rechaza el correo, la cotización sigue <c>Sent</c> con su
+/// <c>SentAt</c> anterior pero sin ningún enlace abierto: las dos viajan <c>null</c> y no salen avisos de seguimiento hasta que se
+/// reenvíe.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -144,7 +150,9 @@ public sealed record ProjectQuotationDto(
     DateTimeOffset? SentAt = null,
     string? CustomerEmail = null,
     Guid? ProjectId = null,
-    ProjectClientResponseDto? ClientResponse = null);
+    ProjectClientResponseDto? ClientResponse = null,
+    DateTimeOffset? FirstViewedAt = null,
+    DateTimeOffset? LastViewedAt = null);
 
 /// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró (id y nombre)
 /// y las fases opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>
@@ -278,7 +286,8 @@ public sealed record ProjectPricingTotalsDto(
 /// Notas BFF (spec 777): <c>Total</c> es el total del detalle y es <c>null</c> sin <c>projects.manage</c> o sin un precio guardado.
 /// <c>SentAt</c> es el último envío. <c>Overdue</c> y <c>Expired</c> viajan resueltos porque la pantalla no conoce la zona horaria de la
 /// empresa ni sabe si el barrido de vencimiento ya corrió. <c>ClientResponse</c> (spec 792) es la respuesta vigente del cliente, o
-/// <c>null</c>: la tabla marca la fila que espera al líder sin pedir un detalle por fila.
+/// <c>null</c>: la tabla marca la fila que espera al líder sin pedir un detalle por fila. <c>FirstViewedAt</c> y <c>LastViewedAt</c>
+/// (spec 796) son los del detalle, para que la tabla diga quién abrió sin abrir cada una.
 /// </summary>
 public sealed record ProjectQuotationListItemDto(
     Guid Id,
@@ -300,7 +309,9 @@ public sealed record ProjectQuotationListItemDto(
     DateOnly? ValidUntil,
     bool Overdue,
     bool Expired,
-    ProjectClientResponseDto? ClientResponse);
+    ProjectClientResponseDto? ClientResponse,
+    DateTimeOffset? FirstViewedAt = null,
+    DateTimeOffset? LastViewedAt = null);
 
 /// <summary>Un monto con su moneda (la de la cotización).</summary>
 public sealed record ProjectQuotationAmountDto(decimal Amount, string Currency);
