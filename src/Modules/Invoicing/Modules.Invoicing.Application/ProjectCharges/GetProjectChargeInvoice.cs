@@ -13,7 +13,6 @@ public sealed record ProjectChargeInvoiceStateDto(InvoiceDto? Invoice);
 public sealed class GetProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoicingProjectCharges charges,
     IInvoiceRepository invoices,
     IInvoicingUnitOfWork unitOfWork,
@@ -24,7 +23,7 @@ public sealed class GetProjectChargeInvoiceHandler(
         GetProjectChargeInvoiceQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
         var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
         await charges.EnsureAccessAsync(key, cancellationToken);
 

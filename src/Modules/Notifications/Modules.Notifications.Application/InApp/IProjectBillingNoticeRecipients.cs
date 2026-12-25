@@ -8,6 +8,7 @@ public interface IProjectBillingNoticeRecipients
 {
     /// <summary>The active memberships of the tenant that administer the billing of projects (<c>projects.billing.manage</c>), every one of
     /// them: there is no cap. Only by the tenant it is given: a member of another tenant is never listed. It throws when the read fails, so
-    /// the message is retried and the notice is not lost; nobody with the permission is an empty list, not an error.</summary>
+    /// the message is retried and the notice is not lost; nobody with the permission, or the Projects module off, is an empty list, not an
+    /// error.</summary>
     Task<IReadOnlyList<Guid>> ListAsync(Guid tenantId, CancellationToken cancellationToken);
 }

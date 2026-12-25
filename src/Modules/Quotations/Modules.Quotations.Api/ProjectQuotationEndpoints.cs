@@ -16,7 +16,10 @@ public static class ProjectQuotationEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded quotation version is required.";
 
-    public static IEndpointRouteBuilder MapProjectQuotationEndpoints(this IEndpointRouteBuilder endpoints)
+    /// <param name="endpoints">Las rutas de la API.</param>
+    /// <param name="createRateLimitPolicy">La política por IP de crear y duplicar (spec 814); la registra <c>Program.cs</c>.</param>
+    public static IEndpointRouteBuilder MapProjectQuotationEndpoints(
+        this IEndpointRouteBuilder endpoints, string createRateLimitPolicy)
     {
         var group = endpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/projects/quotations")
@@ -36,19 +39,23 @@ public static class ProjectQuotationEndpoints
 
         group.MapPost("/", CreateAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .RequireRateLimiting(createRateLimitPolicy)
             .Accepts<CreateProjectQuotationRequest>("application/json")
             .Produces<ProjectQuotationDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // Duplicar (spec 794): el mismo permiso que crear. Sin If-Match: no cambia el original.
         group.MapPost("/{quotationId:guid}/duplicate", DuplicateAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .RequireRateLimiting(createRateLimitPolicy)
             .Accepts<DuplicateProjectQuotationRequest>("application/json")
             .Produces<ProjectQuotationDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapPut("/{quotationId:guid}", UpdateAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)

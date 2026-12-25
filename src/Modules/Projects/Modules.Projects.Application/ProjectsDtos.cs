@@ -42,7 +42,7 @@ public sealed record ServiceTypeWriteRequest(string? Name, Guid? VariantId, bool
 /// <summary>
 /// Un tipo de servicio tal como la pantalla lo dibuja. El IVA (<c>TaxPercentage</c>, <c>TaxKind</c>) y el código de Siigo son de sólo
 /// lectura y salen del catálogo vigente, no de una copia: una copia quedaría vieja al cambiar la tasa o el vínculo, y el formulario no
-/// los edita. <c>SiigoCode</c> es <c>null</c> sin el módulo siigo o sin vínculo. Si la variante ya no existe, nombre y código salen de la
+/// los edita. <c>SiigoCode</c> es <c>null</c> sin el módulo invoicing o sin vínculo. Si la variante ya no existe, nombre y código salen de la
 /// foto guardada, el IVA es <c>null</c> y <c>VariantAvailable</c> es <c>false</c>: la pantalla marca el tipo sin buscar la variante.
 /// <c>VariantAvailable</c> es falso también con la variante desactivada o que dejó de ser servicio. La lista va por nombre sin distinguir
 /// mayúsculas y con los archivados, que son los que se restauran.

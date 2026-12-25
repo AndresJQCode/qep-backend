@@ -3,8 +3,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Modules.Siigo.Application;
-using Modules.Siigo.Application.CallFailures;
-using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Application.Products;
 using Modules.Siigo.Application.Settings;
 
@@ -14,8 +12,9 @@ namespace Modules.Siigo.Api;
 /// Las rutas de Siigo dentro de su tenant (spec 2026-11-18 §5). Tenant en la ruta: la política frena a quien no tiene el permiso (y,
 /// con el módulo apagado, <c>ModuleEntitlementMask</c> ya se lo quitó) y el handler (<c>SiigoAuthorization</c>) a quien lo tiene en
 /// otro tenant, con 403 y nunca 404. La configuración de una conexión vive bajo
-/// <c>/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}</c>, con <c>siigo.settings.manage</c>; los <c>PUT</c> llevan
-/// <c>If-Match</c> con la versión (sin él, 428; con una vieja, 412). Los vínculos de productos están bajo <c>…/products</c>; la facturación llega con su tarea.
+/// <c>/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}</c>, con <c>invoicing.settings.manage</c>; los <c>PUT</c> llevan
+/// <c>If-Match</c> con la versión (sin él, 428; con una vieja, 412). Los vínculos de productos están bajo <c>…/products</c>. Las facturas, las tandas y las llamadas fallidas son de
+/// Facturación electrónica y no tienen rutas aquí.
 /// </summary>
 public static class SiigoEndpoints
 {
@@ -29,14 +28,6 @@ public static class SiigoEndpoints
         group.MapGet("/settings", GetSettingsAsync)
             .Produces<SiigoSettingsDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
-
-        group.MapPut("/company", AssignCompanyAsync)
-            .Produces<SiigoSettingsDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         group.MapPut("/document", UpdateDocumentAsync)
             .Produces<SiigoSettingsDto>()
@@ -112,199 +103,14 @@ public static class SiigoEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        // Spec 2026-11-18 §5.4 y §5.6: la factura de un pedido. Cuelga del pedido y no de la conexión (la conexión sale de la empresa de
-        // la cuenta de cobro del pedido), con su propio permiso: quien factura no tiene por qué configurar. Aquí no se genera: toda emisión
-        // es una tanda (spec 2026-11-24), más abajo.
-        var invoice = endpoints
-            .MapGroup("/api/v1/tenants/{tenantId:guid}/orders/{orderId:guid}/siigo-invoice")
-            .WithTags("Siigo")
-            .RequireAuthorization(SiigoPermissions.InvoiceIssue);
-
-        invoice.MapGet("/availability", InvoiceAvailabilityAsync)
-            .Produces<SiigoInvoiceAvailabilityDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
-
-        invoice.MapGet("/preview", PreviewInvoiceAsync)
-            .Produces<SiigoInvoicePreviewDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        invoice.MapGet("/", GetInvoicesAsync)
-            .Produces<IReadOnlyList<SiigoInvoiceDto>>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
-
-        // El PDF vive en Siigo: se pide al descargar. Mismo permiso que generar la factura (admin y billing de fábrica).
-        invoice.MapGet("/{invoiceId:guid}/pdf", GetInvoicePdfAsync)
-            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        // Spec 2026-11-21: manda el PDF de esa factura al WhatsApp del cliente del pedido. Mismo permiso que generarla; 204 sin cuerpo.
-        invoice.MapPost("/{invoiceId:guid}/send-whatsapp", SendInvoiceWhatsAppAsync)
-            .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        invoice.MapPost("/stamp", StampInvoiceAsync)
-            .Produces<SiigoInvoiceDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        invoice.MapPost("/resolve", ResolveInvoiceAsync)
-            .Produces<SiigoInvoiceDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        // Spec 2026-11-25: «Ya la anulé en Siigo». Sin cuerpo: verifica en Siigo cada factura viva del pedido y, si todas están
-        // anuladas, lo suelta. No anula nada allá.
-        invoice.MapPost("/annulment", ConfirmAnnulmentAsync)
-            .Produces<IReadOnlyList<SiigoInvoiceDto>>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status502BadGateway)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        // Spec 2026-11-21: las llamadas a Siigo que fallaron, con su curl y la respuesta. Lectura sola; expiran a los 7 días.
-        var failures = endpoints
-            .MapGroup("/api/v1/tenants/{tenantId:guid}/siigo/call-failures")
-            .WithTags("Siigo")
-            .RequireAuthorization(SiigoPermissions.CallsRead);
-
-        failures.MapGet("/", ListCallFailuresAsync)
-            .Produces<SiigoCallFailurePageDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        failures.MapGet("/{id:guid}", GetCallFailureAsync)
-            .Produces<SiigoCallFailureDetailDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
-
-        // Spec 2026-11-21 y 2026-11-24: la tanda de facturación, el único camino para generar (también un pedido suelto: tanda de uno).
-        // Cuelga del tenant (junta pedidos) y usa el mismo permiso que las rutas de la factura del pedido. El POST sólo la crea (202): un
-        // worker factura cada pedido y la pantalla consulta el avance con el GET.
-        var batches = endpoints
-            .MapGroup("/api/v1/tenants/{tenantId:guid}/siigo/invoice-batches")
-            .WithTags("Siigo")
-            .RequireAuthorization(SiigoPermissions.InvoiceIssue);
-
-        batches.MapPost("/", CreateInvoiceBatchAsync)
-            .Produces<SiigoInvoiceBatchDto>(StatusCodes.Status202Accepted)
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        // Spec 2026-11-24 §5: todas las tandas del tenant, paginadas, de la más nueva a la más vieja.
-        batches.MapGet("/", ListInvoiceBatchesAsync)
-            .Produces<SiigoInvoiceBatchPageDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        batches.MapGet("/{batchId:guid}", GetInvoiceBatchAsync)
-            .Produces<SiigoInvoiceBatchDto>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
-
         return endpoints;
     }
-
-    private static async Task<IResult> ListCallFailuresAsync(
-        Guid tenantId,
-        string? page,
-        string? pageSize,
-        string? operation,
-        string? status,
-        string? from,
-        string? to,
-        IRequestDispatcher dispatcher,
-        CancellationToken cancellationToken) =>
-        // Todo como texto: un valor ilegible es 422 con su campo (ListSiigoCallFailuresValidator), no un 400 de enlace sin errors.
-        Results.Ok(await dispatcher.QueryAsync(
-            new ListSiigoCallFailuresQuery(tenantId, operation, status, from, to, page, pageSize), cancellationToken));
-
-    private static async Task<IResult> GetCallFailureAsync(
-        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new GetSiigoCallFailureQuery(tenantId, id), cancellationToken));
-
-    private static async Task<IResult> CreateInvoiceBatchAsync(
-        Guid tenantId, SiigoInvoiceBatchRequest? request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Json(
-            await dispatcher.SendAsync(
-                new CreateSiigoInvoiceBatchCommand(tenantId, request?.OrderIds, ToPaymentChoices(request?.Payments)), cancellationToken),
-            statusCode: StatusCodes.Status202Accepted);
-
-    private static async Task<IResult> ListInvoiceBatchesAsync(
-        Guid tenantId, string? page, string? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        // Como texto, igual que en las fallas: un valor ilegible es 422 con su campo.
-        Results.Ok(await dispatcher.QueryAsync(new ListSiigoInvoiceBatchesQuery(tenantId, page, pageSize), cancellationToken));
-
-    private static async Task<IResult> GetInvoiceBatchAsync(
-        Guid tenantId, Guid batchId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new GetSiigoInvoiceBatchQuery(tenantId, batchId), cancellationToken));
-
-    private static async Task<IResult> InvoiceAvailabilityAsync(
-        Guid tenantId, Guid orderId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new SiigoInvoiceAvailabilityQuery(tenantId, orderId), cancellationToken));
-
-    private static async Task<IResult> PreviewInvoiceAsync(
-        Guid tenantId, Guid orderId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new PreviewSiigoInvoiceQuery(tenantId, orderId), cancellationToken));
-
-    private static async Task<IResult> GetInvoicesAsync(
-        Guid tenantId, Guid orderId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new GetSiigoInvoicesQuery(tenantId, orderId), cancellationToken));
-
-    private static async Task<IResult> GetInvoicePdfAsync(
-        Guid tenantId, Guid orderId, Guid invoiceId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
-    {
-        var pdf = await dispatcher.QueryAsync(new GetSiigoInvoicePdfQuery(tenantId, orderId, invoiceId), cancellationToken);
-        return Results.File(pdf.Content, "application/pdf", pdf.FileName);
-    }
-
-    private static async Task<IResult> SendInvoiceWhatsAppAsync(
-        Guid tenantId, Guid orderId, Guid invoiceId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
-    {
-        await dispatcher.SendAsync(new SendSiigoInvoiceWhatsAppCommand(tenantId, orderId, invoiceId), cancellationToken);
-        return Results.NoContent();
-    }
-
-    // Un comprobante que falta viaja vacío y un elemento nulo (`payments: [null]`) sigue nulo: los rechaza el validador con su campo.
-    private static SiigoPaymentChoice[]? ToPaymentChoices(IReadOnlyList<SiigoPaymentChoiceRequest?>? payments) =>
-        MapElements(payments, payment => new SiigoPaymentChoice(payment.Kind, payment.ProofId ?? Guid.Empty, payment.SiigoPaymentTypeId));
 
     // Las listas de los cuerpos. Un elemento nulo (`[null]`) sigue nulo: lo rechaza el validador en su campo; leerlo aquí sería un 500.
     private static TInput[]? MapElements<TRequest, TInput>(IReadOnlyList<TRequest?>? items, Func<TRequest, TInput> map)
         where TRequest : class
         where TInput : class =>
         items?.Select(item => item is null ? null! : map(item)).ToArray();
-
-    private static async Task<IResult> StampInvoiceAsync(
-        Guid tenantId, Guid orderId, string? kind, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.SendAsync(new StampSiigoInvoiceCommand(tenantId, orderId, kind), cancellationToken));
-
-    private static async Task<IResult> ResolveInvoiceAsync(
-        Guid tenantId, Guid orderId, SiigoResolveInvoiceRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.SendAsync(
-            new ResolveSiigoInvoiceCommand(tenantId, orderId, request.Kind, request.Outcome, request.Number), cancellationToken));
-
-    private static async Task<IResult> ConfirmAnnulmentAsync(
-        Guid tenantId, Guid orderId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.SendAsync(new ConfirmSiigoAnnulmentCommand(tenantId, orderId), cancellationToken));
 
     private static async Task<IResult> ListProductsAsync(
         Guid tenantId,
@@ -350,19 +156,6 @@ public static class SiigoEndpoints
     private static async Task<IResult> GetSettingsAsync(
         Guid tenantId, Guid connectionId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Respond(httpContext, await dispatcher.QueryAsync(new GetSiigoSettingsQuery(tenantId, connectionId), cancellationToken));
-
-    private static async Task<IResult> AssignCompanyAsync(
-        Guid tenantId,
-        Guid connectionId,
-        SiigoCompanyRequest request,
-        IRequestDispatcher dispatcher,
-        HttpContext httpContext,
-        CancellationToken cancellationToken) =>
-        Respond(
-            httpContext,
-            await dispatcher.SendAsync(
-                new AssignSiigoCompanyCommand(tenantId, connectionId, request.CompanyId ?? Guid.Empty, RequireVersion(httpContext)),
-                cancellationToken));
 
     private static async Task<IResult> UpdateDocumentAsync(
         Guid tenantId,
@@ -471,9 +264,6 @@ public static class SiigoEndpoints
 /// <summary>El cuerpo de <c>PUT …/products/{variantId}/link</c>: el producto de Siigo elegido (id, código y nombre).</summary>
 public sealed record SiigoProductLinkRequest(string? SiigoProductId, string? Code, string? Name);
 
-/// <summary>El cuerpo de <c>PUT …/company</c>. Opcional en el binding: una empresa que falta es un 422 con <c>errors</c>.</summary>
-public sealed record SiigoCompanyRequest(Guid? CompanyId);
-
 /// <summary>El cuerpo de <c>PUT …/document</c>. Los interruptores ausentes valen <c>false</c>, como de fábrica; un <c>priceMode</c> ausente conserva el guardado. Un <c>sellerId</c> (frontend
 /// anterior a la spec 2026-11-20) se ignora: el vendedor es el asesor de cada pedido.</summary>
 public sealed record SiigoDocumentRequest(
@@ -508,14 +298,3 @@ public sealed record SiigoPaymentsRequest(
     int? CreditDays,
     string? CashOnDeliveryPaymentTypeId,
     string? DefaultPaymentTypeId);
-
-/// <summary>Una forma de pago elegida para un comprobante. Todo opcional en el binding: lo que falta es un 422 con <c>errors</c>.</summary>
-public sealed record SiigoPaymentChoiceRequest(string? Kind, Guid? ProofId, string? SiigoPaymentTypeId);
-
-/// <summary>El cuerpo de <c>POST …/siigo/invoice-batches</c>: los pedidos de la tanda (de 1 a 50, sin repetir). Opcional en el binding: lo que falta
-/// es un 422 con <c>errors.orderIds</c>. <c>payments</c> es opcional, una forma de pago por comprobante, y sólo con un pedido: sin él
-/// se usa la propuesta de la cuenta de cobro.</summary>
-public sealed record SiigoInvoiceBatchRequest(IReadOnlyList<Guid>? OrderIds, IReadOnlyList<SiigoPaymentChoiceRequest>? Payments = null);
-
-/// <summary>El cuerpo de <c>POST …/siigo-invoice/resolve</c>: <c>exists</c> (con el número) o <c>missing</c>.</summary>
-public sealed record SiigoResolveInvoiceRequest(string? Kind, string? Outcome, string? Number);

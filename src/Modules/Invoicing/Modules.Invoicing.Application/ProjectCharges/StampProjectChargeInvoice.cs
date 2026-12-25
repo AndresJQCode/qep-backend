@@ -12,7 +12,6 @@ public sealed record StampProjectChargeInvoiceCommand(Guid TenantId, Guid Projec
 public sealed class StampProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     IEnumerable<IInvoicingProvider> providers,
@@ -24,7 +23,7 @@ public sealed class StampProjectChargeInvoiceHandler(
     public async Task<InvoiceDto> HandleAsync(StampProjectChargeInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
         await charges.EnsureAccessAsync(key, cancellationToken);
         _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)

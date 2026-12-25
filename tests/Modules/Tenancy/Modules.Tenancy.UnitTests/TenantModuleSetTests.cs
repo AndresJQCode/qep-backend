@@ -32,7 +32,6 @@ public sealed class TenantModuleSetTests
         Assert.True(set.IsEnabled(TenantModuleKeys.Shopify));
         Assert.True(set.IsEnabled(TenantModuleKeys.Store));
         Assert.True(set.IsEnabled(TenantModuleKeys.Wholesale));
-        Assert.True(set.IsEnabled(TenantModuleKeys.Siigo));
     }
 
     // Causa raíz, no la dependencia directa: contratar quotations no arreglaría orders.

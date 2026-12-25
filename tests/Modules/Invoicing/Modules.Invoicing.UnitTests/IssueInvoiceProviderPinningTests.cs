@@ -32,7 +32,6 @@ public sealed class IssueInvoiceProviderPinningTests
         new IssueInvoiceHandler(
             new IssuerContext(TenantId),
             new NoModuleRegistry(),
-            InvoicingDoubles.Access(),
             new Membership(),
             new Orders(),
             _assignments,

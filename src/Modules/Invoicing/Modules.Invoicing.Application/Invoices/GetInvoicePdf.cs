@@ -4,10 +4,8 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Invoicing.Application;
 
-/// <summary>El PDF de una factura del pedido (<c>invoicing.invoice.issue</c>). <paramref name="FallbackName"/> es el nombre del archivo,
-/// sin extensión, de una factura sin número: lo decide quien publica la ruta.</summary>
-public sealed record GetInvoicePdfQuery(Guid TenantId, Guid OrderId, Guid InvoiceId, string FallbackName = "factura")
-    : IQuery<InvoicePdfDto>;
+/// <summary>El PDF de una factura del pedido (<c>invoicing.invoice.issue</c>). Sin número, el archivo se llama <c>factura.pdf</c>.</summary>
+public sealed record GetInvoicePdfQuery(Guid TenantId, Guid OrderId, Guid InvoiceId) : IQuery<InvoicePdfDto>;
 
 /// <summary>
 /// El PDF de la factura, que vive en el proveedor y no se guarda aquí: se pide en cada descarga al proveedor de la fila con la conexión de la
@@ -18,17 +16,16 @@ public sealed record GetInvoicePdfQuery(Guid TenantId, Guid OrderId, Guid Invoic
 public sealed class GetInvoicePdfHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices) : IQueryHandler<GetInvoicePdfQuery, InvoicePdfDto>
 {
     public async Task<InvoicePdfDto> HandleAsync(GetInvoicePdfQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var row = await InvoiceSupport.FindWithPdfAsync(invoices, query.TenantId, query.OrderId, query.InvoiceId, cancellationToken);
         var content = await InvoiceSupport.LoadPdfAsync(providers, row, cancellationToken);
-        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row, query.FallbackName));
+        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row));
     }
 }

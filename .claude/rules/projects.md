@@ -4,7 +4,7 @@ paths:
   - "tests/Modules/Projects/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
-  - "src/Bootstrapper/ProjectHoursNoticeRecipients.cs"
+  - "src/Bootstrapper/ProjectNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectsPdfGateway.cs"
   - "src/Bootstrapper/ProjectsTenantLogo.cs"
   - "src/Bootstrapper/ProjectsWorkCalendar.cs"
@@ -164,6 +164,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
+- **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
+  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas y los cuatro al líder de una
+  cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
+  y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
+  `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con
+  `RegisterProjectsOwnerAsync` (ninguna nace con `projects`): con `RegisterOwnerAsync`, la que espera «ningún aviso» pasa sin probar nada.
 
 - **Las tarifas de los roles de un proyecto salen congeladas del plan y se calculan al leer; el equipo vive en ajustes con versión propia** (spec
   `2026-12-22-project-team-645-design.md`, tarjeta 645). La tarifa cotizada llega por `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`, de
@@ -258,12 +264,16 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   la regla «el inicio no puede ser posterior al fin» vive en `ProjectStory.StartsAfterDue`. `GET …/schedule` muestra a `projects.read` el nombre y la
   fecha de los hitos por fecha y nunca un monto. Los días no laborables salen de `IProjectsWorkCalendar` (`ProjectsWorkCalendar`, sobre el calendario de
   Soporte) y la ventana se recorta en `ProjectSchedule.NonWorkingWindow`.
+- **Guardar y proponer fechas del cronograma** (tarjeta 784): el lote pasa por `Project.RescheduleStories`, que revisa todas las filas antes de tocar
+  alguna y sube la versión una sola vez (ninguna si no cambia nada); no llames a `EditStory` en un bucle. Audita una entrada `projects.story.updated`
+  por historia que cambió. En el lote una fecha ausente borra, a diferencia del `PUT` de una historia. `suggest` no escribe, y su orden y sus filas
+  viven sólo en `ProjectScheduleSuggestion`: 0 minutos es sin estimado y la ventana es de cinco años desde `startsOn`, con 422 en `hoursPerDay` si no cabe.
 - **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
   handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
   `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último
   que se toma; leer antes pierde el aviso cuando dos registros sólo juntos cruzan. El nivel avisado no se guarda en `projects` (subiría la versión del
   tablero), sino en `project_hours_notices`. Cuadra con Rentabilidad: `loggedMinutes` es `minutes - outOfScope.minutes` y cada épica es su fila de
   `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez. La campana pregunta a
-  `IProjectHoursNoticeRecipients` (adaptador `ProjectHoursNoticeRecipients`: `projects.read` y membresía activa; tarjeta 812) antes de crear la
+  `IProjectNoticeRecipients` (adaptador `ProjectNoticeRecipients`: módulo Proyectos encendido, tarjeta 815, `projects.read` y membresía activa; tarjeta 812) antes de crear la
   entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje). Guardar horas nunca falla por el alcance roto:
   `ProjectHoursWriter` usa `ProjectEstimate.MinutesOf` y `FindHoursFactsAsync` devuelve `null` si no lo puede leer (tarjeta 812); sale sin aviso.

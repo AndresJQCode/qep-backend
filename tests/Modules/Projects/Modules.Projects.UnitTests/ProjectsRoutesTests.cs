@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -32,6 +33,8 @@ public sealed class ProjectsRoutesTests
                 Route: endpoint.RoutePattern.RawText![Base.Length..],
                 Statuses: endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).ToList()))
             .Where(route => route.Method != HttpMethods.Get)
+            // suggest es POST porque lleva cuerpo, pero no escribe nada (tarjeta 784): declarar un 412 sería anunciar una respuesta que no existe.
+            .Where(route => $"{route.Method} {route.Route}" != "POST /{id:guid}/schedule/suggest")
             .ToList();
 
         Assert.NotEmpty(writes);
@@ -41,5 +44,43 @@ public sealed class ProjectsRoutesTests
             .Order(StringComparer.Ordinal)
             .ToList();
         Assert.True(missing.Count == 0, "These writes do not declare the 412: " + string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void TheScheduleWriteRouteDeclaresItsPolicyAndItsAnswers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var route = Assert.Single(
+            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText == Base + "/{id:guid}/schedule"
+                && endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single() == HttpMethods.Put);
+
+        Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+        Assert.Equal(
+            [200, 403, 404, 412, 422, 428],
+            route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
+    }
+
+    [Fact]
+    public void TheSuggestRouteDeclaresItsPolicyAndItsAnswers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var route = Assert.Single(
+            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText == Base + "/{id:guid}/schedule/suggest");
+
+        Assert.Equal(HttpMethods.Post, Assert.Single(route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
+        Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+        Assert.Equal(
+            [200, 403, 404, 422],
+            route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
 }

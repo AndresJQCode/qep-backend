@@ -3,7 +3,6 @@ paths:
   - "src/Modules/Siigo/**"
   - "tests/Modules/Siigo/**"
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"
-  - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoOrderSource.cs"
   - "src/Bootstrapper/SiigoBilledPartyReader.cs"
   - "src/Bootstrapper/SiigoProjectChargeInput.cs"
@@ -18,10 +17,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 
 **Las facturas, las tandas, el candado del pedido, la resolución, la anulación y el envío por WhatsApp son de Facturación electrónica**
 (spec 2026-12-15): sus reglas están en [`invoicing.md`](invoicing.md). Aquí queda lo que es propio de Siigo: su configuración, el
-cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden desde `Invoicing` por `SiigoInvoicingGateway`.
+cuerpo de la factura, sus errores y su API. Sus rutas son sólo las de configuración (`…/siigo/connections/{connectionId}/…`).
 
-- **La vista previa y la disponibilidad resuelven con `SiigoInvoiceSupport.ResolveTargetAsync`** (empresa y conexión asignada) y
-  comparten con la emisión la moneda y la configuración, que sólo viven en `SiigoInvoicingOperations` (orden en [`invoicing.md`](invoicing.md)).
+- **La vista previa, la disponibilidad y la emisión comparten la moneda y la configuración,** que sólo viven en `SiigoInvoicingOperations`;
+  la empresa y la conexión asignada las resuelve Facturación electrónica (orden en [`invoicing.md`](invoicing.md)).
 
 - **Dos credenciales: `CredentialsAsync` para emitir, `CredentialsForIssuedAsync` para lo ya emitido** (spec 2026-12-15 cambiar de
   proveedor). La primera exige la conexión `Active`; la segunda admite también `Paused` (`ResolveForSetupAsync`) y la usan sellado,
@@ -58,7 +57,7 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   **una vez más** con **otra `Idempotency-Key`**, guardada antes de salir y auditada como `invoicing.invoice.payments_adjusted`; la
   falla del primer envío queda en `invoicing.call_failures` con la clave anterior. Motivo: Siigo redondea de una forma que no siempre se puede
   predecir (POB959, un centavo; POB916). Más de un peso es configuración del impuesto o la tasa: queda `Rejected`
-  (`invoicing.invoice.totals_mismatch`; `siigo.invoice.totals_mismatch` en las rutas viejas) y no se tapa. Un envío sin respuesta nunca
+  (`invoicing.invoice.totals_mismatch`; una fila vieja guarda `siigo.invoice.totals_mismatch`) y no se tapa. Un envío sin respuesta nunca
   se ajusta, porque cambiar la clave podría duplicar.
 - **`error_detail` guarda los códigos de error de Siigo, no sus mensajes.** Siigo repite en el mensaje los valores que rechaza
   (documento, dirección, nombre del cliente) y la fila se guarda y se devuelve en el `GET`. La excepción es `invalid_total_payments`,
@@ -68,22 +67,19 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   `payment_types_service`, `general_service`, `service_unavailable` y `request_timeout` son una caída de Siigo, no un dato mal enviado
   (`SiigoApiErrors.IsServiceUnavailable`: sólo si **todos** los errores son de esos; uno de otro tipo manda). El adaptador lo entrega como
   `ProviderOutage`: la factura queda **por confirmar**, aun en el primer intento, con `invoicing.invoice.provider_service`
-  (`siigo.invoice.siigo_service` en las rutas viejas; la pantalla debe decir que es un problema de Siigo, no de la plataforma).
+  (Siigo lanza `siigo.invoice.siigo_service` y una fila vieja lo guarda así; la pantalla debe decir que es un problema de Siigo, no de la
+  plataforma).
   Al sellar, es un 503 `siigo.unavailable` y la factura sigue `Created`; una lectura (listas, cliente, PDF) responde 502 con
   `siigo.invoice.siigo_service`. **No se reintenta solo** (owner, 2026-11-24): con la API caída el usuario puede crear la factura
   directamente en Siigo, y un reintento la duplicaría. `unhandled_error` **no** entra: es un fallo sin clasificar.
 - **`SiigoApiErrors.InvoiceNotFoundCodes` está vacía a propósito:** al confirmar una anulación ningún 404 cuenta como «borrada» (un 404
   pelado también es una ruta o una `BaseUrl` mal armada) hasta tener la respuesta real de Siigo, que queda en `invoicing.call_failures` como
   `InvoiceRead`; se llena sólo con esa evidencia y su prueba.
-- **Con `siigo` o `invoicing` prendido se entra a las rutas y a la configuración de Siigo, y el permiso `invoicing.settings.manage`
-  habilita TODA esa configuración** (su descripción lo dice:
-  `TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent`). Es una equivalencia transitoria hasta la rebanada
-  7: `SiigoAuthorization`, `SiigoRegistration` y `ServiceTypeComposer` (Projects, códigos de Siigo) la repiten en sus propias claves,
-  porque la lista de `SiigoAuthorization` es interna de Siigo. Cuando salga, se quitan junto con la de Invoicing.
-- **El `If-Match` del `PUT /siigo/connections/{id}/company` se compara otra vez en el espejo** (tarjeta 516): la versión viaja por
-  `AssignmentStep.ExpectedConnectionVersion` → `InvoicingAssignmentChange.ExpectedConnectionVersion` (opaca para Invoicing; en el primer
-  cambio que toca la conexión) hasta `SiigoCompanyMirror`, que la compara contra lo que relee dentro de la transacción. Sin eso, un cambio
-  de la configuración entre la lectura del handler y el espejo daba 200 en vez de 412.
+- **La configuración de Siigo se entra con el módulo `invoicing` y el permiso `invoicing.settings.manage`, que la habilita TODA** (su
+  descripción lo dice: `TheInvoicingSettingsPermissionNamesTheSiigoSettings`). Siigo no referencia a Invoicing, así que
+  `SiigoPermissions.SettingsManage` es el literal amarrado por `TheSiigoSettingsPermissionIsTheInvoicingOne`. El módulo `siigo` y los
+  permisos `siigo.*` salieron del catálogo (tarjeta 511): sus filas, su historial y los roles guardados siguen ahí, la clave se lee desde
+  `TenantModuleKeys.Retired` y ya no concede nada.
 - **El cliente HTTP `siigo` no tiene loggers (`RemoveAllLoggers`).** Con los defaults de .NET 10 su log ya redacta headers y queries,
   así que quitarlo no filtra un sentinela, y por eso `SiigoNoLeakTests` exige además que no haya **ninguna** línea de su categoría.
 - **El cliente de Siigo no corta con `HttpClient.Timeout` (está en `Timeout.InfiniteTimeSpan`): cada llamada lleva su plazo**
@@ -99,10 +95,9 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   factura por la `Idempotency-Key` (creación) o el id de Siigo (sellado). **Una llamada buena no se guarda nunca:** la respuesta de `/auth`
   trae el token. Las escribe `SiigoApiClient` por `ISiigoCallFailureLog`, que implementa `SiigoInvoicingCallFailureLog` (Bootstrapper)
   sobre `IInvoicingCallFailureLog`; lo que se enmascara sale de `SiigoCallFailureMasks`, la misma fuente que declara
-  `SiigoInvoicingProvider.CallFailures`. El vencimiento a 7 días está en [`invoicing.md`](invoicing.md). La ruta vieja responde por
-  `SiigoInvoicingGateway` sólo con las filas de Siigo. Se leen con `siigo.calls.read`
-  (de fábrica `admin` y `billing`, éste por decisión del owner del 2026-11-25; soporte recibe un rol personalizado) en `GET …/siigo/call-failures` (sin curl ni cuerpo) y `…/{id}` (con ellos):
-  llevan datos del cliente. El log de requests (`platform/request-log`) conserva sólo la excepción, ligada por `TraceId`; no lleva el curl.
+  `SiigoInvoicingProvider.CallFailures`. El vencimiento a 7 días está en [`invoicing.md`](invoicing.md). Se leen con
+  `invoicing.calls.read` (de fábrica `admin` y `billing`, éste por decisión del owner del 2026-11-25; soporte recibe un rol personalizado)
+  en `GET …/invoicing/call-failures` (sin curl ni cuerpo) y `…/{id}` (con ellos): llevan datos del cliente. El log de requests (`platform/request-log`) conserva sólo la excepción, ligada por `TraceId`; no lleva el curl.
 - **Un regalo viaja como obsequio** (spec 2026-11-21): el ítem lleva `price: 0`, `discount: 0`, `tax_base` (el precio de lista **sin IVA**,
   `ListUnitPrice × 100 / (100 + IVA)` a **2 decimales**: la documentación de Siigo da a `tax_base` «máximo 11 enteros y 2 decimales», y con 6
   Siigo rechazó con `invalid_amount` en `items[n].tax_base`; sin IVA es el precio de lista tal cual) y `taxpayer: "Company"`, con el IVA en `taxes` si lo

@@ -47,7 +47,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
         var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
@@ -95,7 +95,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
         var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
@@ -119,7 +119,7 @@ public sealed class InAppProjectMilestoneDueTests
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = NewFactory(connectionString, new RecordingMemberPublisher());
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         var milestoneId = Guid.CreateVersion7();
         var first = Guid.CreateVersion7();
@@ -144,9 +144,9 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
-        var (otherTenantId, otherOwnerUserId, _) = await RegisterOwnerAsync(factory);
+        var (otherTenantId, otherOwnerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var otherOwner = await MemberIdOfAsync(connectionString, otherTenantId, otherOwnerUserId);
         await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
 
@@ -165,7 +165,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, _, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
         await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
 
@@ -184,7 +184,7 @@ public sealed class InAppProjectMilestoneDueTests
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = NewFactory(connectionString, new RecordingMemberPublisher());
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var (_, advisorUserId) = await SeedMemberAsync(connectionString, tenantId, "Asesora");
         var chargeId = Guid.CreateVersion7();
         var projectId = Guid.CreateVersion7();
@@ -228,7 +228,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SetMembershipAsync(connectionString, owner, "advisor", "Active");
         var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));

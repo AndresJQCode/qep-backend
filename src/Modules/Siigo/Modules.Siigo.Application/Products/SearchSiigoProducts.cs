@@ -64,7 +64,7 @@ public static class SiigoProductPicker
     }
 }
 
-/// <summary><c>GET …/siigo-products?search=&amp;page=&amp;refresh=</c> (<c>siigo.settings.manage</c>).</summary>
+/// <summary><c>GET …/siigo-products?search=&amp;page=&amp;refresh=</c> (<c>invoicing.settings.manage</c>).</summary>
 public sealed record SearchSiigoProductsQuery(Guid TenantId, Guid ConnectionId, string? Search, int? Page, bool Refresh)
     : IQuery<SiigoProductCandidatesPageDto>;
 

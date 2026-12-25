@@ -258,13 +258,13 @@ public sealed class InvoiceBatchReadTests
 
         public Task<InvoiceBatchDto> DetailAsync() =>
             new GetInvoiceBatchHandler(
-                this, this, InvoicingDoubles.Access(), this, this, this, this, new InvoiceDtoReader([], new InvoicingStoredCodes([])),
+                this, this, this, this, this, this, new InvoiceDtoReader([], new InvoicingStoredCodes([])),
                 NullLogger<GetInvoiceBatchHandler>.Instance)
                 .HandleAsync(new GetInvoiceBatchQuery(TenantId, _batch.Id), TestContext.Current.CancellationToken);
 
         public Task<InvoiceBatchPageDto> ListAsync() =>
             new ListInvoiceBatchesHandler(
-                this, this, InvoicingDoubles.Access(), this, this, this, new ListInvoiceBatchesValidator(),
+                this, this, this, this, this, new ListInvoiceBatchesValidator(),
                 new InvoiceDtoReader([], new InvoicingStoredCodes([])))
                 .HandleAsync(new ListInvoiceBatchesQuery(TenantId, null, null), TestContext.Current.CancellationToken);
 

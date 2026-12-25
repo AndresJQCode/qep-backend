@@ -116,9 +116,8 @@ internal sealed class FakeCallFailureRepository : IInvoicingCallFailureRepositor
         return Task.FromResult<(IReadOnlyList<InvoicingCallFailure>, int)>(([.. Rows], Rows.Count));
     }
 
-    public Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken) =>
-        Task.FromResult(Rows.Find(row =>
-            row.TenantId == tenantId && row.Id == id && (providerKey is null || row.ProviderKey == providerKey)));
+    public Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.Find(row => row.TenantId == tenantId && row.Id == id));
 }
 
 internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork

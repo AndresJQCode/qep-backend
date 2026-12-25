@@ -15,12 +15,14 @@ public sealed record TenantModuleKey
 
     /// <summary>
     /// La única conversión de texto a clave. La usa el mapeo de EF: la base es el único lugar donde
-    /// una clave llega como texto. Lanza con cualquier otro texto —ignorarlo escondería una base
+    /// una clave llega como texto. Lee las de <see cref="TenantModuleKeys.All"/> y las de
+    /// <see cref="TenantModuleKeys.Retired"/>; lanza con cualquier otro texto —ignorarlo escondería una base
     /// corrupta—, y no ignora mayúsculas, igual que el <c>CHECK</c>. No hay <c>TryParse</c>: nadie
     /// necesita ignorar una clave desconocida.
     /// </summary>
     public static TenantModuleKey Parse(string value) =>
-        TenantModuleKeys.All.FirstOrDefault(key => string.Equals(key.Value, value, StringComparison.Ordinal))
+        TenantModuleKeys.All.Concat(TenantModuleKeys.Retired)
+            .FirstOrDefault(key => string.Equals(key.Value, value, StringComparison.Ordinal))
         ?? throw new ArgumentException($"'{value}' is not a known tenant module key.", nameof(value));
 
     public override string ToString() => Value;
@@ -106,10 +108,6 @@ public static class TenantModuleKeys
     /// tenant.</summary>
     public static readonly TenantModuleKey Wholesale = TenantModuleKey.Define("wholesale");
 
-    /// <summary>Spec 2026-11-18 (integración Siigo): factura electrónica de un pedido en Siigo. Depende de <see cref="Orders"/>
-    /// (lo que se factura es un <c>Order</c>) y queda fuera de <see cref="DefaultForNewTenants"/>: se prende por tenant.</summary>
-    public static readonly TenantModuleKey Siigo = TenantModuleKey.Define("siigo");
-
     /// <summary>Spec 2026-11-20 (RRHH fase 1). Depende de <see cref="Companies"/> (la empresa empleadora) y queda fuera de
     /// <see cref="DefaultForNewTenants"/>: se prende por tenant.</summary>
     public static readonly TenantModuleKey Hr = TenantModuleKey.Define("hr");
@@ -139,12 +137,17 @@ public static class TenantModuleKeys
 
     /// <summary>Spec 2026-12-15 (facturación electrónica): el proveedor de facturación de cada empresa, que deja de vivir dentro de
     /// Siigo. Depende de <see cref="Orders"/> (lo que se factura es un <c>Order</c>) y queda fuera de
-    /// <see cref="DefaultForNewTenants"/>: se prende por tenant. Los tenants que ya tenían <see cref="Siigo"/> la reciben en la
-    /// migración <c>AddInvoicingModuleKey</c>; prender Siigo después no la prende (queda para el operador).</summary>
+    /// <see cref="DefaultForNewTenants"/>: se prende por tenant. Los tenants que ya tenían <c>siigo</c>
+    /// (<see cref="Retired"/>) la recibieron en las migraciones <c>AddInvoicingModuleKey</c> y
+    /// <c>CompleteInvoicingForSiigoTenants</c>.</summary>
     public static readonly TenantModuleKey Invoicing = TenantModuleKey.Define("invoicing");
 
     public static readonly IReadOnlyList<TenantModuleKey> All =
-        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Siigo, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora, Invoicing];
+        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora, Invoicing];
+
+    /// <summary>Claves que salieron del catálogo pero siguen escritas en filas viejas. Sólo se leen: no se ofrecen, no se prenden y
+    /// nadie pregunta por ellas. Mientras haya filas, el <c>CHECK</c> las sigue aceptando.</summary>
+    public static readonly IReadOnlyList<TenantModuleKey> Retired = [TenantModuleKey.Define("siigo")];
 
     /// <summary>Los seis base más <c>shopify</c>, sin <c>pos</c>, <c>messaging</c> ni <c>pipeline</c>: el signup con el interruptor prendido.</summary>
     public static readonly IReadOnlyList<TenantModuleKey> DefaultForNewTenants =
@@ -175,8 +178,6 @@ public static class TenantModuleKeys
         [Purchases] = [Suppliers, Catalog],
         // Spec 2026-11-17 (mayorista): el pedido del distribuidor es un Order del mayorista.
         [Wholesale] = [Orders],
-        // Spec 2026-11-18 (integración Siigo): lo que se factura es un pedido.
-        [Siigo] = [Orders],
         // Spec 2026-11-20 (RRHH fase 1): la empresa empleadora es una empresa de Companies.
         [Hr] = [Companies],
         // Spec 2026-11-21 (nómina, proyecto 1): liquida a los empleados de Hr.

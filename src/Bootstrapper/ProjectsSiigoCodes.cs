@@ -8,8 +8,8 @@ namespace Bootstrapper;
 /// El código de producto de Siigo de cada variante (spec 2026-12-15): SQL crudo sobre <c>siigo.variant_links</c> por nombre, porque los
 /// <c>DbSet</c> de <c>SiigoDbContext</c> son internos y Projects no ve Siigo. Renombrar <c>tenant_id</c>, <c>variant_id</c>,
 /// <c>siigo_product_code</c> o <c>linked_at</c> compila y deja el listado de tipos de servicio en 500 (<c>42703</c>); lo amarra
-/// <c>ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn</c>. Un tenant puede tener varias conexiones
-/// (una por compañía): con la variante vinculada en más de una, gana el vínculo más reciente. El módulo <c>siigo</c> apagado no se
+/// <c>ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheInvoicingModuleOn</c>. Un tenant puede tener varias conexiones
+/// (una por compañía): con la variante vinculada en más de una, gana el vínculo más reciente. El módulo <c>invoicing</c> apagado no se
 /// consulta acá: <c>ServiceTypeComposer</c> ya no llama al adaptador.
 /// </summary>
 internal sealed class ProjectsSiigoCodes(SiigoDbContext dbContext) : IProjectsSiigoCodes

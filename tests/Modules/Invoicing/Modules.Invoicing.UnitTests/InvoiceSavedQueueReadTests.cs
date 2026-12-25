@@ -194,7 +194,6 @@ public sealed class InvoiceSavedQueueReadTests
             new StampInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 [new ScriptedProvider { Stamp = _ => new InvoiceStampResult.Stamped("cufe") }],
                 Repository(row),
                 UnitOfWork,
@@ -209,7 +208,6 @@ public sealed class InvoiceSavedQueueReadTests
             new ResolveInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
                 Repository(row),

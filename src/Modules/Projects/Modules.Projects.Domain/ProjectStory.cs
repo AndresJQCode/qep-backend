@@ -183,17 +183,7 @@ public sealed class ProjectStory
             changed.Add(StoryEditField.Epic);
         }
 
-        if (StartDate != edit.StartDate)
-        {
-            StartDate = edit.StartDate;
-            changed.Add(StoryEditField.StartDate);
-        }
-
-        if (DueDate != edit.DueDate)
-        {
-            DueDate = edit.DueDate;
-            changed.Add(StoryEditField.DueDate);
-        }
+        SetDates(edit.StartDate, edit.DueDate, changed);
 
         if (criteriaChanged)
         {
@@ -212,6 +202,35 @@ public sealed class ProjectStory
         }
 
         return changed;
+    }
+
+    /// <summary>Cambia sólo las fechas (guardado en lote del cronograma, tarjeta 784) y devuelve las que cambiaron; si cambió alguna, <c>UpdatedAt</c>
+    /// toma <paramref name="now"/>. No comprueba el par: lo hace antes <see cref="Project.RescheduleStories"/>, con el índice de la fila.</summary>
+    internal List<StoryEditField> Reschedule(DateOnly? startDate, DateOnly? dueDate, DateTimeOffset now)
+    {
+        var changed = new List<StoryEditField>();
+        SetDates(startDate, dueDate, changed);
+        if (changed.Count > 0)
+        {
+            UpdatedAt = now;
+        }
+
+        return changed;
+    }
+
+    private void SetDates(DateOnly? startDate, DateOnly? dueDate, List<StoryEditField> changed)
+    {
+        if (StartDate != startDate)
+        {
+            StartDate = startDate;
+            changed.Add(StoryEditField.StartDate);
+        }
+
+        if (DueDate != dueDate)
+        {
+            DueDate = dueDate;
+            changed.Add(StoryEditField.DueDate);
+        }
     }
 
     /// <summary>Calco de <c>ProjectRoleCatalog.Replace</c>: tope, id repetido, id ajeno; después se actualizan los que traen id, nacen los

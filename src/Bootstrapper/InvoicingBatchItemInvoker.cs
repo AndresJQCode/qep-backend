@@ -25,7 +25,6 @@ namespace Bootstrapper;
 internal sealed partial class InvoicingBatchItemInvoker(
     IAuthorizationService authorization,
     IServiceScopeFactory scopeFactory,
-    InvoicingAccess access,
     ILogger<InvoicingBatchItemInvoker> logger) : IInvoiceBatchItemInvoker
 {
     [LoggerMessage(
@@ -55,9 +54,7 @@ internal sealed partial class InvoicingBatchItemInvoker(
         CancellationToken cancellationToken)
     {
         var permissions = await authorization.ResolvePermissionsAsync(requestedBy, tenantId, cancellationToken);
-        // El permiso de facturar o su alias (los roles anteriores siguen valiendo hasta que se retire lo viejo).
-        if (permissions is null
-            || !access.Accepted(InvoicingPermissions.InvoiceIssue).Any(permission => permissions.Contains(permission, StringComparer.Ordinal)))
+        if (permissions is null || !permissions.Contains(InvoicingPermissions.InvoiceIssue, StringComparer.Ordinal))
         {
             return new InvoiceBatchItemOutcome.Failed(InvoicingErrorCodes.InvoiceBatchForbidden);
         }
