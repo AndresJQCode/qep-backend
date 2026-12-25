@@ -7551,10 +7551,10 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) |
+| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta). No trae dinero |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)). No trae dinero |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
@@ -7885,6 +7885,45 @@ cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente d
 
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
+
+### Proyectos (consumo de horas)
+
+Tarjeta 790 (spec `docs/superpowers/specs/2026-12-25-project-hours-consumption-790-design.md`). Compara las horas registradas dentro del alcance con
+las estimadas en la cotización y avisa al responsable al 75 % y al pasar el 100 %. **No hay rutas ni permisos nuevos** y no viaja dinero.
+
+**Los campos.** `GET /` los trae por proyecto; `GET /{id}` y toda respuesta que devuelve el tablero, en la raíz y en cada elemento de `epics`:
+
+| Campo | Qué es |
+| --- | --- |
+| `loggedMinutes` | Minutos registrados en historias dentro del alcance; las de fuera de alcance no cuentan. El cronómetro corriendo cuenta al detenerlo |
+| `estimatedMinutes` | Las horas cotizadas, con las fases opcionales sólo si se agregaron. `null` sin cotización y en una épica creada en el proyecto |
+| `hoursStatus` | `OnTrack` por debajo del 75 %, `AtRisk` desde el 75 % y hasta el 100 % inclusive, `Over` por encima. `null` sin estimado |
+
+La raíz incluye las historias sin épica y los ítems sueltos, así que las épicas no suman la raíz. Una épica compara sus historias **de hoy** con las
+horas de la fase de la que nació. `?hoursStatus=OnTrack|AtRisk|Over` filtra la lista por nombre, sin distinguir mayúsculas; vacío es «sin filtro», otro
+valor es `422 validation.failed` en `hoursStatus` y un proyecto sin estimado no sale con ningún valor.
+
+**Cómo cuadra con Rentabilidad.** `loggedMinutes` es `minutes - outOfScope.minutes`, y las cifras de una épica son las de su fila de `byPhase`. Hay dos
+diferencias a propósito: `minutes` de Rentabilidad incluye lo fuera del alcance porque mide costo, y el estimado del proyecto se redondea una sola vez,
+así que puede diferir en minutos de la suma de `byPhase[].estimatedMinutes`.
+
+**El aviso.** Registrar, editar los minutos o borrar un registro, detener un cronómetro (también el que se detiene al arrancar otro) y agregar una fase
+opcional guardan y, en la misma transacción y bajo un candado por proyecto, comparan el nivel con el avisado (`projects.project_hours_notices`). Cada
+cruce hacia arriba escribe `projects.hours.threshold-reached.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, status, loggedMinutes,
+estimatedMinutes, notice, occurredAt }`). Saltar los dos umbrales de una vez manda sólo `Over`; bajar no avisa y volver a cruzar avisa otra vez. Pasar el
+estimado no rechaza ningún registro.
+
+**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
+con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
+Llega también si el responsable registró las horas. El nombre del evento vive en dos copias (Projects y Notifications) con su prueba de paridad.
+
+**Migración `AddProjectHoursNotices`:** aditiva, su `Up` sólo crea `projects.project_hours_notices` (FK al proyecto en `CASCADE`); el `Down` la borra. La
+tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue.** Los campos salen bien desde la primera lectura. No se siembran niveles: un proyecto que ya pasó un umbral avisa una vez en su siguiente
+cambio de horas o de estimado. Durante el despliegue un pod viejo registra sin evaluar y el siguiente cambio en un pod nuevo lo recoge. Un pod viejo
+tampoco sabe leer una fila con los `kind` nuevos: la lista de la campana de ese miembro falla en ese pod hasta que se retire (también en un rollback
+posterior al primer aviso).
 
 ### Proyectos (rentabilidad)
 
@@ -8335,8 +8374,8 @@ nace un borrador, sale un evento y no queda hueco en la numeración.
 `{ tenantId, projectId, projectName, chargeId, cutOn, occurredAt }`; `cutOn` es el día del corte (`yyyy-MM-dd`), igual al `periodTo` del borrador.
 No lleva montos ni destinatarios. Un corte sin borrador nuevo no publica nada ni se audita.
 
-**El aviso de la campana.** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lo lee y crea un aviso `ProjectCutReady` (último valor del
-enum, sin migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos.
+**El aviso de la campana.** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lo lee y crea un aviso `ProjectCutReady` (sin
+migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos.
 `data` lleva cuatro claves, en camelCase y nunca nulas: `projectId`, `projectName`, `chargeId` y `cutOn`, **sin montos**. La clave es el cobro
 (`project-cut-ready:{chargeId}`, por miembro): un evento republicado no duplica. Para abrirlo, `GET /projects/{id}/charges/{chargeId}` dice si el
 borrador sigue: con 404 `projects.charge.not_found` se borró, y con `charge.status` distinto de `Draft` se confirmó. El aviso no se resuelve solo y no

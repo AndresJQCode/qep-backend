@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Modules.Projects.Infrastructure.Persistence.Migrations;
 
@@ -348,6 +349,16 @@ public sealed class ProjectsMigrationTests
         Assert.True(column.IsNullable);
         Assert.Null(column.DefaultValue);
         Assert.Null(column.DefaultValueSql);
+    }
+
+    /// <summary>La migración <c>AddProjectHoursNotices</c> (tarjeta 790): su <c>Up</c> sólo crea la tabla del aviso de horas.</summary>
+    [Fact]
+    public void TheHoursNoticesUpOnlyCreatesItsTable()
+    {
+        var table = Assert.IsType<CreateTableOperation>(Assert.Single(new AddProjectHoursNotices().UpOperations));
+        Assert.Equal(("projects", "project_hours_notices"), (table.Schema, table.Name));
+        // CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+        Assert.Equal(ReferentialAction.Cascade, Assert.Single(table.ForeignKeys).OnDelete);
     }
 
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>

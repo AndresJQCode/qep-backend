@@ -477,8 +477,9 @@ public sealed class ProjectAdvanceHandlerTests
             _members,
             new FakeProjectsQuotationSource(),
             Advances(),
+            new FakeTimeEntryRepository(),
             new ListProjectsValidator());
-        return handler.HandleAsync(new ListProjectsQuery(Tenant, status, null, waiting), CancellationToken.None);
+        return handler.HandleAsync(new ListProjectsQuery(Tenant, status, null, waiting, null), CancellationToken.None);
     }
 
     [Fact]
