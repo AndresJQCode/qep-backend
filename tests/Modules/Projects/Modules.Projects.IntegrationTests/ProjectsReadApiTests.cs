@@ -62,6 +62,32 @@ public sealed class ProjectsReadApiTests
         Assert.NotEqual(draft.Id, waiting.GetProperty("id").GetGuid());
     }
 
+    // Tarjeta 812: una cotización aprobada con un jsonb que no se puede leer no tumba la lista de quien gestiona; sale de su bloque.
+    [Fact]
+    public async Task AnUnreadableApprovedQuotationIsLeftOutOfTheListInsteadOfBreakingIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        var broken = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveAsync(factory, broken.Id);
+        var newest = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveAsync(factory, newest.Id);
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_plan_pricing = jsonb_set(project_plan_pricing, '{{billingMode}}', '"Weekly"')
+            WHERE id = '{{{broken.Id}}}'
+            """);
+        using var manager = CreateManager(factory);
+
+        using var response = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+
+        var waiting = (await JsonOfAsync(response)).GetProperty("quotationsWithoutProject");
+        Assert.Equal([newest.Id, setup.Quotation.Id], waiting.EnumerateArray().Select(row => row.GetProperty("id").GetGuid()));
+    }
+
     [Fact]
     public async Task AReaderGetsNullQuotationsWithoutProject()
     {

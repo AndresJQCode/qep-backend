@@ -1,6 +1,5 @@
 using Modules.Projects.Application;
 using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
@@ -14,13 +13,13 @@ internal sealed class ProjectsWorkCalendar(ITenantDirectory tenants) : IProjects
     public async Task<IReadOnlyList<DateOnly>> ListNonWorkingDaysAsync(
         Guid tenantId, DateOnly from, DateOnly through, CancellationToken cancellationToken)
     {
-        var regional = await tenants.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken)
-            ?? throw new InvalidOperationException($"Tenant '{tenantId}' has no regional settings.");
-        var calendar = SupportBusinessCalendar.From(regional.Country);
+        var calendar = SupportBusinessCalendar.From(await tenants.RequireCountryAsync(tenantId, cancellationToken));
 
         var days = new List<DateOnly>();
-        for (var day = from; day <= through; day = day.AddDays(1))
+        // Por número de día: AddDays lanzaría al pasar del último día de DateOnly.
+        for (var number = from.DayNumber; number <= through.DayNumber; number++)
         {
+            var day = DateOnly.FromDayNumber(number);
             if (!calendar.IsBusinessDay(day))
             {
                 days.Add(day);

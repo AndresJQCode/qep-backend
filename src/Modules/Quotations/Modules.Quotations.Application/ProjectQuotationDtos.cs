@@ -21,6 +21,11 @@ public sealed record UpdateProjectQuotationRequest(
     Guid? EstimatorMemberId,
     DateOnly? PromisedOn) : IProjectQuotationHeaderRequest;
 
+/// <summary>Duplicar una cotización (spec 794). Notas BFF: la pantalla sólo pregunta el nombre y el cliente, ya llenos con los del
+/// original, así que los dos son opcionales y sin ellos quedan los del original; todo lo demás lo copia el servidor. El
+/// <c>clientRequestId</c> lo genera la pantalla al abrir el diálogo, para que un doble clic no cree dos copias.</summary>
+public sealed record DuplicateProjectQuotationRequest(Guid? ClientRequestId, string? Name, Guid? CustomerId);
+
 /// <summary>La cabecera que comparten crear y editar, para que las dos validen lo mismo.</summary>
 public interface IProjectQuotationHeaderRequest
 {

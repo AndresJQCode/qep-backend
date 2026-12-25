@@ -43,7 +43,6 @@ public sealed class ResolveInvoiceValidator : AbstractValidator<ResolveInvoiceCo
 public sealed partial class ResolveInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingOrders orders,
     IInvoiceRepository invoices,
@@ -58,7 +57,7 @@ public sealed partial class ResolveInvoiceHandler(
     public async Task<InvoiceDto> HandleAsync(ResolveInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();

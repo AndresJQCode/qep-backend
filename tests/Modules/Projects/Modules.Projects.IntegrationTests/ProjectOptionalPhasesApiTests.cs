@@ -157,6 +157,35 @@ public sealed class ProjectOptionalPhasesApiTests
         await AssertBoardIsAsOpenedAsync(opened, lina, 3, 5, 2);
     }
 
+    // Tarjeta 812: con un estimado que no se puede calcular en otra parte del alcance, la fase no queda a medias: 500 sin guardar, así que el
+    // reintento vuelve a dar 500 y no 409.
+    [Fact]
+    public async Task APhaseOnAScopeWhoseEstimateOverflowsIsNotSaved()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE projects.projects SET quoted_scope = jsonb_set(quoted_scope, '{{items,0,estimates,0,hours}}', '40000000')
+            WHERE id = '{{{opened.ProjectId}}}'
+            """);
+
+        using var first = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\"");
+        using var again = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, first.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, again.StatusCode);
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.project.optional_phase_added", opened.ProjectId.ToString()));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Guid.Parse(TenantId), opened.ProjectId, TestContext.Current.CancellationToken);
+        Assert.Equal((2, 4, 1L), (project!.Epics.Count, project.Stories.Count, project.Version));
+    }
+
     [Fact]
     public async Task AMandatoryOrUnknownPhaseIs422()
     {

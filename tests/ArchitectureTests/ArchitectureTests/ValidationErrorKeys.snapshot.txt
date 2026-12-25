@@ -1177,6 +1177,10 @@ Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules 
 Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesValidator | . | comment
 Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | answer
 Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | comment
+Modules.Projects.Application.SaveProjectScheduleValidator | . | changes
+Modules.Projects.Application.SaveProjectScheduleValidator | . | changes[]
+Modules.Projects.Application.SaveProjectScheduleValidator | changes[] ChildRules | startDate
+Modules.Projects.Application.SaveProjectScheduleValidator | changes[] ChildRules | storyId
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.assumptions
@@ -1217,6 +1221,8 @@ Modules.Projects.Application.SetProjectRoleCostValidator | . | hourlyCost
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
+Modules.Projects.Application.SuggestProjectScheduleValidator | . | hoursPerDay
+Modules.Projects.Application.SuggestProjectScheduleValidator | . | startsOn
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note
@@ -1422,6 +1428,9 @@ Modules.Quotations.Application.CreateQuotationValidator | parties QuotationParti
 Modules.Quotations.Application.CreateQuotationValidator | parties QuotationPartiesRequestValidator | billing.personType
 Modules.Quotations.Application.CreateQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.CreateQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.DuplicateProjectQuotationValidator | . | clientRequestId
+Modules.Quotations.Application.DuplicateProjectQuotationValidator | . | customerId
+Modules.Quotations.Application.DuplicateProjectQuotationValidator | . | name
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedFrom
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedTo
 Modules.Quotations.Application.ExportOrdersValidator | . | convertedTo
@@ -1884,24 +1893,6 @@ Modules.Shopify.Application.UpdateShopifyStoreValidator | . | editPaymentStatuse
 Modules.Shopify.Application.UpdateShopifyStoreValidator | . | editSync
 Modules.Shopify.Application.UpdateShopifyStoreValidator | . | expectedVersion
 Modules.Shopify.Application.UpdateShopifyStoreValidator | . | historyDays
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | from
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | operation
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | page
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | pageSize
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | status
-Modules.Siigo.Application.CallFailures.ListSiigoCallFailuresValidator | . | to
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | orderIds
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | payments
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | payments[]
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | kind
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | proofId
-Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | siigoPaymentTypeId
-Modules.Siigo.Application.Invoicing.ListSiigoInvoiceBatchesValidator | . | page
-Modules.Siigo.Application.Invoicing.ListSiigoInvoiceBatchesValidator | . | pageSize
-Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | kind
-Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | number
-Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | outcome
-Modules.Siigo.Application.Invoicing.StampSiigoInvoiceValidator | . | kind
 Modules.Siigo.Application.Products.LinkSiigoVariantValidator | . | code
 Modules.Siigo.Application.Products.LinkSiigoVariantValidator | . | name
 Modules.Siigo.Application.Products.LinkSiigoVariantValidator | . | siigoProductId
@@ -1911,8 +1902,6 @@ Modules.Siigo.Application.Products.ListSiigoVariantLinksValidator | . | page
 Modules.Siigo.Application.Products.ListSiigoVariantLinksValidator | . | search
 Modules.Siigo.Application.Products.SearchSiigoProductsValidator | . | page
 Modules.Siigo.Application.Products.SearchSiigoProductsValidator | . | search
-Modules.Siigo.Application.Settings.AssignSiigoCompanyValidator | . | companyId
-Modules.Siigo.Application.Settings.AssignSiigoCompanyValidator | . | expectedVersion
 Modules.Siigo.Application.Settings.UpdateSiigoDocumentValidator | . | costCenterId
 Modules.Siigo.Application.Settings.UpdateSiigoDocumentValidator | . | documentTypeId
 Modules.Siigo.Application.Settings.UpdateSiigoDocumentValidator | . | expectedVersion

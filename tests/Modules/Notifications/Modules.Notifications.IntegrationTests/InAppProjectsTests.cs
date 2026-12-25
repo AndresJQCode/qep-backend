@@ -35,7 +35,7 @@ public sealed class InAppProjectsTests
         await using var database = await StartDatabaseAsync();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(database.GetConnectionString(), publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, database.GetConnectionString());
         var lead = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
         var (estimator, _) = await SeedMemberAsync(database.GetConnectionString(), tenantId, "Estela Estimadora");
         var quotationId = Guid.CreateVersion7();
@@ -64,7 +64,7 @@ public sealed class InAppProjectsTests
         await using var database = await StartDatabaseAsync();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(database.GetConnectionString(), publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, database.GetConnectionString());
         var lead = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
         var quotationId = Guid.CreateVersion7();
         var payload = SubmittedPayload(tenantId, quotationId, lead, Guid.CreateVersion7(), version: 3);
@@ -86,7 +86,7 @@ public sealed class InAppProjectsTests
         await using var database = await StartDatabaseAsync();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(database.GetConnectionString(), publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, database.GetConnectionString());
         var lead = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
         var messageId = await InsertOutboxAsync(
             database.GetConnectionString(), SubmittedEvent, SubmittedPayload(tenantId, Guid.CreateVersion7(), lead, lead, version: 3));
@@ -103,7 +103,7 @@ public sealed class InAppProjectsTests
     {
         await using var database = await StartDatabaseAsync();
         using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, database.GetConnectionString());
         var lead = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
         var estimator = Guid.CreateVersion7();
         var quotationId = Guid.CreateVersion7();
@@ -144,7 +144,7 @@ public sealed class InAppProjectsTests
         await using var database = await StartDatabaseAsync();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(database.GetConnectionString(), publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, database.GetConnectionString());
         var lead = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
         await SeedMemberAsync(database.GetConnectionString(), tenantId, "Estela Estimadora");
         var quotationId = Guid.CreateVersion7();

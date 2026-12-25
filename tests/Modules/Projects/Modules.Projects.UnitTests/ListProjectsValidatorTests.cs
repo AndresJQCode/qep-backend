@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -33,7 +34,8 @@ public sealed class ListProjectsValidatorTests
             new FakeProjectsQuotationSource(),
             TestAdvanceReader.Create(),
             new FakeTimeEntryRepository(),
-            _validator);
+            _validator,
+            NullLogger<ListProjectsHandler>.Instance);
 
         var failure = await Assert.ThrowsAsync<ValidationException>(() =>
             handler.HandleAsync(new ListProjectsQuery(tenant, null, new string('a', 201), null, null), CancellationToken.None));

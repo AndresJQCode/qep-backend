@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using FluentValidation;
 using FluentValidation.Results;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
@@ -33,7 +34,8 @@ public sealed class ListProjectsHandler(
     IProjectsQuotationSource quotations,
     ProjectAdvanceReader advances,
     ITimeEntryRepository timeEntries,
-    IValidator<ListProjectsQuery> validator)
+    IValidator<ListProjectsQuery> validator,
+    ILogger<ListProjectsHandler> logger)
     : IQueryHandler<ListProjectsQuery, ProjectListDto>
 {
     public async Task<ProjectListDto> HandleAsync(ListProjectsQuery query, CancellationToken cancellationToken)
@@ -53,7 +55,7 @@ public sealed class ListProjectsHandler(
             query.TenantId, listed.Select(row => row.Id).ToList(), cancellationToken);
         var hours = listed.ToDictionary(
             row => row.Id,
-            row => new HoursConsumption(logged.GetValueOrDefault(row.Id), row.QuotedScope?.EstimatedMinutes()));
+            row => new HoursConsumption(logged.GetValueOrDefault(row.Id), ProjectEstimate.MinutesOf(row.Id, row.QuotedScope, logger)));
         var rows = listed
             .Where(row => waitingFilter is not { } wanted || waiting.Contains(row.Id) == wanted)
             .Where(row => hoursFilter is not { } wantedStatus || hours[row.Id].Status == wantedStatus)

@@ -19,7 +19,6 @@ public sealed record InvoiceWhatsAppSent(bool Sent);
 public sealed class SendInvoiceWhatsAppHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices,
     IInvoiceWhatsApp whatsApp,
@@ -30,7 +29,7 @@ public sealed class SendInvoiceWhatsAppHandler(
     public async Task<InvoiceWhatsAppSent> HandleAsync(SendInvoiceWhatsAppCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
 
         var row = await InvoiceSupport.FindWithPdfAsync(invoices, command.TenantId, command.OrderId, command.InvoiceId, cancellationToken);
         var pdf = await InvoiceSupport.LoadPdfAsync(providers, row, cancellationToken);

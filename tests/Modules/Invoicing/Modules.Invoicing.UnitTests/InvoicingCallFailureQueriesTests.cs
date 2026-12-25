@@ -31,7 +31,6 @@ public sealed class InvoicingCallFailureQueriesTests
         new ListInvoicingCallFailuresHandler(
                 new FakeExecutionContext(Tenant, InvoicingPermissions.CallsRead),
                 FakeModules.AllEnabled(),
-                new InvoicingAccess([], []),
                 _repository,
                 new ListInvoicingCallFailuresValidator(),
                 [Alpha, Beta],
@@ -40,14 +39,13 @@ public sealed class InvoicingCallFailureQueriesTests
                 new ListInvoicingCallFailuresQuery(route ?? Tenant, provider, operation, null, null, null, page, pageSize),
                 CancellationToken.None);
 
-    private Task<InvoicingCallFailureDetailDto> GetAsync(Guid id, string? provider = null) =>
+    private Task<InvoicingCallFailureDetailDto> GetAsync(Guid id) =>
         new GetInvoicingCallFailureHandler(
                 new FakeExecutionContext(Tenant, InvoicingPermissions.CallsRead),
                 FakeModules.AllEnabled(),
-                new InvoicingAccess([], []),
                 _repository,
                 new InvoiceDtoReader([Alpha, Beta], new InvoicingStoredCodes([])))
-            .HandleAsync(new GetInvoicingCallFailureQuery(Tenant, id, provider), CancellationToken.None);
+            .HandleAsync(new GetInvoicingCallFailureQuery(Tenant, id), CancellationToken.None);
 
     private async Task<string> RejectedFieldAsync(Func<Task> action)
     {
@@ -114,15 +112,13 @@ public sealed class InvoicingCallFailureQueriesTests
     }
 
     [Fact]
-    public async Task TheDetailOfAnotherProvidersRowIsNotFoundWhenTheProviderIsGiven()
+    public async Task TheDetailCarriesTheCurlAndTheResponseWithoutShowingThemInItsText()
     {
         var row = Failure("alpha");
         _repository.Rows.Add(row);
 
-        var error = await Assert.ThrowsAsync<ResourceNotFoundException>(() => GetAsync(row.Id, "beta"));
         var detail = await GetAsync(row.Id);
 
-        Assert.Equal("invoicing.call_failure.not_found", error.Code);
         Assert.Equal(("curl SENTINEL", "body"), (detail.RequestCurl, detail.ResponseBody));
         Assert.DoesNotContain("SENTINEL", detail.ToString(), StringComparison.Ordinal);
     }

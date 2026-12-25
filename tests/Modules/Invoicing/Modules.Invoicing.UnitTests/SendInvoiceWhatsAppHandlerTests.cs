@@ -221,12 +221,12 @@ public sealed class SendInvoiceWhatsAppHandlerTests
 
         public Task<InvoiceWhatsAppSent> Send(Guid invoiceId) =>
             new SendInvoiceWhatsAppHandler(
-                Context, new NoModuleRegistry(), InvoicingDoubles.Access(), [Provider], Invoices, Delivery, UnitOfWork, Audit, new FakeClock(Now))
+                Context, new NoModuleRegistry(), [Provider], Invoices, Delivery, UnitOfWork, Audit, new FakeClock(Now))
                 .HandleAsync(new SendInvoiceWhatsAppCommand(TenantId, OrderId, invoiceId), TestContext.Current.CancellationToken);
 
         public async Task<IReadOnlyList<InvoiceDto>> List(CancellationToken? cancellationToken = null) =>
             await new GetInvoicesHandler(
-                Context, new NoModuleRegistry(), InvoicingDoubles.Access(), Invoices, UnitOfWork, new FakeClock(Now), Delivery, new NoBatches(),
+                Context, new NoModuleRegistry(), Invoices, UnitOfWork, new FakeClock(Now), Delivery, new NoBatches(),
                 new MarkedOrders(), new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])), NullLogger<GetInvoicesHandler>.Instance)
                 .HandleAsync(new GetInvoicesQuery(TenantId, OrderId), cancellationToken ?? TestContext.Current.CancellationToken);
 

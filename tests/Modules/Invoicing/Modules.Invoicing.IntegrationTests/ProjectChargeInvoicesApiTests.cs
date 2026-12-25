@@ -171,33 +171,6 @@ public sealed class ProjectChargeInvoicesApiTests
         }
     }
 
-    [Fact]
-    public async Task TheOldRouteNamesTheProjectToo()
-    {
-        await using var world = await InvoicingWorld.CreateAsync();
-        await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
-        var seed = await world.SeedProjectChargeAsync();
-        await world.SeedProjectChargeInvoiceAsync(world.MainConnection, "Pending", projectChargeId: seed.ChargeId);
-        var route = $"/api/v1/tenants/{world.TenantId}/siigo/connections/{world.MainConnection}/company";
-        var settings = await world.Client.GetFromJsonAsync<JsonElement>(
-            $"/api/v1/tenants/{world.TenantId}/siigo/connections/{world.MainConnection}/settings", Ct);
-        using var request = new HttpRequestMessage(HttpMethod.Put, route)
-        {
-            Content = JsonContent.Create(new { companyId = world.NorthCompany }),
-        };
-        request.Headers.TryAddWithoutValidation("If-Match", $"\"{settings.GetProperty("version").GetInt64()}\"");
-
-        using var response = await world.Client.SendAsync(request, Ct);
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        var body = await InvoicingWorld.ReadAsync(response);
-        Assert.Equal("invoicing.assignment.open_invoices", body.GetProperty("code").GetString());
-        var open = Assert.Single(body.GetProperty("openInvoices").EnumerateArray());
-        Assert.Equal(seed.ProjectId, open.GetProperty("projectId").GetGuid());
-        Assert.Equal(seed.ChargeId, open.GetProperty("projectChargeId").GetGuid());
-        Assert.Equal("Portal de clientes", open.GetProperty("projectName").GetString());
-    }
-
     private static readonly string[] EntryFields =
         ["orderId", "orderNumber", "projectChargeId", "projectId", "projectName", "status"];
 

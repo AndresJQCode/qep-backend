@@ -1424,6 +1424,7 @@ internal static class TestHoursWriter
         FakeProjectRepository projects,
         FakeTimeEntryRepository entries,
         FakeProjectHoursNoticeRepository? notices = null,
-        FakeProjectHoursEventPublisher? events = null) =>
-        new(unitOfWork, projects, entries, notices ?? new(), events ?? new());
+        FakeProjectHoursEventPublisher? events = null,
+        CapturingLogger<ProjectHoursWriter>? logger = null) =>
+        new(unitOfWork, projects, entries, notices ?? new(), events ?? new(), logger ?? new());
 }

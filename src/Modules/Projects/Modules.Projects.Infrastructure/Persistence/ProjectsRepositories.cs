@@ -1,4 +1,6 @@
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -16,7 +18,7 @@ internal sealed class ProjectRoleRepository(ProjectsDbContext dbContext) : IProj
     public void Add(ProjectRole role) => dbContext.Roles.Add(role);
 }
 
-internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectRepository
+internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILogger<ProjectRepository> logger) : IProjectRepository
 {
     private const string LikeEscapeCharacter = "\\";
 
@@ -45,7 +47,7 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
                 || EF.Functions.ILike(project.CustomerName, pattern, LikeEscapeCharacter));
         }
 
-        return await projects
+        var rows = await projects
             .OrderByDescending(project => project.CreatedAt)
             .ThenByDescending(project => project.Id)
             .Select(project => new ProjectListRow(
@@ -59,9 +61,38 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id && story.Column == StoryColumn.Done),
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id),
                 dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id),
-                project.QuotedScope))
+                null))
             .ToListAsync(cancellationToken);
+
+        // El alcance va aparte (tarjeta 812): un jsonb ilegible en la misma consulta tumbaría la lista de toda la empresa. Sólo lo tienen los
+        // proyectos con cotización.
+        var scopes = await ScopesOfAsync(
+            tenantId, rows.Where(row => row.QuotationId is not null).Select(row => row.Id).ToArray(), cancellationToken);
+        return rows.Select(row => row with { QuotedScope = scopes.GetValueOrDefault(row.Id) }).ToList();
     }
+
+    // Un jsonb que no se puede leer deja sin alcance sólo a su proyecto: ver ReadableRows.
+    private async Task<IReadOnlyDictionary<Guid, QuotedScope?>> ScopesOfAsync(
+        Guid tenantId, Guid[] ids, CancellationToken cancellationToken)
+    {
+        var rows = await ReadableRows.ReadAsync(
+            ids,
+            (batch, token) => dbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.TenantId == tenantId && batch.Contains(project.Id))
+                .Select(project => new { project.Id, project.QuotedScope })
+                .ToListAsync(token),
+            (id, exceptionType) => LogUnreadableScope(logger, id, exceptionType),
+            cancellationToken);
+        return rows.ToDictionary(row => row.Id, row => row.QuotedScope);
+    }
+
+    // Sin el nombre del proyecto, el contenido ni el mensaje de la excepción, que puede traer el dato.
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quoted scope of project {ProjectId} cannot be read ({ExceptionType}); the list leaves it out.")]
+    private static partial void LogUnreadableScope(ILogger logger, Guid projectId, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quoted scope of project {ProjectId} cannot be read ({ExceptionType}); its hours notice is skipped.")]
+    private static partial void LogUnreadableHoursScope(ILogger logger, Guid projectId, string exceptionType);
 
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         dbContext.Projects
@@ -87,12 +118,20 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
             .OrderByDescending(row => row.Ordinal)
             .ToListAsync(cancellationToken);
 
-    public Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        dbContext.Projects
-            .AsNoTracking()
-            .Where(project => project.TenantId == tenantId && project.Id == projectId)
-            .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
-            .FirstOrDefaultAsync(cancellationToken);
+    // Un jsonb ilegible no puede impedir guardar las horas (tarjeta 812): sale null, registrado, y quien guarda no avisa.
+    public async Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        var facts = await ReadableRows.ReadAsync(
+            [projectId],
+            (batch, token) => dbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.TenantId == tenantId && batch.Contains(project.Id))
+                .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
+                .ToListAsync(token),
+            (id, exceptionType) => LogUnreadableHoursScope(logger, id, exceptionType),
+            cancellationToken);
+        return facts.SingleOrDefault();
+    }
 
     public Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         dbContext.Projects

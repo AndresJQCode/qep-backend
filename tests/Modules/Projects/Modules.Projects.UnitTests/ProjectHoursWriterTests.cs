@@ -1,3 +1,6 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
 namespace Modules.Projects.UnitTests;
@@ -17,6 +20,7 @@ public sealed class ProjectHoursWriterTests
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectHoursNoticeRepository _notices = new();
     private readonly FakeProjectHoursEventPublisher _events = new();
+    private readonly CapturingLogger<ProjectHoursWriter> _logger = new();
 
     private static QuotedItem Item(string text) =>
         new(Guid.CreateVersion7(), text, null, null, [new QuotedEstimate(Developer, 8m)]);
@@ -53,7 +57,7 @@ public sealed class ProjectHoursWriterTests
     }
 
     private Task SaveAsync(Project project) =>
-        TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _events)
+        TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _events, _logger)
             .SaveAsync(Tenant, project.Id, Now, CancellationToken.None);
 
     [Fact]
@@ -116,6 +120,38 @@ public sealed class ProjectHoursWriterTests
         Assert.Empty(_events.Events);
         Assert.Empty(_notices.Stored);
         Assert.Equal(1, _unitOfWork.Commits);
+    }
+
+    // Tarjeta 812: pasar el estimado nunca rechaza el cambio, y un estimado que no se puede calcular tampoco. 40 000 000 h no caben en minutos
+    // de un int, y decimal.MaxValue desborda al pasarlas a minutos.
+    [Theory]
+    [InlineData("40000000")]
+    [InlineData("79228162514264337593543950335")]
+    public async Task AnEstimateThatOverflowsSavesTheChangeWithoutANotice(string hours)
+    {
+        var item = new QuotedItem(
+            Guid.CreateVersion7(), "Uno", null, null,
+            [new QuotedEstimate(Developer, decimal.Parse(hours, CultureInfo.InvariantCulture))]);
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Proyecto roto",
+            Responsible,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0002", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            new QuotedScope([], [item], string.Empty, string.Empty),
+            Responsible,
+            Now);
+        _projects.Add(project);
+        Log(project, 1440);
+
+        await SaveAsync(project);
+
+        Assert.Equal(1, _unitOfWork.Commits);
+        Assert.Empty(_events.Events);
+        Assert.Empty(_notices.Stored);
+        var error = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Error, error.Level);
+        Assert.Contains(project.Id.ToString(), error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Proyecto roto", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

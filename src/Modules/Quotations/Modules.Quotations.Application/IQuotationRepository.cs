@@ -120,11 +120,17 @@ public interface IQuotationRepository
         IReadOnlyCollection<QuotationId> quotationIds,
         CancellationToken cancellationToken);
 
-    /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), sin rastreo, o <c>null</c>.
+    /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), o la copia que dejó una petición de
+    /// duplicar (spec 794), sin rastreo, o <c>null</c>.
     /// Sólo ve el tenant pedido. <b>Devuelve también las eliminadas</b> (<c>DeletedAt != null</c>; spec 604 §2.5): la idempotencia de
     /// la IA tiene que ver la eliminada, o su reintento chocaría con <c>IX_quotations_tenant_external_key</c> y saldría un 500.</summary>
     Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken);
+
+    /// <summary>Los instantes en que el miembro creó o copió cotizaciones de proyecto después de <paramref name="since"/>,
+    /// del más nuevo al más viejo (spec 814). Las anuladas cuentan: ya gastaron su consecutivo.</summary>
+    Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken);
 
     /// <summary>El número de cada cotización, por id, en una sola consulta: lo que la lista de pedidos
     /// muestra como enlace a la cotización de origen (spec 2026-10-15 §6.1).</summary>
@@ -166,7 +172,8 @@ public interface IQuotationRepository
     /// Las cotizaciones con plan (<c>project_stage IS NOT NULL</c>) en <c>Approved</c> del tenant, sin rastreo y sin líneas ni partes, de
     /// la más nueva a la más vieja (spec 2026-12-19). Las pide Projects por el puerto <c>IProjectsQuotationSource</c> para el bloque
     /// «cotizaciones sin proyecto» de su lista; como <see cref="CountProjectPlansByRoleAsync"/>, existe para Projects. No pagina: un método
-    /// propio es lo correcto, no un bucle de páginas de <see cref="SearchProjectPlansAsync"/> para esquivar <c>MaxPageSize</c>.
+    /// propio es lo correcto, no un bucle de páginas de <see cref="SearchProjectPlansAsync"/> para esquivar <c>MaxPageSize</c>. Una cotización que
+    /// no se puede leer (un jsonb que no corresponde a su tipo) se omite y se registra con su id (tarjeta 812): no tumba la lista.
     /// </summary>
     Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken);
 
