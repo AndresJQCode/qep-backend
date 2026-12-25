@@ -320,6 +320,45 @@ public sealed class ProjectReadsHandlerTests
         Assert.False(added.Overdue);
     }
 
+    // CA-1 (tarjeta 779): armar los datos de cada historia no cuesta una consulta por historia. Los criterios ya vienen con el proyecto.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40)]
+    public async Task TheBoardAsksTheSameNumberOfQueriesForAnySize(int stories)
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0006", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [],
+                [.. Enumerable.Range(1, stories).Select(number => new QuotedItem(Guid.CreateVersion7(), $"Historia {number}", null, null, []))],
+                string.Empty,
+                string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+        foreach (var story in project.Stories)
+        {
+            project.EditStory(
+                story.Id,
+                null,
+                new StoryEdit(story.Title, null, null, new DateOnly(2026, 12, 19), [new AcceptanceCriterionInput(null, "Acta", true)]),
+                MemberId,
+                DateTimeOffset.UtcNow);
+        }
+
+        _projects.Add(project);
+        var clock = new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+
+        var board = await BoardAtAsync(project, clock);
+
+        Assert.Equal(stories, board.Stories.Count);
+        Assert.Equal(1, clock.Calls);
+        Assert.Equal(1, _entries.SumCalls);
+        Assert.Equal(1, _members.NameCalls);
+    }
+
     // 2026-12-20 04:30 UTC es todavía el 19 en Bogotá: el día lo pone la zona de la empresa, no UTC.
     [Theory]
     [InlineData("America/Bogota", StoryColumn.ToDo, false)]
