@@ -187,7 +187,8 @@ public sealed class ProjectQuotationListApiTests(SharedQuotationsHost sharedHost
             (await ListAsync(setup.Manager, setup.TenantId)).GetProperty("items").EnumerateArray(),
             row => row.GetProperty("id").GetGuid() == quotationId);
 
-    // La API no deja prometer en el pasado lo que una prueba necesita: se escribe en el jsonb, como lo vería pasar el tiempo.
+    // Los ayudantes crean la cotización con una fecha futura: se pasa al pasado por SQL sobre el jsonb, sin otro guardado que mueva
+    // la versión con la que la prueba sigue.
     private static async Task SetPromisedInThePastAsync(Setup setup, Guid quotationId) =>
         Assert.Equal(
             1,

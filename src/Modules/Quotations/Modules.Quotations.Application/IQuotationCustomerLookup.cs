@@ -36,7 +36,8 @@ public interface IQuotationCustomerLookup
     /// <summary>
     /// Los ids de los clientes del tenant cuyo nombre contiene <paramref name="term"/>, sin distinguir mayúsculas y sin comodines,
     /// para que la lista de cotizaciones de proyecto también busque por cliente. Sin tope: uno dejaría fuera cotizaciones sin avisar.
-    /// Vacío si el término queda en blanco.
+    /// Vacío si el término queda en blanco. A diferencia de las búsquedas por NIT y por CUC, no suma el cliente que quedó de una
+    /// fusión: la fila muestra el nombre del que quedó, así que buscar el nombre viejo no debe traerla.
     /// </summary>
     Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(Guid tenantId, string term, CancellationToken cancellationToken);
 

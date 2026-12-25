@@ -142,6 +142,17 @@ internal sealed class ProjectPricingFixtures
             new ProjectSupport(0, null, null),
             [Percent("Al aprobar", 100m)]);
 
+    /// <summary>Un guardado sin ningún precio escrito: ni de fase, ni global, ni de soporte, ni de ítem.</summary>
+    public ProjectPricingEdit BlankEdit(ProjectPricingMode mode = ProjectPricingMode.PerPhase)
+    {
+        var edit = mode == ProjectPricingMode.Global ? GlobalEdit() with { GlobalPrice = null, Milestones = [] } : Edit();
+        return edit with
+        {
+            Phases = [.. edit.Phases.Select(phase => phase with { Price = null })],
+            Items = [.. edit.Items.Select(item => item with { Value = null })]
+        };
+    }
+
     public static readonly string ClientRequest = "Un portal para agendar citas con cinco sedes";
 
     /// <summary>El prototipo en «Pricing», con el 40/30/30 y la vigencia, sin empresa (IVA del catálogo y moneda del tenant): lo

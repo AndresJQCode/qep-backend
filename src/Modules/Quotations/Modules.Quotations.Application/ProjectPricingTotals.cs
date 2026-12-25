@@ -10,7 +10,7 @@ internal sealed record ProjectTotalsFacts(
 /// Los totales del precio de una cotización con plan, sacados del plan y no de las líneas guardadas (el alcance puede haber cambiado
 /// tras devolver a estimación y las líneas esperan a «lista»): la base es la de las líneas que arma <see cref="ProjectPlanLines"/>
 /// (fases no opcionales y soporte), el IVA es el de esas líneas con la tasa efectiva del documento, y con opcionales suma el valor de
-/// todas las fases opcionales, aceptadas o no. Lo comparten el detalle del líder y la vista del cliente: una sola cuenta.
+/// todas las fases opcionales, aceptadas o no. Lo comparten el detalle del líder, la vista del cliente y la fila de la lista: una sola cuenta.
 /// </summary>
 internal static class ProjectPricingTotals
 {

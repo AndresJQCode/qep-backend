@@ -359,8 +359,14 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
     /// <summary>Los ids que la búsqueda por nombre debe resolver. Vacío por defecto: la prueba que la ejerce los siembra.</summary>
     public HashSet<Guid> IdsByName { get; } = [];
 
-    public Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(Guid tenantId, string term, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlySet<Guid>>(IdsByName);
+    /// <summary>Cuántas veces se buscó por nombre: sin término no se consulta a Customers.</summary>
+    public int SearchByNameCalls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        SearchByNameCalls++;
+        return Task.FromResult<IReadOnlySet<Guid>>(IdsByName);
+    }
 
     public Task<IReadOnlySet<Guid>> SearchIdsByCucAsync(
         Guid tenantId, string term, CancellationToken cancellationToken)
@@ -846,6 +852,9 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
 
+    /// <summary>Los ids de cliente con que se pidió la última búsqueda de cotizaciones de proyecto.</summary>
+    public IReadOnlyCollection<Guid>? LastSearchClientIds { get; private set; }
+
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
@@ -856,8 +865,11 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         ProjectQuotationSort sort,
         int page,
         int pageSize,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+        CancellationToken cancellationToken)
+    {
+        LastSearchClientIds = searchClientIds;
+        return Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+    }
 
     public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());

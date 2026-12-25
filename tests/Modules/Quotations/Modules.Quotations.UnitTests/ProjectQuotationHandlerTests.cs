@@ -1203,6 +1203,54 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Null(unpriced.Total);
     }
 
+    [Theory]
+    [InlineData("norte", 1)]
+    [InlineData("   ", 0)]
+    [InlineData(null, 0)]
+    public async Task TheClientsFoundByNameReachTheRepository(string? search, int searches)
+    {
+        var found = Guid.CreateVersion7();
+        var customers = Customer();
+        customers.IdsByName.Add(found);
+        var repository = new StubQuotationListRepository();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new ListProjectQuotationsHandler(
+            repository, customers, context, FixedTenantModules.Simulated, new FixedTenantClock(Now), NewComposer(context));
+
+        await handler.HandleAsync(
+            new ListProjectQuotationsQuery(TenantId, search, null, null, null, null, 1, 20), TestContext.Current.CancellationToken);
+
+        Assert.Equal(searches, customers.SearchByNameCalls);
+        Assert.Equal(searches == 0 ? null : new[] { found }, repository.LastSearchClientIds);
+    }
+
+    // Sin precio de fase ni global: 5.000.000 de soporte gravado al 19 %, y 4.000.000 gravados más 8.000.000 exentos en dos ítems.
+    [Theory]
+    [InlineData(true, 5_950_000)]
+    [InlineData(false, 12_760_000)]
+    public async Task TheRowCarriesTheTotalOfASupportPriceOrItemValuesAlone(bool support, int total)
+    {
+        var prices = new ProjectPricingFixtures();
+        var blank = prices.BlankEdit();
+        var edit = support
+            ? blank with { Support = new ProjectSupport(30, 5_000_000m, prices.ImplantationType) }
+            : blank with
+            {
+                Items =
+                [
+                    .. blank.Items.Select(item =>
+                        item.Id == prices.Workshops ? item with { Value = 4_000_000m }
+                        : item.Id == prices.Survey ? item with { Value = 8_000_000m }
+                        : item)
+                ]
+            };
+
+        var row = Assert.Single(await ListRowsAsync(
+            new StubExecutionContext(SubjectId, TenantId), new FixedTenantClock(Now), prices.PricedQuotation(edit: edit)));
+
+        Assert.Equal(new ProjectQuotationAmountDto(total, "COP"), row.Total);
+    }
+
     // El mismo instante es el 1 de febrero en Bogotá y el 2 en Tokio: la fecha prometida y la vigencia son el 1.
     [Theory]
     [InlineData("America/Bogota", false)]

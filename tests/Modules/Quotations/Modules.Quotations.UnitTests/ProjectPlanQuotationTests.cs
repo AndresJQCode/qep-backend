@@ -1257,4 +1257,22 @@ public sealed class ProjectPlanQuotationTests
         Assert.True(_prices.PricedQuotation(edit: _prices.GlobalEdit()).HasProjectPrice());
         Assert.False(blank.HasProjectPrice());
     }
+
+    // El soporte y el valor de un ítem suman al total sin que haya precio de fase ni global.
+    [Theory]
+    [InlineData(ProjectPricingMode.PerPhase)]
+    [InlineData(ProjectPricingMode.Global)]
+    public void ASupportPriceOrAnItemValueAloneCountsAsAProjectPrice(ProjectPricingMode mode)
+    {
+        var blank = _prices.BlankEdit(mode);
+        var supportOnly = blank with { Support = new ProjectSupport(30, 5_000_000m, _prices.ImplantationType) };
+        var itemOnly = blank with
+        {
+            Items = [.. blank.Items.Select(item => item.Id == _prices.Workshops ? item with { Value = 4_000_000m } : item)]
+        };
+
+        Assert.False(_prices.PricedQuotation(edit: blank).HasProjectPrice());
+        Assert.True(_prices.PricedQuotation(edit: supportOnly).HasProjectPrice());
+        Assert.True(_prices.PricedQuotation(edit: itemOnly).HasProjectPrice());
+    }
 }

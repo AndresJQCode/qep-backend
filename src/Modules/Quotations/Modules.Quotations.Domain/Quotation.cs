@@ -1121,15 +1121,18 @@ public sealed class Quotation
     public bool IsPastValidity(DateOnly today) =>
         Status == QuotationStatus.Expired || (Status == QuotationStatus.Sent && ValidUntil is { } validUntil && validUntil < today);
 
-    /// <summary>Hay un precio guardado: el global en <see cref="Domain.ProjectPricingMode.Global"/>, o el de alguna fase en
-    /// <see cref="Domain.ProjectPricingMode.PerPhase"/>. Tener <see cref="ProjectPricing"/> no basta: guardar sólo la vista del cliente
-    /// lo crea sin ningún precio.</summary>
+    /// <summary>Hay un precio guardado: alguien escribió el global (en <see cref="Domain.ProjectPricingMode.Global"/>) o el de alguna
+    /// fase (en <see cref="Domain.ProjectPricingMode.PerPhase"/>), o, en cualquiera de los dos, el del soporte o el valor de algún ítem,
+    /// que suman al total por sí solos (<see cref="ProjectPlanLines"/>). Tener <see cref="ProjectPricing"/> no basta: guardar sólo la
+    /// vista del cliente lo crea sin ningún precio.</summary>
     public bool HasProjectPrice() =>
         ProjectPlan is { } plan
         && ProjectPricing is { } pricing
-        && (pricing.Mode == Domain.ProjectPricingMode.Global
-            ? pricing.GlobalPrice is not null
-            : plan.Scope.Phases.Any(phase => phase.Price is not null));
+        && ((pricing.Mode == Domain.ProjectPricingMode.Global
+                ? pricing.GlobalPrice is not null
+                : plan.Scope.Phases.Any(phase => phase.Price is not null))
+            || pricing.Support.Price is not null
+            || plan.Scope.Phases.SelectMany(phase => phase.Items).Concat(plan.Scope.Items).Any(item => item.Value is not null));
 
     /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
     /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de
