@@ -60,6 +60,30 @@ public sealed class ProjectQuotationFollowUpWorkerTests
     }
 
     [Fact]
+    public async Task TheExpiringNoticeGoesOutOnceFromItsDay()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString());
+        var setup = await ProjectPricingSupport.SetUpAsync(factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        var validUntil = DateOnly.FromDateTime(sent.Quotation.SentAt!.Value.UtcDateTime).AddDays(10);
+        await SetValidUntilAsync(setup, sent.Quotation.Id, validUntil.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        // A las 17:00 UTC es el mismo día en la zona de la empresa. El aviso sale desde tres días antes de la vigencia.
+        var dueDay = new DateTimeOffset(validUntil.AddDays(-3), new TimeOnly(17, 0), TimeSpan.Zero);
+
+        await RunAsync(factory, dueDay.AddDays(-1));
+        Assert.Empty(await NoticesAsync(factory, sent.Quotation.Id, ProjectQuotationEventNames.Expiring));
+
+        await RunAsync(factory, dueDay);
+        Assert.Single(await NoticesAsync(factory, sent.Quotation.Id, ProjectQuotationEventNames.Expiring));
+
+        await RunAsync(factory, dueDay);
+        Assert.Single(await NoticesAsync(factory, sent.Quotation.Id, ProjectQuotationEventNames.Expiring));
+    }
+
+    [Fact]
     public async Task TwoReplicasAtOnceLeaveOneEvent()
     {
         await using var database = await StartDatabaseAsync();
@@ -371,8 +395,9 @@ public sealed class ProjectQuotationFollowUpWorkerTests
             .TryMarkAsync(due, link.CreatedAt.AddDays(14), Token);
     }
 
-    private static async Task<IReadOnlyList<JsonElement>> NoticesAsync(QepApiFactory factory, Guid quotationId) =>
-        (await OutboxMessagesAsync(factory, ProjectQuotationEventNames.AwaitingReply))
+    private static async Task<IReadOnlyList<JsonElement>> NoticesAsync(
+        QepApiFactory factory, Guid quotationId, string eventName = ProjectQuotationEventNames.AwaitingReply) =>
+        (await OutboxMessagesAsync(factory, eventName))
             .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.Clone())
             .Where(payload => payload.GetProperty("quotationId").GetGuid() == quotationId)
             .ToList();
@@ -405,7 +430,7 @@ public sealed class ProjectQuotationFollowUpWorkerTests
         while (DateTime.UtcNow < deadline)
         {
             await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", probe);
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", probe);
             if ((long)(await command.ExecuteScalarAsync(Token))! >= 2)
             {
                 return;
