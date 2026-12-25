@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Avisos de Proyectos: el líder de una cotización sólo los recibe si puede leerla, y con el módulo apagado ya no salen los de horas, cobros ni líder.**
+  Sin migración; el puerto pasa a llamarse `IProjectNoticeRecipients`; rama `fix/project-notices-recipients-815`, tarjeta https://trello.com/c/ZfUF66LO.
 - 2026-12-25 — **Cotizaciones de proyecto: crear y duplicar tienen tope, 30 por persona en una hora, para que nadie llene la empresa de copias ni gaste consecutivos.**
   Suma un límite de 120 peticiones por minuto por IP; sin migración; rama `fix/project-quotation-create-rate-limit-814`, tarjeta https://trello.com/c/H32TIMfP.
 - 2026-12-25 — **Cotizaciones de proyecto: se puede duplicar una existente, con su alcance y sus horas pero sin precio, y un doble clic no crea dos.**
