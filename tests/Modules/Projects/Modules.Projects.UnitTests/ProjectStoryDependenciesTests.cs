@@ -60,11 +60,15 @@ public sealed class ProjectStoryDependenciesTests
         Assert.Equal(version + 2, project.Version);
         Assert.Equal(Later, project.UpdatedAt);
         Assert.Equal(Later, Story(project, 3).UpdatedAt);
-        Assert.Equal(StoryActivityKind.Edited, Assert.Single(project.PullActivity()).Kind);
+        row = Assert.Single(project.PullActivity());
+        Assert.Equal((Story(project, 3).Id, StoryActivityKind.Edited, Actor), (row.StoryId, row.Kind, row.ActorMemberId));
 
         Assert.True(Depend(project, 3));
 
         Assert.Empty(Story(project, 3).Dependencies);
+        Assert.Equal(version + 3, project.Version);
+        row = Assert.Single(project.PullActivity());
+        Assert.Equal((Story(project, 3).Id, StoryActivityKind.Edited, Actor), (row.StoryId, row.Kind, row.ActorMemberId));
     }
 
     [Fact]

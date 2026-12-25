@@ -319,16 +319,20 @@ public sealed class ProjectPersistenceTests
             await CommitAsync(scope);
         }
 
-        await using (var first = factory.Services.CreateAsyncScope())
-        await using (var second = factory.Services.CreateAsyncScope())
+        // La fila entra por SQL entre la lectura y el guardado. Con dos guardados del agregado chocaría antes el ordinal de la actividad de
+        // la misma historia, y la traducción de la llave primaria quedaría sin ejercitar.
+        await using (var scope = factory.Services.CreateAsyncScope())
         {
-            var firstProject = await LoadAsync(first, saved.Id);
-            var secondProject = await LoadAsync(second, saved.Id);
-            firstProject.SetStoryDependencies(saved.Stories[1].Id, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
-            secondProject.SetStoryDependencies(saved.Stories[1].Id, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
-            await CommitAsync(first);
+            var project = await LoadAsync(scope, saved.Id);
+            project.SetStoryDependencies(saved.Stories[1].Id, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
+            await ProjectsQuotationSeed.ExecuteSqlAsync(
+                factory,
+                $"""
+                INSERT INTO projects.project_story_dependencies (story_id, depends_on_story_id, tenant_id)
+                VALUES ('{saved.Stories[1].Id}', '{saved.Stories[0].Id}', '{Tenant}')
+                """);
 
-            var twice = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(second));
+            var twice = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(scope));
 
             Assert.Equal("concurrency.conflict", twice.Code);
         }
