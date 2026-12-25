@@ -86,7 +86,7 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// tarjeta lo pinte corriendo; uno que corre en otro proyecto no tiene sentido sobre este tablero y lo da <c>GET /projects/timer</c>.
 /// <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c>,
 /// <c>EditStory</c> y <c>LogTime</c> (arrancar el cronómetro o registrar a mano) con <c>projects.work</c>, más <c>CreateStory</c>, <c>CreateEpic</c>, <c>RenameEpic</c> y <c>AddOptionalPhase</c> con
-/// <c>projects.manage</c>, en ese orden; vacía sin ninguno. Borrar una historia (<c>DeleteStory</c>) se decide por historia y viaja en su detalle. Borrar una historia y
+/// <c>projects.manage</c>, en ese orden; después <c>Update</c> (cambiar el nombre y el responsable), con <c>projects.manage</c>; vacía sin ninguno. Borrar una historia (<c>DeleteStory</c>) se decide por historia y viaja en su detalle. Borrar una historia y
 /// crear o renombrar una épica devuelven este mismo tablero entero: la pantalla que escribe es el tablero, y con él recibe la versión nueva
 /// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
 /// orden, que es lo que repinta, sin un segundo viaje. <c>StoriesDone</c> y <c>StoriesTotal</c> los cuenta el servidor para la línea «N de M
@@ -97,13 +97,13 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// opcionales de la cotización que todavía no están en el proyecto, para el bloque «agregar una fase»: viaja siempre, vacía (<c>[]</c>, nunca
 /// <c>null</c> ni omitida) en un proyecto en blanco o cuando no queda ninguna, para que la pantalla esconda el bloque por la lista sin conocer
 /// cómo nació el proyecto; viaja también a quien sólo lee (<c>quoted-scope</c> ya muestra esas fases a <c>projects.read</c>) y qué puede hacer
-/// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional, pausar y reanudar devuelven este mismo tablero entero.
+/// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional, editar el proyecto, pausar y reanudar devuelven este mismo tablero entero.
 /// <c>PausedAt</c> y <c>PausedByName</c> viajan siempre (nunca se omiten): <c>null</c> con el proyecto <c>Active</c>; con <c>Paused</c>, la fecha de
 /// la pausa y el nombre visible de quien pausó, para que la pantalla dibuje «Pausado por X el …» sin cruzar ids (BFF). <c>PausedByName</c> es
 /// <c>null</c> si se pausó sin membresía y «Sin nombre» si la membresía ya no tiene nombre, como el
 /// responsable: así la pantalla distingue «sin quién» de «ya no está». <c>PausedActions</c> viaja siempre, vacía (<c>[]</c>, nunca <c>null</c> ni
-/// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c>,
-/// con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
+/// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c> ni
+/// <c>Update</c> (esa ya está permitida), con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
 /// sin esta lista tendría que copiar la regla de permisos en el cliente (BFF); <c>AllowedActions</c> sigue diciendo qué se puede hacer ahora.
 /// <c>BillingMode</c> (<c>Fixed</c> o <c>Executed</c>, por nombre; un proyecto en blanco es <c>Executed</c>) y <c>AdvanceHold</c> (tarjeta 638,
 /// <see cref="ProjectAdvanceHoldDto"/>) viajan siempre y los ve cualquiera con <c>projects.read</c>: la pantalla escribe «Por lo ejecutado» o
@@ -114,14 +114,15 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// incluye las que no tienen épica y los ítems sueltos, así que las épicas no suman la raíz. <c>HoursStatus</c> viaja por nombre
 /// (<c>OnTrack</c>, <c>AtRisk</c>, <c>Over</c>) y es <c>null</c>, como <c>EstimatedMinutes</c>, sin estimado. No es dinero.
 /// </summary>
-/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
+/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c> y <c>Resume</c> (con <c>projects.manage</c>), sin
 /// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
 /// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
 /// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>LogTime</c>
 /// (después de <c>EditStory</c>, con <c>projects.work</c>) no está en el contrato: la pantalla pinta el botón del cronómetro y el de registrar
 /// por esta acción, sin replicar el permiso ni la pausa; <c>AddOptionalPhase</c>
-/// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.</param>
+/// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.
+/// <c>Update</c> (tarjeta 800), con <c>projects.manage</c>, sale también con el proyecto pausado.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,

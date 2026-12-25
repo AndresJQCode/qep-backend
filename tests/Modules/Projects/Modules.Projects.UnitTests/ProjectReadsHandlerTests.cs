@@ -137,7 +137,7 @@ public sealed class ProjectReadsHandlerTests
         Assert.Null(board.PausedAt);
         Assert.Null(board.PausedByName);
         Assert.Equal(
-            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"],
             board.AllowedActions);
     }
 
@@ -201,7 +201,7 @@ public sealed class ProjectReadsHandlerTests
     }
 
     [Fact]
-    public async Task ThePausedBoardShowsWhoAndWhenAndOffersOnlyResume()
+    public async Task ThePausedBoardShowsWhoAndWhenAndOffersUpdateAndResume()
     {
         var project = Stored();
         var pausedAt = DateTimeOffset.UtcNow;
@@ -214,7 +214,7 @@ public sealed class ProjectReadsHandlerTests
 
         Assert.Equal(pausedAt, manager.PausedAt);
         Assert.Equal("Lina Líder", manager.PausedByName);
-        Assert.Equal(["Resume"], manager.AllowedActions);
+        Assert.Equal(["Update", "Resume"], manager.AllowedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(reader.AllowedActions);
     }
@@ -242,9 +242,9 @@ public sealed class ProjectReadsHandlerTests
         var reader = await BoardAsync(project, ProjectsPermissions.Read);
 
         Assert.Equal(["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], manager.PausedActions);
-        Assert.Equal(["Resume"], manager.AllowedActions);
+        Assert.Equal(["Update", "Resume"], manager.AllowedActions);
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], onlyManage.PausedActions);
-        Assert.Equal(["Resume"], onlyManage.AllowedActions);
+        Assert.Equal(["Update", "Resume"], onlyManage.AllowedActions);
         Assert.Equal(["MoveStory", "EditStory", "LogTime"], worker.PausedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(reader.PausedActions);
