@@ -3,6 +3,8 @@ namespace Modules.Notifications.Application;
 /// <summary>
 /// Tarjeta 812: si el responsable de un proyecto puede recibir el aviso de sus horas. El aviso lleva el nombre del proyecto y los minutos, así
 /// que pide lo mismo que verlos. Notifications no ve Tenancy ni Projects, así que lo pregunta por este puerto, que adapta Bootstrapper.
+/// Spec 796: lo usan también los avisos de seguimiento de una cotización de proyecto, que llevan su nombre y piden el mismo
+/// <c>projects.read</c> al líder.
 /// </summary>
 public interface IProjectHoursNoticeRecipients
 {

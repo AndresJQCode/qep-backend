@@ -46,6 +46,13 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// The key is the project and the notice number (<c>notice</c>): a republished event finds the entry, a new crossing notifies again. An
 /// unknown <c>status</c> throws. The figures are the ones of that moment and the entry resolves nothing.
 /// </para>
+/// <para>
+/// Spec 796: <c>quotations.project-quotation.awaiting-reply.v1</c> becomes
+/// <see cref="InAppNotificationKind.ProjectQuotationAwaitingReply"/> and <c>quotations.project-quotation.expiring.v1</c> becomes
+/// <see cref="InAppNotificationKind.ProjectQuotationExpiring"/>, both for <c>leadMemberId</c>, only if they can still read projects (same
+/// check as the hours notice). The key is the quotation and the link of that send (<c>linkId</c>): a republished event finds the entry, a
+/// new send notifies again. No amounts travel and the entry resolves nothing.
+/// </para>
 /// </summary>
 internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
@@ -56,8 +63,9 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
 
     protected override IReadOnlyCollection<string> EventNames =>
         [
-            ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectTimerEvents.RunningLong,
-            ProjectMilestoneEvents.Due, ProjectCutEvents.Ready, ProjectHoursEvents.ThresholdReached,
+            ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectQuotationEvents.AwaitingReply,
+            ProjectQuotationEvents.Expiring, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due, ProjectCutEvents.Ready,
+            ProjectHoursEvents.ThresholdReached,
         ];
 
     protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
@@ -83,6 +91,19 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         if (record.EventName == ProjectQuotationEvents.ClientResponded)
         {
             return BuildClientResponded(record, root, context);
+        }
+
+        if (record.EventName == ProjectQuotationEvents.AwaitingReply)
+        {
+            return await BuildQuotationFollowUpAsync(
+                record, root, context, InAppNotificationKind.ProjectQuotationAwaitingReply, "awaiting-reply", "sentAt",
+                cancellationToken);
+        }
+
+        if (record.EventName == ProjectQuotationEvents.Expiring)
+        {
+            return await BuildQuotationFollowUpAsync(
+                record, root, context, InAppNotificationKind.ProjectQuotationExpiring, "expiring", "validUntil", cancellationToken);
         }
 
         if (record.EventName == ProjectHoursEvents.ThresholdReached)
@@ -219,9 +240,62 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     }
 
     /// <summary>
-    /// One entry for the responsible of the project, only if they can still read projects (<see cref="IProjectHoursNoticeRecipients"/>).
-    /// Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>. Nobody takes
-    /// their place and the notice is not kept for later: the message is processed with no entry.
+    /// One entry for the lead of a sent project quotation, only if they can still read projects (<see cref="CanReadProjectsAsync"/>). The
+    /// two follow-up notices differ only in their kind, the name of the notice in the key and the date they carry
+    /// (<paramref name="dateKey"/>, copied as the event wrote it).
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> BuildQuotationFollowUpAsync(
+        OutboxRecord record,
+        JsonElement root,
+        InAppContext context,
+        InAppNotificationKind kind,
+        string notice,
+        string dateKey,
+        CancellationToken cancellationToken)
+    {
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
+        if (!await CanReadProjectsAsync(tenantId, leadMemberId, cancellationToken))
+        {
+            return [];
+        }
+
+        var quotationId = root.GetProperty("quotationId").GetGuid();
+        var data = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["name"] = root.GetProperty("name").GetString(),
+            ["quotationId"] = quotationId,
+            ["quotationNumber"] = root.GetProperty("quotationNumber").GetString(),
+            [dateKey] = root.GetProperty(dateKey).GetString(),
+        });
+        return
+        [
+            InAppNotification.Create(
+                tenantId,
+                leadMemberId,
+                kind,
+                resourceId: quotationId,
+                data,
+                dedupeKey: $"project-quotation:{quotationId:D}:{notice}:{root.GetProperty("linkId").GetGuid():D}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
+        ];
+    }
+
+    /// <summary>
+    /// Asks <see cref="IProjectHoursNoticeRecipients"/> in a scope of its own, one per message, as <see cref="BuildForBillingAsync"/>. It
+    /// throws if the read fails, so the message is retried.
+    /// </summary>
+    private async Task<bool> CanReadProjectsAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IProjectHoursNoticeRecipients>()
+            .CanReceiveAsync(tenantId, memberId, cancellationToken);
+    }
+
+    /// <summary>
+    /// One entry for the responsible of the project, only if they can still read projects (<see cref="CanReadProjectsAsync"/>). Nobody
+    /// takes their place and the notice is not kept for later: the message is processed with no entry.
     /// </summary>
     private async Task<IReadOnlyList<InAppNotification>> BuildHoursThresholdAsync(
         OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
@@ -235,13 +309,9 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         };
         var tenantId = root.GetProperty("tenantId").GetGuid();
         var responsibleMemberId = root.GetProperty("responsibleMemberId").GetGuid();
-        await using (var scope = _scopeFactory.CreateAsyncScope())
+        if (!await CanReadProjectsAsync(tenantId, responsibleMemberId, cancellationToken))
         {
-            if (!await scope.ServiceProvider.GetRequiredService<IProjectHoursNoticeRecipients>()
-                    .CanReceiveAsync(tenantId, responsibleMemberId, cancellationToken))
-            {
-                return [];
-            }
+            return [];
         }
 
         var projectId = root.GetProperty("projectId").GetGuid();
