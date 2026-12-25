@@ -1289,6 +1289,12 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");
 
+                    b.Property<string>("ProjectPromisedOn")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("project_promised_on")
+                        .HasComputedColumnSql("project_plan ->> 'promisedOn'", true);
+
                     b.Property<string>("ProjectScope")
                         .HasColumnType("jsonb")
                         .HasColumnName("project_scope");

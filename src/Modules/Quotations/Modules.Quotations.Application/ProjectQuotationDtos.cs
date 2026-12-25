@@ -266,6 +266,9 @@ public sealed record ProjectPricingTotalsDto(
 /// Una fila de la lista de cotizaciones de proyecto (mesa 1 del prototipo): lo que la tabla dibuja, con los nombres ya resueltos y
 /// el avance de cada fila calculado acá, para que la pantalla no pida un detalle por fila. <c>Pricing</c> es <c>null</c> sin
 /// <c>projects.manage</c> (CA-2) y con él trae sólo el sugerido total: el detalle tiene el resto.
+/// Notas BFF (spec 777): <c>Total</c> es el total del detalle y es <c>null</c> sin <c>projects.manage</c> o sin un precio guardado.
+/// <c>SentAt</c> es el último envío. <c>Overdue</c> y <c>Expired</c> viajan resueltos porque la pantalla no conoce la zona horaria de la
+/// empresa ni sabe si el barrido de vencimiento ya corrió.
 /// </summary>
 public sealed record ProjectQuotationListItemDto(
     Guid Id,
@@ -281,7 +284,15 @@ public sealed record ProjectQuotationListItemDto(
     DateTimeOffset CreatedAt,
     ProjectPlanProgressDto Progress,
     ProjectQuotationListPricingDto? Pricing,
-    long Version);
+    long Version,
+    ProjectQuotationAmountDto? Total,
+    DateTimeOffset? SentAt,
+    DateOnly? ValidUntil,
+    bool Overdue,
+    bool Expired);
+
+/// <summary>Un monto con su moneda (la de la cotización).</summary>
+public sealed record ProjectQuotationAmountDto(decimal Amount, string Currency);
 
 /// <summary><c>RateMissing</c> es <c>true</c> si algún rol con horas no tiene tarifa en la moneda de la cotización: <c>SuggestedTotal</c> es entonces
 /// parcial (ese rol suma 0) y la lista tiene que decirlo sin abrir la cotización.</summary>

@@ -90,15 +90,15 @@ public sealed class PublicProjectApprovals(
     }
 
     /// <summary>
-    /// El calendario de la empresa, y el 409 si la cotización sigue enviada con la vigencia ya pasada: el barrido de vencimiento la
-    /// marca <c>Expired</c> más tarde y hasta entonces el enlace no puede dejar aprobarla. El día en que vence todavía vale; una ya
-    /// aprobada no se toca.
+    /// El calendario de la empresa, y el 409 si la vigencia ya pasó (<see cref="Quotation.IsPastValidity"/>): una <c>Expired</c>, o una
+    /// que sigue enviada porque el barrido de vencimiento todavía no la marcó, así que el enlace no deja aprobarla. El día en que vence
+    /// todavía vale; una ya aprobada no se toca.
     /// </summary>
     public async Task<TenantCalendar> EnsureStillValidAsync(
         ProjectPublicTenant tenant, Quotation quotation, CancellationToken cancellationToken)
     {
         var calendar = await tenantClock.GetAsync(tenant.TenantId, cancellationToken);
-        if (quotation.Status == QuotationStatus.Sent && quotation.ValidUntil is { } validUntil && validUntil < calendar.Today)
+        if (quotation.IsPastValidity(calendar.Today))
         {
             throw Closed();
         }

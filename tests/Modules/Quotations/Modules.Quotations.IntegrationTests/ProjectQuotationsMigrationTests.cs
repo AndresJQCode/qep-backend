@@ -23,6 +23,7 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforePricing = "AddProjectEstimationTask";
     private const string LastMigrationBeforeApproval = "AddProjectPlanPricing";
     private const string LastMigrationBeforeApprovalLinks = "AddProjectQuotationApproval";
+    private const string LastMigrationBeforePromisedOn = "AllowZeroMinimumUnits";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -128,6 +129,60 @@ public sealed class ProjectQuotationsMigrationTests
                 connectionString,
                 "SELECT id::text || '|' || kind || '|' || coalesce(project_scope::text, '-') || '|' || coalesce(notes, '-') "
                 + "FROM quotations.orders ORDER BY created_at"));
+    }
+
+    /// <summary><c>AddQuotationPromisedOn</c> (spec 777): sólo agrega una columna que la base calcula desde <c>project_plan</c>.
+    /// Lo que ya existía se lee igual, y lo que escriba en el <c>jsonb</c> un pod viejo, que no conoce la columna, también queda
+    /// en ella.</summary>
+    [Fact]
+    public async Task ThePromisedOnMigrationOnlyAddsAGeneratedColumn()
+    {
+        const string withoutDate = "01900000-0000-7000-8000-000000007103";
+        const string withoutDateOrder = "01900000-0000-7000-8000-000000007203";
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforePromisedOn}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(connectionString, Insert(withoutDate, withoutDateOrder));
+        foreach (var (id, promisedOn) in new[] { (NewQuotation, "\"2027-02-01\""), (withoutDate, "null") })
+        {
+            await ExecuteAsync(
+                connectionString,
+                "UPDATE quotations.quotations SET project_stage = 'Estimating', project_name = 'Portal de pacientes', "
+                + $"project_estimator_id = '{MemberId}', project_plan = "
+                + "'{\"name\":\"Portal de pacientes\",\"promisedOn\":" + promisedOn + ",\"stage\":\"Estimating\"}'::jsonb "
+                + $"WHERE id = '{id}'");
+        }
+
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || coalesce(project_stage, '-') || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        const string column =
+            "SELECT coalesce(project_promised_on, '-') FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(["-", "2027-02-01", "-"], await ListAsync(connectionString, column));
+        Assert.Equal(
+            ["ALWAYS"],
+            await ListAsync(
+                connectionString,
+                "SELECT is_generated FROM information_schema.columns WHERE table_schema = 'quotations' "
+                + "AND table_name = 'quotations' AND column_name = 'project_promised_on'"));
+
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_plan = jsonb_set(project_plan, '{promisedOn}', '\"2027-03-15\"') "
+            + $"WHERE id = '{NewQuotation}'");
+
+        Assert.Equal(["-", "2027-03-15", "-"], await ListAsync(connectionString, column));
     }
 
     // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin
