@@ -26,8 +26,14 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   cliente: `CreateProjectFromQuotationHandler` lo traduce. No agregues ahí una comprobación previa ni hagas que la unidad de trabajo elija la
   clave mirando `QuotationId`.
 - **Cambiar el nombre y el responsable** (tarjeta 800, spec `2026-12-25-project-update-800-design.md`). `Project.Update` no llama a
-  `EnsureNotPaused` a propósito. El responsable se valida sólo si cambia. Nadie copia el nombre ni el responsable en otra tabla, y quien lo haga
-  tiene que decidir qué pasa al cambiarlo. El informe de ventas sigue al responsable de hoy, también en las ventas ya facturadas.
+  `EnsureNotPaused` a propósito. El responsable se valida sólo si cambia. Nadie copia el nombre en otra tabla, y quien copie el nombre o el
+  responsable tiene que decidir qué pasa al cambiarlo.
+- **El cobro facturado congela al responsable del proyecto, y a él le cuenta la venta el informe** (tarjeta 817, spec
+  `2026-12-25-project-charge-advisor-817-design.md`). `ProjectCharge.InvoicedResponsibleMemberId` lo asignan sólo `SetInvoice` (si el cobro estaba
+  `Confirmed`; corregir no lo toca) y `MarkInvoicedElectronically`, y lo sueltan `RemoveInvoice` y `ReleaseElectronicInvoice`. Se lee con
+  `IProjectRepository.FindResponsibleAsync`, justo antes de escribir (con el candado del cobro, o después de la llamada al proveedor y en cada
+  reintento): **no** uses el `Project` ya cargado, que `FindAsync` rastrea y sigue con el anterior. Puede ser `null` en un cobro facturado (un pod
+  viejo durante el despliegue), y el informe lo respalda con el responsable vigente.
 - **El dinero de un proyecto sale sólo por `IProjectsBillingPlanSource` y de lo congelado** (spec `2026-12-22-project-billing-plan-631-design.md`,
   tarjeta 631). Los hitos y el soporte se leen de `ProjectApproval`, que `Quotation.ApproveProject` congeló; nunca de `ProjectPricing.Milestones` ni
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
