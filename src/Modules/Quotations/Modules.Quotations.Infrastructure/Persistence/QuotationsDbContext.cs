@@ -458,6 +458,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         // estado», y un pod anterior que lo haga sobre una aprobada perdería la aprobación si viviera dentro del plan. Una columna que
         // el pod viejo no mapea, EF no la toca al guardar. Mismo conversor y comparador por JSON.
         Jsonb(quotation.Property(value => value.ProjectApproval).HasColumnName("project_approval"));
+        quotation.Ignore(value => value.ProjectClientResponse);
         quotation.Property(value => value.ProjectStage)
             .HasColumnName("project_stage")
             .HasConversion<string>();
