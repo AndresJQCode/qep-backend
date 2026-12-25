@@ -1254,6 +1254,22 @@ internal static class TestChargeComposer
             charges ?? new FakeProjectChargeRepository());
 }
 
+/// <summary>El calendario laboral que Projects lee por su puerto (el adaptador real se prueba en Bootstrapper): anota lo que se le pidió y
+/// devuelve lo que la prueba le puso.</summary>
+internal sealed class FakeProjectsWorkCalendar : IProjectsWorkCalendar
+{
+    public List<(Guid TenantId, DateOnly From, DateOnly Through)> Calls { get; } = [];
+
+    public IReadOnlyList<DateOnly> Days { get; init; } = [];
+
+    public Task<IReadOnlyList<DateOnly>> ListNonWorkingDaysAsync(
+        Guid tenantId, DateOnly from, DateOnly through, CancellationToken cancellationToken)
+    {
+        Calls.Add((tenantId, from, through));
+        return Task.FromResult(Days);
+    }
+}
+
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
 internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
 {

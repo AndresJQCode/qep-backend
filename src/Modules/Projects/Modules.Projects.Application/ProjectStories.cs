@@ -43,6 +43,7 @@ public enum ProjectBoardAction
     AddOptionalPhase,
     Pause,
     Resume,
+    EditSchedule,
 }
 
 /// <summary>Las dos listas de acciones que viajan juntas: <c>allowedActions</c> (lo que se puede hacer ahora) y <c>pausedActions</c> (lo que se
@@ -87,6 +88,19 @@ public static class ProjectBoardActions
         if (await canDelete())
         {
             active.Add(nameof(ProjectBoardAction.DeleteStory));
+        }
+
+        return ByStatus(status, active, []);
+    }
+
+    /// <summary>Las acciones del cronograma (tarjeta 782): <c>EditSchedule</c> con <c>projects.manage</c> y el proyecto en ejecución. El tablero y
+    /// el detalle no la ofrecen.</summary>
+    public static ProjectActionLists ForSchedule(IExecutionContext executionContext, ProjectStatus status)
+    {
+        List<string> active = [];
+        if (executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            active.Add(nameof(ProjectBoardAction.EditSchedule));
         }
 
         return ByStatus(status, active, []);

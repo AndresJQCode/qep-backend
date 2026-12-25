@@ -78,6 +78,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectQuotedScopeQuery, Modules.Projects.Application.QuotedScopeDto>,
             Modules.Projects.Application.GetProjectQuotedScopeHandler>();
+        // Spec 2026-12-25 (tarjeta 782): la lectura del cronograma.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.GetProjectScheduleHandler>();
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
