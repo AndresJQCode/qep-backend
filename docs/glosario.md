@@ -60,6 +60,10 @@ _Evitar:_ ticket de cotización.
 **Criterio de aceptación** (`AcceptanceCriterion`):
 Condición con casilla que una **Historia** debe cumplir.
 
+**Cronograma** (`ProjectSchedule`):
+Fechas de las **Historias** de un **Proyecto** en el tiempo.
+_Evitar:_ Gantt en la interfaz
+
 **Cronómetro** (`Timer`; en código `StoryTimer`):
 Medición en curso del tiempo de una persona en una historia; uno por persona.
 
