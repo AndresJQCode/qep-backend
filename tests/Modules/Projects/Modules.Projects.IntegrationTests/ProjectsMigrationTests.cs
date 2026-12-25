@@ -361,6 +361,23 @@ public sealed class ProjectsMigrationTests
         Assert.Equal(ReferentialAction.Cascade, Assert.Single(table.ForeignKeys).OnDelete);
     }
 
+    /// <summary>La migración <c>AddStoryDependencies</c> (tarjeta 786): su <c>Up</c> sólo crea la tabla de dependencias y su índice.</summary>
+    [Fact]
+    public void TheStoryDependenciesUpOnlyCreatesItsTable()
+    {
+        var operations = new AddStoryDependencies().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var table = Assert.Single(operations.OfType<CreateTableOperation>());
+        var index = Assert.Single(operations.OfType<CreateIndexOperation>());
+        Assert.Equal(("projects", "project_story_dependencies"), (table.Schema, table.Name));
+        Assert.Equal(("projects", "project_story_dependencies"), (index.Schema, index.Table));
+        Assert.NotNull(table.PrimaryKey);
+        Assert.Equal(["story_id", "depends_on_story_id"], table.PrimaryKey.Columns);
+        // CASCADE: un pod viejo borra historias, y purga empresas, sin conocer la tabla.
+        Assert.Equal([ReferentialAction.Cascade, ReferentialAction.Cascade], table.ForeignKeys.Select(key => key.OnDelete));
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

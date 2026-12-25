@@ -99,6 +99,9 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
             .Include(project => project.Epics)
             .Include(project => project.Stories)
             .ThenInclude(story => story.Criteria)
+            // Siempre: sobre un agregado sin dependencias cargadas, un ciclo se aceptaría sin fallar.
+            .Include(project => project.Stories)
+            .ThenInclude(story => story.Dependencies)
             .AsSplitQuery()
             .FirstOrDefaultAsync(project => project.TenantId == tenantId && project.Id == id, cancellationToken);
 

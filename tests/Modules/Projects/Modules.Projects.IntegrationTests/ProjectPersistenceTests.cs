@@ -241,6 +241,111 @@ public sealed class ProjectPersistenceTests
             .ToListAsync(TestContext.Current.CancellationToken)).Single();
     }
 
+    private const string DependencyRowsOfAStory =
+        "SELECT count(*)::int AS \"Value\" FROM projects.project_story_dependencies WHERE story_id = {0} OR depends_on_story_id = {0}";
+
+    [Fact]
+    public async Task DependenciesRoundTripAndLeaveWithTheirStory()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveNewProjectAsync(factory);
+        Guid first, middle, last;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            first = project.AddStory("Primera", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            middle = project.AddStory("Del medio", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            last = project.AddStory("Última", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            project.SetStoryDependencies(middle, [first], Walter, DateTimeOffset.UtcNow);
+            project.SetStoryDependencies(last, [middle], Walter, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            Assert.Equal(
+                [first],
+                project.Stories.Single(story => story.Id == middle).Dependencies.Select(dependency => dependency.DependsOnStoryId));
+            Assert.Equal(
+                [middle],
+                project.Stories.Single(story => story.Id == last).Dependencies.Select(dependency => dependency.DependsOnStoryId));
+            project.RemoveStory(middle, false, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        Assert.Equal(0, await CountRowsAsync(factory, DependencyRowsOfAStory, middle));
+    }
+
+    [Fact]
+    public async Task AnOldPodDeletingAStoryTakesItsDependencies()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveNewProjectAsync(factory);
+        var deleted = saved.Stories[1].Id;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            project.SetStoryDependencies(deleted, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
+            project.SetStoryDependencies(saved.Stories[2].Id, [deleted], Walter, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        Assert.Equal(2, await CountRowsAsync(factory, DependencyRowsOfAStory, deleted));
+        // Lo que hace un pod viejo durante el rollout: borra la actividad y la historia sin conocer la tabla.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"DELETE FROM projects.project_story_activities WHERE story_id = '{deleted}'");
+        await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"DELETE FROM projects.project_stories WHERE id = '{deleted}'");
+
+        Assert.Equal(0, await CountRowsAsync(factory, DependencyRowsOfAStory, deleted));
+    }
+
+    [Fact]
+    public async Task ConcurrentDependencyChangesAre412()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveNewProjectAsync(factory);
+        Guid removable;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            removable = project.AddStory("Se borra", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            await CommitAsync(scope);
+        }
+
+        await using (var first = factory.Services.CreateAsyncScope())
+        await using (var second = factory.Services.CreateAsyncScope())
+        {
+            var firstProject = await LoadAsync(first, saved.Id);
+            var secondProject = await LoadAsync(second, saved.Id);
+            firstProject.SetStoryDependencies(saved.Stories[1].Id, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
+            secondProject.SetStoryDependencies(saved.Stories[1].Id, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
+            await CommitAsync(first);
+
+            var twice = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(second));
+
+            Assert.Equal("concurrency.conflict", twice.Code);
+        }
+
+        await using var third = factory.Services.CreateAsyncScope();
+        await using var fourth = factory.Services.CreateAsyncScope();
+        var deleting = await LoadAsync(third, saved.Id);
+        var depending = await LoadAsync(fourth, saved.Id);
+        deleting.RemoveStory(removable, false, DateTimeOffset.UtcNow);
+        depending.SetStoryDependencies(saved.Stories[2].Id, [removable], Walter, DateTimeOffset.UtcNow);
+        await CommitAsync(third);
+
+        var gone = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(fourth));
+
+        Assert.Equal("concurrency.conflict", gone.Code);
+    }
+
     [Fact]
     public async Task TheStoryCounterSurvivesADeletion()
     {

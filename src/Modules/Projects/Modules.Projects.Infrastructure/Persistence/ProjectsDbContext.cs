@@ -78,6 +78,14 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>A lo sumo una prefactura vigente por cobro: la red detrás de la versión del cobro.</summary>
     internal const string LivePreInvoiceIndex = "IX_project_pre_invoices_live_charge";
 
+    /// <summary>Las tres restricciones de las dependencias entre historias: la red de la carrera entre dos guardados, o entre un guardado y el
+    /// borrado de la otra historia. Nombres explícitos: el que arma EF para la segunda foránea pasa de los 63 caracteres de Postgres.</summary>
+    internal const string StoryDependencyPrimaryKey = "PK_project_story_dependencies";
+
+    internal const string StoryDependencyStoryForeignKey = "FK_project_story_dependencies_story";
+
+    internal const string StoryDependencyDependsOnForeignKey = "FK_project_story_dependencies_depends_on";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -142,6 +150,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureEpic(modelBuilder);
         ConfigureStory(modelBuilder);
         ConfigureCriterion(modelBuilder);
+        ConfigureStoryDependency(modelBuilder);
         ConfigureStoryActivity(modelBuilder);
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
@@ -405,6 +414,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasForeignKey(criterion => criterion.StoryId)
             .OnDelete(DeleteBehavior.Cascade);
         story.Navigation(value => value.Criteria).UsePropertyAccessMode(PropertyAccessMode.Field);
+        story.HasMany(value => value.Dependencies)
+            .WithOne()
+            .HasForeignKey(dependency => dependency.StoryId)
+            .HasConstraintName(StoryDependencyStoryForeignKey)
+            .OnDelete(DeleteBehavior.Cascade);
+        story.Navigation(value => value.Dependencies).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     // Sin índice único sobre (story_id, position): reordenar en un PUT chocaría a mitad del UPDATE fila por fila (el mismo motivo que
@@ -426,6 +441,23 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     // Append-only (calco de ConfigureHistory de Pipeline). La FK a la historia es NoAction y sin navegación: la rebanada que quita historias
     // decide qué pasa con su actividad (mismo criterio que la FK de la épica). Sin CHECK sobre kind ni las columnas: un valor nuevo
     // sería una migración de contrato.
+    // Las dos foráneas en CASCADE y no NoAction: durante el despliegue un pod viejo borra historias, o purga una empresa, sin conocer la tabla.
+    private static void ConfigureStoryDependency(ModelBuilder modelBuilder)
+    {
+        var dependency = modelBuilder.Entity<StoryDependency>();
+        dependency.ToTable("project_story_dependencies", Schema);
+        dependency.HasKey(value => new { value.StoryId, value.DependsOnStoryId }).HasName(StoryDependencyPrimaryKey);
+        dependency.Property(value => value.StoryId).HasColumnName("story_id");
+        dependency.Property(value => value.DependsOnStoryId).HasColumnName("depends_on_story_id");
+        dependency.Property(value => value.TenantId).HasColumnName("tenant_id");
+        dependency.HasOne<ProjectStory>()
+            .WithMany()
+            .HasForeignKey(value => value.DependsOnStoryId)
+            .HasConstraintName(StoryDependencyDependsOnForeignKey)
+            .OnDelete(DeleteBehavior.Cascade);
+        dependency.HasIndex(value => value.DependsOnStoryId).HasDatabaseName("IX_project_story_dependencies_depends_on");
+    }
+
     private static void ConfigureStoryActivity(ModelBuilder modelBuilder)
     {
         var activity = modelBuilder.Entity<ProjectStoryActivity>();

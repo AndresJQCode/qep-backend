@@ -348,6 +348,80 @@ public sealed class Project
         return edits;
     }
 
+    /// <summary>Reemplaza las historias de las que depende una (tarjeta 786). Junta los errores sin tocar nada: <c>DependsOnStoryIds</c> si hay
+    /// repetidas, <c>DependsOnStoryIds[i]</c> si no es de este proyecto. Sólo después busca el ciclo, directo o indirecto, que es 422
+    /// <c>dependency_cycle</c> en cada índice culpable. Si el conjunto cambió deja una fila <c>Edited</c>, sube la versión y devuelve <c>true</c>; el
+    /// orden recibido no cuenta. La historia tiene que ser del agregado.</summary>
+    public bool SetStoryDependencies(
+        Guid storyId, IReadOnlyList<Guid> dependsOnStoryIds, Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        ArgumentNullException.ThrowIfNull(dependsOnStoryIds);
+        var story = RequireStory(storyId);
+        var known = _stories.Select(candidate => candidate.Id).ToHashSet();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (dependsOnStoryIds.Distinct().Count() != dependsOnStoryIds.Count)
+        {
+            errors["DependsOnStoryIds"] = [ProjectStory.RepeatedDependencyMessage];
+        }
+
+        for (var index = 0; index < dependsOnStoryIds.Count; index++)
+        {
+            if (!known.Contains(dependsOnStoryIds[index]))
+            {
+                errors[$"DependsOnStoryIds[{index}]"] = ["Esa historia no está en el proyecto."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The dependencies are not valid.", errors);
+        }
+
+        var dependents = DependentsOf(storyId);
+        for (var index = 0; index < dependsOnStoryIds.Count; index++)
+        {
+            if (dependents.Contains(dependsOnStoryIds[index]))
+            {
+                errors[$"DependsOnStoryIds[{index}]"] = ["Con esta historia se cerraría un ciclo de dependencias."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ScheduleDependencyCycle, "The dependencies would close a cycle.", errors);
+        }
+
+        if (!story.ReplaceDependencies(dependsOnStoryIds, now))
+        {
+            return false;
+        }
+
+        _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>La historia y todas las que dependen de ella, directa o indirectamente.</summary>
+    private HashSet<Guid> DependentsOf(Guid storyId)
+    {
+        var dependentsByStory = _stories
+            .SelectMany(story => story.Dependencies)
+            .ToLookup(dependency => dependency.DependsOnStoryId, dependency => dependency.StoryId);
+        var visited = new HashSet<Guid> { storyId };
+        var pending = new Queue<Guid>([storyId]);
+        while (pending.TryDequeue(out var current))
+        {
+            foreach (var dependent in dependentsByStory[current].Where(visited.Add))
+            {
+                pending.Enqueue(dependent);
+            }
+        }
+
+        return visited;
+    }
+
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
     /// <c>from_quoted_scope</c> en <c>ServiceTypeId</c>. Reenviar el mismo, o no enviar ninguno, no es un cambio; completar el de una que no lo
     /// traía sí se permite, una vez. Una agregada fuera del alcance, o de un proyecto en blanco, sí lo cambia. Application la llama antes de
@@ -437,6 +511,12 @@ public sealed class Project
 
         LastStoryNumber = NextStoryNumber() - 1;
         _stories.Remove(story);
+        // Las que dependían de ella dejan de hacerlo; no es una edición suya, así que no dejan actividad.
+        foreach (var other in _stories)
+        {
+            other.ForgetDependencyOn(story.Id);
+        }
+
         _removedStoryIds.Add(story.Id);
         Touch(now);
     }
