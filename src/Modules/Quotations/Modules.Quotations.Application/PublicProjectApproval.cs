@@ -96,7 +96,12 @@ public sealed class PublicProjectApprovals(
             return found;
         }
 
-        return await FindAsync(tenantSlug, token, tracked: false, cancellationToken);
+        if (tracked)
+        {
+            unitOfWork.DiscardPendingChanges();
+        }
+
+        return await FindAsync(tenantSlug, token, tracked, cancellationToken);
     }
 
     /// <summary>
@@ -228,9 +233,10 @@ public sealed class LookupPublicProjectQuotationHandler(PublicProjectApprovals a
 /// aprobó, devuelve la aprobada sin cambiar nada y aunque el cuerpo traiga otras fases (CA-4) → si no está abierto, 409 → el validador
 /// → las fases son opcionales de esta cotización → «hoy» en la zona de la empresa → el agregado congela el plan de pagos
 /// (<see cref="ProjectApprovalChannel.Link"/>, sin persona) → el enlace queda aprobado → historial, evento y auditoría de sistema, todo
-/// en la misma transacción. Si el guardado cae por la versión (otra aprobación ganó, o una edición, una anulación o la aprobación a
-/// mano), se relee sin rastreo: si ganó este mismo enlace, devuelve la aprobada; si no, 409. Una pública contra una manual deja una
-/// sola, y lo que el perdedor había escrito se va con su transacción.
+/// en la misma transacción. Si el guardado cae por la versión (otra aprobación ganó, un comentario del cliente, una edición, una
+/// anulación o la aprobación a mano), lo que escribió se va con su transacción y se decide de nuevo
+/// (<see cref="PublicProjectApprovals.RetryOnCollisionAsync"/>): si ganó este mismo enlace, devuelve la aprobada; si el enlace sigue
+/// abierto (se pidieron cambios), aprueba encima; si se cerró, 409. Una pública contra una manual deja una sola.
 /// </summary>
 public sealed class ApprovePublicProjectQuotationHandler(
     PublicProjectApprovals approvals,
@@ -241,7 +247,12 @@ public sealed class ApprovePublicProjectQuotationHandler(
     IValidator<ApprovePublicProjectQuotationCommand> validator)
     : ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>
 {
-    public async Task<PublicProjectQuotationDto> HandleAsync(
+    public Task<PublicProjectQuotationDto> HandleAsync(
+        ApprovePublicProjectQuotationCommand command, CancellationToken cancellationToken) =>
+        approvals.RetryOnCollisionAsync(
+            command.TenantSlug, command.Token, () => ApproveAsync(command, cancellationToken), cancellationToken);
+
+    private async Task<PublicProjectQuotationDto> ApproveAsync(
         ApprovePublicProjectQuotationCommand command, CancellationToken cancellationToken)
     {
         var (tenant, link, quotation) =
@@ -264,22 +275,7 @@ public sealed class ApprovePublicProjectQuotationHandler(
             now));
         lifecycleEvents.PublishProjectApproved(quotation, now);
         auditPublisher.PublishBySystem(tenant.TenantId, "quotation.project.approved", quotation.Id.ToString(), "success", now);
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (RequestConcurrencyException)
-        {
-            // Otro cambió la cotización entre la lectura y el guardado. Lo escrito acá se descarta y se relee: si ganó otra aprobación por
-            // este mismo enlace, el cliente ve la aprobada; si ganó la aprobación a mano, una edición o una anulación, el enlace se cerró.
-            unitOfWork.DiscardPendingChanges();
-            var (freshTenant, freshLink, freshQuotation) =
-                await approvals.FindAsync(command.TenantSlug, command.Token, tracked: false, cancellationToken);
-            return freshLink.Approved(freshQuotation)
-                ? await approvals.ComposeAsync(freshTenant, freshLink, freshQuotation, cancellationToken)
-                : throw PublicProjectApprovals.Closed();
-        }
-
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
     }
 }

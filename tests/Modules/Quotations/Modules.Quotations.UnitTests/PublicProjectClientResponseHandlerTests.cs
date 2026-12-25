@@ -74,6 +74,20 @@ public sealed class PublicProjectClientResponseHandlerTests
     }
 
     [Fact]
+    public async Task ApprovingAfterAskingForChangesWins()
+    {
+        var world = new World();
+        await world.RequestChangesAsync("Quitar la app móvil");
+
+        var page = await world.ApproveAsync();
+
+        Assert.Equal("Approved", page.State);
+        Assert.Null(page.ClientResponse);
+        Assert.Equal(QuotationStatus.Approved, world.Quotation.Status);
+        Assert.Equal(2, world.History.Count);
+    }
+
+    [Fact]
     public async Task TheErrorsOfAnAnswerComeInOrder()
     {
         var world = new World();
@@ -87,6 +101,96 @@ public sealed class PublicProjectClientResponseHandlerTests
         await AssertClosedAsync(() => world.RequestChangesAsync("  "));
         await AssertClosedAsync(() => world.RejectAsync(new string('a', 2001)));
         Assert.Empty(world.History);
+    }
+
+    [Theory]
+    [InlineData("changes")]
+    [InlineData("reject")]
+    [InlineData("approve")]
+    public async Task ThreeCollisionsWithTheLinkStillOpenAre412AndTwoAreRetried(string route)
+    {
+        var world = new World();
+        Task<PublicProjectQuotationDto> ActAsync() => route switch
+        {
+            "changes" => world.RequestChangesAsync("Quitar la app móvil"),
+            "reject" => world.RejectAsync("No"),
+            _ => world.ApproveAsync()
+        };
+
+        world.Collide(times: 3);
+        await Assert.ThrowsAsync<RequestConcurrencyException>(ActAsync);
+        Assert.Empty(world.History);
+        Assert.Null(world.Quotation.ProjectClientResponse);
+        Assert.Equal(QuotationStatus.Sent, world.Quotation.Status);
+
+        world.Collide(times: 2);
+        var page = await ActAsync();
+
+        Assert.Equal(route switch { "changes" => "Open", "reject" => "Rejected", _ => "Approved" }, page.State);
+        Assert.Single(world.History);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task ACollisionThatClosedTheLinkIs409(int collisions)
+    {
+        var world = new World();
+        world.Collide(collisions, onLast: () => world.Link.Revoke(ClockNow));
+
+        await AssertClosedAsync(() => world.RequestChangesAsync("Quitar la app móvil"));
+
+        Assert.Empty(world.History);
+    }
+
+    [Fact]
+    public async Task AnApprovalThatCollidesWithACommentIsRetried()
+    {
+        var world = new World();
+        world.Collide(times: 1, onLast: world.CommentFromElsewhere);
+
+        var page = await world.ApproveAsync();
+
+        Assert.Equal("Approved", page.State);
+        Assert.Equal(QuotationStatus.Approved, world.Quotation.Status);
+        Assert.Single(world.History);
+    }
+
+    [Fact]
+    public async Task AnApprovalThatReadsTheLinkBeforeACommentStillSavesTheQuotation()
+    {
+        var world = new World();
+        world.AfterTheNextLinkRead(world.CommentFromElsewhere);
+
+        var page = await world.ApproveAsync();
+
+        Assert.Equal("Approved", page.State);
+        Assert.Equal(QuotationStatus.Approved, world.Quotation.Status);
+        Assert.Single(world.History);
+    }
+
+    [Fact]
+    public async Task ApprovingAgainstARejectionThatWonIs409()
+    {
+        var world = new World();
+        world.Collide(times: 1, onLast: world.RejectFromElsewhere);
+
+        await AssertClosedAsync(() => world.ApproveAsync());
+
+        Assert.Equal(QuotationStatus.Sent, world.Quotation.Status);
+        Assert.Empty(world.History);
+    }
+
+    [Fact]
+    public async Task RejectingAgainstAnApprovalThatWonIs409()
+    {
+        var world = new World();
+        world.Collide(times: 1, onLast: world.ApproveFromElsewhere);
+
+        await AssertClosedAsync(() => world.RejectAsync("No"));
+
+        Assert.Equal(QuotationStatus.Approved, world.Quotation.Status);
+        Assert.Null(world.Quotation.ProjectClientResponse);
     }
 
     private static (string State, string Answer, string? Comment) Answer(PublicProjectQuotationDto page) =>

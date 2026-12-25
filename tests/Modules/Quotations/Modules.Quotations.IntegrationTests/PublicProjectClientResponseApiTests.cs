@@ -153,4 +153,352 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
         var page2 = await PageAsync(RejectAsync(client, withoutReason.Slug, withoutReason.Token, "   "));
         Assert.Equal(("Rejected", "Rejected", (string?)null), AnswerOf(page2));
     }
+
+    // R4: aprobar después de pedir cambios gana.
+    [Fact]
+    public async Task ApprovingAfterAskingForChangesWins()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        using var client = PublicClient(setup.Factory);
+        await PageAsync(ChangesAsync(client, sent.Slug, sent.Token, "Quitar la app móvil"));
+
+        var approved = await PageAsync(PublicApproveAsync(client, sent.Slug, sent.Token));
+
+        Assert.Equal("Approved", approved.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, approved.GetProperty("clientResponse").ValueKind);
+        Assert.Contains(
+            "El cliente pidió cambios: Quitar la app móvil", await HistoryDetailsOfAsync(setup.Factory, sent.Quotation.Id));
+    }
+
+    // Quien pide que entre algo más justo antes de un guardado, o entre las dos lecturas del enlace y la cotización.
+    private sealed class Collisions
+    {
+        private Func<Task>? _beforeSave;
+        private Func<Task>? _afterLinkRead;
+        private int _pending;
+        private string _sql = string.Empty;
+
+        public void BeforeSave(Func<Task> other) => Volatile.Write(ref _beforeSave, other);
+
+        public void AfterLinkRead(Func<Task> other) => Volatile.Write(ref _afterLinkRead, other);
+
+        // Como un comentario de otra pestaña: la cotización cambia de versión y el enlace la sigue.
+        public void LeavingTheLinkOpen(Guid quotationId, int times) =>
+            Arm(
+                $"UPDATE quotations.quotations SET version = version + 1 WHERE id = '{quotationId}'; "
+                + $"UPDATE quotations.project_approval_links SET quotation_version = quotation_version + 1 WHERE quotation_id = '{quotationId}'",
+                times);
+
+        // Como una edición: cambia la versión y el enlace queda atrás.
+        public void ClosingTheLink(Guid quotationId) =>
+            Arm($"UPDATE quotations.quotations SET version = version + 1 WHERE id = '{quotationId}'", 1);
+
+        private void Arm(string sql, int times)
+        {
+            _sql = sql;
+            Volatile.Write(ref _pending, times);
+        }
+
+        public async Task BeforeSaveAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            // Se suelta antes de llamarla: esa petición también puede guardar por aquí.
+            if (Interlocked.Exchange(ref _beforeSave, null) is { } other)
+            {
+                await other();
+                return;
+            }
+
+            if (Interlocked.Decrement(ref _pending) < 0)
+            {
+                return;
+            }
+
+            await using var connection = new NpgsqlConnection(
+                services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase"));
+            await connection.OpenAsync(cancellationToken);
+            await using var command = new NpgsqlCommand(_sql, connection);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        public async Task AfterLinkReadAsync()
+        {
+            if (Interlocked.Exchange(ref _afterLinkRead, null) is { } other)
+            {
+                await other();
+            }
+        }
+    }
+
+    private sealed class CollidingUnitOfWork(IQuotationsUnitOfWork inner, Collisions collisions, IServiceProvider services)
+        : IQuotationsUnitOfWork
+    {
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            await collisions.BeforeSaveAsync(services, cancellationToken);
+            return await inner.SaveChangesAsync(cancellationToken);
+        }
+
+        public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            inner.BeginTransactionAsync(cancellationToken);
+
+        public void DiscardPendingChanges() => inner.DiscardPendingChanges();
+    }
+
+    private sealed class InterleavedLinkRepository(IProjectApprovalLinkRepository inner, Collisions collisions)
+        : IProjectApprovalLinkRepository
+    {
+        public async Task<ProjectApprovalLink?> FindByTokenHashAsync(
+            Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken)
+        {
+            var link = await inner.FindByTokenHashAsync(tenantId, tokenHash, cancellationToken);
+            await collisions.AfterLinkReadAsync();
+            return link;
+        }
+
+        public Task<ProjectApprovalLink?> FindUntrackedByTokenHashAsync(
+            Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) =>
+            inner.FindUntrackedByTokenHashAsync(tenantId, tokenHash, cancellationToken);
+
+        public Task<IReadOnlyList<ProjectApprovalLink>> ListUnrevokedAsync(
+            Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+            inner.ListUnrevokedAsync(tenantId, quotationId, cancellationToken);
+
+        public void Add(ProjectApprovalLink link) => inner.Add(link);
+
+        public Task RevokeAsync(Guid tenantId, Guid linkId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            inner.RevokeAsync(tenantId, linkId, now, cancellationToken);
+    }
+
+    private static void Decorate<T>(IServiceCollection services, Func<T, IServiceProvider, T> wrap)
+        where T : class
+    {
+        var real = services.Single(service => service.ServiceType == typeof(T)).ImplementationType!;
+        services.RemoveAll<T>();
+        services.AddScoped<T>(provider => wrap((T)ActivatorUtilities.CreateInstance(provider, real), provider));
+    }
+
+    // Una base propia con el host sin decorar y otro derivado sobre ella, el de las carreras.
+    private sealed class Race : IAsyncDisposable
+    {
+        private readonly TestDatabase _database;
+
+        private Race(TestDatabase database, QepApiFactory factory)
+        {
+            _database = database;
+            Factory = factory;
+            Colliding = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                Decorate<IQuotationsUnitOfWork>(services, (inner, provider) => new CollidingUnitOfWork(inner, Collisions, provider));
+                Decorate<IProjectApprovalLinkRepository>(services, (inner, _) => new InterleavedLinkRepository(inner, Collisions));
+            }));
+        }
+
+        public Collisions Collisions { get; } = new();
+
+        public QepApiFactory Factory { get; }
+
+        public WebApplicationFactory<Program> Colliding { get; }
+
+        public static async Task<Race> StartAsync()
+        {
+            var database = await StartDatabaseAsync();
+            return new Race(database, new QepApiFactory(database.GetConnectionString()));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Colliding.DisposeAsync();
+            await Factory.DisposeAsync();
+            await _database.DisposeAsync();
+        }
+    }
+
+    private static HttpClient VisitorOf(WebApplicationFactory<Program> factory, bool withClientHeader = true)
+    {
+        var client = new HttpClient(factory.Server.CreateHandler(context => context.Connection.RemoteIpAddress = IngressNode))
+        {
+            BaseAddress = factory.Server.BaseAddress,
+        };
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Real-IP", NextIp());
+        if (withClientHeader)
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation("X-Qep-Client", "web");
+        }
+
+        return client;
+    }
+
+    private static HttpClient ManagerOf(WebApplicationFactory<Program> factory, Setup setup)
+    {
+        var manager = factory.CreateClient();
+        foreach (var header in setup.Manager.DefaultRequestHeaders)
+        {
+            manager.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        return manager;
+    }
+
+    private static Task<HttpResponseMessage> ManualApproveAsync(HttpClient manager, Setup setup, ProjectQuotationDto quotation) =>
+        SendAsync(
+            manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{quotation.Id}/approve",
+            new { approvedOn = InDays(0), channel = "Phone", acceptedOptionalPhaseIds = Array.Empty<Guid>() },
+            ifMatch: quotation.Version.ToString(CultureInfo.InvariantCulture));
+
+    [Fact]
+    public async Task AnApprovalThatCollidesWithACommentIsRetried()
+    {
+        await using var race = await Race.StartAsync();
+        var setup = await ProjectPricingSupport.SetUpAsync(race.Factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        using var colliding = VisitorOf(race.Colliding);
+        using var other = PublicClient(race.Factory);
+        race.Collisions.BeforeSave(async () => await PageAsync(ChangesAsync(other, sent.Slug, sent.Token, "Otra pestaña")));
+
+        var page = await PageAsync(PublicApproveAsync(colliding, sent.Slug, sent.Token));
+
+        Assert.Equal("Approved", page.GetProperty("state").GetString());
+        Assert.Equal(QuotationStatus.Approved, (await StoredAsync(race.Factory, sent.Quotation.Id)).Status);
+        Assert.Single(await EventsOfAsync(race.Factory, ApprovedEvent, sent.Quotation.Id));
+        Assert.Single(await HistoryOfAsync(race.Factory, sent.Quotation.Id), entry => entry == "Approved");
+    }
+
+    [Fact]
+    public async Task AnApprovalThatReadsTheLinkBeforeACommentStillSavesTheQuotation()
+    {
+        await using var race = await Race.StartAsync();
+        var setup = await ProjectPricingSupport.SetUpAsync(race.Factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        using var colliding = VisitorOf(race.Colliding);
+        using var other = PublicClient(race.Factory);
+        race.Collisions.AfterLinkRead(async () => await PageAsync(ChangesAsync(other, sent.Slug, sent.Token, "Otra pestaña")));
+
+        var page = await PageAsync(PublicApproveAsync(colliding, sent.Slug, sent.Token));
+
+        Assert.Equal("Approved", page.GetProperty("state").GetString());
+        Assert.Equal(QuotationStatus.Approved, (await StoredAsync(race.Factory, sent.Quotation.Id)).Status);
+    }
+
+    [Theory]
+    [InlineData("request-changes")]
+    [InlineData("approve")]
+    public async Task ThreeCollisionsWithTheLinkStillOpenAre412(string route)
+    {
+        await using var race = await Race.StartAsync();
+        var setup = await ProjectPricingSupport.SetUpAsync(race.Factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        using var colliding = VisitorOf(race.Colliding);
+        Task<HttpResponseMessage> ActAsync() => route == "approve"
+            ? PublicApproveAsync(colliding, sent.Slug, sent.Token)
+            : ChangesAsync(colliding, sent.Slug, sent.Token, "Quitar la app móvil");
+
+        race.Collisions.LeavingTheLinkOpen(sent.Quotation.Id, times: 3);
+        await ExpectAsync(ActAsync(), HttpStatusCode.PreconditionFailed, "concurrency.conflict");
+
+        var untouched = await StoredAsync(race.Factory, sent.Quotation.Id);
+        Assert.Equal((QuotationStatus.Sent, sent.Quotation.Version + 3), (untouched.Status, untouched.Version));
+        Assert.Null(untouched.ProjectClientResponse);
+        Assert.Equal(["Created", "ScopeSubmitted", "MarkedReady", "Sent"], await HistoryOfAsync(race.Factory, sent.Quotation.Id));
+        Assert.Empty(await EventsOfAsync(race.Factory, ApprovedEvent, sent.Quotation.Id));
+        Assert.Empty(await EventsOfAsync(race.Factory, RespondedEvent, sent.Quotation.Id));
+
+        race.Collisions.LeavingTheLinkOpen(sent.Quotation.Id, times: 2);
+        var page = await PageAsync(ActAsync());
+
+        Assert.Equal(route == "approve" ? "Approved" : "Open", page.GetProperty("state").GetString());
+        Assert.Equal(sent.Quotation.Version + 6, (await StoredAsync(race.Factory, sent.Quotation.Id)).Version);
+
+        var closed = await SentToTheClientAsync(setup);
+        race.Collisions.ClosingTheLink(closed.Quotation.Id);
+        await ExpectClosedAsync(route == "approve"
+            ? PublicApproveAsync(colliding, closed.Slug, closed.Token)
+            : ChangesAsync(colliding, closed.Slug, closed.Token, "Quitar la app móvil"));
+    }
+
+    // CA-2: a la vez queda una sola respuesta final.
+    [Fact]
+    public async Task ApprovingAndRejectingAtOnceLeavesOne()
+    {
+        await using var race = await Race.StartAsync();
+        var setup = await ProjectPricingSupport.SetUpAsync(race.Factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+
+        var atOnce = await SentToTheClientAsync(setup);
+        using var one = PublicClient(race.Factory);
+        using var two = PublicClient(race.Factory);
+        var both = await Task.WhenAll(
+            PublicApproveAsync(one, atOnce.Slug, atOnce.Token), RejectAsync(two, atOnce.Slug, atOnce.Token));
+        try
+        {
+            Assert.Single(both, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(both, response => response.StatusCode == HttpStatusCode.Conflict);
+        }
+        finally
+        {
+            foreach (var response in both)
+            {
+                response.Dispose();
+            }
+        }
+
+        await AssertOneFinalAnswerAsync(race.Factory, atOnce.Quotation.Id);
+
+        // Gana aprobar: el rechazo ya había leído y choca.
+        using var colliding = VisitorOf(race.Colliding);
+        using var other = PublicClient(race.Factory);
+        var approveWins = await SentToTheClientAsync(setup);
+        race.Collisions.BeforeSave(
+            async () => await PageAsync(PublicApproveAsync(other, approveWins.Slug, approveWins.Token)));
+        await ExpectClosedAsync(RejectAsync(colliding, approveWins.Slug, approveWins.Token));
+        Assert.Equal(QuotationStatus.Approved, (await StoredAsync(race.Factory, approveWins.Quotation.Id)).Status);
+        await AssertOneFinalAnswerAsync(race.Factory, approveWins.Quotation.Id);
+
+        // Gana rechazar.
+        var rejectWins = await SentToTheClientAsync(setup);
+        race.Collisions.BeforeSave(async () => await PageAsync(RejectAsync(other, rejectWins.Slug, rejectWins.Token)));
+        await ExpectClosedAsync(PublicApproveAsync(colliding, rejectWins.Slug, rejectWins.Token));
+        Assert.Equal(QuotationStatus.Sent, (await StoredAsync(race.Factory, rejectWins.Quotation.Id)).Status);
+        await AssertOneFinalAnswerAsync(race.Factory, rejectWins.Quotation.Id);
+
+        // Contra la aprobación a mano: la página pierde con 409 y la consola con 412.
+        var manualWins = await SentToTheClientAsync(setup);
+        race.Collisions.BeforeSave(async () =>
+        {
+            using var manual = await ManualApproveAsync(setup.Manager, setup, manualWins.Quotation);
+            Assert.Equal(HttpStatusCode.OK, manual.StatusCode);
+        });
+        await ExpectClosedAsync(RejectAsync(colliding, manualWins.Slug, manualWins.Token));
+        await AssertOneFinalAnswerAsync(race.Factory, manualWins.Quotation.Id);
+
+        var pageWins = await SentToTheClientAsync(setup);
+        using var collidingManager = ManagerOf(race.Colliding, setup);
+        race.Collisions.BeforeSave(async () => await PageAsync(RejectAsync(other, pageWins.Slug, pageWins.Token)));
+        await ExpectAsync(
+            ManualApproveAsync(collidingManager, setup, pageWins.Quotation), HttpStatusCode.PreconditionFailed, "concurrency.conflict");
+        await AssertOneFinalAnswerAsync(race.Factory, pageWins.Quotation.Id);
+    }
+
+    // O quedó aprobada sin respuesta vigente, o enviada con el rechazo vigente; y un solo evento entre los dos.
+    private static async Task AssertOneFinalAnswerAsync(QepApiFactory factory, Guid quotationId)
+    {
+        var stored = await StoredAsync(factory, quotationId);
+        var approved = stored.ProjectApproval is not null;
+        var rejected = stored.ActiveProjectClientResponse() is { Answer: ProjectClientAnswer.Rejected };
+        Assert.True(approved ^ rejected, $"approved: {approved}, rejected: {rejected}");
+        var events = (await EventsOfAsync(factory, ApprovedEvent, quotationId)).Count
+                     + (await EventsOfAsync(factory, RespondedEvent, quotationId)).Count;
+        Assert.Equal(1, events);
+    }
 }
