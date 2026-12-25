@@ -28,4 +28,12 @@ public static class ProjectQuotationEventNames
     /// <summary>El cliente pidió cambios o rechazó desde el enlace (spec 792). Payload <c>{ tenantId, quotationId, quotationNumber, name,
     /// leadMemberId, answer, version, occurredAt }</c>, sin el texto: la pantalla lo lee en la cotización.</summary>
     public const string ClientResponded = "quotations.project-quotation.client-responded.v1";
+
+    /// <summary>El cliente no ha respondido en el plazo (spec 796). Payload <c>{ tenantId, quotationId, quotationNumber, name,
+    /// leadMemberId, linkId, sentAt, occurredAt }</c>. <c>linkId</c> es la fila del envío y no abre nada: el token no sale.</summary>
+    public const string AwaitingReply = "quotations.project-quotation.awaiting-reply.v1";
+
+    /// <summary>La cotización enviada está por vencer sin aprobar (spec 796). Como <see cref="AwaitingReply"/>, con
+    /// <c>validUntil</c> en vez de <c>sentAt</c>.</summary>
+    public const string Expiring = "quotations.project-quotation.expiring.v1";
 }

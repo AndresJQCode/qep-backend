@@ -57,4 +57,9 @@ public enum InAppNotificationKind
     // Spec 792 (Proyectos): el cliente pidió cambios o rechazó la cotización desde el enlace y se avisa al líder.
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
     ProjectQuotationClientResponded,
+
+    // Spec 796 (Proyectos): la cotización enviada lleva el plazo sin respuesta, o está por vencer sin aprobar, y se avisa al líder.
+    // Se guardan por nombre (varchar(64), sin CHECK): sin migración. Van al final del enum.
+    ProjectQuotationAwaitingReply,
+    ProjectQuotationExpiring,
 }

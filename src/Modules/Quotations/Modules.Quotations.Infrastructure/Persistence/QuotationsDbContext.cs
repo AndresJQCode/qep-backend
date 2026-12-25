@@ -743,6 +743,16 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
         // Default en la base (spec 813): un pod viejo inserta enlaces sin nombrar la columna.
         link.Property(value => value.ChangeRequestCount).HasColumnName("change_request_count").HasDefaultValue(0);
+        // Las aperturas y el seguimiento (spec 796). follow_up nace en false en la base: ni las filas de antes ni las que inserte un
+        // pod viejo se avisan.
+        link.Property(value => value.FirstViewedAt).HasColumnName("first_viewed_at");
+        link.Property(value => value.LastViewedAt).HasColumnName("last_viewed_at");
+        link.Property(value => value.FollowUp).HasColumnName("follow_up").HasDefaultValue(false);
+        link.Property(value => value.AwaitingReplyNotifiedAt).HasColumnName("awaiting_reply_notified_at");
+        link.Property(value => value.ExpiringNotifiedAt).HasColumnName("expiring_notified_at");
+        link.HasIndex(value => new { value.TenantId, value.Id })
+            .HasDatabaseName("IX_project_approval_links_follow_up")
+            .HasFilter("follow_up AND revoked_at IS NULL AND approved_at IS NULL");
         link.HasOne<Quotation>()
             .WithMany()
             .HasForeignKey(value => value.QuotationId)

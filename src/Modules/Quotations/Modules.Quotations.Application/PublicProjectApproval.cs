@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -217,15 +218,54 @@ public sealed class PublicProjectApprovals(
         new(ProjectErrors.ApprovalClosed, "This approval link is no longer open.");
 }
 
-public sealed class LookupPublicProjectQuotationHandler(PublicProjectApprovals approvals)
+/// <summary>
+/// La página del cliente. Además deja la marca de que la abrió (spec 796), y sólo cuando el enlace sigue abierto: una respuesta en sólo
+/// lectura no registra, ni la vista previa de la consola (que no pasa por aquí). Registrar va después de armar la respuesta y nunca la
+/// daña (CA-1).
+/// </summary>
+public sealed partial class LookupPublicProjectQuotationHandler(
+    PublicProjectApprovals approvals,
+    IProjectApprovalLinkRepository links,
+    IClock clock,
+    ILogger<LookupPublicProjectQuotationHandler> logger)
     : IQueryHandler<LookupPublicProjectQuotationQuery, PublicProjectQuotationDto>
 {
+    // Una base lenta no retiene la página.
+    private static readonly TimeSpan RecordTimeout = TimeSpan.FromSeconds(2);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Could not record the view of approval link {LinkId}: {ExceptionType}. The client got the quotation anyway.")]
+    private static partial void LogViewNotRecorded(ILogger logger, Guid linkId, string exceptionType);
+
     public async Task<PublicProjectQuotationDto> HandleAsync(
         LookupPublicProjectQuotationQuery query, CancellationToken cancellationToken)
     {
         var (tenant, link, quotation) =
             await approvals.FindSettledAsync(query.TenantSlug, query.Token, tracked: false, cancellationToken);
-        return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
+        var page = await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
+        if (link.IsOpenFor(quotation))
+        {
+            await RecordViewAsync(tenant.TenantId, link.Id);
+        }
+
+        return page;
+    }
+
+    // Con su propio plazo y no con el token del request: cerrar la pestaña no pierde la apertura.
+    private async Task RecordViewAsync(Guid tenantId, Guid linkId)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(RecordTimeout);
+            await links.RecordViewAsync(tenantId, linkId, clock.UtcNow, timeout.Token);
+        }
+        // Deliberadamente ancho y sin relanzar: la respuesta ya está armada y nada de registrar la puede dañar. Sólo el tipo: el
+        // mensaje de la excepción no va al log.
+        catch (Exception exception)
+        {
+            LogViewNotRecorded(logger, linkId, exception.GetType().Name);
+        }
     }
 }
 

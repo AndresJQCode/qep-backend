@@ -18,7 +18,8 @@ public sealed class ProjectQuotationComposer(
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IQuotationCompanyLookup companies,
-    IQuotationProjectLookup projects)
+    IQuotationProjectLookup projects,
+    IProjectApprovalLinkRepository links)
 {
     public async Task<ProjectQuotationDto> ComposeAsync(
         Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
@@ -43,6 +44,7 @@ public sealed class ProjectQuotationComposer(
             : null;
         // El proyecto es un hecho de Projects: se pregunta siempre, sin mirar el estado de la cotización, para que el enlace siga si éste cambia.
         var projectId = await projects.FindProjectIdAsync(tenantId, quotation.Id.Value, cancellationToken);
+        var views = (await links.ListViewsAsync(tenantId, [quotation.Id], cancellationToken)).GetValueOrDefault(quotation.Id.Value);
 
         return new ProjectQuotationDto(
             quotation.Id.Value,
@@ -72,7 +74,9 @@ public sealed class ProjectQuotationComposer(
             quotation.SentAt,
             customer?.DeliveryEmail,
             projectId,
-            ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()));
+            ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()),
+            views?.FirstViewedAt,
+            views?.LastViewedAt);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
@@ -117,12 +121,15 @@ public sealed class ProjectQuotationComposer(
             tenantId, [.. quotations.Select(quotation => quotation.AdvisorId.Value).Distinct()], cancellationToken);
         var catalog = await roles.ListAsync(tenantId, cancellationToken);
         var canManage = ProjectQuotationAccess.CanSeePricing(executionContext);
+        var views = await links.ListViewsAsync(
+            tenantId, [.. quotations.Select(quotation => quotation.Id)], cancellationToken);
 
         return
         [
             .. quotations.Select(quotation =>
             {
                 var plan = quotation.ProjectPlan!;
+                var opened = views.GetValueOrDefault(quotation.Id.Value);
                 return new ProjectQuotationListItemDto(
                     quotation.Id.Value,
                     quotation.QuotationNumber,
@@ -143,7 +150,9 @@ public sealed class ProjectQuotationComposer(
                     quotation.ValidUntil,
                     quotation.IsProjectOverdue(today),
                     quotation.IsPastValidity(today),
-                    ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()));
+                    ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()),
+                    opened?.FirstViewedAt,
+                    opened?.LastViewedAt);
             })
         ];
     }
