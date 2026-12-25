@@ -88,6 +88,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.SaveProjectScheduleCommand, Modules.Projects.Application.ProjectScheduleDto>,
             Modules.Projects.Application.SaveProjectScheduleHandler>();
+        // Tarjeta 784: proponer las fechas de las historias sin fechas.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.SuggestProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleSuggestionDto>,
+            Modules.Projects.Application.SuggestProjectScheduleHandler>();
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,

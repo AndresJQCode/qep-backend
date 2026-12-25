@@ -1221,6 +1221,8 @@ Modules.Projects.Application.SetProjectRoleCostValidator | . | hourlyCost
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
+Modules.Projects.Application.SuggestProjectScheduleValidator | . | hoursPerDay
+Modules.Projects.Application.SuggestProjectScheduleValidator | . | startsOn
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note

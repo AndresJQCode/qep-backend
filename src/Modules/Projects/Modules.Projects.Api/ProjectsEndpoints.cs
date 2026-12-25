@@ -109,6 +109,14 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Tarjeta 784: propone fechas para las historias sin fechas. Es POST porque lleva cuerpo, pero no escribe: sin If-Match ni 412.
+        group.MapPost("/{id:guid}/schedule/suggest", SuggestScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleSuggestionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
         group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -760,6 +768,14 @@ public static class ProjectsEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             new SaveProjectScheduleCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
+
+    private static async Task<IResult> SuggestScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SuggestProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new SuggestProjectScheduleQuery(tenantId, id, request), cancellationToken));
 
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
