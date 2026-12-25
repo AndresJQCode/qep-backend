@@ -229,6 +229,50 @@ public sealed class ProjectQuotationFollowUpWorkerTests
         Assert.Single(await NoticesAsync(factory, ofOff.Quotation.Id));
     }
 
+    // La marca se intenta sin pasar por la lista: las condiciones tienen que estar en la propia sentencia que marca.
+    [Fact]
+    public async Task MarkingRefusesASendThatNoLongerWaits()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString());
+        var setup = await ProjectPricingSupport.SetUpAsync(factory);
+        var other = await ProjectPricingSupport.SetUpAsync(factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = other.Manager;
+        using var ____ = other.Estimator;
+        var answered = await SentAndValidAsync(setup);
+        var revoked = await SentAndValidAsync(setup);
+        var voided = await SentAndValidAsync(setup);
+        var waiting = await SentAndValidAsync(setup);
+        using var client = PublicClient(factory);
+        using var answer = await PublicPostAsync(
+            client, answered.Slug, "request-changes", new { token = answered.Token, comment = "Quitar la app móvil" });
+        await JsonOfAsync(answer, HttpStatusCode.OK);
+        await EditHeaderAsync(setup, answered.Quotation.Id, setup.LeadId);
+        Assert.Equal(1, await ExecuteSqlAsync(
+            factory, $"UPDATE quotations.project_approval_links SET revoked_at = now() WHERE quotation_id = '{revoked.Quotation.Id}'"));
+        using var voiding = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{voided.Quotation.Id}/void",
+            ifMatch: voided.Quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, voiding.StatusCode);
+
+        foreach (var sent in new[] { answered, revoked, voided })
+        {
+            Assert.False(await TryMarkAsync(factory, setup.TenantId, sent));
+            Assert.Null(Assert.Single(await LinksOfAsync(factory, sent.Quotation.Id)).AwaitingReplyNotifiedAt);
+        }
+
+        Assert.False(await TryMarkAsync(factory, other.TenantId, waiting));
+        Assert.Null(Assert.Single(await LinksOfAsync(factory, waiting.Quotation.Id)).AwaitingReplyNotifiedAt);
+
+        Assert.True(await TryMarkAsync(factory, setup.TenantId, waiting));
+        Assert.False(await TryMarkAsync(factory, setup.TenantId, waiting));
+        Assert.NotNull(Assert.Single(await LinksOfAsync(factory, waiting.Quotation.Id)).AwaitingReplyNotifiedAt);
+    }
+
     [Fact]
     public async Task EveryPageIsRead()
     {
@@ -311,6 +355,21 @@ public sealed class ProjectQuotationFollowUpWorkerTests
             ? ActivatorUtilities.CreateInstance<ProjectQuotationFollowUpWorker>(factory.Services)
             : ActivatorUtilities.CreateInstance<ProjectQuotationFollowUpWorker>(factory.Services, logger))
         .RunOnceAsync(now, Token);
+
+    private static async Task<bool> TryMarkAsync(QepApiFactory factory, Guid tenantId, Sent sent)
+    {
+        var link = Assert.Single(await LinksOfAsync(factory, sent.Quotation.Id));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var due = new ProjectFollowUpDue(
+            tenantId,
+            link.Id,
+            sent.Quotation.Id,
+            link.CreatedAt,
+            DateOnly.FromDateTime(link.CreatedAt.UtcDateTime),
+            ProjectFollowUpNotice.AwaitingReply);
+        return await scope.ServiceProvider.GetRequiredService<IProjectQuotationFollowUpStore>()
+            .TryMarkAsync(due, link.CreatedAt.AddDays(14), Token);
+    }
 
     private static async Task<IReadOnlyList<JsonElement>> NoticesAsync(QepApiFactory factory, Guid quotationId) =>
         (await OutboxMessagesAsync(factory, ProjectQuotationEventNames.AwaitingReply))

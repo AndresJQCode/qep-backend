@@ -7,41 +7,12 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 /// <summary>
 /// Lo que el barrido del seguimiento lee y marca (spec 796), sólo sobre tablas de Quotations. Un envío admite un aviso mientras su
 /// enlace sea de seguimiento, sin revocar ni aprobar, la cotización siga enviada y el cliente no haya pedido cambios ni rechazado
-/// desde ese envío; lo último se mira en el historial, porque editar la cabecera borra la respuesta de la cotización. La marca es
-/// una sola sentencia condicional: con dos réplicas gana una sola. Todo método filtra por <c>tenant_id</c>, salvo
-/// <see cref="ListTenantIdsAsync"/>.
+/// desde ese envío; lo último se mira en el historial, porque editar la cabecera borra la respuesta de la cotización. Esas
+/// condiciones viven sólo en <see cref="Followable"/>: la lectura y la marca parten de ahí. La marca es una sola sentencia
+/// condicional: con dos réplicas gana una sola. Todo método filtra por <c>tenant_id</c>, salvo <see cref="ListTenantIdsAsync"/>.
 /// </summary>
 internal sealed class ProjectQuotationFollowUpStore(QuotationsDbContext dbContext) : IProjectQuotationFollowUpStore
 {
-    // Las mismas condiciones de Followable(), dentro de la sentencia que marca: una réplica que espera la fila las vuelve a evaluar.
-    private const string StillWaiting = $$"""
-        link.follow_up AND link.revoked_at IS NULL AND link.approved_at IS NULL
-          AND EXISTS (
-              SELECT 1 FROM quotations.quotations AS quotation
-              WHERE quotation.id = link.quotation_id AND quotation.tenant_id = link.tenant_id
-                AND quotation.status = '{{nameof(QuotationStatus.Sent)}}' AND quotation.deleted_at IS NULL)
-          AND NOT EXISTS (
-              SELECT 1 FROM quotations.quotation_history AS history
-              WHERE history.quotation_id = link.quotation_id AND history.event_at >= link.created_at
-                AND history.event_type IN (
-                    '{{nameof(QuotationHistoryEventType.ClientChangesRequested)}}',
-                    '{{nameof(QuotationHistoryEventType.ClientRejected)}}'))
-        """;
-
-    private const string MarkAwaitingReply = $$"""
-        UPDATE quotations.project_approval_links AS link
-        SET awaiting_reply_notified_at = {0}
-        WHERE link.tenant_id = {1} AND link.id = {2} AND link.awaiting_reply_notified_at IS NULL
-          AND {{StillWaiting}}
-        """;
-
-    private const string MarkExpiring = $$"""
-        UPDATE quotations.project_approval_links AS link
-        SET expiring_notified_at = {0}
-        WHERE link.tenant_id = {1} AND link.id = {2} AND link.expiring_notified_at IS NULL
-          AND {{StillWaiting}}
-        """;
-
     public async Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
         await Followable()
             .Select(link => link.TenantId)
@@ -85,9 +56,15 @@ internal sealed class ProjectQuotationFollowUpStore(QuotationsDbContext dbContex
     public async Task<bool> TryMarkAsync(ProjectFollowUpDue due, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(due);
-        var sql = due.Notice == ProjectFollowUpNotice.AwaitingReply ? MarkAwaitingReply : MarkExpiring;
-        return await dbContext.Database.ExecuteSqlRawAsync(
-            sql, [now.ToUniversalTime(), due.TenantId, due.LinkId], cancellationToken) == 1;
+        var markedAt = now.ToUniversalTime();
+        // Una sola sentencia UPDATE, con las condiciones sobre la propia fila que marca: una réplica que la espera las vuelve a evaluar.
+        var link = Followable().Where(link => link.TenantId == due.TenantId && link.Id == due.LinkId);
+        var marked = due.Notice == ProjectFollowUpNotice.AwaitingReply
+            ? await link.Where(row => row.AwaitingReplyNotifiedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.AwaitingReplyNotifiedAt, markedAt), cancellationToken)
+            : await link.Where(row => row.ExpiringNotifiedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.ExpiringNotifiedAt, markedAt), cancellationToken);
+        return marked == 1;
     }
 
     /// <summary>Los envíos a los que todavía les falta un aviso y que lo admiten.</summary>

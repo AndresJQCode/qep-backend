@@ -362,8 +362,9 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   marca en el enlace** (como `awaiting_reply_notified_at`), se pone con un `UPDATE` condicional y el evento se publica en la misma transacción
   (`ProjectQuotationFollowUpNotifier`; `OnlyTheOneThatMarksPublishes`, `TwoReplicasAtOnceLeaveOneEvent`): el `dedupeKey` de la campana no
   alcanza. Si el cliente respondió se mira en **el historial** desde `link.CreatedAt`, no en `ProjectClientResponse`, que editar la cabecera
-  borra (`AnAnsweredQuotationIsNotNotifiedEvenAfterEditingItsHeader`); las condiciones están dos veces en `ProjectQuotationFollowUpStore`
-  (`Followable` en LINQ y `StillWaiting` en SQL) y cambian juntas. `follow_up` separa los envíos anteriores al despliegue: nace en `false` en la
+  borra (`AnAnsweredQuotationIsNotNotifiedEvenAfterEditingItsHeader`); las condiciones viven sólo en `Followable()` de
+  `ProjectQuotationFollowUpStore` y la marca parte de esa consulta (`ExecuteUpdateAsync`, una sentencia): no se copian en SQL
+  (`MarkingRefusesASendThatNoLongerWaits`). `follow_up` separa los envíos anteriores al despliegue: nace en `false` en la
   base y sólo `ProjectApprovalLink.Issue` lo pone en `true`; no se rellena hacia atrás.
 - **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
   pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
