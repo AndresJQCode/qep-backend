@@ -117,7 +117,7 @@ public sealed class EnsureCurrentPeriodsHandler(
         var existing = await periods.ListAsync(command.TenantId, command.CompanyId, cancellationToken);
         var missing = PeriodPlan.Missing(existing, calendar.Today);
         return await PeriodOpener.OpenAndComposeAsync(
-            missing, existing, command.TenantId, company, command.CompanyId, calendar, executionContext, periods, unitOfWork,
+            missing, existing, command.TenantId, company, calendar, executionContext, periods, unitOfWork,
             auditPublisher, actors, composer, cancellationToken);
     }
 }
@@ -159,7 +159,6 @@ internal static class PeriodOpener
         IReadOnlyList<PayrollPeriod> existing,
         Guid tenantId,
         PayrollCompanyRef company,
-        Guid companyId,
         TenantCalendar calendar,
         IExecutionContext executionContext,
         IPayrollPeriodRepository periods,
@@ -182,7 +181,7 @@ internal static class PeriodOpener
         {
             foreach (var quincena in missing)
             {
-                var period = PayrollPeriod.Open(PayrollPeriodId.New(), tenantId, companyId, quincena, actor, calendar.UtcNow);
+                var period = PayrollPeriod.Open(PayrollPeriodId.New(), tenantId, company.Id, quincena, actor, calendar.UtcNow);
                 periods.Add(period);
                 PayrollSupport.PublishAudit(
                     auditPublisher, executionContext, tenantId, PayrollAuditActions.PeriodCreated,
@@ -202,7 +201,7 @@ internal static class PeriodOpener
 
             if (sent)
             {
-                var opened = await ComposeAsync(await periods.ListAsync(tenantId, companyId, cancellationToken));
+                var opened = await ComposeAsync(await periods.ListAsync(tenantId, company.Id, cancellationToken));
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 return opened;
             }
@@ -210,7 +209,7 @@ internal static class PeriodOpener
 
         // Quien pierde la carrera ya soltó la transacción (Postgres la deja abortada): descarta lo suyo y responde lo que quedó.
         unitOfWork.DiscardPendingChanges();
-        return await ComposeAsync(await periods.ListAsync(tenantId, companyId, cancellationToken));
+        return await ComposeAsync(await periods.ListAsync(tenantId, company.Id, cancellationToken));
     }
 }
 
@@ -246,7 +245,7 @@ public sealed class OpenNextPeriodHandler(
         var existing = await periods.ListAsync(command.TenantId, command.CompanyId, cancellationToken);
         var missing = PeriodPlan.MissingThroughNext(existing, calendar.Today);
         return await PeriodOpener.OpenAndComposeAsync(
-            missing, existing, command.TenantId, company, command.CompanyId, calendar, executionContext, periods, unitOfWork,
+            missing, existing, command.TenantId, company, calendar, executionContext, periods, unitOfWork,
             auditPublisher, actors, composer, cancellationToken);
     }
 }
