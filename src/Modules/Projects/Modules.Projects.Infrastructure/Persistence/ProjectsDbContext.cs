@@ -328,6 +328,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         project.Property(value => value.ResponsibleMemberId).HasColumnName("responsible_member_id");
         project.Property(value => value.PausedAt).HasColumnName("paused_at");
         project.Property(value => value.PausedByMemberId).HasColumnName("paused_by_member_id");
+        project.Property(value => value.BaselineSetAt).HasColumnName("baseline_set_at");
+        project.Property(value => value.BaselineSetByMemberId).HasColumnName("baseline_set_by_member_id");
+        project.Property(value => value.BaselineEndsOn).HasColumnName("baseline_ends_on").HasColumnType("date");
         project.Property(value => value.QuotedScope)
             .HasColumnName("quoted_scope")
             .HasColumnType("jsonb")
@@ -346,6 +349,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         project.Ignore(value => value.OutOfScopeCount);
         project.Ignore(value => value.StoriesDone);
         project.Ignore(value => value.AvailableOptionalPhases);
+        // Calculada: sin esto EF la toma por una navegación.
+        project.Ignore(value => value.ScheduleBaseline);
         project.HasIndex(value => new { value.TenantId, value.QuotationId })
             .IsUnique()
             .HasFilter("quotation_id IS NOT NULL")
@@ -399,6 +404,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         story.Property(value => value.Description).HasColumnName("description").HasMaxLength(ProjectStory.DescriptionMaxLength);
         story.Property(value => value.StartDate).HasColumnName("start_date").HasColumnType("date");
         story.Property(value => value.DueDate).HasColumnName("due_date").HasColumnType("date");
+        story.Property(value => value.BaselineStartDate).HasColumnName("baseline_start_date").HasColumnType("date");
+        story.Property(value => value.BaselineDueDate).HasColumnName("baseline_due_date").HasColumnType("date");
         story.Property(value => value.ActivityCount).HasColumnName("activity_count").HasDefaultValue(0);
         story.Property(value => value.CreatedAt).HasColumnName("created_at");
         story.Property(value => value.UpdatedAt).HasColumnName("updated_at");

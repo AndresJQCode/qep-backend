@@ -83,6 +83,20 @@ public sealed class Project
     /// <summary>La membresía que pausó; <c>null</c> en <c>Active</c> y también si quien pausó no tiene membresía activa o pausó el sistema.</summary>
     public Guid? PausedByMemberId { get; private set; }
 
+    /// <summary>Cuándo se fijó la línea base; <c>null</c> sin ella.</summary>
+    public DateTimeOffset? BaselineSetAt { get; private set; }
+
+    /// <summary>La membresía que fijó la línea base.</summary>
+    public Guid? BaselineSetByMemberId { get; private set; }
+
+    /// <summary>El último día de las historias al fijar la línea base. Se guarda y no se deduce: si se borra la última, lo acordado no puede
+    /// moverse.</summary>
+    public DateOnly? BaselineEndsOn { get; private set; }
+
+    /// <summary>La línea base vigente; <c>null</c> si nunca se fijó.</summary>
+    public ScheduleBaseline? ScheduleBaseline =>
+        BaselineSetAt is { } setAt && BaselineEndsOn is { } endsOn ? new ScheduleBaseline(setAt, BaselineSetByMemberId, endsOn) : null;
+
     public long Version { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -419,6 +433,34 @@ public sealed class Project
         Touch(now);
         return true;
     }
+
+    /// <summary>Copia las fechas de hoy de todas las historias como línea base y reemplaza la anterior (tarjeta 788). Sin ninguna historia con las
+    /// dos fechas es 422 <c>nothing_scheduled</c> y nada cambia. La versión sube una vez; no deja actividad porque ninguna historia cambió.</summary>
+    public void SetScheduleBaseline(Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        if (!_stories.Any(story => story.StartDate is not null && story.DueDate is not null))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ScheduleNothingScheduled, "No story has both a start date and a due date.");
+        }
+
+        // Todas, también las sin fechas: la que ya no tiene suelta las de la línea base anterior.
+        foreach (var story in _stories)
+        {
+            story.CaptureBaseline();
+        }
+
+        BaselineSetAt = now;
+        BaselineSetByMemberId = actorMemberId;
+        BaselineEndsOn = StoriesEndOn();
+        Touch(now);
+    }
+
+    /// <summary>La mayor de las fechas de las historias; <c>null</c> sin ninguna. Es el fin que se compara contra la línea base: no cuenta los
+    /// hitos de pago.</summary>
+    public DateOnly? StoriesEndOn() =>
+        ProjectSchedule.RangeOf(_stories.SelectMany(story => new[] { story.StartDate, story.DueDate }))?.EndsOn;
 
     /// <summary>De cada historia, los ids de las historias cargadas de las que depende, por número. Es la lectura que sirve para mostrarlas:
     /// <see cref="ProjectStory.Dependencies"/> son las filas guardadas, que en una carga con carrera pueden nombrar una historia que no
