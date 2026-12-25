@@ -52,8 +52,9 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     // pedido que ganó. La prueba es ExternalOrderServiceTests.CreateAsyncConcurrentSameExternalKeyCreatesOneOrder.
     private const string OrderExternalKeyIndex = "IX_orders_tenant_external_key";
 
-    // Lo mismo para el borrador de cotización de un agente IA (spec 2026-10-29 §8.3, D-A16): ExternalQuotationService busca
-    // antes de crear, y este índice cierra la carrera de un trabajo retomado; el servicio devuelve la cotización que ganó.
+    // Lo mismo para las cotizaciones con clave: el borrador de un agente IA (spec 2026-10-29 §8.3, D-A16) y la copia al
+    // duplicar una de proyecto (spec 794). Los dos buscan antes de crear, y este índice cierra la carrera de un reintento;
+    // devuelven la cotización que ganó.
     private const string QuotationExternalKeyIndex = "IX_quotations_tenant_external_key";
 
     // El nombre de una transportadora, o cualquiera de sus alias, ya es de otra del mismo tenant
