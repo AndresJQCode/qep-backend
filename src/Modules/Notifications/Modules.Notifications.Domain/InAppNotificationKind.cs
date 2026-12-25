@@ -49,6 +49,11 @@ public enum InAppNotificationKind
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
     ProjectCutReady,
 
+    // Tarjeta 790: las horas de un proyecto cruzaron un umbral (desde el 75 % o por encima del 100 % de lo estimado) y se avisa a su
+    // responsable. Se guardan por nombre (varchar(64), sin CHECK): sin migración. Van al final del enum.
+    ProjectHoursAtRisk,
+    ProjectHoursOver,
+
     // Spec 792 (Proyectos): el cliente pidió cambios o rechazó la cotización desde el enlace y se avisa al líder.
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
     ProjectQuotationClientResponded,

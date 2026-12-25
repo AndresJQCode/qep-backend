@@ -38,6 +38,12 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// the answer left, so each answer notifies once and a republished message does not duplicate it. The text of the client is not in the
 /// event nor in the entry.
 /// </para>
+/// <para>
+/// Card 790: <c>projects.hours.threshold-reached.v1</c> becomes <see cref="InAppNotificationKind.ProjectHoursAtRisk"/> or
+/// <see cref="InAppNotificationKind.ProjectHoursOver"/> for <c>responsibleMemberId</c> (already a member), even when they logged the hours.
+/// The key is the project and the notice number (<c>notice</c>): a republished event finds the entry, a new crossing notifies again. An
+/// unknown <c>status</c> throws. The figures are the ones of that moment and the entry resolves nothing.
+/// </para>
 /// </summary>
 internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
@@ -49,7 +55,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     protected override IReadOnlyCollection<string> EventNames =>
         [
             ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectTimerEvents.RunningLong,
-            ProjectMilestoneEvents.Due, ProjectCutEvents.Ready,
+            ProjectMilestoneEvents.Due, ProjectCutEvents.Ready, ProjectHoursEvents.ThresholdReached,
         ];
 
     protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
@@ -75,6 +81,11 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         if (record.EventName == ProjectQuotationEvents.ClientResponded)
         {
             return BuildClientResponded(record, root, context);
+        }
+
+        if (record.EventName == ProjectHoursEvents.ThresholdReached)
+        {
+            return BuildHoursThreshold(record, root, context);
         }
 
         var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
@@ -200,6 +211,37 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
                 resourceId: quotationId,
                 data,
                 dedupeKey: $"project-quotation:{quotationId:D}:client-responded:{root.GetProperty("version").GetInt64()}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
+        ];
+    }
+
+    private static IReadOnlyList<InAppNotification> BuildHoursThreshold(OutboxRecord record, JsonElement root, InAppContext context)
+    {
+        var status = root.GetProperty("status").GetString();
+        var kind = status switch
+        {
+            "AtRisk" => InAppNotificationKind.ProjectHoursAtRisk,
+            "Over" => InAppNotificationKind.ProjectHoursOver,
+            _ => throw new InvalidOperationException($"Unknown hours status '{status}' in message {record.Id}."),
+        };
+        var projectId = root.GetProperty("projectId").GetGuid();
+        var data = JsonSerializer.Serialize(new
+        {
+            projectId,
+            projectName = root.GetProperty("projectName").GetString(),
+            loggedMinutes = root.GetProperty("loggedMinutes").GetInt32(),
+            estimatedMinutes = root.GetProperty("estimatedMinutes").GetInt32(),
+        });
+        return
+        [
+            InAppNotification.Create(
+                root.GetProperty("tenantId").GetGuid(),
+                root.GetProperty("responsibleMemberId").GetGuid(),
+                kind,
+                resourceId: projectId,
+                data,
+                dedupeKey: $"project-hours:{projectId:D}:{root.GetProperty("notice").GetInt32()}",
                 sourceMessageId: record.Id,
                 createdAt: context.Clock.UtcNow),
         ];
