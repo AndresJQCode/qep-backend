@@ -7328,6 +7328,20 @@ aunque cambien `name` o `customerId`; sobre otro original crea otra copia.
 (`errors.clientRequestId`, `errors.name`, `errors.customerId`) y los del cliente de crear (`client_not_found`, `client_inactive`,
 `client_incomplete`, `client_cuc_missing`), aquí siempre con `errors.customerId`.
 
+#### Tope de altas y copias
+
+`POST /` y `POST /{id}/duplicate` comparten dos topes (spec `docs/superpowers/specs/2026-12-25-project-quotation-create-rate-limit-814-design.md`);
+cada uno es un solo cupo para las dos rutas y los dos responden **429**:
+
+| Tope | Qué cuenta | 429 |
+| --- | --- | --- |
+| 30 por miembro en una hora móvil | Cotizaciones de proyecto creadas o copiadas por esa membresía en esa empresa, incluidas las anuladas. Cambiar de IP o de sesión no da más cupo | ProblemDetails con `code: quotation.project.creation_limit_reached` y `retryAfterSeconds`, más `Retry-After` |
+| 120 por minuto por IP | Peticiones a las dos rutas, antes de autenticar | Sin cuerpo y sin `Retry-After` |
+
+El tope por miembro va después del 403, el 404 y el 422: un intento que falla no lo gasta, y rechazarlo no gasta consecutivo. El
+reintento de duplicar con un `clientRequestId` que ya dejó su copia **no gasta el tope por miembro** y responde 201 aunque esté
+lleno; sí cuenta en el de la IP. Crear no es idempotente.
+
 **Archivos de los comentarios.** El dueño del archivo en Storage es la cotización (`FileOwnerType.ProjectQuotation`, dueño de sistema:
 la consola de Storage no lo ve), así que un archivo de otra cotización no se completa, no se adjunta ni se descarga (CA-5); sólo se baja
 uno que un comentario de esa cotización nombra. PDF, JPEG, PNG o WebP de hasta 10 MB (`ProjectCommentAttachmentRules`). No hay barrido de
