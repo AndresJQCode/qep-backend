@@ -98,7 +98,7 @@ internal static class InvoicingRegistration
         services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.CallsRead, SiigoPermissions.CallsRead));
         services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
         // Las filas guardadas con un código de Siigo se leen con el neutro.
-        foreach (var alias in SiigoLegacyCodes.StoredAliases())
+        foreach (var alias in SiigoStoredCodes.Aliases)
         {
             services.AddSingleton(alias);
         }
