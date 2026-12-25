@@ -1,4 +1,4 @@
-using System.Text.Json;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
@@ -71,50 +71,21 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
         return rows.Select(row => row with { QuotedScope = scopes.GetValueOrDefault(row.Id) }).ToList();
     }
 
-    // Un jsonb que no se puede leer tumba la consulta entera al materializar: sólo entonces se relee proyecto por proyecto, para dejar sin
-    // alcance sólo al roto. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
+    // Un jsonb que no se puede leer deja sin alcance sólo a su proyecto: ver ReadableRows.
     private async Task<IReadOnlyDictionary<Guid, QuotedScope?>> ScopesOfAsync(
         Guid tenantId, Guid[] ids, CancellationToken cancellationToken)
     {
-        if (ids.Length == 0)
-        {
-            return new Dictionary<Guid, QuotedScope?>();
-        }
-
-        try
-        {
-            return await QueryScopesAsync(tenantId, ids, cancellationToken);
-        }
-        catch (Exception exception) when (IsUnreadable(exception))
-        {
-            var scopes = new Dictionary<Guid, QuotedScope?>();
-            foreach (var id in ids)
-            {
-                try
-                {
-                    foreach (var (projectId, scope) in await QueryScopesAsync(tenantId, [id], cancellationToken))
-                    {
-                        scopes[projectId] = scope;
-                    }
-                }
-                catch (Exception single) when (IsUnreadable(single))
-                {
-                    LogUnreadableScope(logger, id, single.GetBaseException().GetType().Name);
-                }
-            }
-
-            return scopes;
-        }
+        var rows = await ReadableRows.ReadAsync(
+            ids,
+            (batch, token) => dbContext.Projects
+                .AsNoTracking()
+                .Where(project => project.TenantId == tenantId && batch.Contains(project.Id))
+                .Select(project => new { project.Id, project.QuotedScope })
+                .ToListAsync(token),
+            (id, exceptionType) => LogUnreadableScope(logger, id, exceptionType),
+            cancellationToken);
+        return rows.ToDictionary(row => row.Id, row => row.QuotedScope);
     }
-
-    private Task<Dictionary<Guid, QuotedScope?>> QueryScopesAsync(Guid tenantId, Guid[] ids, CancellationToken cancellationToken) =>
-        dbContext.Projects
-            .AsNoTracking()
-            .Where(project => project.TenantId == tenantId && ids.Contains(project.Id))
-            .Select(project => new { project.Id, project.QuotedScope })
-            .ToDictionaryAsync(row => row.Id, row => row.QuotedScope, cancellationToken);
-
-    private static bool IsUnreadable(Exception exception) => exception is JsonException || exception.GetBaseException() is JsonException;
 
     // Sin el nombre del proyecto, el contenido ni el mensaje de la excepción, que puede traer el dato.
     [LoggerMessage(Level = LogLevel.Error, Message = "The quoted scope of project {ProjectId} cannot be read ({ExceptionType}); the list leaves it out.")]
