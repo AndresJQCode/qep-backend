@@ -375,10 +375,7 @@ internal sealed class FakeProjectRepository : IProjectRepository
             .FirstOrDefault());
 
     /// <summary>Una copia del proyecto, para simular lo que otra petición guardó sin tocar la instancia que ya se cargó.</summary>
-    internal static Project Snapshot(Project project) =>
-        (Project)typeof(object)
-            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(project, null)!;
+    internal static Project Snapshot(Project project) => ShallowCopy.Of(project);
 
     public int FindCalls { get; private set; }
 
@@ -1019,10 +1016,7 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
     /// <summary>Lo que otra petición alcanza a escribir justo después de la siguiente lectura de la lista.</summary>
     public Action? AfterList { get; set; }
 
-    internal static ProjectCharge Snapshot(ProjectCharge charge) =>
-        (ProjectCharge)typeof(object)
-            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(charge, null)!;
+    internal static ProjectCharge Snapshot(ProjectCharge charge) => ShallowCopy.Of(charge);
 
     public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
         Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>
@@ -1443,4 +1437,14 @@ internal static class TestHoursWriter
         FakeProjectHoursEventPublisher? events = null,
         CapturingLogger<ProjectHoursWriter>? logger = null) =>
         new(unitOfWork, projects, entries, notices ?? new(), events ?? new(), logger ?? new());
+}
+
+/// <summary>Una copia superficial de un agregado, que no expone constructor ni copia propia.</summary>
+internal static class ShallowCopy
+{
+    public static T Of<T>(T value)
+        where T : class =>
+        (T)typeof(object)
+            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(value, null)!;
 }

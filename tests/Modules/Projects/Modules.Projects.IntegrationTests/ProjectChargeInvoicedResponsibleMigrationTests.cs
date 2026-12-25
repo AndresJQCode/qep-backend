@@ -12,7 +12,7 @@ namespace Modules.Projects.IntegrationTests;
 /// tenga su proyecto al migrar, y lo demás queda igual. Lo guardado es lo que se prueba.</summary>
 public sealed class ProjectChargeInvoicedResponsibleMigrationTests
 {
-    private const string LastMigrationBeforeTheColumn = "20261225141412_AddStoryDependencies";
+    private const string LastMigrationBeforeTheColumn = "20261225145416_AddScheduleBaseline";
 
     private static readonly DateTimeOffset LastChange = new(2026, 12, 20, 0, 0, 0, TimeSpan.Zero);
 
