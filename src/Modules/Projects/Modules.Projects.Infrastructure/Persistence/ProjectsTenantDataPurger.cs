@@ -23,6 +23,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "scope_templates"),
         new("projects", "project_added_milestones"),
         new("projects", "project_advance_waivers"),
+        new("projects", "project_hours_notices"),
         new("projects", "project_billing_cuts"),
         new("projects", "project_team_members"),
         new("projects", "project_billing_settings"),
@@ -63,6 +64,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         // Las exigencias del anticipo quitadas antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_advance_waivers WHERE tenant_id = {tenantId}", cancellationToken);
+        // El nivel avisado de las horas antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_hours_notices WHERE tenant_id = {tenantId}", cancellationToken);
         // Las marcas del corte antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_billing_cuts WHERE tenant_id = {tenantId}", cancellationToken);

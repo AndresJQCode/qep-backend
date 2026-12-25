@@ -570,4 +570,74 @@ public sealed class ProjectTests
         Assert.Equal("Descubrimiento ampliado", project.Epics[0].Name);
         Assert.Empty(project.AvailableOptionalPhases);
     }
+
+    // Tarjeta 790: el consumo de horas. La agregada en un proyecto con cotización queda fuera del alcance y no cuenta.
+    [Fact]
+    public void TheProjectHoursCountOnlyTheScope()
+    {
+        var project = Create();
+        var added = project.AddStory("Ajuste", null, ServiceTypeA, Responsible, Now);
+        var logged = new Dictionary<Guid, int>
+        {
+            [project.Stories[0].Id] = 60,
+            [project.Stories[3].Id] = 15,
+            [added.Id] = 600,
+        };
+
+        Assert.Equal(new HoursConsumption(75, 1920), project.HoursOf(logged));
+
+        project.AddOptionalPhase(IntegrationsPhase, Responsible, Now);
+
+        Assert.Equal(new HoursConsumption(75, 2400), project.HoursOf(logged));
+    }
+
+    // 0,01 h son 0,6 minutos: cada épica redondea su fase y el proyecto redondea la suma de horas una sola vez (1,2 minutos).
+    [Fact]
+    public void TheProjectEstimateIsRoundedOnce()
+    {
+        static QuotedItem Tiny(Guid id) => new(id, "Ajuste", null, ServiceTypeA, [new QuotedEstimate(Developer, 0.01m)]);
+        var project = Create(scope: new QuotedScope(
+            [
+                new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Tiny(WorkshopsItem)]),
+                new QuotedPhase(MobilePhase, "App móvil", false, true, [Tiny(AppItem)]),
+            ],
+            [],
+            string.Empty,
+            string.Empty));
+        var logged = new Dictionary<Guid, int>();
+
+        Assert.Equal(1, project.HoursOf(logged).EstimatedMinutes);
+        Assert.Equal([1, 1], project.Epics.Select(epic => project.HoursOf(epic, logged).EstimatedMinutes));
+    }
+
+    [Fact]
+    public void AnEpicComparesItsStoriesOfTodayWithItsPhase()
+    {
+        var project = Create();
+        var discovery = project.Epics[0];
+        var mobile = project.Epics[1];
+        var moved = project.Stories[1];
+        var logged = new Dictionary<Guid, int> { [project.Stories[0].Id] = 60, [moved.Id] = 30 };
+
+        Assert.Equal(new HoursConsumption(90, 960), project.HoursOf(discovery, logged));
+
+        project.EditStory(moved.Id, null, new StoryEdit(moved.Title, null, mobile.Id, null, []), Responsible, Now);
+
+        Assert.Equal(new HoursConsumption(60, 960), project.HoursOf(discovery, logged));
+        Assert.Equal(new HoursConsumption(30, 480), project.HoursOf(mobile, logged));
+        Assert.Equal(new HoursConsumption(0, null), project.HoursOf(project.AddEpic("Soporte", Now), logged));
+    }
+
+    [Fact]
+    public void ABlankProjectCountsEveryStoryAndHasNoEstimate()
+    {
+        var project = Project.CreateBlank(TenantId, "Interno", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+        var first = project.AddStory("Una", null, ServiceTypeA, Responsible, Now);
+        var second = project.AddStory("Otra", null, ServiceTypeA, Responsible, Now);
+
+        var hours = project.HoursOf(new Dictionary<Guid, int> { [first.Id] = 30, [second.Id] = 15 });
+
+        Assert.Equal(new HoursConsumption(45, null), hours);
+        Assert.Null(hours.Status);
+    }
 }

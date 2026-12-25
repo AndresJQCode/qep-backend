@@ -58,7 +58,8 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
                 project.Status,
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id && story.Column == StoryColumn.Done),
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id),
-                dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id)))
+                dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id),
+                project.QuotedScope))
             .ToListAsync(cancellationToken);
     }
 
@@ -85,6 +86,13 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
             .Where(row => row.TenantId == tenantId && row.StoryId == storyId)
             .OrderByDescending(row => row.Ordinal)
             .ToListAsync(cancellationToken);
+
+    public Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        dbContext.Projects
+            .AsNoTracking()
+            .Where(project => project.TenantId == tenantId && project.Id == projectId)
+            .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
+            .FirstOrDefaultAsync(cancellationToken);
 
     public Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         dbContext.Projects
@@ -158,6 +166,29 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Select(group => new { StoryId = group.Key, Minutes = group.Sum(entry => entry.Minutes) })
             .ToListAsync(cancellationToken))
         .ToDictionary(row => row.StoryId, row => row.Minutes);
+
+    // Una sola consulta para toda la lista (tarjeta 790): los registros unidos a su historia, sin lo fuera del alcance, agrupados por proyecto.
+    public async Task<IReadOnlyDictionary<Guid, int>> SumInScopeMinutesByProjectAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        if (projectIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var rows = await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId && projectIds.Contains(entry.ProjectId))
+            .Join(
+                dbContext.ProjectStories.Where(story => !story.OutOfScope),
+                entry => entry.StoryId,
+                story => story.Id,
+                (entry, story) => entry)
+            .GroupBy(entry => entry.ProjectId)
+            .Select(group => new { ProjectId = group.Key, Minutes = group.Sum(entry => entry.Minutes) })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.ProjectId, row => row.Minutes);
+    }
 
     // Una sola consulta con DISTINCT por tenant y proyecto (tarjeta 645); sin orden: quien la usa ordena por nombre.
     public async Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(
