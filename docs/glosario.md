@@ -40,6 +40,9 @@ Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el ta
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
 _Evitar:_ bono de incapacidad.
 
+**Consumo de horas** (`HoursStatus`):
+Horas registradas dentro del alcance contra las estimadas en la cotización.
+
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 

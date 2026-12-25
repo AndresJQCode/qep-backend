@@ -704,15 +704,17 @@ public static class ProjectsEndpoints
         Results.Ok(await dispatcher.SendAsync(new DeleteTimeEntryCommand(tenantId, id, storyId, entryId), cancellationToken));
 
     // waitingAdvance es un string y no un bool?: con bool? un valor que no es booleano lo rechaza el binder con 400, y el contrato dice 422
-    // validation.failed como status. El handler lo interpreta.
+    // validation.failed como status. El handler lo interpreta, igual que hoursStatus.
     private static async Task<IResult> ListProjectsAsync(
         Guid tenantId,
         string? status,
         string? q,
         string? waitingAdvance,
+        string? hoursStatus,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q, waitingAdvance), cancellationToken));
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListProjectsQuery(tenantId, status, q, waitingAdvance, hoursStatus), cancellationToken));
 
     // projectId, memberId y through son opcionales; uno sin coincidencias da la vista vacía y no un 404, porque la pantalla pinta el estado vacío.
     private static async Task<IResult> ListUnbilledTimeAsync(

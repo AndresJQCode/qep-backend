@@ -57,6 +57,7 @@ public sealed class StartStoryTimerHandler(
     IStoryTimerRepository timers,
     ITimeEntryRepository timeEntries,
     IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller)
     : ICommandHandler<StartStoryTimerCommand, RunningTimerDto>
@@ -79,10 +80,9 @@ public sealed class StartStoryTimerHandler(
             return ToDto(project, story, running.StartedAt);
         }
 
-        if (running is not null)
-        {
-            TimerStopping.Stop(executionContext, auditPublisher, timers, timeEntries, command.TenantId, running, calendar);
-        }
+        var stopped = running is null
+            ? null
+            : TimerStopping.Stop(executionContext, auditPublisher, timers, timeEntries, command.TenantId, running, calendar);
 
         timers.Add(started);
         auditPublisher.Publish(
@@ -94,7 +94,15 @@ public sealed class StartStoryTimerHandler(
             "success",
             ["storyId", "startedAt"],
             calendar.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Las horas son del proyecto del cronómetro que se detuvo, que puede no ser éste.
+        if (stopped is null)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        else
+        {
+            await hours.SaveAsync(command.TenantId, stopped.ProjectId, calendar.UtcNow, cancellationToken);
+        }
 
         return ToDto(project, story, started.StartedAt);
     }
@@ -115,7 +123,7 @@ public sealed class StopMyTimerHandler(
     ITenantClock tenantClock,
     IStoryTimerRepository timers,
     ITimeEntryRepository timeEntries,
-    IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller)
     : ICommandHandler<StopMyTimerCommand, StoppedTimerDto?>
@@ -137,7 +145,7 @@ public sealed class StopMyTimerHandler(
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var entry = TimerStopping.Stop(executionContext, auditPublisher, timers, timeEntries, command.TenantId, running, calendar);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await hours.SaveAsync(command.TenantId, entry.ProjectId, calendar.UtcNow, cancellationToken);
 
         var sums = await timeEntries.SumMinutesByStoryAsync(command.TenantId, entry.ProjectId, cancellationToken);
         return new StoppedTimerDto(
