@@ -77,7 +77,7 @@ _Evitar:_ compañía.
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
 **Enlace de aprobación** (`ProjectApprovalLink`):
-Dirección secreta con que el cliente lee y aprueba la versión que se le envió.
+Dirección secreta con que el cliente lee la versión que se le envió y la responde: la aprueba, pide cambios o la rechaza.
 
 **Épica** (`ProjectEpic`):
 Grupo de historias del tablero; nace de una fase o se crea en el proyecto.
