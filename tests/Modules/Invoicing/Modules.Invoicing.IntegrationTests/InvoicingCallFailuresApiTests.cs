@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Invoicing.Application;
-using Modules.Siigo.Application;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -150,7 +149,7 @@ public sealed class InvoicingCallFailuresApiTests
     [Fact]
     public async Task AMemberWithoutThePermissionGets403()
     {
-        await using var setup = await CreateAsync(SiigoPermissions.CallsRead);
+        await using var setup = await CreateAsync("siigo.calls.read");
         var id = await setup.World.SeedCallFailureAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await setup.SendAsync(HttpMethod.Get, setup.Failures())).Status);

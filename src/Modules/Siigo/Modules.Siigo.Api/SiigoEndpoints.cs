@@ -12,7 +12,7 @@ namespace Modules.Siigo.Api;
 /// Las rutas de Siigo dentro de su tenant (spec 2026-11-18 §5). Tenant en la ruta: la política frena a quien no tiene el permiso (y,
 /// con el módulo apagado, <c>ModuleEntitlementMask</c> ya se lo quitó) y el handler (<c>SiigoAuthorization</c>) a quien lo tiene en
 /// otro tenant, con 403 y nunca 404. La configuración de una conexión vive bajo
-/// <c>/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}</c>, con <c>siigo.settings.manage</c>; los <c>PUT</c> llevan
+/// <c>/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}</c>, con <c>invoicing.settings.manage</c>; los <c>PUT</c> llevan
 /// <c>If-Match</c> con la versión (sin él, 428; con una vieja, 412). Los vínculos de productos están bajo <c>…/products</c>. Las facturas, las tandas y las llamadas fallidas son de
 /// Facturación electrónica y no tienen rutas aquí.
 /// </summary>

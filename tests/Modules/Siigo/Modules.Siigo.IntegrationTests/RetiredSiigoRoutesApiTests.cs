@@ -80,6 +80,21 @@ public sealed class RetiredSiigoRoutesApiTests
         Assert.Equal(failureId, failure.GetProperty("id").GetGuid());
     }
 
+    [Theory]
+    [InlineData("invoicing.settings.manage", HttpStatusCode.OK)]
+    [InlineData("siigo.settings.manage", HttpStatusCode.Forbidden)]
+    public async Task TheConnectionSettingsNeedOnlyTheInvoicingPermission(string permission, HttpStatusCode expected)
+    {
+        await using var lease = await RentAsync();
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
+        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, permission);
+
+        using var response = await client.GetAsync(
+            $"/api/v1/tenants/{world.TenantId}/siigo/connections/{world.ConnectionId}/settings", Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     private static async Task<Guid> SeedCallFailureAsync(SiigoInvoicingHarness.InvoicingWorld world)
     {
         var id = Guid.CreateVersion7();
