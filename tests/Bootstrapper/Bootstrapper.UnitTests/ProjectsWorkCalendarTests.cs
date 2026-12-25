@@ -44,7 +44,7 @@ public sealed class ProjectsWorkCalendarTests
     [Fact]
     public async Task TheRangeCanEndOnTheLastDate()
     {
-        var unitedStates = new ProjectsWorkCalendar(new Directory("US"));
+        var unitedStates = new ProjectsWorkCalendar(new RegionalTenantDirectory("US"));
 
         // Jueves y viernes, los dos últimos días que admite DateOnly.
         var days = await unitedStates.ListNonWorkingDaysAsync(
