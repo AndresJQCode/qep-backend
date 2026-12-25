@@ -110,7 +110,7 @@ public sealed class InAppProjectHoursTests
     // Una lectura fallida del permiso no se toma como «no puede»: el mensaje queda sin procesar y se reintenta al vencer su plazo.
     [Fact]
     public Task IfThePermissionCannotBeReadTheMessageIsRetriedAndNothingIsLost() =>
-        AssertRetriedUntilThePortRecoversAsync<IProjectHoursNoticeRecipients>(
+        AssertRetriedUntilThePortRecoversAsync<IProjectNoticeRecipients>(
             Consumer, HoursEvent, (tenantId, owner) => HoursPayload(tenantId, Guid.CreateVersion7(), owner, "AtRisk", 1440, 1));
 
     private static string HoursPayload(

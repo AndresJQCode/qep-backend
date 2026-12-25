@@ -14,7 +14,7 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// version the step left), never the message: a republished message finds the entry already there, and a second pass after the lead
 /// returned the quotation (a higher version) notifies again. When the lead is the one who passed it, there is nobody to tell: the message is
 /// processed with no entry, as Support does with a self-assignment. Only the keys the screen draws are copied.
-/// Since card 815 the lead receives it only if they can read the quotation (<see cref="IProjectHoursNoticeRecipients"/>: active membership,
+/// Since card 815 the lead receives it only if they can read the quotation (<see cref="IProjectNoticeRecipients"/>: active membership,
 /// <c>projects.read</c> and the Projects module on), checked when the entry is created; otherwise the message is processed with no entry.
 /// <para>
 /// Spec 2026-12-20 §2 (rebanada 8): <c>projects.timer.running-long.v1</c> becomes <see cref="InAppNotificationKind.ProjectTimerRunningLong"/>
@@ -43,7 +43,7 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// <para>
 /// Card 790: <c>projects.hours.threshold-reached.v1</c> becomes <see cref="InAppNotificationKind.ProjectHoursAtRisk"/> or
 /// <see cref="InAppNotificationKind.ProjectHoursOver"/> for <c>responsibleMemberId</c> (already a member), even when they logged the hours.
-/// Since card 812 only if their membership is active and grants <c>projects.read</c> (<see cref="IProjectHoursNoticeRecipients"/>), checked
+/// Since card 812 only if their membership is active and grants <c>projects.read</c> (<see cref="IProjectNoticeRecipients"/>), checked
 /// when the entry is created; otherwise the message is processed with no entry and nobody else is told.
 /// The key is the project and the notice number (<c>notice</c>): a republished event finds the entry, a new crossing notifies again. An
 /// unknown <c>status</c> throws. The figures are the ones of that moment and the entry resolves nothing.
@@ -235,14 +235,14 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     }
 
     /// <summary>
-    /// The question of every notice addressed to one person: whether they can still read projects
-    /// (<see cref="IProjectHoursNoticeRecipients"/>). Asked in a scope of its own, one per message, and it throws if the read fails, as
-    /// <see cref="BuildForBillingAsync"/>.
+    /// The question of the notices addressed to one person (the hours and the two of the lead): whether they can still read projects
+    /// (<see cref="IProjectNoticeRecipients"/>). The one of the timer (<see cref="BuildTimerRunningLong"/>) is the exception: it does not
+    /// ask. Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>.
     /// </summary>
     private async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IProjectHoursNoticeRecipients>()
+        return await scope.ServiceProvider.GetRequiredService<IProjectNoticeRecipients>()
             .CanReceiveAsync(tenantId, memberId, cancellationToken);
     }
 

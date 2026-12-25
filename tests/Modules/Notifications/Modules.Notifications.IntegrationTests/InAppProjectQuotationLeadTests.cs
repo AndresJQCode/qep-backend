@@ -85,7 +85,7 @@ public sealed class InAppProjectQuotationLeadTests
     [InlineData(SubmittedEvent)]
     [InlineData(RespondedEvent)]
     public Task IfThePermissionCannotBeReadTheNoticeIsRetried(string eventName) =>
-        AssertRetriedUntilThePortRecoversAsync<IProjectHoursNoticeRecipients>(
+        AssertRetriedUntilThePortRecoversAsync<IProjectNoticeRecipients>(
             Consumer,
             eventName,
             (tenantId, owner) => eventName == SubmittedEvent ? SubmittedPayload(tenantId, owner) : RespondedPayload(tenantId, owner));
