@@ -25,6 +25,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`QuotationCustomerNotFound`). La unidad de trabajo, que comprueba el cliente bajo candado, no sabe qué formulario la llamó y lanza el de
   cliente: `CreateProjectFromQuotationHandler` lo traduce. No agregues ahí una comprobación previa ni hagas que la unidad de trabajo elija la
   clave mirando `QuotationId`.
+- **Cambiar el nombre y el responsable** (tarjeta 800, spec `2026-12-25-project-update-800-design.md`). `Project.Update` no llama a
+  `EnsureNotPaused` a propósito. El responsable se valida sólo si cambia. Nadie copia el nombre ni el responsable en otra tabla, y quien lo haga
+  tiene que decidir qué pasa al cambiarlo. El informe de ventas sigue al responsable de hoy, también en las ventas ya facturadas.
 - **El dinero de un proyecto sale sólo por `IProjectsBillingPlanSource` y de lo congelado** (spec `2026-12-22-project-billing-plan-631-design.md`,
   tarjeta 631). Los hitos y el soporte se leen de `ProjectApproval`, que `Quotation.ApproveProject` congeló; nunca de `ProjectPricing.Milestones` ni
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
@@ -165,7 +168,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
 - **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
-  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas y los dos al líder de una
+  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas y los cuatro al líder de una
   cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
   y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
   `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con

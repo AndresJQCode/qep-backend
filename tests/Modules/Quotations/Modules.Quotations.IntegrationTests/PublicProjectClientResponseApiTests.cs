@@ -358,6 +358,13 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
 
         public Task RevokeAsync(Guid tenantId, Guid linkId, DateTimeOffset now, CancellationToken cancellationToken) =>
             inner.RevokeAsync(tenantId, linkId, now, cancellationToken);
+
+        public Task RecordViewAsync(Guid tenantId, Guid linkId, DateTimeOffset viewedAt, CancellationToken cancellationToken) =>
+            inner.RecordViewAsync(tenantId, linkId, viewedAt, cancellationToken);
+
+        public Task<IReadOnlyDictionary<Guid, ProjectQuotationViews>> ListViewsAsync(
+            Guid tenantId, IReadOnlyCollection<QuotationId> quotationIds, CancellationToken cancellationToken) =>
+            inner.ListViewsAsync(tenantId, quotationIds, cancellationToken);
     }
 
     private static void Decorate<T>(IServiceCollection services, Func<T, IServiceProvider, T> wrap)

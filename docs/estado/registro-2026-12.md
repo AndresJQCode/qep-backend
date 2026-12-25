@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Proyectos: ya se pueden cambiar el nombre y el responsable; no va a `main` antes de congelar a quién se le cuentan las ventas facturadas (817).**
+  Sin migración, integración sin correr (809); rama `feat/project-update-800`, tarjeta https://trello.com/c/u5u1lpRf.
+- 2026-12-25 — **Cotizaciones de proyecto: se ve si el cliente la abrió, y el líder recibe un aviso si no responde en 5 días hábiles o si está por vencer.**
+  Migración aditiva `AddApprovalLinkFollowUp`, integración sin correr (809); rama `feat/project-quotation-followup-796`, tarjeta https://trello.com/c/QSl7KTWN.
 - 2026-12-25 — **Proyectos: el cronograma guarda varias fechas de una vez, todo o nada, y propone fechas en días hábiles para lo que no tiene.**
   Sin migración, integración sin correr (809); rama `feat/project-schedule-changes-784`, tarjeta https://trello.com/c/pVS9pxIU.
 - 2026-12-25 — **Facturación electrónica: se retiraron las rutas, los permisos y el módulo viejos de Siigo; queda un solo camino, el de `invoicing`.**

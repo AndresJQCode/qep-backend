@@ -357,6 +357,9 @@ internal static class QuotationsRegistration
             IQueryHandler<GetProjectCommentFileDownloadQuery, ProjectCommentDownloadDto>,
             GetProjectCommentFileDownloadHandler>();
         services.AddScoped<ProjectQuotationComposer>();
+        // Spec 796: qué aviso del seguimiento toca hoy, y marcarlo y publicarlo una sola vez.
+        services.AddScoped<ProjectQuotationFollowUpReader>();
+        services.AddScoped<ProjectQuotationFollowUpNotifier>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;
     }
@@ -375,6 +378,8 @@ internal static class QuotationsRegistration
         services.AddScoped<IProjectQuotationEmail, ProjectQuotationEmailSender>();
         services.AddScoped<IProjectApprovalUrls, ProjectApprovalUrls>();
         services.AddScoped<IProjectQuotationBranding, ProjectQuotationBranding>();
+        // Spec 796: los días hábiles del aviso de «sin respuesta», sobre el calendario de Soporte y el país de Tenancy.
+        services.AddScoped<IQuotationsBusinessCalendar, QuotationsBusinessCalendar>();
 
         // Y entre `quotations` y `storage`, para el Excel de las exportaciones asíncronas.
         services.AddScoped<IExportFileStorage, ExportFileStorage>();

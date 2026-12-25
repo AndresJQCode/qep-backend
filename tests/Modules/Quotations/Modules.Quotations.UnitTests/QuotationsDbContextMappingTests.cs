@@ -13,6 +13,32 @@ namespace Modules.Quotations.UnitTests;
 /// </summary>
 public sealed class QuotationsDbContextMappingTests
 {
+    /// <summary>Spec 796 (CA-3): <c>follow_up</c> nace en <c>false</c> en la base, así los enlaces que ya existen y los que
+    /// inserte un pod viejo no entran al seguimiento; las fechas admiten nulo y el barrido tiene su índice filtrado.</summary>
+    [Fact]
+    public void TheFollowUpColumnsOfALinkDefaultToOff()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var model = context.GetService<IDesignTimeModel>().Model;
+        var link = model.GetEntityTypes().Single(type => type.GetTableName() == "project_approval_links");
+
+        var followUp = link.FindProperty("FollowUp")!;
+        Assert.Equal("follow_up", followUp.GetColumnName());
+        Assert.False(followUp.IsNullable);
+        Assert.Equal(false, followUp.GetDefaultValue());
+
+        string[] instants = ["FirstViewedAt", "LastViewedAt", "AwaitingReplyNotifiedAt", "ExpiringNotifiedAt"];
+        Assert.Equal(
+            ["first_viewed_at", "last_viewed_at", "awaiting_reply_notified_at", "expiring_notified_at"],
+            instants.Select(name => link.FindProperty(name)!.GetColumnName()));
+        Assert.All(instants, name => Assert.True(link.FindProperty(name)!.IsNullable, name));
+
+        var index = Assert.Single(
+            link.GetIndexes(), candidate => candidate.GetDatabaseName() == "IX_project_approval_links_follow_up");
+        Assert.Equal(["TenantId", "Id"], index.Properties.Select(property => property.Name));
+        Assert.Equal("follow_up AND revoked_at IS NULL AND approved_at IS NULL", index.GetFilter());
+    }
+
     [Fact]
     public void BillsToFinalConsumerMapsToItsSnakeCaseColumn()
     {

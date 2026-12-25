@@ -2312,7 +2312,7 @@ una fila más, con `source = "Pos"`, y un Cobro (`ProjectCharge`) facturado o pa
 rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`). Suma **una vez**, en la fecha de su factura
 (`invoice_issued_on`, a las 00:00 de la empresa en `convertedAt`); pagarlo no mueve la fecha ni agrega otra fila. Uno `Draft`,
 `Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
-`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. `orderNumber` es el
+`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. Es el responsable **de hoy**: cambiarlo ([Proyectos (cambiar el nombre y el responsable)](#proyectos-cambiar-el-nombre-y-el-responsable)) mueve también las ventas ya facturadas. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
 quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
 `projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
@@ -7632,6 +7632,44 @@ El tope de pedidos de cambios se cuenta en `project_approval_links.change_reques
 aditiva: agrega esa columna `integer NOT NULL DEFAULT 0`, así que los enlaces que ya existen y los que inserte un pod anterior empiezan en
 cero; los pedidos que atienda ese pod no se cuentan.
 
+**Si el cliente la abrió (spec `docs/superpowers/specs/2026-12-25-project-quotation-followup-796-design.md`).** El detalle y cada fila de la
+lista traen `firstViewedAt` y `lastViewedAt` (instantes o `null`, nunca omitidos), para todo lector. Son del enlace sin revocar más reciente:
+reenviar los vuelve a `null`; editar, aprobar, anular o vencer los conservan. Los registra `quotation/lookup` cuando el enlace sigue abierto, después de armar
+la respuesta: una página en sólo lectura (aprobada o rechazada), `preview`, las respuestas del cliente y la vista previa de la consola
+(`GET …/client-view`) no cuentan. Si registrar falla o pasa de 2 segundos, el cliente recibe su página igual y queda un aviso en el log con el
+id del enlace y el tipo de la excepción. No sube la versión de la cotización ni cambia `updatedAt`, así que no produce un 412. La precisión de
+`lastViewedAt` es de un minuto (a lo sumo una escritura por minuto y enlace). No se guarda IP ni navegador, y es una señal, no una prueba: un
+correo que precarga enlaces puede marcarla.
+
+Si al reenviar el proveedor rechaza el correo, la cotización sigue `Sent` con su `sentAt` anterior, pero no le queda ningún enlace abierto (el
+anterior se revocó al reenviar y el nuevo, al fallar): `firstViewedAt` y `lastViewedAt` son `null` y no salen avisos de seguimiento hasta que
+se reenvíe.
+
+**Avisos de seguimiento al líder.** `ProjectQuotationFollowUpWorker` corre al arrancar y cada `Quotations:ProjectFollowUpSweepMinutes` (15 por
+defecto; mayor que cero o la API no arranca) y publica hasta dos avisos por envío, cada uno una sola vez aunque haya varias réplicas:
+
+| Aviso | Sale desde | `data` de la campana |
+| --- | --- | --- |
+| `ProjectQuotationAwaitingReply` | el quinto día hábil de la empresa (país de su configuración regional) después del envío | `{ name, quotationId, quotationNumber, sentAt }` |
+| `ProjectQuotationExpiring` | 3 días de calendario antes de `validUntil`, pero nunca el mismo día del envío (con menos margen, al día siguiente); sin `validUntil` no sale | `{ name, quotationId, quotationNumber, validUntil }` |
+
+Los días se cuentan en la zona horaria de la empresa, y un día con el proceso apagado se recupera mientras la cotización siga vigente. No sale
+ninguno si la cotización ya no está `Sent`, si está aprobada o pasó su vigencia, si el enlace se revocó, o si el cliente pidió cambios o rechazó
+desde ese envío (aunque después se edite la cabecera). Editar sin reenviar no los frena, y van al líder que la cotización tenga en ese momento.
+Una empresa que no está activa, con la eliminación pedida o con `projects` apagado no se toca ni se marca. No se le escribe nada al cliente y no
+se escribe historial ni auditoría.
+
+Cada aviso escribe en el outbox, en la misma transacción que su marca en el enlace, `quotations.project-quotation.awaiting-reply.v1`
+(`{ tenantId, quotationId, quotationNumber, name, leadMemberId, linkId, sentAt, occurredAt }`) o
+`quotations.project-quotation.expiring.v1` (igual, con `validUntil` en vez de `sentAt`); `linkId` es el id de la fila y no abre nada. La campana
+crea la entrada para el líder sólo si la empresa tiene Proyectos encendido, su membresía está activa y tiene `projects.read` (si no, el mensaje queda procesado y nadie toma su
+lugar), con `resourceId` de la cotización y la llave `project-quotation:{quotationId}:{awaiting-reply|expiring}:{linkId}`. No se resuelven solos.
+
+La migración `AddApprovalLinkFollowUp` es aditiva: agrega a `project_approval_links` las columnas nulas `first_viewed_at`, `last_viewed_at`,
+`awaiting_reply_notified_at` y `expiring_notified_at`, `follow_up boolean NOT NULL DEFAULT false` y el índice filtrado
+`IX_project_approval_links_follow_up`. Sólo los envíos posteriores al despliegue nacen con `follow_up` en `true`: las cotizaciones ya enviadas no
+avisan hasta que se reenvíen, y tampoco las que envíe un pod anterior. Las aperturas sí se registran en los enlaces viejos.
+
 ### Proyectos (crear el proyecto desde la cotización aprobada)
 
 Rebanada 1 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-from-quotation-design.md`, tarjeta 557 del
@@ -7870,10 +7908,10 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
 pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
-(`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
-detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
-**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause`), para que la pantalla
-dibuje esos controles apagados.
+(`projects.manage`) al final; `Paused` ofrece sólo `Update` y `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni
+fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
+**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause` ni `Update`, que ya
+está permitida), para que la pantalla dibuje esos controles apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
@@ -7893,6 +7931,26 @@ pausó retiene al usuario.
 **Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
 registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
 `Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cambiar el nombre y el responsable)
+
+Tarjeta 800 (spec `docs/superpowers/specs/2026-12-25-project-update-800-design.md`). No hay migración: son columnas que ya existían.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `PUT /api/v1/tenants/{tenantId}/projects/{id}` `{ name, responsibleMemberId }` | `projects.manage` | Los dos obligatorios; exige `If-Match` con la `version`. `200` con el tablero entero (`ProjectBoardDto`). Audita `projects.project.updated` con sólo los campos que cambiaron (`name`, `responsibleMemberId`) |
+
+El nombre se recorta y admite hasta 200 caracteres; cambiar sólo mayúsculas o tildes sí es un cambio. **Sin cambios** responde `200` con la misma
+`version`, sin auditar ni guardar. El responsable se valida **sólo si cambia**, así se puede renombrar un proyecto cuyo responsable ya no puede
+trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions` lleva `Update` (`projects.manage`) en los dos estados.
+
+**Orden de los errores:** 403 y `428 precondition.if_match_required`; 422 `validation.failed` (`errors.name`, `errors.responsibleMemberId`); 404
+`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 422 `projects.project.responsible_not_eligible`
+(`errors.responsibleMemberId`).
+
+Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
+van al responsable nuevo; los que ya salieron no cambian. **El informe de ventas cuenta los cobros al responsable de hoy**, así que cambiarlo mueve
+también las ventas ya facturadas.
 
 ### Proyectos (cronómetro y registro de tiempo)
 

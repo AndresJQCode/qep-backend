@@ -49,6 +49,27 @@ public sealed class ProjectApprovalLink
     /// está acotado a <see cref="MaxChangeRequests"/> (spec 813). Reenviar emite un enlace nuevo que empieza en cero.</summary>
     public int ChangeRequestCount { get; private set; }
 
+    /// <summary>La precisión con que se guarda la última apertura (spec 796): se escribe a lo sumo una vez por minuto por enlace,
+    /// venga la consulta de donde venga.</summary>
+    public static readonly TimeSpan ViewPrecision = TimeSpan.FromMinutes(1);
+
+    /// <summary>La primera vez que el cliente abrió la página de este enlace, o nulo. Sin IP ni navegador: sólo el instante. Lo
+    /// escribe la consulta pública en su propia sentencia, no la unidad de trabajo, y nunca sube la versión.</summary>
+    public DateTimeOffset? FirstViewedAt { get; private set; }
+
+    /// <summary>La última apertura, con la precisión de <see cref="ViewPrecision"/>.</summary>
+    public DateTimeOffset? LastViewedAt { get; private set; }
+
+    /// <summary>Este envío entra al seguimiento (spec 796, CA-3): sólo los enlaces que emite <see cref="Issue"/>. Los que ya
+    /// existían al desplegar quedan fuera, así no se avisan de golpe las cotizaciones viejas.</summary>
+    public bool FollowUp { get; private set; }
+
+    /// <summary>Cuándo se avisó que el cliente no ha respondido, o nulo: el aviso sale una vez por envío.</summary>
+    public DateTimeOffset? AwaitingReplyNotifiedAt { get; private set; }
+
+    /// <summary>Cuándo se avisó que la cotización está por vencer, o nulo: el aviso sale una vez por envío.</summary>
+    public DateTimeOffset? ExpiringNotifiedAt { get; private set; }
+
     /// <summary>El tope de pedidos de cambios de un enlace.</summary>
     public const int MaxChangeRequests = 20;
 
@@ -78,6 +99,7 @@ public sealed class ProjectApprovalLink
             TokenHash = tokenHash,
             QuotationVersion = quotationVersion,
             CreatedAt = now,
+            FollowUp = true,
         };
     }
 
