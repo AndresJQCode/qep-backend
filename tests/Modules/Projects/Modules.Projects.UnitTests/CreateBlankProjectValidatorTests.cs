@@ -37,6 +37,10 @@ public sealed class CreateBlankProjectValidatorTests
     }
 
     [Fact]
+    public void ANameWithANullCharacterFailsOnName() =>
+        Assert.Equal([("Name", "El nombre del proyecto tiene un carácter no permitido.")], Errors(Request("Por\0tal")));
+
+    [Fact]
     public void AMissingOrEmptyResponsibleFailsOnResponsibleMemberId()
     {
         Assert.Equal(

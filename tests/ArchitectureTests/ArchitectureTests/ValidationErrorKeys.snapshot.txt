@@ -1233,6 +1233,8 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | serviceTypeId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
+Modules.Projects.Application.UpdateProjectValidator | . | name
+Modules.Projects.Application.UpdateProjectValidator | . | responsibleMemberId
 Modules.Projects.Application.VoidClientPurchaseOrderValidator | . | reason
 Modules.Projects.Application.VoidProjectChargeValidator | . | reason
 Modules.Projects.Application.WaiveProjectAdvanceValidator | . | reason

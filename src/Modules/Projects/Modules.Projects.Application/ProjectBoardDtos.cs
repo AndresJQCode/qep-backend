@@ -245,3 +245,9 @@ public sealed record ProjectMemberDto(Guid MemberId, string Name, string? Email)
 /// <c>validation.failed</c>: la pantalla distingue «falta elegirlo» de «ese ya no existe».
 /// </summary>
 public sealed record CreateBlankProjectRequest(string? Name, Guid? CustomerId, Guid? ResponsibleMemberId);
+
+/// <summary>
+/// El cuerpo de <c>PUT /projects/{id}</c>: cambia el nombre y el responsable, los dos obligatorios. Anulables para que un campo ausente
+/// responda 422 con su clave en <c>errors</c>, como <see cref="CreateBlankProjectRequest"/>, y no un 400 del binding.
+/// </summary>
+public sealed record UpdateProjectRequest(string? Name, Guid? ResponsibleMemberId);

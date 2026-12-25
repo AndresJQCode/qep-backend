@@ -13,7 +13,8 @@ public static class ProjectWriteRules
         rule
             .NotEmpty().WithMessage("Escribe el nombre del proyecto.")
             .Must(name => name is null || name.Trim().Length <= Project.NameMaxLength)
-            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
+            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.")
+            .WithoutNullCharacter("El nombre del proyecto tiene un carácter no permitido.");
 
     /// <summary>El motivo de anular un cobro, de quitar su factura y de quitar la exigencia del anticipo (tarjetas 633, 635 y 638): obligatorio y de
     /// hasta <see cref="ProjectCharge.ReasonMaxLength"/> caracteres, medido recortado (el mismo tope que <see cref="ProjectAdvanceWaiver.ReasonMaxLength"/>).
