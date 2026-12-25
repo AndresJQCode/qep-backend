@@ -120,7 +120,8 @@ public interface IQuotationRepository
         IReadOnlyCollection<QuotationId> quotationIds,
         CancellationToken cancellationToken);
 
-    /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), sin rastreo, o <c>null</c>.
+    /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), o la copia que dejó una petición de
+    /// duplicar (spec 794), sin rastreo, o <c>null</c>.
     /// Sólo ve el tenant pedido. <b>Devuelve también las eliminadas</b> (<c>DeletedAt != null</c>; spec 604 §2.5): la idempotencia de
     /// la IA tiene que ver la eliminada, o su reintento chocaría con <c>IX_quotations_tenant_external_key</c> y saldría un 500.</summary>
     Task<Quotation?> FindByExternalKeyAsync(

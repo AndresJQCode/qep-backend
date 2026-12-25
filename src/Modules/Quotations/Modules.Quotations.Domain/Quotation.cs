@@ -329,9 +329,10 @@ public sealed class Quotation
     public long Version { get; private set; }
 
     /// <summary>
-    /// Spec 2026-10-29 §8.3 y D-A16: la clave de idempotencia del borrador que crea una integración sin sesión (hoy, un agente IA:
-    /// <c>ai:{jobId}:{callId}</c>). <c>null</c> en toda cotización creada por una persona. El índice único parcial
-    /// <c>IX_quotations_tenant_external_key</c> es lo que deja una sola cotización si el trabajo se repite.
+    /// La clave de idempotencia de una cotización que puede pedirse dos veces: el borrador de una integración sin sesión
+    /// (spec 2026-10-29 §8.3 y D-A16; hoy, un agente IA: <c>ai:{jobId}:{callId}</c>) o la copia de una cotización de
+    /// proyecto (spec 794: <c>project-duplicate:{quotationId}:{clientRequestId}</c>). <c>null</c> en las demás. El índice
+    /// único parcial <c>IX_quotations_tenant_external_key</c> es lo que deja una sola cotización si la petición se repite.
     /// </summary>
     public string? ExternalKey { get; private set; }
 
@@ -596,7 +597,8 @@ public sealed class Quotation
 
     /// <summary>
     /// Una cotización de proyecto con plan (spec 2026-12-15): nace en borrador y en estimación, sin vigencia, sin partes,
-    /// sin cuenta y sin líneas. Es el único camino a <see cref="QuotationKind.Project"/>: hereda la guarda del módulo y que
+    /// sin cuenta y sin líneas, con el alcance vacío salvo que se le dé uno (<paramref name="scope"/>, al duplicar): entra
+    /// aquí para que la copia nazca en la versión 1. Es el único camino a <see cref="QuotationKind.Project"/>: hereda la guarda del módulo y que
     /// no se despache. El líder es el asesor.
     /// </summary>
     public static Quotation CreateProjectPlan(
@@ -610,7 +612,8 @@ public sealed class Quotation
         bool customerVatSurplus,
         IReadOnlyList<WithholdingRate> customerWithholdings,
         MemberId createdBy,
-        DateTimeOffset occurredAt)
+        DateTimeOffset occurredAt,
+        ProjectPlanScope? scope = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         var quotation = new Quotation(
@@ -637,7 +640,7 @@ public sealed class Quotation
             header.EstimatorMemberId,
             header.PromisedOn,
             ProjectQuotationStage.Estimating,
-            ProjectPlanScope.Empty));
+            scope ?? ProjectPlanScope.Empty));
         return quotation;
     }
 

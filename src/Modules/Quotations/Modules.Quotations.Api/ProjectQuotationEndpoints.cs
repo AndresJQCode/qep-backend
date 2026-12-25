@@ -41,6 +41,15 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Duplicar (spec 794): el mismo permiso que crear. Sin If-Match: no cambia el original.
+        group.MapPost("/{quotationId:guid}/duplicate", DuplicateAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<DuplicateProjectQuotationRequest>("application/json")
+            .Produces<ProjectQuotationDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPut("/{quotationId:guid}", UpdateAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)
             .Accepts<UpdateProjectQuotationRequest>("application/json")
@@ -295,6 +304,22 @@ public static class ProjectQuotationEndpoints
         CancellationToken cancellationToken)
     {
         var quotation = await dispatcher.SendAsync(new CreateProjectQuotationCommand(tenantId, request), cancellationToken);
+        httpContext.Response.Headers.ETag = ETagOf(quotation);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/quotations/{quotation.Id}", quotation);
+    }
+
+    // 201 también en el reintento con la misma clave: quien reenvía recibe lo mismo que la primera vez, con el ETag de la
+    // versión actual de la copia.
+    private static async Task<IResult> DuplicateAsync(
+        Guid tenantId,
+        Guid quotationId,
+        DuplicateProjectQuotationRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var quotation = await dispatcher.SendAsync(
+            new DuplicateProjectQuotationCommand(tenantId, quotationId, request), cancellationToken);
         httpContext.Response.Headers.ETag = ETagOf(quotation);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/quotations/{quotation.Id}", quotation);
     }

@@ -177,6 +177,54 @@ public sealed class ProjectPlanScopeTests
     }
 
     [Fact]
+    public void ACopyForANewQuotationHasNewIdsAndNoPrices()
+    {
+        var serviceType = Guid.CreateVersion7();
+        var original = ProjectPlanScope.Create(
+            [
+                new ProjectPlanPhase(
+                    Guid.CreateVersion7(), "Diseño", true,
+                    [
+                        new ProjectPlanItem(
+                            Guid.CreateVersion7(), "Prototipo", "Con dos rondas",
+                            [Hours(Development, 12.5m), Hours(Design, 4m)], serviceType, 2_000_000m)
+                    ],
+                    5_000_000m)
+            ],
+            [new ProjectPlanItem(Guid.CreateVersion7(), "Suelto", null, [], null, 1_000_000m)],
+            "Supuestos",
+            "Exclusiones");
+        var snapshot = JsonSerializer.Serialize(original);
+
+        var copy = original.CopyForNewQuotation();
+
+        var phase = Assert.Single(copy.Phases);
+        Assert.Equal(("Diseño", true, (decimal?)null), (phase.Name, phase.Optional, phase.Price));
+        var item = Assert.Single(phase.Items);
+        Assert.Equal(("Prototipo", "Con dos rondas"), (item.Text, item.Detail));
+        Assert.Equal([Hours(Development, 12.5m), Hours(Design, 4m)], item.Estimates);
+        var loose = Assert.Single(copy.Items);
+        Assert.Equal("Suelto", loose.Text);
+        Assert.Null(loose.Detail);
+        Assert.Empty(loose.Estimates);
+        Assert.All(new[] { item, loose }, copied =>
+        {
+            Assert.Null(copied.ServiceTypeId);
+            Assert.Null(copied.Value);
+        });
+        Assert.Equal(("Supuestos", "Exclusiones"), (copy.Assumptions, copy.Exclusions));
+        Guid[] copiedIds = [phase.Id, item.Id, loose.Id];
+        Guid[] originalIds = [original.Phases[0].Id, original.Phases[0].Items[0].Id, original.Items[0].Id];
+        Assert.Equal(3, copiedIds.Distinct().Count());
+        Assert.Empty(copiedIds.Intersect(originalIds));
+        Assert.Equal(snapshot, JsonSerializer.Serialize(original));
+    }
+
+    [Fact]
+    public void AnEmptyScopeCopiesEmpty() =>
+        Assert.Equal(ProjectPlanScope.Empty, ProjectPlanScope.Empty.CopyForNewQuotation());
+
+    [Fact]
     public void TwoScopesBuiltApartWithTheSameListsAreEqual()
     {
         ProjectPlanScope Build(Guid phaseId, Guid itemId) => ProjectPlanScope.Create(

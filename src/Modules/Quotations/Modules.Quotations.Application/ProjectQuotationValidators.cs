@@ -14,11 +14,7 @@ public abstract class ProjectQuotationWriteValidator<TRequest> : AbstractValidat
 {
     protected ProjectQuotationWriteValidator()
     {
-        RuleFor(request => request.Name)
-            .Cascade(CascadeMode.Stop)
-            .Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("Escribe el nombre del proyecto.")
-            .Must(name => name!.Trim().Length <= ProjectPlanLimits.NameMaxLength)
-            .WithMessage($"El nombre del proyecto admite hasta {ProjectPlanLimits.NameMaxLength} caracteres.");
+        RuleFor(request => request.Name).MustBeTheProjectName();
         RuleFor(request => request.ClientRequest)
             .Cascade(CascadeMode.Stop)
             .Must(text => !string.IsNullOrWhiteSpace(text)).WithMessage("Escribe lo que pidió el cliente.")
@@ -39,6 +35,31 @@ public sealed class CreateProjectQuotationValidator : ProjectQuotationWriteValid
 }
 
 public sealed class UpdateProjectQuotationValidator : ProjectQuotationWriteValidator<UpdateProjectQuotationRequest>;
+
+/// <summary>El nombre del proyecto, el mismo al crear, al editar y al duplicar: con texto y hasta
+/// <see cref="ProjectPlanLimits.NameMaxLength"/> caracteres tras recortar.</summary>
+internal static class ProjectNameRules
+{
+    public static IRuleBuilderOptions<T, string?> MustBeTheProjectName<T>(this IRuleBuilderInitial<T, string?> rule) =>
+        rule.Cascade(CascadeMode.Stop)
+            .Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("Escribe el nombre del proyecto.")
+            .Must(name => name!.Trim().Length <= ProjectPlanLimits.NameMaxLength)
+            .WithMessage($"El nombre del proyecto admite hasta {ProjectPlanLimits.NameMaxLength} caracteres.");
+}
+
+/// <summary>Duplicar (spec 794): la clave del reintento es obligatoria; el nombre y el cliente, sólo si vienen. Ausentes usan los
+/// del original; en blanco no vale.</summary>
+public sealed class DuplicateProjectQuotationValidator : AbstractValidator<DuplicateProjectQuotationRequest>
+{
+    public DuplicateProjectQuotationValidator()
+    {
+        RuleFor(request => request.ClientRequestId)
+            .Must(id => id is { } value && value != Guid.Empty).WithMessage("Falta el identificador de la petición.");
+        RuleFor(request => request.Name).MustBeTheProjectName().When(request => request.Name is not null);
+        RuleFor(request => request.CustomerId)
+            .Must(id => id != Guid.Empty).WithMessage("Elige el cliente de la cotización.");
+    }
+}
 
 /// <summary>
 /// El alcance que guarda el estimador (spec 2026-12-15 §2). Las claves son la ruta CLR del cuerpo

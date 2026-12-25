@@ -16,7 +16,8 @@ public enum ProjectQuotationAction
     EditClientView,
     ExportPdf,
     Approve,
-    Send
+    Send,
+    Duplicate
 }
 
 /// <summary>
@@ -86,6 +87,12 @@ internal static class ProjectQuotationActions
             actions.Add(ProjectQuotationAction.Approve);
             // Enviar por correo, o reenviar (spec 2026-12-15 de envío): las mismas condiciones. Al final del vocabulario.
             actions.Add(ProjectQuotationAction.Send);
+        }
+
+        // Duplicar (spec 794): quien puede crear, en cualquier etapa y estado, también anulada. Al final del vocabulario.
+        if (canManage)
+        {
+            actions.Add(ProjectQuotationAction.Duplicate);
         }
 
         return [.. actions.Select(action => action.ToString())];

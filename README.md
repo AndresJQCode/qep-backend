@@ -7299,6 +7299,7 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 | `GET /` | `projects.read` | Lista paginada con `search` (número, nombre del proyecto o nombre del cliente), `stage`, `status`, `leadMemberId` y `sort` (`created`, por defecto, de la más nueva a la más vieja; `promised` y `validUntil`, ascendentes y sin fecha al final; otro valor es `422 validation.failed` en `errors.sort`). Cada fila trae el avance, `sentAt` (último envío o `null`), `validUntil`, `overdue` (borrador con la fecha prometida ya pasada) y `expired` (vigencia pasada o `Expired`), los dos decididos con el «hoy» de la empresa. Sólo con `manage`: `pricing.{suggestedTotal, rateMissing}` (`rateMissing: true` cuando algún rol con horas no tiene tarifa en la moneda de la cotización y el sugerido es parcial) y `total.{amount, currency}`, el `pricing.totals.total` del detalle; `total` es `null` sin `manage` o sin precio guardado (global o de fase según el modo, de soporte o de algún ítem) |
 | `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
 | `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
+| `POST /{id}/duplicate` `{ clientRequestId, name?, customerId? }` | `projects.manage` | Crea (201, con `ETag` y `Location`) una cotización nueva a partir de esa, en cualquier estado (ver [Duplicar](#duplicar-una-cotización-de-proyecto)) |
 | `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización |
 | `POST /{id}/return-to-estimation` `{ note }` · `POST /{id}/void` | `projects.manage` | Devuelve a estimación (con nota en el historial) y anula |
 | `GET`, `POST /{id}/comments` | `projects.read` | El hilo, del más nuevo al más viejo; comentar (201) con hasta 5 archivos, en cualquier estado |
@@ -7306,10 +7307,26 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 
 **Vocabulario cerrado** (viaja por nombre; el diccionario lo tiene el frontend). `missing[].code`: `ScopeEmpty`, `PhaseNameMissing`,
 `PhaseWithoutItems`, `ItemTextMissing`, `ItemWithoutEstimate`. `allowedActions`: `Update`, `EditScope`, `SubmitScope`,
-`ReturnToEstimation`, `Void`, `Comment`. «Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
+`ReturnToEstimation`, `Void`, `Comment`, y `Duplicate` al final, para quien tiene `projects.manage`, en cualquier etapa y estado.
+«Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
 el cuerpo. Otros 422: `quotation.project.stage_invalid`, `role_invalid`, `member_invalid`, `comment_file_invalid`, `plan_required` y
 `validation.failed` con el mapa `errors` (claves en minúscula inicial: `phases[0].items[0].estimates[0].roleId`). 404:
 `quotation.quotation.not_found` (un id sin plan) y `quotation.project.comment_file_not_found`.
+
+#### Duplicar una cotización de proyecto
+
+`POST /{id}/duplicate` copia el nombre (o `name`), lo que pidió el cliente, el cliente (o `customerId`), el líder y el estimador y el
+alcance con sus horas, con ids nuevos de fase e ítem. Un líder o estimador que ya no puede trabajar en proyectos se reemplaza por quien
+duplica. No copia precio, plan de pagos, vista del cliente, enlace, tareas, comentarios, archivos, historial, fecha prometida ni
+vigencia. La nueva nace en borrador y en estimación, con número propio, versión 1 y la moneda por defecto de la empresa; su historial
+nombra el original y la auditoría es `quotation.project.duplicated`. Un rol archivado se copia con sus horas y sigue valiendo al guardar.
+
+**Idempotencia.** El mismo `clientRequestId` sobre el mismo original devuelve la copia que ya existe, como esté hoy (también 201),
+aunque cambien `name` o `customerId`; sobre otro original crea otra copia.
+
+**Errores.** `403 authorization.denied` o `tenancy.module_not_enabled`; `404 quotation.quotation.not_found`; `422 validation.failed`
+(`errors.clientRequestId`, `errors.name`, `errors.customerId`) y los del cliente de crear (`client_not_found`, `client_inactive`,
+`client_incomplete`, `client_cuc_missing`), aquí siempre con `errors.customerId`.
 
 **Archivos de los comentarios.** El dueño del archivo en Storage es la cotización (`FileOwnerType.ProjectQuotation`, dueño de sistema:
 la consola de Storage no lo ve), así que un archivo de otra cotización no se completa, no se adjunta ni se descarga (CA-5); sólo se baja

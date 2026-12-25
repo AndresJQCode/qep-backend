@@ -31,6 +31,18 @@ public sealed class QuotationChangeSummaryTests
         BillingWithholdingTaxRateIds: billingWithholdingTaxRateIds ?? [],
         BillingVatSurplus: billingVatSurplus);
 
+    // Spec 794: el historial de la copia dice de cuál salió.
+    [Fact]
+    public void ADuplicatedQuotationNamesItsSource()
+    {
+        Assert.Equal(
+            "Cotización creada duplicando QUO-2026-0001, para Ferretería El Tornillo, en COP.",
+            QuotationChangeSummary.ProjectDuplicated("QUO-2026-0001", "Ferretería El Tornillo", "COP"));
+        Assert.Equal(
+            "Cotización creada duplicando QUO-2026-0001, en COP.",
+            QuotationChangeSummary.ProjectDuplicated("QUO-2026-0001", null, "COP"));
+    }
+
     // Decisión del owner 2026-12-07: el historial dice qué pedido arrastró la anulación.
     [Fact]
     public void VoidedByOrderCancellationNamesTheOrder() =>
