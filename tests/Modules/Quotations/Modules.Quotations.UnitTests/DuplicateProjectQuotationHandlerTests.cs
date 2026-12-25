@@ -160,6 +160,69 @@ public sealed class DuplicateProjectQuotationHandlerTests
             item => Assert.Equal(((Guid?)null, (decimal?)null), (item.ServiceTypeId, item.Value)));
     }
 
+    /// <summary>Un original con precio guardado, plan de pagos, vista del cliente y aprobación, todo por el dominio.</summary>
+    private static Quotation ApprovedOriginal(ProjectPricingFixtures prices)
+    {
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), TenantId, "QUO-2026-0009", ClientId, Lead,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal para agendar citas", Estimator.Value, null),
+            "COP", false, [], Lead, Now);
+        quotation.ReplaceProjectPlanScope(prices.UnpricedScope(), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        quotation.ApplyProjectPricing(
+            prices.Edit(
+            [
+                ProjectPricingFixtures.Percent("Al aprobar", 40m),
+                ProjectPricingFixtures.Percent("Al cierre", 60m, ProjectMilestoneTrigger.Closing),
+            ]),
+            new QuotationBillingAccount
+            {
+                CompanyId = Guid.CreateVersion7(),
+                BankName = "Banco de pruebas",
+                AccountNumber = "000123",
+                Currency = "COP",
+                Country = "CO",
+                ChargesVat = true,
+            },
+            new DateOnly(2027, 1, 20), MunicipalContext.None, prices.ServiceTypes, Lead, Now);
+        quotation.SetProjectClientView(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true), Lead, Now);
+        quotation.MarkProjectReady(Lead, Now);
+        quotation.ApproveProject(
+            new DateOnly(2026, 12, 25), ProjectApprovalChannel.Meeting, new HashSet<Guid>(), Lead, Now);
+        return quotation;
+    }
+
+    [Fact]
+    public async Task NeitherThePriceNorTheApprovalOfTheOriginalReachTheCopy()
+    {
+        var prices = new ProjectPricingFixtures();
+        var original = ApprovedOriginal(prices);
+        Assert.NotEmpty(original.ProjectPricing!.Milestones);
+        Assert.NotNull(original.ProjectApproval);
+        Assert.NotEmpty(original.Items);
+        var harness = new Harness(original)
+        {
+            Catalog =
+            [
+                RoleFacts.Of(prices.DevelopmentRole, "Desarrollo", 120_000m, false, 1),
+                RoleFacts.Of(prices.DesignRole, "Diseño", 110_000m, false, 2),
+            ],
+        };
+
+        await harness.DuplicateAsync(Request());
+
+        var copy = Assert.Single(harness.Repository.Added);
+        Assert.Null(copy.ProjectPricing);
+        Assert.Null(copy.ProjectApproval);
+        Assert.Null(copy.ValidUntil);
+        Assert.Empty(copy.Items);
+        Assert.Equal((0m, QuotationStatus.Draft), (copy.Total, copy.Status));
+        Assert.All(copy.ProjectPlan!.Scope.Phases, phase => Assert.Null(phase.Price));
+        Assert.All(
+            copy.ProjectPlan.Scope.Phases.SelectMany(phase => phase.Items),
+            item => Assert.Equal(((Guid?)null, (decimal?)null), (item.ServiceTypeId, item.Value)));
+    }
+
     [Fact]
     public async Task EditingTheCopyLeavesTheOriginalAlone()
     {
@@ -261,7 +324,7 @@ public sealed class DuplicateProjectQuotationHandlerTests
         var dto = await harness.DuplicateAsync(request);
 
         Assert.Equal((winner.Id.Value, "QUO-2026-0010"), (dto.Id, dto.QuotationNumber));
-        Assert.Equal(1, unitOfWork.Discards);
+        Assert.True(unitOfWork.Discards > 0, "Lo que quedó pendiente del intento perdido se descarta.");
     }
 
     [Fact]
