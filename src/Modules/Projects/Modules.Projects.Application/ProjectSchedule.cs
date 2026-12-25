@@ -1,0 +1,133 @@
+using BuildingBlocks.Application;
+using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
+
+namespace Modules.Projects.Application;
+
+public sealed record GetProjectScheduleQuery(Guid TenantId, Guid Id) : IQuery<ProjectScheduleDto>;
+
+/// <summary>
+/// El cronograma de un proyecto (spec 2026-12-25, tarjeta 782): las fechas de sus historias en el tiempo, en una sola respuesta, sin dinero.
+/// <c>version</c> es la del proyecto. <c>today</c> viaja porque «hoy» es el de la zona de la empresa, no el del navegador. <c>startsOn</c> y
+/// <c>endsOn</c> son la menor y la mayor fecha de las historias y los hitos por fecha, que la pantalla dibuja en el mismo eje; nulas sin ninguna
+/// fecha. <c>nonWorkingDays</c> viaja calculado porque los festivos los sabe el backend: cubre el rango con un margen a cada lado, recortado a
+/// pocos años de hoy. Las listas viajan siempre, vacías si no hay nada. <c>allowedActions</c> evita que la pantalla replique la regla de permisos
+/// y de estado.
+/// </summary>
+public sealed record ProjectScheduleDto(
+    long Version,
+    DateOnly Today,
+    DateOnly? StartsOn,
+    DateOnly? EndsOn,
+    IReadOnlyList<DateOnly> NonWorkingDays,
+    IReadOnlyList<ProjectScheduleEpicDto> Epics,
+    IReadOnlyList<ProjectScheduleStoryDto> Stories,
+    IReadOnlyList<ProjectScheduleMilestoneDto> Milestones,
+    IReadOnlyList<string> AllowedActions);
+
+/// <summary>Una épica no guarda fechas: <c>startsOn</c> y <c>endsOn</c> salen de sus historias y viajan calculadas, como sus conteos, para que la
+/// pantalla no agrupe ni sume.</summary>
+public sealed record ProjectScheduleEpicDto(
+    Guid Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, int StoriesDone, int StoriesTotal);
+
+/// <summary>Las fechas salen tal como están guardadas: la que falta viaja <c>null</c>. <c>column</c> viaja por nombre. <c>assigneeName</c> es
+/// <c>null</c> sin responsable o sin nombre, como en el tablero. <c>estimatedMinutes</c> y <c>overdue</c> son reglas del dominio (la foto del
+/// alcance y el «hoy» de la empresa) que la pantalla no puede calcular.</summary>
+public sealed record ProjectScheduleStoryDto(
+    Guid Id,
+    string Key,
+    string Title,
+    Guid? EpicId,
+    string Column,
+    string? AssigneeName,
+    DateOnly? StartDate,
+    DateOnly? DueDate,
+    int? EstimatedMinutes,
+    bool Overdue);
+
+/// <summary>Un hito de pago por fecha: nombre y día, sin montos, porque esta lectura sólo pide <c>projects.read</c>.</summary>
+public sealed record ProjectScheduleMilestoneDto(Guid Id, string Name, DateOnly Date);
+
+/// <summary>
+/// Pide <c>projects.read</c>. Orden: permiso (403), el proyecto (404), los nombres, el plan de cobro, el «hoy» y, sólo si hay ventana, el
+/// calendario. Una consulta por cosa, nunca una por historia, épica o día.
+/// </summary>
+public sealed class GetProjectScheduleHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    IProjectsMemberDirectory members,
+    ProjectBillingPlanReader plans,
+    ITenantClock clock,
+    IProjectsWorkCalendar calendar)
+    : IQueryHandler<GetProjectScheduleQuery, ProjectScheduleDto>
+{
+    public async Task<ProjectScheduleDto> HandleAsync(GetProjectScheduleQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.Id);
+        var names = await members.FindNamesAsync(
+            query.TenantId,
+            project.Stories.Where(story => story.AssigneeMemberId is not null).Select(story => story.AssigneeMemberId!.Value)
+                .Distinct().ToList(),
+            cancellationToken);
+        var plan = await plans.ReadAsync(query.TenantId, project, cancellationToken);
+        var today = (await clock.GetAsync(query.TenantId, cancellationToken)).Today;
+
+        // OrderBy es estable: dos hitos del mismo día quedan en el orden del plan.
+        var milestones = plan.Milestones
+            .Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Date && milestone.Date is not null)
+            .Select(milestone => new ProjectScheduleMilestoneDto(milestone.Id, milestone.Name, milestone.Date!.Value))
+            .OrderBy(milestone => milestone.Date)
+            .ToList();
+        var range = ProjectSchedule.RangeOf(
+            DatesOf(project.Stories).Concat(milestones.Select(milestone => (DateOnly?)milestone.Date)));
+        var window = ProjectSchedule.NonWorkingWindow(range, today);
+        var nonWorkingDays = window is null
+            ? []
+            : await calendar.ListNonWorkingDaysAsync(query.TenantId, window.StartsOn, window.EndsOn, cancellationToken);
+        var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
+
+        return new ProjectScheduleDto(
+            project.Version,
+            today,
+            range?.StartsOn,
+            range?.EndsOn,
+            nonWorkingDays,
+            project.Epics.OrderBy(epic => epic.Position).Select(epic => EpicOf(epic, storiesByEpic[epic.Id].ToList())).ToList(),
+            project.Stories
+                .OrderBy(story => story.Number)
+                .Select(story => new ProjectScheduleStoryDto(
+                    story.Id,
+                    story.Key,
+                    story.Title,
+                    story.EpicId,
+                    story.Column.ToString(),
+                    story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
+                    story.StartDate,
+                    story.DueDate,
+                    project.EstimatedMinutesOf(story),
+                    story.IsOverdue(today)))
+                .ToList(),
+            milestones,
+            ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
+    }
+
+    private static IEnumerable<DateOnly?> DatesOf(IEnumerable<ProjectStory> stories) =>
+        stories.SelectMany(story => new[] { story.StartDate, story.DueDate });
+
+    private static ProjectScheduleEpicDto EpicOf(ProjectEpic epic, List<ProjectStory> stories)
+    {
+        var range = ProjectSchedule.RangeOf(DatesOf(stories));
+        return new ProjectScheduleEpicDto(
+            epic.Id,
+            epic.Name,
+            range?.StartsOn,
+            range?.EndsOn,
+            stories.Count(story => story.Column == StoryColumn.Done),
+            stories.Count);
+    }
+}

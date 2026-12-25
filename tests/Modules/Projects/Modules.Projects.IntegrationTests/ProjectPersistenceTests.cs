@@ -153,6 +153,7 @@ public sealed class ProjectPersistenceTests
                     "Talleres de descubrimiento",
                     "Como coordinadora quiero agendar los talleres para validar el alcance.",
                     epicId,
+                    null,
                     new DateOnly(2027, 3, 15),
                     [new AcceptanceCriterionInput(null, "Agenda enviada al cliente", true), new AcceptanceCriterionInput(null, "Acta firmada", false)]),
                 Walter,
@@ -258,7 +259,7 @@ public sealed class ProjectPersistenceTests
             project.EditStory(
                 added.Id,
                 null,
-                new StoryEdit(added.Title, null, null, null, [new AcceptanceCriterionInput(null, "Cobro de prueba aprobado", false)]),
+                new StoryEdit(added.Title, null, null, null, null, [new AcceptanceCriterionInput(null, "Cobro de prueba aprobado", false)]),
                 Walter,
                 DateTimeOffset.UtcNow);
             await CommitAsync(scope);

@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Modules.Projects.Application;
 
 // Las APIs de este módulo son backend for frontend (ver ProjectBoardDtos.cs): la forma de cada respuesta es la que el panel de detalle
@@ -18,7 +21,18 @@ public sealed record UpdateProjectStoryRequest(
     Guid? EpicId,
     DateOnly? DueDate,
     IReadOnlyList<AcceptanceCriterionRequest>? Criteria,
-    Guid? ServiceTypeId = null);
+    Guid? ServiceTypeId = null)
+{
+    /// <summary>
+    /// La fecha de inicio del cronograma (tarjeta 782), como <c>AAAA-MM-DD</c>. <b>Ausente conserva la guardada</b>, para que el frontend
+    /// anterior, que no la manda, no la borre; <c>null</c> la borra (a diferencia de <c>DueDate</c>, que ausente también borra). Por eso es un
+    /// <see cref="JsonElement"/> y propiedad, no un <c>DateOnly?</c> ni un parámetro del constructor: ausente y <c>null</c> llegarían iguales, y
+    /// el exportador de OpenAPI responde 500 con un <see cref="JsonElement"/> por defecto en el constructor. Lo que no es una fecha, o un
+    /// inicio posterior a la fecha objetivo, es 422 <c>validation.failed</c> en <c>startDate</c>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement StartDate { get; init; }
+}
 
 /// <summary>Un criterio del <c>PUT</c>. <c>Text</c> anulable por la misma razón que el resto: su ausencia marca <c>criteria[n].text</c>.</summary>
 public sealed record AcceptanceCriterionRequest(Guid? Id, string? Text, bool Done);
@@ -68,6 +82,7 @@ public sealed record ProjectStoryDetailDto(
     Guid? EpicId,
     Guid? AssigneeMemberId,
     string? AssigneeName,
+    DateOnly? StartDate,
     DateOnly? DueDate,
     bool OutOfScope,
     Guid? ServiceTypeId,
