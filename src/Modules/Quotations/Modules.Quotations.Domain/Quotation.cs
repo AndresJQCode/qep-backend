@@ -978,6 +978,17 @@ public sealed class Quotation
         ProjectClientResponse is { } response && ProjectApproval is null && !(response.At < SentAt) ? response : null;
 
     /// <summary>
+    /// Una cotización de proyecto que sigue esperando al cliente (spec 796, R2 y R3): enviada, sin aprobar, sin respuesta vigente y
+    /// sin vigencia pasada en el <paramref name="today"/> de la empresa. Sin vigencia sigue esperando.
+    /// </summary>
+    public bool IsWaitingForClient(DateOnly today) =>
+        HasProjectPlan
+        && Status == QuotationStatus.Sent
+        && ProjectApproval is null
+        && ActiveProjectClientResponse() is null
+        && !IsPastValidity(today);
+
+    /// <summary>
     /// El cliente dijo que sí y el líder lo registra (spec 2026-12-15 de aprobación). Congela el plan de pagos: reparte el documento
     /// con las tarifas y las tasas que ya están en la foto del precio (no se relee el catálogo) y guarda cada hito con sus bases e
     /// IVA; cada fase opcional aceptada suma su propio hito al final y sus ítems entran a las líneas del documento. La cotización

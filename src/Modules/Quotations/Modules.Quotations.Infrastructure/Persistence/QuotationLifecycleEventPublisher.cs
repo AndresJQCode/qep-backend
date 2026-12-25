@@ -180,6 +180,24 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             quotation.AdvisorId.Value, response.Answer.ToString(), quotation.Version, occurredAt), occurredAt);
     }
 
+    public void PublishProjectAwaitingReply(Quotation quotation, Guid linkId, DateTimeOffset sentAt, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(ProjectQuotationEventNames.AwaitingReply, quotation.Id.Value, new ProjectAwaitingReplyPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ProjectName ?? string.Empty,
+            quotation.AdvisorId.Value, linkId, sentAt, occurredAt), occurredAt);
+    }
+
+    public void PublishProjectExpiring(Quotation quotation, Guid linkId, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        var validUntil = quotation.ValidUntil
+            ?? throw new InvalidOperationException("Only a quotation with a validity date publishes this event.");
+        Add(ProjectQuotationEventNames.Expiring, quotation.Id.Value, new ProjectExpiringPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ProjectName ?? string.Empty,
+            quotation.AdvisorId.Value, linkId, validUntil, occurredAt), occurredAt);
+    }
+
     // Los dos eventos que mueven la tarea de estimación llevan lo mínimo para que Soporte la encuentre y la ordene (spec 2026-12-15 §2).
     private void AddEstimationTaskEvent(string eventName, Quotation quotation, DateTimeOffset occurredAt)
     {
@@ -283,6 +301,14 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record ProjectClientRespondedPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
         string answer, long version, DateTimeOffset occurredAt);
+
+    private sealed record ProjectAwaitingReplyPayload(
+        Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
+        Guid linkId, DateTimeOffset sentAt, DateTimeOffset occurredAt);
+
+    private sealed record ProjectExpiringPayload(
+        Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
+        Guid linkId, DateOnly validUntil, DateTimeOffset occurredAt);
 
     // Spec 2026-12-15 §2: lo que Soporte necesita para mover la tarea de estimación de la cotización.
     private sealed record ProjectEstimationTaskPayload(

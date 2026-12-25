@@ -2012,6 +2012,16 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));
 
+    /// <summary>Los avisos del seguimiento (spec 796), con el líder que tenía la cotización al publicarlos.</summary>
+    public List<(ProjectFollowUpNotice Notice, Guid QuotationId, Guid LinkId, MemberId LeadId)> FollowUps { get; } = [];
+
+    public void PublishProjectAwaitingReply(
+        Quotation quotation, Guid linkId, DateTimeOffset sentAt, DateTimeOffset occurredAt) =>
+        FollowUps.Add((ProjectFollowUpNotice.AwaitingReply, quotation.Id.Value, linkId, quotation.AdvisorId));
+
+    public void PublishProjectExpiring(Quotation quotation, Guid linkId, DateTimeOffset occurredAt) =>
+        FollowUps.Add((ProjectFollowUpNotice.Expiring, quotation.Id.Value, linkId, quotation.AdvisorId));
+
     /// <summary>Las líneas de cada aprobación, tal como las arma el contrato del evento.</summary>
     public List<IReadOnlyList<WholesaleApprovedLineData>> WholesaleApproved { get; } = [];
 
