@@ -275,6 +275,11 @@ public sealed class Project
                 new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa épica ya no está en el proyecto."] });
         }
 
+        if (edit.EpicId != story.EpicId)
+        {
+            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope);
+        }
+
         EnsureStoryAcceptsServiceType(storyId, edit.ServiceTypeId);
         var previousAssignee = story.AssigneeMemberId;
         var changed = story.Edit(edit, now);
@@ -477,6 +482,7 @@ public sealed class Project
         }
 
         var fromQuotation = QuotationId is not null;
+        EnsureEpicAcceptsStory(epicId, fromQuotation);
         if (serviceTypeId is null)
         {
             throw new ProjectsDomainException(
@@ -824,6 +830,19 @@ public sealed class Project
         epic.RevertDelivery();
         Touch(now);
         return true;
+    }
+
+    // La única regla de entrada a una fase entregada: una historia dentro del alcance no entra, porque sería trabajo que el cliente no aceptó.
+    // Una de fuera del alcance sí (en un proyecto cotizado toda historia agregada lo es).
+    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope)
+    {
+        if (!outOfScope && epicId is { } id && RequireEpic(id).IsDelivered)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.EpicAlreadyDelivered,
+                "The epic is already delivered.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa fase ya se entregó."] });
+        }
     }
 
     private bool HasOnlyDoneStories(Guid epicId)

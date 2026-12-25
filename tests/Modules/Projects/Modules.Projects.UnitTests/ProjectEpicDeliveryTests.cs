@@ -18,13 +18,13 @@ public sealed class ProjectEpicDeliveryTests
     private static QuotedItem Item(string text) =>
         new(Guid.CreateVersion7(), text, null, ServiceType, [new QuotedEstimate(Developer, 2m)]);
 
-    private static Project Quotation() =>
+    private static Project Quotation(params QuotedItem[] looseItems) =>
         Project.CreateFromQuotation(
             TenantId, "Portal de pacientes", Responsible,
             new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
             new QuotedScope(
                 [new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item("Talleres"), Item("Mapa")])],
-                [], string.Empty, string.Empty),
+                looseItems, string.Empty, string.Empty),
             null, Now);
 
     private static Project Blank() =>
@@ -230,6 +230,80 @@ public sealed class ProjectEpicDeliveryTests
 
         Deliver(project, epicId);
         Assert.True(EpicOf(project, epicId).IsDelivered);
+    }
+
+    private static StoryEdit Edit(string title, Guid? epicId) => new(title, null, epicId, null, null, []);
+
+    private static void AssertAlreadyDelivered(ProjectsDomainException error)
+    {
+        Assert.Equal("projects.epic.already_delivered", error.Code);
+        Assert.Equal("EpicId", Assert.Single(error.FieldErrors).Key);
+    }
+
+    [Fact]
+    public void ANewStoryInADeliveredPhaseIsOutOfScope()
+    {
+        var (project, epicId) = DonePhase();
+        Deliver(project, epicId);
+
+        var story = Add(project, epicId);
+
+        Assert.True(story.OutOfScope);
+        Assert.True(EpicOf(project, epicId).IsDelivered);
+    }
+
+    [Fact]
+    public void ABlankProjectRejectsANewStoryInADeliveredEpic()
+    {
+        var (project, epicId) = Arrange(Board.BlankProjectDone);
+        Deliver(project, epicId);
+        var (version, stories, number) = (project.Version, project.Stories.Count, project.LastStoryNumber);
+
+        var error = Assert.Throws<ProjectsDomainException>(() => Add(project, epicId));
+
+        AssertAlreadyDelivered(error);
+        Assert.Equal((version, stories, number), (project.Version, project.Stories.Count, project.LastStoryNumber));
+    }
+
+    [Fact]
+    public void AnInScopeStoryDoesNotMoveIntoADeliveredPhase()
+    {
+        var project = Quotation(Item("Capacitación"));
+        var epicId = Discovery(project);
+        Finish(project, epicId);
+        Deliver(project, epicId);
+        var loose = project.Stories.Single(story => story.EpicId is null);
+        var version = project.Version;
+
+        var error = Assert.Throws<ProjectsDomainException>(
+            () => project.EditStory(loose.Id, null, Edit("Otro título", epicId), Responsible, Later));
+
+        AssertAlreadyDelivered(error);
+        Assert.Equal(("Capacitación", null, version), (loose.Title, loose.EpicId, project.Version));
+
+        var extra = Add(project, null);
+        project.EditStory(extra.Id, null, Edit("Extra", epicId), Responsible, Later);
+        Assert.Equal(epicId, extra.EpicId);
+
+        var own = project.Stories.First(story => story.EpicId == epicId && !story.OutOfScope);
+        project.EditStory(own.Id, null, Edit("Talleres con el cliente", epicId), Responsible, Later);
+        Assert.Equal("Talleres con el cliente", own.Title);
+    }
+
+    [Fact]
+    public void LaterChangesKeepTheDelivery()
+    {
+        var (project, epicId) = DonePhase();
+        Deliver(project, epicId);
+        var delivery = EpicOf(project, epicId).Delivery;
+        var story = project.Stories.First(candidate => candidate.EpicId == epicId);
+
+        Move(project, story.Id, StoryColumn.InProgress);
+        project.EditStory(story.Id, null, Edit(story.Title, null), Responsible, Later);
+        project.RenameEpic(epicId, "Diagnóstico", Later);
+
+        Assert.Null(story.EpicId);
+        Assert.Equal(delivery, EpicOf(project, epicId).Delivery);
     }
 
     [Fact]
