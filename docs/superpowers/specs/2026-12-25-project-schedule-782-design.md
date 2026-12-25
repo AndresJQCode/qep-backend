@@ -119,8 +119,8 @@ Término: **Cronograma** (`ProjectSchedule`): fechas de las **Historias** de un 
 - `ProjectScheduleRange(DateOnly StartsOn, DateOnly EndsOn)`, record.
 - `ProjectSchedule.RangeOf(IEnumerable<DateOnly?> dates) : ProjectScheduleRange?`: la menor y la mayor de las fechas presentes; `null` sin ninguna.
 - `ProjectSchedule.NonWorkingWindow(ProjectScheduleRange? range, DateOnly today) : ProjectScheduleRange?`: el rango con `MarginDays` (60) a cada
-  lado, recortado a `HorizonYears` (5) antes y después de hoy; `null` sin rango o si queda por fuera. Recorta **antes** de sumar el margen: una
-  historia en `0001-01-01` o `9999-12-31` no puede desbordar `DateOnly`.
+  lado, recortado a `HorizonYears` (5) antes y después de hoy; `null` sin rango o si queda por fuera. Suma el margen y recorta a la vez, con
+  números de día (`DayNumber`): una historia en `0001-01-01` o `9999-12-31` no puede desbordar `DateOnly`.
 
 **Application:** `P.Application/ProjectSchedule.cs`, con la consulta, los DTO y el handler, como `ProjectProfitability.cs`.
 
@@ -266,6 +266,7 @@ Decisión tomada: `EditSchedule` entra en el enum `ProjectBoardAction`; alternat
 - `tests/Bootstrapper/Bootstrapper.UnitTests/ProjectsWorkCalendarTests.cs`: el adaptador.
 - `T.IntegrationTests/ProjectStoryStartDateApiTests.cs`: el `PUT` por HTTP.
 - `T.IntegrationTests/ProjectScheduleApiTests.cs`: el `GET` por HTTP.
+- `T.IntegrationTests/ProjectsMoneyAssertions.cs`: la afirmación de «sin dinero», compartida con las pruebas del plan de cobro.
 
 **Modificar en pruebas**
 
@@ -274,6 +275,7 @@ Decisión tomada: `EditSchedule` entra en el enum `ProjectBoardAction`; alternat
 - `T.UnitTests/ProjectsTestDoubles.cs`: `FakeProjectsWorkCalendar`, que anota sus llamadas.
 - `T.IntegrationTests/ProjectsMigrationTests.cs`: el `Up`.
 - `T.IntegrationTests/ProjectsAccessApiTests.cs`: 403 de otra empresa y con el módulo apagado.
+- `T.IntegrationTests/ProjectBillingApiTests.cs`: usa `ProjectsMoneyAssertions`, con sus mismas propiedades prohibidas.
 - `tests/ArchitectureTests/ArchitectureTests/ValidationErrorKeys.snapshot.txt`: la línea `UpdateProjectStoryValidator | . | startDate`.
 - Sólo para compilar con el `StoryEdit` nuevo (pasan `null`): `T.UnitTests/ProjectTests.cs`, `ProjectReadsHandlerTests.cs` y
   `ProjectStoryDetailComposerTests.cs`; `T.IntegrationTests/ProjectPersistenceTests.cs` y `ProjectsTenantDataPurgerTests.cs`.
