@@ -92,6 +92,17 @@ public sealed class Project
     /// <summary>Las historias en la columna Hecha. Es la misma regla que cuenta la lista de proyectos.</summary>
     public int StoriesDone => Stories.Count(story => story.Column == StoryColumn.Done);
 
+    /// <summary>Las horas cotizadas de la historia, en minutos: todos los roles del ítem del que nació, leído de la foto del alcance. Un ítem
+    /// da una sola historia, así que el estimado va entero y no se reparte. <c>null</c> si la historia se agregó en el proyecto o su ítem no
+    /// está en la foto. El total del proyecto no se saca sumando historias: cada una ya viene redondeada.</summary>
+    public int? EstimatedMinutesOf(ProjectStory story)
+    {
+        ArgumentNullException.ThrowIfNull(story);
+        return story.SourceItemId is { } itemId && QuotedScope?.Locate(itemId) is { } location
+            ? QuotedEstimate.MinutesOf(location.Item.Estimates)
+            : null;
+    }
+
     /// <summary>Una épica por fase de <see cref="QuotedScope.IncludedPhases"/> y una historia por ítem: primero los de cada fase incluida
     /// (en su orden), después los sueltos, sin épica. Los ítems de una fase opcional no aceptada no crean historia.</summary>
     public static Project CreateFromQuotation(

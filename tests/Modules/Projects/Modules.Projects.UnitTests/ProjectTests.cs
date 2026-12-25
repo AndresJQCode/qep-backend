@@ -130,6 +130,53 @@ public sealed class ProjectTests
         Assert.NotEqual(original, original with { Exclusions = "Otra cosa." });
     }
 
+    [Fact]
+    public void AStoryFromAnItemIsEstimatedWithAllItsRoles()
+    {
+        var designer = Guid.Parse("01900000-0000-7000-8000-0000000000a2");
+        var scope = new QuotedScope(
+            [],
+            [new QuotedItem(TrainingItem, "Capacitación", null, null, [new QuotedEstimate(Developer, 1.25m), new QuotedEstimate(designer, 0.5m)])],
+            string.Empty,
+            string.Empty);
+
+        var project = Create(scope: scope);
+
+        Assert.Equal(105, project.EstimatedMinutesOf(Assert.Single(project.Stories)));
+    }
+
+    [Fact]
+    public void AnAddedStoryHasNoEstimate()
+    {
+        var quoted = Create();
+        var blank = Project.CreateBlank(TenantId, "Interno", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+
+        var onQuoted = quoted.AddStory("Ajuste", null, ServiceTypeA, Responsible, Now);
+        var onBlank = blank.AddStory("Ajuste", null, ServiceTypeA, Responsible, Now);
+
+        Assert.Null(quoted.EstimatedMinutesOf(onQuoted));
+        Assert.Null(blank.EstimatedMinutesOf(onBlank));
+    }
+
+    // CA-2 (tarjeta 779): un ítem da una sola historia, así que su estimado no se reparte ni se cuenta dos veces. Si una tarjeta permite
+    // partir una historia, esta prueba falla y obliga a decidir el reparto.
+    [Fact]
+    public void EachQuotedItemGivesItsEstimateToASingleStory()
+    {
+        var project = Create();
+
+        Assert.Equal(4, project.Stories.Select(story => story.SourceItemId).OfType<Guid>().Distinct().Count());
+        Assert.Equal(1920, project.Stories.Sum(project.EstimatedMinutesOf));
+
+        project.AddOptionalPhase(IntegrationsPhase, Responsible, Now);
+        project.AddStory("Ajuste", null, ServiceTypeA, Responsible, Now);
+
+        var sources = project.Stories.Select(story => story.SourceItemId).OfType<Guid>().ToList();
+        Assert.Equal(5, sources.Count);
+        Assert.Equal(5, sources.Distinct().Count());
+        Assert.Equal(2400, project.Stories.Sum(project.EstimatedMinutesOf));
+    }
+
     private static bool HasLoneSurrogate(string text)
     {
         for (var index = 0; index < text.Length; index++)
