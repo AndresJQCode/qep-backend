@@ -1,5 +1,6 @@
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.UnitTests;
 
@@ -257,5 +258,83 @@ public sealed class ProjectReadsHandlerTests
         var board = await BoardAsync(project, ProjectsPermissions.Read);
 
         Assert.Equal("Sin nombre", board.PausedByName);
+    }
+
+    private static Project WithOneQuotedStory() =>
+        Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0005", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [],
+                [new QuotedItem(Guid.CreateVersion7(), "Uno", null, null, [new QuotedEstimate(Guid.CreateVersion7(), 8m)])],
+                string.Empty,
+                string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+
+    private static void SetDueDate(Project project, params AcceptanceCriterionInput[] criteria) =>
+        project.EditStory(
+            project.Stories[0].Id,
+            null,
+            new StoryEdit("Uno", null, null, new DateOnly(2026, 12, 19), criteria),
+            MemberId,
+            DateTimeOffset.UtcNow);
+
+    private async Task<ProjectBoardDto> BoardAtAsync(Project project, ITenantClock clock)
+    {
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Read);
+        return await new GetProjectHandler(
+                context,
+                new FakeTenantModules(),
+                _projects,
+                TestBoardComposer.Create(context, _members, _entries, _timers, clock: clock))
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheBoardCarriesTheDueDateEstimateAndCriteriaOfEachStory()
+    {
+        var project = WithOneQuotedStory();
+        project.AddStory("Ajuste", null, Guid.CreateVersion7(), MemberId, DateTimeOffset.UtcNow);
+        SetDueDate(project, new AcceptanceCriterionInput(null, "Acta firmada", true), new AcceptanceCriterionInput(null, "Agenda", false));
+        var today = new DateOnly(2026, 12, 20);
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, new TimeEntryValues(today, 481, null), today, DateTimeOffset.UtcNow));
+        _projects.Add(project);
+
+        var board = await BoardAtAsync(project, new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
+
+        var quoted = board.Stories[0];
+        Assert.Equal(new DateOnly(2026, 12, 19), quoted.DueDate);
+        Assert.Equal(480, quoted.EstimatedMinutes);
+        Assert.True(quoted.OverEstimate);
+        Assert.Equal(1, quoted.CriteriaDone);
+        Assert.Equal(2, quoted.CriteriaTotal);
+        var added = board.Stories[1];
+        Assert.Null(added.DueDate);
+        Assert.Null(added.EstimatedMinutes);
+        Assert.False(added.OverEstimate);
+        Assert.Equal(0, added.CriteriaDone);
+        Assert.Equal(0, added.CriteriaTotal);
+        Assert.False(added.Overdue);
+    }
+
+    // 2026-12-20 04:30 UTC es todavía el 19 en Bogotá: el día lo pone la zona de la empresa, no UTC.
+    [Theory]
+    [InlineData("America/Bogota", StoryColumn.ToDo, false)]
+    [InlineData("UTC", StoryColumn.ToDo, true)]
+    [InlineData("America/Bogota", StoryColumn.Done, false)]
+    [InlineData("UTC", StoryColumn.Done, false)]
+    public async Task TheBoardDecidesOverdueWithTheDayOfTheTenant(string timeZone, StoryColumn column, bool overdue)
+    {
+        var project = WithOneQuotedStory();
+        SetDueDate(project);
+        project.MoveStory(project.Stories[0].Id, column, false, MemberId, DateTimeOffset.UtcNow);
+        _projects.Add(project);
+
+        var board = await BoardAtAsync(project, new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 4, 30, 0, TimeSpan.Zero), timeZone));
+
+        Assert.Equal(overdue, Assert.Single(board.Stories).Overdue);
     }
 }

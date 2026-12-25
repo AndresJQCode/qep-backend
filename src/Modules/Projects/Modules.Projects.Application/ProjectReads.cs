@@ -211,7 +211,9 @@ public sealed class ListProjectMembersHandler(
 /// sólo se muestra si corre en una historia de este proyecto. <c>AllowedActions</c> sale de <see cref="ProjectBoardActions"/>, la misma fuente
 /// que el detalle de una historia: cada rebanada agrega las suyas. Lo comparten también borrar una historia y crear o renombrar una épica,
 /// que devuelven el tablero entero para que la pantalla repinte con la versión nueva y el contador de fuera del alcance recalculado, sin un
-/// segundo viaje.
+/// segundo viaje. La fecha objetivo, el estimado, los criterios y los avisos de atraso y exceso de cada historia salen de lo ya cargado y
+/// de las reglas del dominio: la foto del alcance (<see cref="Project.EstimatedMinutesOf"/>) y un solo «hoy» de <see cref="ITenantClock"/>
+/// por tablero.
 /// </summary>
 public sealed class ProjectBoardComposer(
     IExecutionContext executionContext,
@@ -220,7 +222,8 @@ public sealed class ProjectBoardComposer(
     IStoryTimerRepository timers,
     ProjectsCaller caller,
     ProjectBillingPlanReader plans,
-    ProjectAdvanceReader advances)
+    ProjectAdvanceReader advances,
+    ITenantClock clock)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
     /// cliente). Una sola, para que la lista, el tablero y la vista previa digan lo mismo.</summary>
@@ -248,6 +251,8 @@ public sealed class ProjectBoardComposer(
         var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
         var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
         var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
+        // «Hoy» en la zona de la empresa, una sola vez para todo el tablero.
+        var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
 
         return new ProjectBoardDto(
             project.Id,
@@ -266,16 +271,12 @@ public sealed class ProjectBoardComposer(
                 .ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
-                .Select(story => new ProjectStoryDto(
-                    story.Id,
-                    story.Key,
-                    story.EpicId,
-                    story.Title,
-                    story.Column.ToString(),
-                    story.AssigneeMemberId,
+                .Select(story => StoryOf(
+                    project,
+                    story,
                     story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
                     logged.GetValueOrDefault(story.Id),
-                    story.OutOfScope))
+                    today))
                 .ToList(),
             project.OutOfScopeCount,
             project.StoriesDone,
@@ -290,6 +291,29 @@ public sealed class ProjectBoardComposer(
             actions.Paused,
             plan.BillingMode.ToString(),
             HoldOf(pending));
+    }
+
+    private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)
+    {
+        var estimated = project.EstimatedMinutesOf(story);
+        // Una sola lectura: la propiedad ordena y copia la lista cada vez.
+        var criteria = story.Criteria;
+        return new ProjectStoryDto(
+            story.Id,
+            story.Key,
+            story.EpicId,
+            story.Title,
+            story.Column.ToString(),
+            story.AssigneeMemberId,
+            assigneeName,
+            loggedMinutes,
+            story.OutOfScope,
+            story.DueDate,
+            estimated,
+            ProjectStory.IsOverEstimate(loggedMinutes, estimated),
+            criteria.Count(criterion => criterion.Done),
+            criteria.Count,
+            story.IsOverdue(today));
     }
 
     // El dinero del anticipo sólo sale con projects.billing.manage (el tablero no muestra dinero a quien no cobra). El mismo permiso es el que
