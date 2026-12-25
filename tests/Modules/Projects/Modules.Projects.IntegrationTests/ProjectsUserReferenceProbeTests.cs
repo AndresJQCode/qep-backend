@@ -202,6 +202,30 @@ public sealed class ProjectsUserReferenceProbeTests
     }
 
     [Fact]
+    public async Task TheFrozenResponsibleOfAnInvoicedChargeIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var frozen = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, frozen.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_charges
+                (id, tenant_id, project_id, number, kind, status, concept, currency, base, taxable_base, exempt_base, tax_amount, milestone_id, invoiced_responsible_member_id, version, created_at, updated_at)
+            VALUES
+                ('{Guid.CreateVersion7()}', '{TenantId}', '{project}', 1, 'Milestone', 'Invoiced', 'Anticipo', 'USD', 4000000, 3000000, 1000000, 570000, '{Guid.CreateVersion7()}', '{frozen.MembershipId}', 1, now(), now())
+            """);
+
+        Assert.True(await RetainsAsync(factory, frozen.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
     public async Task ThePersonOfAFrozenChargeLineIsRetained()
     {
         var (database, factory) = await OpenAsync();

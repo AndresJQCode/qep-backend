@@ -158,6 +158,10 @@ public sealed class ProjectCharge
     /// <summary>De dónde salió la factura; <c>null</c> sin factura. No viaja en el DTO: la pantalla decide con <c>allowedActions</c>.</summary>
     public ProjectInvoiceSource? InvoiceSource { get; private set; }
 
+    /// <summary>La membresía del responsable del proyecto cuando el cobro quedó facturado (tarjeta 817): a él le cuenta la venta el informe.
+    /// <c>null</c> sin factura, y en uno facturado por un pod viejo durante el despliegue.</summary>
+    public Guid? InvoicedResponsibleMemberId { get; private set; }
+
     /// <summary>El motivo de la última vez que se quitó la factura. La auditoría sólo lleva nombres de campos, así que el motivo vive acá.
     /// Queda aunque después se vuelva a facturar.</summary>
     public string? InvoiceRemovedReason { get; private set; }

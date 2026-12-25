@@ -564,6 +564,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("invoice_source");
 
+                    b.Property<Guid?>("InvoicedResponsibleMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoiced_responsible_member_id");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
