@@ -38,7 +38,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
     private static QuotedItem Item(string text) =>
         new(Guid.CreateVersion7(), text, null, Guid.CreateVersion7(), [new QuotedEstimate(Developer, 8m)]);
 
-    private Project StoredProject()
+    private Project StoredProject(decimal looseItemHours = 8m)
     {
         var scope = new QuotedScope(
             [
@@ -46,7 +46,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
                 new QuotedPhase(MobilePhase, "App móvil", true, true, [Item("App iOS y Android")]),
                 new QuotedPhase(IntegrationsPhase, "Integraciones", true, false, [Item("Conector con el ERP")]),
             ],
-            [Item("Capacitación")],
+            [new QuotedItem(Guid.CreateVersion7(), "Capacitación", null, Guid.CreateVersion7(), [new QuotedEstimate(Developer, looseItemHours)])],
             string.Empty,
             string.Empty);
         var project = Project.CreateFromQuotation(
@@ -154,6 +154,19 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         Assert.Equal("projects.project.phase_not_optional", notOptional.Code);
         AssertNothingHappened();
         Assert.Equal(1, project.Version);
+    }
+
+    // Tarjeta 812: el tablero de la respuesta necesita el estimado. Si no se puede calcular, no se guarda la fase: guardarla y fallar después
+    // dejaría un 409 al reintentar. 40 000 000 h en el ítem suelto no caben en minutos de un int.
+    [Fact]
+    public async Task APhaseOnAScopeWhoseEstimateOverflowsIsNotSaved()
+    {
+        var project = StoredProject(looseItemHours: 40_000_000m);
+
+        await Assert.ThrowsAsync<OverflowException>(() => Handler(Lina)
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None));
+
+        AssertNothingHappened();
     }
 
     [Fact]

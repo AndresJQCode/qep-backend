@@ -176,6 +176,9 @@ La revisión de la rama sumó cuatro puntos. Dos estaban antes fuera de la tarje
   `FindHoursFactsAsync`, `ProjectHoursWriter` registra el id y el tipo de la excepción, guarda el tiempo y no avisa. Con el jsonb ilegible siguen
   fallando, como el tablero, los casos de uso que cargan el proyecto entero (`FindAsync`): registrar, editar y borrar un registro y arrancar el
   cronómetro en ese proyecto. Detenerlo no lo carga y funciona, también cuando lo detiene arrancar en otro proyecto.
+- **Agregar una fase opcional con un estimado que no se calcula** sigue rechazándose sin guardar: `AddProjectOptionalPhaseHandler` calcula el
+  estimado del proyecto justo después de agregar, sin tolerancia, porque el tablero de la respuesta lo necesita. Si sólo lo hiciera el tablero, la
+  fase quedaría guardada detrás de un 500.
 - **`quotationsWithoutProject`:** `ListApprovedProjectPlansAsync` trae los ids en orden y después las entidades; una cotización ilegible se omite y se
   registra con su id.
 
@@ -219,6 +222,8 @@ La revisión de la rama sumó cuatro puntos. Dos estaban antes fuera de la tarje
 - `src/BuildingBlocks/BuildingBlocks.Infrastructure/ReadableRows.cs` (nuevo): la relectura de a una (§2.8).
 - `src/Bootstrapper/ProjectsBillingPlanSource.cs`: la usa, sin cambiar su comportamiento.
 - `P.Application/ProjectHours.cs`: `ProjectEstimate` y `ProjectHoursWriter` sin rechazar el tiempo.
+- `P.Application/ProjectOptionalPhases.cs`: rechaza antes de guardar un estimado que no se calcula (pruebas en
+  `AddProjectOptionalPhaseHandlerTests.cs` y `ProjectOptionalPhasesApiTests.cs`).
 - `src/Modules/Quotations/.../QuotationRepository.cs` e `IQuotationRepository.cs`: omite y registra la cotización aprobada ilegible.
 - `P.Infrastructure/Persistence/ProjectsRepositories.cs`: `ProjectRepository` recibe su logger; `ListAsync` lee los alcances aparte y aísla el ilegible.
 - `P.Application/ProjectReads.cs`: `ListProjectsHandler` aísla y registra el estimado que no se puede calcular.
