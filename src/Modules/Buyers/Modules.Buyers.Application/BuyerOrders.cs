@@ -64,9 +64,13 @@ public sealed class ListBuyerOrdersQueryValidator : AbstractValidator<ListBuyerO
 {
     public const int MaxPageSize = 50;
 
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     public ListBuyerOrdersQueryValidator()
     {
-        RuleFor(x => x.Page).GreaterThanOrEqualTo(1);
+        RuleFor(x => x.Page).InclusiveBetween(1, MaxPage);
         RuleFor(x => x.PageSize).InclusiveBetween(1, MaxPageSize);
     }
 }
