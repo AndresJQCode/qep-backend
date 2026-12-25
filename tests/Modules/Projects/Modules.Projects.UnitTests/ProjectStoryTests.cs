@@ -59,6 +59,35 @@ public sealed class ProjectStoryTests
 
     private static ProjectStory StoryOf(Project project, string title) => project.Stories.Single(story => story.Title == title);
 
+    [Theory]
+    [InlineData(true, 18, StoryColumn.ToDo, false)]
+    [InlineData(true, 19, StoryColumn.ToDo, false)]
+    [InlineData(true, 20, StoryColumn.ToDo, true)]
+    [InlineData(true, 20, StoryColumn.InProgress, true)]
+    [InlineData(true, 20, StoryColumn.InReview, true)]
+    [InlineData(true, 20, StoryColumn.Done, false)]
+    [InlineData(false, 20, StoryColumn.ToDo, false)]
+    public void AStoryIsOverdueOnlyAfterItsDueDateAndUntilDone(bool hasDueDate, int today, StoryColumn column, bool overdue)
+    {
+        var project = Create();
+        var id = FirstStory(project);
+        project.EditStory(id, null, Edit(dueDate: hasDueDate ? new DateOnly(2026, 12, 19) : null), Walter, Later);
+        project.MoveStory(id, column, false, Walter, Later);
+
+        Assert.Equal(overdue, project.Stories[0].IsOverdue(new DateOnly(2026, 12, today)));
+    }
+
+    [Theory]
+    [InlineData(480, 480, false)]
+    [InlineData(481, 480, true)]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, true)]
+    [InlineData(500, null, false)]
+    public void AStoryGoesOverItsEstimateOnlyAboveIt(int logged, int? estimated, bool over)
+    {
+        Assert.Equal(over, ProjectStory.IsOverEstimate(logged, estimated));
+    }
+
     [Fact]
     public void CreatingFromAQuotationLeavesACreatedActivityPerStory()
     {
