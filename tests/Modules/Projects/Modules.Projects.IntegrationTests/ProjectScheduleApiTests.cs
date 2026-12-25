@@ -83,13 +83,16 @@ public sealed class ProjectScheduleApiTests
         Assert.Empty(schedule.GetProperty("allowedActions").EnumerateArray());
 
         Assert.Equal(
-            ["version", "today", "startsOn", "endsOn", "nonWorkingDays", "epics", "stories", "milestones", "allowedActions"],
+            [
+                "version", "today", "startsOn", "endsOn", "nonWorkingDays", "epics", "stories", "milestones", "baseline", "delayBusinessDays",
+                "allowedActions",
+            ],
             NamesOf(schedule));
         Assert.Equal(["id", "name", "startsOn", "endsOn", "storiesDone", "storiesTotal"], NamesOf(schedule.GetProperty("epics")[0]));
         Assert.Equal(
             [
                 "id", "key", "title", "epicId", "column", "assigneeName", "startDate", "dueDate", "estimatedMinutes", "overdue",
-                "dependsOnStoryIds", "dependencyConflict",
+                "dependsOnStoryIds", "dependencyConflict", "baselineStartDate", "baselineDueDate", "delayBusinessDays",
             ],
             NamesOf(fourth));
         Assert.Equal(["id", "name", "date"], NamesOf(milestone));

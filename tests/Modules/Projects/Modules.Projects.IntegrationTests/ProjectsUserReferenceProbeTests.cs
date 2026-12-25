@@ -106,6 +106,27 @@ public sealed class ProjectsUserReferenceProbeTests
     }
 
     [Fact]
+    public async Task WhoSetTheBaselineIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var author = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, author.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.projects SET baseline_set_at = now(), baseline_set_by_member_id = '{author.MembershipId}' WHERE id = '{project}'");
+        Assert.True(await RetainsAsync(factory, author.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+
+        await ExecuteSqlAsync(factory, $"UPDATE projects.projects SET baseline_set_by_member_id = NULL WHERE id = '{project}'");
+        Assert.False(await RetainsAsync(factory, author.UserId));
+    }
+
+    [Fact]
     public async Task TheAuthorOfATimeEntryIsRetained()
     {
         var (database, factory) = await OpenAsync();

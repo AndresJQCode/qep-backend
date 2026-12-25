@@ -284,6 +284,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   empuja a las que dependen de ella y una sin fechas corta la cadena. Para mostrar o recorrer dependencias usa `StoryDependencyGraph` (desde
   Application, `Project.DependsOnByStory`), no `ProjectStory.Dependencies` contra un diccionario de historias: la carga va partida en consultas y con
   una carrera llega una dependencia sin su historia.
+- **La línea base y el atraso** (spec `2026-12-25-project-schedule-baseline-788-design.md`, tarjeta 788). La línea base son columnas de `projects` y
+  `project_stories` y sólo la escribe `Project.SetScheduleBaseline`. El atraso no se guarda: se calcula al leer, y sólo en `ScheduleDelay`. El fin del
+  proyecto que se compara es `Project.StoriesEndOn`, sin los hitos de pago, en los dos lados; no lo cambies por el `endsOn` de la raíz, que un pago
+  posterior dejaría quieto. `baseline_ends_on` se guarda porque una historia borrada no puede mover lo acordado.
 - **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
   handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
   `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último

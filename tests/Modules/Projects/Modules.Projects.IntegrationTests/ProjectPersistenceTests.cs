@@ -350,6 +350,94 @@ public sealed class ProjectPersistenceTests
         Assert.Equal("concurrency.conflict", gone.Code);
     }
 
+    private static readonly DateTimeOffset BaselineSetAt = new(2026, 12, 25, 15, 30, 0, TimeSpan.Zero);
+
+    /// <summary>Un proyecto guardado cuya primera historia va del 1 al 5 de marzo de 2027.</summary>
+    private static async Task<Project> SaveScheduledProjectAsync(QepApiFactory factory)
+    {
+        var saved = await SaveNewProjectAsync(factory);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await LoadAsync(scope, saved.Id);
+        project.RescheduleStories(
+            [new StoryScheduleChange(saved.Stories[0].Id, new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 5))],
+            Walter,
+            DateTimeOffset.UtcNow);
+        await CommitAsync(scope);
+        return saved;
+    }
+
+    private static async Task SetBaselineAsync(QepApiFactory factory, Guid projectId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await LoadAsync(scope, projectId);
+        project.SetScheduleBaseline(Walter, BaselineSetAt);
+        await CommitAsync(scope);
+    }
+
+    [Fact]
+    public async Task TheBaselineRoundTrips()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveScheduledProjectAsync(factory);
+
+        await SetBaselineAsync(factory, saved.Id);
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var found = await LoadAsync(read, saved.Id);
+        Assert.Equal(new ScheduleBaseline(BaselineSetAt, Walter, new DateOnly(2027, 3, 5)), found.ScheduleBaseline);
+        var story = found.Stories.Single(value => value.Id == saved.Stories[0].Id);
+        Assert.Equal(new DateOnly(2027, 3, 1), story.BaselineStartDate);
+        Assert.Equal(new DateOnly(2027, 3, 5), story.BaselineDueDate);
+    }
+
+    [Fact]
+    public async Task AStoryWrittenByAnOldPodHasNoBaseline()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveScheduledProjectAsync(factory);
+        await SetBaselineAsync(factory, saved.Id);
+        var inserted = Guid.CreateVersion7();
+        // Lo que hace un pod viejo durante el rollout: inserta la historia sin conocer las columnas.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_stories
+                (id, tenant_id, project_id, number, title, "column", out_of_scope, activity_count, created_at, updated_at)
+            VALUES ('{inserted}', '{Tenant}', '{saved.Id}', 99, 'De un pod viejo', 'ToDo', true, 0, now(), now())
+            """);
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var found = await LoadAsync(read, saved.Id);
+        var story = found.Stories.Single(value => value.Id == inserted);
+        Assert.Null(story.BaselineStartDate);
+        Assert.Null(story.BaselineDueDate);
+        Assert.Equal(new DateOnly(2027, 3, 5), found.ScheduleBaseline?.EndsOn);
+    }
+
+    [Fact]
+    public async Task TwoBaselinesAtOnceAre412()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveScheduledProjectAsync(factory);
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstProject = await LoadAsync(first, saved.Id);
+        var secondProject = await LoadAsync(second, saved.Id);
+        firstProject.SetScheduleBaseline(Walter, BaselineSetAt);
+        secondProject.SetScheduleBaseline(Responsible, BaselineSetAt.AddMinutes(1));
+        await CommitAsync(first);
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(second));
+
+        Assert.Equal("concurrency.conflict", conflict.Code);
+    }
+
     [Fact]
     public async Task TheStoryCounterSurvivesADeletion()
     {

@@ -402,6 +402,33 @@ public sealed class ProjectsMigrationTests
         Assert.Equal([ReferentialAction.Cascade, ReferentialAction.Cascade], table.ForeignKeys.Select(key => key.OnDelete));
     }
 
+    /// <summary>La migración <c>AddScheduleBaseline</c> (tarjeta 788): su <c>Up</c> sólo agrega cinco columnas nulas.</summary>
+    [Fact]
+    public void TheScheduleBaselineUpOnlyAddsNullableColumns()
+    {
+        var operations = new AddScheduleBaseline().UpOperations;
+
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.Equal(
+            [
+                ("projects", "project_stories", "baseline_due_date", "date"),
+                ("projects", "project_stories", "baseline_start_date", "date"),
+                ("projects", "projects", "baseline_ends_on", "date"),
+                ("projects", "projects", "baseline_set_at", "timestamp with time zone"),
+                ("projects", "projects", "baseline_set_by_member_id", "uuid"),
+            ],
+            columns
+                .Select(column => (column.Schema!, column.Table, column.Name, column.ColumnType!))
+                .OrderBy(column => column.Item2, StringComparer.Ordinal)
+                .ThenBy(column => column.Item3, StringComparer.Ordinal));
+        Assert.All(columns, column =>
+        {
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

@@ -87,4 +87,12 @@ public static class ProjectSchedule
 
         return days;
     }
+
+    /// <summary>Cuántos días de <paramref name="workingDays"/> (en orden) hay hasta <paramref name="day"/>, incluido; es también la posición del
+    /// primero posterior a él. La usan el corrimiento y el atraso.</summary>
+    internal static int CountWorkingDaysThrough(DateOnly[] workingDays, DateOnly day)
+    {
+        var index = Array.BinarySearch(workingDays, day);
+        return index < 0 ? ~index : index + 1;
+    }
 }

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Modules.Projects.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(ProjectsDbContext))]
-    [Migration("20261225151401_AddProjectChargeInvoicedResponsible")]
-    partial class AddProjectChargeInvoicedResponsible
+    [Migration("20261225145416_AddScheduleBaseline")]
+    partial class AddScheduleBaseline
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -234,6 +234,18 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateOnly?>("BaselineEndsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_ends_on");
+
+                    b.Property<DateTimeOffset?>("BaselineSetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("baseline_set_at");
+
+                    b.Property<Guid?>("BaselineSetByMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("baseline_set_by_member_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -566,10 +578,6 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("invoice_source");
-
-                    b.Property<Guid?>("InvoicedResponsibleMemberId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("invoiced_responsible_member_id");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -1101,6 +1109,14 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AssigneeMemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("assignee_member_id");
+
+                    b.Property<DateOnly?>("BaselineDueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_due_date");
+
+                    b.Property<DateOnly?>("BaselineStartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_start_date");
 
                     b.Property<string>("Column")
                         .IsRequired()
