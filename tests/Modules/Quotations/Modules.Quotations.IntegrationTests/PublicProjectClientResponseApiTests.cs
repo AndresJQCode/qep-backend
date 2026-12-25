@@ -173,6 +173,94 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
             "El cliente pidió cambios: Quitar la app móvil", await HistoryDetailsOfAsync(setup.Factory, sent.Quotation.Id));
     }
 
+    // R3: editar o volver a enviar limpia la respuesta en la consola y en el enlace nuevo; el historial la conserva.
+    [Fact]
+    public async Task EditingOrResendingClearsTheAnswerAndTheHistoryKeepsIt()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var other = await ProjectPricingSupport.SetUpAsync(setup.Factory);
+        using var ___ = other.Manager;
+        using var ____ = other.Estimator;
+        using var client = PublicClient(setup.Factory);
+
+        static (string? Answer, string? Comment)? ConsoleAnswerOf(JsonElement quotation)
+        {
+            var response = quotation.GetProperty("clientResponse");
+            return response.ValueKind == JsonValueKind.Null
+                ? null
+                : (response.GetProperty("answer").GetString(), response.GetProperty("comment").GetString());
+        }
+
+        async Task<JsonElement> ConsoleAsync(string url)
+        {
+            using var response = await SendAsync(setup.Manager, HttpMethod.Get, url);
+            return await JsonOfAsync(response, HttpStatusCode.OK);
+        }
+
+        async Task AssertConsoleAsync(Guid quotationId, (string? Answer, string? Comment)? expected)
+        {
+            var detail = await ConsoleAsync($"{QuotationsOf(setup.TenantId)}/{quotationId}");
+            var list = await ConsoleAsync(QuotationsOf(setup.TenantId));
+            var row = Assert.Single(
+                list.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == quotationId);
+            Assert.Equal(expected, ConsoleAnswerOf(detail));
+            Assert.Equal(expected, ConsoleAnswerOf(row));
+        }
+
+        var edited = await SentToTheClientAsync(setup);
+        await PageAsync(ChangesAsync(client, edited.Slug, edited.Token, "Quitar la app móvil"));
+        await AssertConsoleAsync(edited.Quotation.Id, ("ChangesRequested", "Quitar la app móvil"));
+
+        // Otra empresa no ve nada: ni la cotización por su ruta ni la fila en la lista propia.
+        using var foreign = await SendAsync(
+            other.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{edited.Quotation.Id}");
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        using var foreignList = await SendAsync(other.Manager, HttpMethod.Get, QuotationsOf(other.TenantId));
+        Assert.Empty((await JsonOfAsync(foreignList, HttpStatusCode.OK)).GetProperty("items").EnumerateArray());
+
+        using var edit = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{edited.Quotation.Id}",
+            new
+            {
+                name = "Otro nombre",
+                clientRequest = "Otro pedido",
+                leadMemberId = setup.LeadId,
+                estimatorMemberId = setup.EstimatorId,
+                promisedOn = "2027-03-01",
+            },
+            ifMatch: (edited.Quotation.Version + 1).ToString(CultureInfo.InvariantCulture));
+        Assert.Null(ConsoleAnswerOf(await JsonOfAsync(edit, HttpStatusCode.OK)));
+        await AssertConsoleAsync(edited.Quotation.Id, null);
+        Assert.Contains(
+            "El cliente pidió cambios: Quitar la app móvil", await HistoryDetailsOfAsync(setup.Factory, edited.Quotation.Id));
+
+        var rejected = await SentToTheClientAsync(setup);
+        await PageAsync(RejectAsync(client, rejected.Slug, rejected.Token, "Muy costosa"));
+        await AssertConsoleAsync(rejected.Quotation.Id, ("Rejected", "Muy costosa"));
+
+        // El proveedor rechaza el correo del reenvío: vuelve el envío anterior y con él la respuesta.
+        setup.Factory.Email.FailFor(rejected.Address);
+        using var failed = await PostSendAsync(setup, rejected.Quotation, version: rejected.Quotation.Version + 1);
+        await ProblemAsync(failed, HttpStatusCode.BadGateway, "quotation.project.email_failed");
+        await AssertConsoleAsync(rejected.Quotation.Id, ("Rejected", "Muy costosa"));
+
+        setup.Factory.Email.StopFailing(rejected.Address);
+        using var resent = await PostSendAsync(setup, rejected.Quotation, version: rejected.Quotation.Version + 3);
+        Assert.Null(ConsoleAnswerOf(await JsonOfAsync(resent, HttpStatusCode.OK)));
+        await AssertConsoleAsync(rejected.Quotation.Id, null);
+        var page = await PageAsync(
+            LookupAsync(client, rejected.Slug, TokenOf(setup.Factory.Email.SentTo(rejected.Address)[^1])));
+        Assert.Equal("Open", page.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("clientResponse").ValueKind);
+        Assert.Contains(
+            "El cliente rechazó la cotización: Muy costosa",
+            await HistoryDetailsOfAsync(setup.Factory, rejected.Quotation.Id));
+    }
+
     // Quien pide que entre algo más justo antes de un guardado, o entre las dos lecturas del enlace y la cotización.
     private sealed class Collisions
     {

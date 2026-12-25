@@ -106,6 +106,9 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// <c>ClientName</c>.</item>
 /// <item><c>ProjectId</c> es el proyecto que nació de la cotización, o <c>null</c> si todavía no tiene; nunca omitido. Viaja a todo
 /// lector del detalle para que la pantalla elija entre «Crear proyecto» y «Ver proyecto» sin pedir la lista de proyectos.</item>
+/// <item><c>ClientResponse</c> es lo que contestó el cliente desde el enlace sin aprobar (spec 792), o <c>null</c> si no hay una
+/// respuesta vigente (nunca respondió, ya aprobó, o la cotización se editó o se reenvió); nunca omitido. Viaja a todo lector, como
+/// <c>Approval</c>: la pantalla avisa que pidió cambios o rechazó sin leer el historial. <c>AllowedActions</c> no cambia con ella.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -135,7 +138,8 @@ public sealed record ProjectQuotationDto(
     ProjectQuotationApprovalDto? Approval = null,
     DateTimeOffset? SentAt = null,
     string? CustomerEmail = null,
-    Guid? ProjectId = null);
+    Guid? ProjectId = null,
+    ProjectClientResponseDto? ClientResponse = null);
 
 /// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró (id y nombre)
 /// y las fases opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>
@@ -268,7 +272,8 @@ public sealed record ProjectPricingTotalsDto(
 /// <c>projects.manage</c> (CA-2) y con él trae sólo el sugerido total: el detalle tiene el resto.
 /// Notas BFF (spec 777): <c>Total</c> es el total del detalle y es <c>null</c> sin <c>projects.manage</c> o sin un precio guardado.
 /// <c>SentAt</c> es el último envío. <c>Overdue</c> y <c>Expired</c> viajan resueltos porque la pantalla no conoce la zona horaria de la
-/// empresa ni sabe si el barrido de vencimiento ya corrió.
+/// empresa ni sabe si el barrido de vencimiento ya corrió. <c>ClientResponse</c> (spec 792) es la respuesta vigente del cliente, o
+/// <c>null</c>: la tabla marca la fila que espera al líder sin pedir un detalle por fila.
 /// </summary>
 public sealed record ProjectQuotationListItemDto(
     Guid Id,
@@ -289,7 +294,8 @@ public sealed record ProjectQuotationListItemDto(
     DateTimeOffset? SentAt,
     DateOnly? ValidUntil,
     bool Overdue,
-    bool Expired);
+    bool Expired,
+    ProjectClientResponseDto? ClientResponse);
 
 /// <summary>Un monto con su moneda (la de la cotización).</summary>
 public sealed record ProjectQuotationAmountDto(decimal Amount, string Currency);
