@@ -1,4 +1,4 @@
-using System.Text.Json;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
@@ -118,40 +118,19 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             .ToList();
     }
 
-    // Un jsonb que no se puede leer (un nombre de enum desconocido) tumba la consulta entera al materializar: sólo entonces se relee una por
-    // una, para omitir la rota. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
-    private async Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await QueryAsync(tenantId, ids, cancellationToken);
-        }
-        catch (Exception exception) when (IsUnreadable(exception))
-        {
-            var rows = new List<Row>();
-            foreach (var id in ids)
-            {
-                try
-                {
-                    rows.AddRange(await QueryAsync(tenantId, [id], cancellationToken));
-                }
-                catch (Exception single) when (IsUnreadable(single))
-                {
-                    LogUnreadablePlan(logger, id.Value, single.GetBaseException().GetType().Name);
-                }
-            }
-
-            return rows;
-        }
-    }
+    // Un jsonb que no se puede leer (un nombre de enum desconocido) no deja sin plan a las demás: ver ReadableRows.
+    private Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken) =>
+        ReadableRows.ReadAsync(
+            ids,
+            (batch, token) => QueryAsync(tenantId, batch, token),
+            (id, exceptionType) => LogUnreadablePlan(logger, id.Value, exceptionType),
+            cancellationToken);
 
     private Task<List<Row>> QueryAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken) =>
         quotations.Quotations.AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id) && quotation.DeletedAt == null)
             .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval, quotation.BillingAccount))
             .ToListAsync(cancellationToken);
-
-    private static bool IsUnreadable(Exception exception) => exception is JsonException || exception.GetBaseException() is JsonException;
 
     // Sin nombres, montos ni el mensaje de la excepción, que puede traer el dato.
     [LoggerMessage(Level = LogLevel.Error, Message = "The frozen billing plan of quotation {QuotationId} cannot be read ({ExceptionType}); it is left out.")]

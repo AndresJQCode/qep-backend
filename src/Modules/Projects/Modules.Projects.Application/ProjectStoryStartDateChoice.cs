@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Modules.Projects.Domain;
 
 namespace Modules.Projects.Application;
@@ -22,36 +23,13 @@ internal readonly record struct ProjectStoryStartDateChoice(bool Keeps, DateOnly
 
     public static bool TryRead(JsonElement value, out ProjectStoryStartDateChoice choice)
     {
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.Undefined:
-                choice = new ProjectStoryStartDateChoice(true, null);
-                return true;
-            case JsonValueKind.Null:
-                choice = new ProjectStoryStartDateChoice(false, null);
-                return true;
-            case JsonValueKind.String when TryParseDate(value, out var date):
-                choice = new ProjectStoryStartDateChoice(false, date);
-                return true;
-            default:
-                choice = default;
-                return false;
-        }
-    }
-
-    // El parser acepta un escape como "\ud800" (media pareja UTF-16) y GetString() es quien lanza. No hay un TryGetString: sin atraparlo
-    // saldría un 500 en vez del 422 en startDate.
-    private static bool TryParseDate(JsonElement value, out DateOnly date)
-    {
-        try
-        {
-            return DateOnly.TryParseExact(
-                value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
-        }
-        catch (InvalidOperationException)
-        {
-            date = default;
-            return false;
-        }
+        var read = JsonFieldChoice.TryRead(
+            value,
+            JsonValueKind.String,
+            static (JsonElement text, out DateOnly date) => DateOnly.TryParseExact(
+                text.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date),
+            out var field);
+        choice = new ProjectStoryStartDateChoice(field.Keeps, field.Value);
+        return read;
     }
 }

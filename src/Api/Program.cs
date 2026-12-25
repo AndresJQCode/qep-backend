@@ -98,7 +98,7 @@ builder.Services.AddSensitivePathRedaction();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<JsonFieldTypeSchemaTransformer>());
 builder.Services.AddQepPlatform(
     builder.Configuration,
     builder.Environment);

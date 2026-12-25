@@ -257,6 +257,104 @@ public sealed class PublicProjectClientResponseHandlerTests
         Assert.Null(world.Quotation.ProjectClientResponse);
     }
 
+    // Spec 813: un enlace admite 20 pedidos de cambios; el siguiente es un 409 que no escribe nada.
+    [Fact]
+    public async Task TheTwentyFirstChangeRequestIsRefusedAndWritesNothing()
+    {
+        var world = new World();
+        foreach (var comment in Enumerable.Range(1, 20).Select(number => $"Cambio {number}"))
+        {
+            Assert.Equal("Open", (await world.RequestChangesAsync(comment)).State);
+        }
+
+        var version = world.Quotation.Version;
+
+        await AssertLimitReachedAsync(() => world.RequestChangesAsync("Cambio 21"));
+        var lookup = await world.LookupAsync();
+
+        Assert.Equal(20, world.History.Count);
+        Assert.Equal(20, world.PublishedAnswers.Count);
+        Assert.Equal(version, world.Quotation.Version);
+        Assert.Equal(("Open", "ChangesRequested", "Cambio 20"), Answer(lookup));
+    }
+
+    [Fact]
+    public async Task AtTheLimitTheOtherErrorsKeepTheirOrder()
+    {
+        var world = new World();
+        await FillTheLimitAsync(world, 20);
+        var version = world.Quotation.Version;
+
+        var again = await world.RequestChangesAsync("  Cambio 20\n ");
+
+        Assert.Equal(("Open", "ChangesRequested", "Cambio 20"), Answer(again));
+        Assert.Equal(version, world.Quotation.Version);
+        Assert.Equal(20, world.History.Count);
+        await Assert.ThrowsAsync<ValidationException>(() => world.RequestChangesAsync("  "));
+
+        world.Link.Revoke(ClockNow);
+        await AssertClosedAsync(() => world.RequestChangesAsync("Cambio 21"));
+    }
+
+    [Theory]
+    [InlineData("approve", "Approved")]
+    [InlineData("reject", "Rejected")]
+    public async Task AtTheLimitTheClientStillDecides(string route, string state)
+    {
+        var world = new World();
+        await FillTheLimitAsync(world, 20);
+
+        var page = await (route == "approve" ? world.ApproveAsync() : world.RejectAsync("No"));
+
+        Assert.Equal(state, page.State);
+        Assert.Equal(21, world.History.Count);
+    }
+
+    [Fact]
+    public async Task RepeatingAndCollidingDoNotSpendTheLimit()
+    {
+        var world = new World();
+        await world.RequestChangesAsync("Quitar la app móvil");
+        await world.RequestChangesAsync("Quitar la app móvil");
+        Assert.Equal(1, world.Link.ChangeRequestCount);
+
+        world.Collide(times: 2);
+        await world.RequestChangesAsync("Mejor dejarla");
+
+        Assert.Equal(2, world.Link.ChangeRequestCount);
+    }
+
+    // El lugar 20 lo gana otra petición: la que choca vuelve a decidir y ya no encuentra cupo.
+    [Fact]
+    public async Task TheLastPlaceIsTakenOnce()
+    {
+        var world = new World();
+        await FillTheLimitAsync(world, 19);
+        var version = world.Quotation.Version;
+        world.Collide(times: 1, onLast: world.CommentFromElsewhere);
+
+        await AssertLimitReachedAsync(() => world.RequestChangesAsync("El último"));
+
+        Assert.Equal(20, world.Link.ChangeRequestCount);
+        Assert.Equal(version + 1, world.Quotation.Version);
+        Assert.Equal(19, world.History.Count);
+        Assert.Equal(19, world.PublishedAnswers.Count);
+    }
+
+    private static async Task FillTheLimitAsync(World world, int requests)
+    {
+        foreach (var comment in Enumerable.Range(1, requests).Select(number => $"Cambio {number}"))
+        {
+            await world.RequestChangesAsync(comment);
+        }
+    }
+
+    private static async Task AssertLimitReachedAsync(Func<Task<PublicProjectQuotationDto>> act)
+    {
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(act);
+        Assert.Equal("quotation.approval.changes_limit_reached", error.Code);
+    }
+
     private static (string State, string Answer, string? Comment) Answer(PublicProjectQuotationDto page) =>
         (page.State, page.ClientResponse!.Answer, page.ClientResponse.Comment);
 

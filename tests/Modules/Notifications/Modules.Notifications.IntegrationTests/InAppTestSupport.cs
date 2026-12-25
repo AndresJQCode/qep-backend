@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text.Json;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,8 +7,42 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Infrastructure.InApp;
 using Npgsql;
 using Qep.Testing;
+using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
 namespace Modules.Notifications.IntegrationTests;
+
+/// <summary>The switch of <see cref="SwitchablePort"/>: while it is on, the port throws (the provoked failure).</summary>
+public sealed class PortFailure
+{
+    private volatile bool _fails;
+
+    public bool Fails
+    {
+        get => _fails;
+        set => _fails = value;
+    }
+}
+
+/// <summary>The real adapter of a port behind a switch: with the switch off every call goes to it, so the retry is not a double. It is a
+/// <see cref="DispatchProxy"/> so one piece serves any port; the runtime derives from it, hence public and not sealed.</summary>
+public class SwitchablePort : DispatchProxy
+{
+    private object _real = null!;
+    private PortFailure _failure = null!;
+
+    public static TPort Around<TPort>(TPort real, PortFailure failure)
+        where TPort : class
+    {
+        var port = Create<TPort, SwitchablePort>();
+        var proxy = (SwitchablePort)(object)port;
+        proxy._real = real;
+        proxy._failure = failure;
+        return port;
+    }
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+        _failure.Fails ? throw new InvalidOperationException("The port is down.") : targetMethod!.Invoke(_real, args);
+}
 
 /// <summary>Spec 2026-11-22: shared helpers of the in-app inbox tests. The host runs the real migrations, so (as in
 /// <see cref="NotificationsDeliveryHarness"/>) the raw-SQL helpers only work once the host has started.</summary>
@@ -22,6 +57,51 @@ internal static class InAppTestSupport
                 services.AddSingleton<IRealtimeMemberPublisher>(publisher);
                 TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
             });
+
+    /// <summary>
+    /// A consumer that reads its recipients through <typeparamref name="TPort"/> never swallows a failure: the message stays unprocessed
+    /// with no entry and no live notice, and when its lease expires the retry (healthy read, the real adapter) leaves the entry of the owner
+    /// of a new tenant. <paramref name="payload"/> receives the tenant and the member id of that owner.
+    /// </summary>
+    public static async Task AssertRetriedUntilThePortRecoversAsync<TPort>(string consumer, string eventName, Func<Guid, Guid, string> payload)
+        where TPort : class
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        var failure = new PortFailure { Fails = true };
+        using var factory = new NotificationsApiFactory(
+            connectionString,
+            configureServices: services =>
+            {
+                services.RemoveAll<IRealtimeMemberPublisher>();
+                services.AddSingleton<IRealtimeMemberPublisher>(publisher);
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
+                var real = services.Single(descriptor => descriptor.ServiceType == typeof(TPort));
+                services.Remove(real);
+                services.AddScoped(provider => SwitchablePort.Around(
+                    (TPort)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
+            });
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        var messageId = await InsertOutboxAsync(connectionString, eventName, payload(tenantId, owner));
+
+        await DrainAsync(factory, consumer);
+
+        var failed = await FindInboxAsync(connectionString, consumer, messageId);
+        Assert.Null(failed!.ProcessedAt);
+        Assert.Empty(await EntriesAsync(connectionString, tenantId));
+        Assert.Empty(publisher.Published);
+
+        // The lease expires and the read is healthy again.
+        failure.Fails = false;
+        await PutInboxAsync(connectionString, consumer, messageId, processedAt: null, DateTimeOffset.UtcNow.AddMinutes(-1), failed.Attempts);
+        await DrainAsync(factory, consumer);
+
+        Assert.NotNull((await FindInboxAsync(connectionString, consumer, messageId))!.ProcessedAt);
+        Assert.Equal(owner, Assert.Single(await EntriesAsync(connectionString, tenantId)).MemberId);
+        Assert.Single(publisher.Published);
+    }
 
     /// <summary>One drain tick of the consumer, the way the loop would run it.</summary>
     public static Task<bool> DrainAsync(NotificationsApiFactory factory, string consumer)

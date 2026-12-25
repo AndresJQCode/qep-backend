@@ -351,6 +351,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   Con aprobación o con un envío posterior deja de estar vigente (`EditingResendingOrApprovingLeavesNoActiveResponse`,
   `ARejectedResendBringsTheResponseBack`); sólo editar la cabecera la borra de la columna. El texto del cliente no va a logs, evento, campana
   ni auditoría (`TheTextOfTheClientIsPlainAndNowhereElse`).
+  **Un enlace admite 20 pedidos de cambios** (spec 813): el tope vive en `ProjectApprovalLink` (`MaxChangeRequests`, `HasRoomForChanges`) y
+  `KeepOpenFor` cuenta dentro del mismo guardado que sube la versión, así que un choque no gasta cupo y no hay contador aparte ni
+  limitador. El 409 `quotation.approval.changes_limit_reached` se decide en `AttemptAsync`, en cada intento. No frena aprobar ni rechazar, y
+  repetir el texto vigente sigue siendo 200. El `request-changes` de la prefactura no lo necesita: su enlace admite una sola respuesta.
 - **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
   pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
   vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).

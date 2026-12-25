@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Schema;
 using System.Text.Json.Serialization.Metadata;
+using FluentValidation;
 using Modules.Catalog.Application;
 
 namespace Modules.Catalog.UnitTests;
@@ -32,5 +34,39 @@ public sealed class UpdateTaxRateRequestTests
 
         Assert.NotNull(request);
         Assert.Equal(expected, request.MinimumBase.ValueKind);
+    }
+
+    // Lo que el comando recibe en cada caso.
+    [Theory]
+    [InlineData("""{"name":"ReteICA","percentage":0.966}""", true, null)]
+    [InlineData("""{"name":"ReteICA","percentage":0.966,"minimumBase":null}""", false, null)]
+    [InlineData("""{"name":"ReteICA","percentage":0.966,"minimumBase":4}""", false, "4")]
+    [InlineData("""{"name":"ReteICA","percentage":0.966,"minimumBase":2.5}""", false, "2.5")]
+    public void TheCommandKeepsClearsOrReplacesTheMinimumBase(string body, bool keeps, string? minimumBase)
+    {
+        var request = JsonSerializer.Deserialize<UpdateTaxRateRequest>(body, Web)!;
+
+        var command = request.ToCommand(Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        Assert.Equal(keeps, command.KeepMinimumBase);
+        Assert.Equal(minimumBase is null ? null : decimal.Parse(minimumBase, CultureInfo.InvariantCulture), command.MinimumBase);
+    }
+
+    // Texto (también con un escape Unicode roto), booleano y un número que no cabe en decimal.
+    [Theory]
+    [InlineData("\"4\"")]
+    [InlineData("\"\\ud800\"")]
+    [InlineData("true")]
+    [InlineData("1e40")]
+    public void AMinimumBaseThatIsNotANumberFailsOnItsField(string value)
+    {
+        var request = JsonSerializer.Deserialize<UpdateTaxRateRequest>(
+            $$"""{"name":"ReteICA","percentage":0.966,"minimumBase":{{value}}}""", Web)!;
+
+        var exception = Assert.Throws<ValidationException>(() => request.ToCommand(Guid.CreateVersion7(), Guid.CreateVersion7()));
+
+        var error = Assert.Single(exception.Errors);
+        Assert.Equal("MinimumBase", error.PropertyName);
+        Assert.Equal("'Minimum Base' must be a number or null.", error.ErrorMessage);
     }
 }

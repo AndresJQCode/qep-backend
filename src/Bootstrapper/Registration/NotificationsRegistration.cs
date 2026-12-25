@@ -62,6 +62,8 @@ internal static class NotificationsRegistration
         services.AddScoped<Modules.Notifications.Application.IHrBirthdayAccess, HrBirthdayAccess>();
         // Spec 2026-12-22 (tarjeta 641): the bell notice of a milestone by date asks who administers billing (projects.billing.manage).
         services.AddScoped<Modules.Notifications.Application.IProjectBillingNoticeRecipients, ProjectBillingNoticeRecipients>();
+        // Tarjeta 812: the bell notice of the hours asks whether the responsible of the project can still read it (projects.read).
+        services.AddScoped<Modules.Notifications.Application.IProjectHoursNoticeRecipients, ProjectHoursNoticeRecipients>();
         return services;
     }
 }

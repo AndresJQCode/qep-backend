@@ -3,6 +3,12 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Proyectos: un proyecto o una cotización con datos ilegibles ya no tumba la lista de la empresa, y el aviso de horas sólo le llega al responsable que puede ver proyectos.**
+  Sin migración; rama `fix/project-hours-debt-812`, tarjeta https://trello.com/c/nf3MT5jN.
+- 2026-12-25 — **El OpenAPI ya dice el tipo de los campos que distinguen «ausente» de `null`, y un municipio de operación o un teléfono con un escape inválido da 422 en vez de 500.**
+  Sin migración; suma la prueba del orden del cronograma; rama `refactor/projects-schedule-debt-811`, tarjeta https://trello.com/c/9NWHc5Qs.
+- 2026-12-25 — **Cotizaciones de proyecto: un mismo enlace admite 20 pedidos de cambios; con el tope lleno responde 409 y el cliente todavía puede aprobar o rechazar.**
+  Migración aditiva `AddApprovalLinkChangeRequestCount`; rama `fix/project-client-response-cap-813`, tarjeta https://trello.com/c/OoizN6Bf.
 - 2026-12-25 — **Proyectos: una historia ya tiene fecha de inicio, y una lectura nueva arma el cronograma con hitos y días no laborables.**
   Migración aditiva `AddStoryStartDate`, integración sin correr (809); rama `feat/project-schedule-782`, tarjeta https://trello.com/c/oQmYNIFs.
 - 2026-12-25 — **Listas paginadas: pedir una página enorme ya no da 500 ni filas de otra página; diez módulos la recortan (200 vacío) y otras 16 listas responden 422 en `page`.**
