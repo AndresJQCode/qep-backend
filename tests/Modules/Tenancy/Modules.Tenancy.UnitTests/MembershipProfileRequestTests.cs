@@ -50,6 +50,8 @@ public sealed class MembershipProfileRequestTests
     [InlineData("""{"displayName":"Ana","phone":3001234567}""")]
     [InlineData("""{"displayName":"Ana","phone":{"a":1}}""")]
     [InlineData("""{"displayName":"Ana","phone":"3001234567"}""")]
+    // Media pareja UTF-16: el JSON la acepta y GetString() lanza, lo que saldría como 500.
+    [InlineData("""{"displayName":"Ana","phone":"\ud800"}""")]
     public async Task APhoneThatIsNotE164FailsOnThePhoneField(string body)
     {
         var request = JsonSerializer.Deserialize<MembershipProfileUpdateRequest>(body, Web)!;

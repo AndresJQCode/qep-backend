@@ -29,17 +29,18 @@ public static class UpdateTaxRateRequestMapping
         var appliesTo = CatalogEnumParsing.ParseOptional<WithholdingScope>(
             request.AppliesTo, nameof(UpdateTaxRateRequest.AppliesTo));
 
-        return request.MinimumBase.ValueKind switch
-        {
-            JsonValueKind.Undefined => new(tenantId, taxRateId, request.Name, request.Percentage, true, null, appliesTo),
-            JsonValueKind.Null => new(tenantId, taxRateId, request.Name, request.Percentage, false, null, appliesTo),
-            JsonValueKind.Number when request.MinimumBase.TryGetDecimal(out var value) =>
-                new(tenantId, taxRateId, request.Name, request.Percentage, false, value, appliesTo),
-            _ => throw new ValidationException(
+        var read = JsonFieldChoice.TryRead(
+            request.MinimumBase,
+            JsonValueKind.Number,
+            static (JsonElement number, out decimal value) => number.TryGetDecimal(out value),
+            out var minimumBase);
+
+        return read
+            ? new(tenantId, taxRateId, request.Name, request.Percentage, minimumBase.Keeps, minimumBase.Value, appliesTo)
+            : throw new ValidationException(
             [
                 new ValidationFailure(nameof(UpdateTaxRateRequest.MinimumBase), "'Minimum Base' must be a number or null."),
-            ]),
-        };
+            ]);
     }
 }
 
