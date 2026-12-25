@@ -1,5 +1,6 @@
 using FluentValidation;
 using Modules.Hr.Application;
+using Modules.Hr.Application.MedicalExams;
 
 namespace Modules.Hr.UnitTests;
 
@@ -240,4 +241,35 @@ public sealed class HrRequestValidatorsTests
     [Fact]
     public void ARenewalWithoutNewEndDateFails() =>
         Assert.Equal(["NewEndDate"], Failed(new RenewalRequestValidator(), new RenewalRequest(null, null)));
+
+    // Tarjeta 808: la primera página cuyo salto podría no caber en un int se rechaza.
+    [Fact]
+    public void AnEmployeePageWhoseOffsetDoesNotFitIsRejected()
+    {
+        static string[] Errors(int page) =>
+            Failed(new ListEmployeesQueryValidator(), new ListEmployeesQuery(CompanyId, null, null, false, null, page, 100));
+
+        Assert.Empty(Errors(21474836));
+        Assert.Equal(["Page"], Errors(21474837));
+    }
+
+    [Fact]
+    public void AnActivityPageWhoseOffsetDoesNotFitIsRejected()
+    {
+        static string[] Errors(int page) =>
+            Failed(new ListEmployeeActivityQueryValidator(), new ListEmployeeActivityQuery(CompanyId, CompanyId, page, 100));
+
+        Assert.Empty(Errors(21474836));
+        Assert.Equal(["Page"], Errors(21474837));
+    }
+
+    [Fact]
+    public void AMedicalExamPageWhoseOffsetDoesNotFitIsRejected()
+    {
+        static string[] Errors(int page) =>
+            Failed(new GetMedicalExamOverviewQueryValidator(), new GetMedicalExamOverviewQuery(CompanyId, null, null, page, 100));
+
+        Assert.Empty(Errors(21474836));
+        Assert.Equal(["Page"], Errors(21474837));
+    }
 }
