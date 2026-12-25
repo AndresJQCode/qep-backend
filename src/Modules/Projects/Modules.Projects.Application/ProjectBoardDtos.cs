@@ -161,6 +161,17 @@ public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? So
 /// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
 /// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por
 /// historia sería una lectura por cada una (N+1), así que el servidor suma los minutos de todo el proyecto en una consulta agrupada. No incluye el cronómetro que sigue corriendo.</param>
+/// <param name="DueDate">La fecha objetivo (tarjeta 779), para que la tarjeta del tablero la muestre sin abrir la historia; <c>null</c> si no
+/// tiene.</param>
+/// <param name="EstimatedMinutes">Las horas cotizadas de todos los roles del ítem del que nació, en minutos; <c>null</c> (no 0) si no nació de
+/// un ítem. Lo calcula el servidor para que la pantalla no necesite la foto del alcance. Un ítem da una sola historia, así que no se reparte. Sumar
+/// este campo no da el estimado del proyecto: cada historia ya viene redondeada. No trae roles, tarifas ni valores.</param>
+/// <param name="OverEstimate">Si lo registrado pasa lo estimado; <c>false</c> sin estimado. Lo decide el servidor para que la pantalla no
+/// repita la regla. No incluye el cronómetro que sigue corriendo.</param>
+/// <param name="CriteriaDone">Los criterios de aceptación hechos, contados por el servidor: el tablero no trae los criterios.</param>
+/// <param name="CriteriaTotal">Los criterios de la historia; 0 si no tiene.</param>
+/// <param name="Overdue">Si la fecha objetivo ya pasó y la historia no está hecha. Lo decide el servidor para que la pantalla no repita la
+/// zona de la empresa ni cuál columna cuenta como hecha. Se calcula al leer.</param>
 public sealed record ProjectStoryDto(
     Guid Id,
     string Key,
@@ -170,7 +181,13 @@ public sealed record ProjectStoryDto(
     Guid? AssigneeMemberId,
     string? AssigneeName,
     int LoggedMinutes,
-    bool OutOfScope);
+    bool OutOfScope,
+    DateOnly? DueDate,
+    int? EstimatedMinutes,
+    bool OverEstimate,
+    int CriteriaDone,
+    int CriteriaTotal,
+    bool Overdue);
 
 /// <summary>
 /// El alcance tal como se aprobó, sin precios ni tarifas. Trae también las fases opcionales que todavía no están en el proyecto

@@ -479,8 +479,12 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(rows);
     }
 
+    /// <summary>Cuántas veces se pidió la suma por historia: el tablero la pide una sola vez.</summary>
+    public int SumCalls { get; private set; }
+
     public Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
+        SumCalls++;
         IReadOnlyDictionary<Guid, int> sums = Stored
             .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
             .GroupBy(entry => entry.StoryId)
@@ -647,8 +651,14 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
 
     public List<StoryTimer> Removed { get; } = [];
 
-    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+    /// <summary>Cuántas veces se preguntó por el cronómetro corriendo.</summary>
+    public int FindCalls { get; private set; }
+
+    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+    }
 
     public Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
     {
@@ -677,8 +687,13 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
 /// <summary>El reloj del tenant fijo: el instante de «ahora» y su zona (Bogotá por defecto, UTC−5 sin horario de verano).</summary>
 internal sealed class FakeTenantClock(DateTimeOffset utcNow, string timeZone = "America/Bogota") : ITenantClock
 {
-    public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult(new TenantCalendar(utcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone)));
+    public int Calls { get; private set; }
+
+    public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(new TenantCalendar(utcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone)));
+    }
 }
 
 /// <summary>Los clientes que Projects lee por su puerto: es el borde hacia Customers (el adaptador real se prueba contra Postgres). No
@@ -761,7 +776,8 @@ internal static class TestBoardComposer
         IProjectsMemberDirectory members,
         ITimeEntryRepository? entries = null,
         IStoryTimerRepository? timers = null,
-        Guid? memberId = null) =>
+        Guid? memberId = null,
+        ITenantClock? clock = null) =>
         new(
             context,
             members,
@@ -769,7 +785,8 @@ internal static class TestBoardComposer
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
             new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
-            TestAdvanceReader.Create(NoAdvancePlans));
+            TestAdvanceReader.Create(NoAdvancePlans),
+            clock ?? new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
