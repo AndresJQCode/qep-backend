@@ -76,7 +76,6 @@ public sealed class StampInvoiceHandlerTests
         return new StampInvoiceHandler(
             new IssuerContext(TenantId),
             new NoModuleRegistry(),
-            InvoicingDoubles.Access(),
             [provider],
             invoices,
             unitOfWork,

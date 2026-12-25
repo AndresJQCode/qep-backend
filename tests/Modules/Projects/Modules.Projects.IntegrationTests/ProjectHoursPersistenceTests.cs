@@ -1,8 +1,13 @@
+using System.Data.Common;
 using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
+using Modules.Projects.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
@@ -128,5 +133,77 @@ public sealed class ProjectHoursPersistenceTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => unitOfWork.LockHoursAsync(Tenant, Guid.CreateVersion7(), TestContext.Current.CancellationToken));
+    }
+
+    // Tarjeta 812: un alcance que no se puede leer es un dato de ese proyecto; la lista de la empresa lo deja sin alcance y lo registra.
+    [Fact]
+    public async Task AnUnreadableScopeIsLeftOutOfItsRowAndLogged()
+    {
+        var logger = new ProjectsWorkerTestSupport.CapturingLogger<ProjectRepository>();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.AddSingleton<ILogger<ProjectRepository>>(logger));
+        await using var _ = database;
+        using var __ = factory;
+        var oldest = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "El primero");
+        var broken = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Proyecto roto");
+        var newest = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "El tercero");
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $$$"""UPDATE projects.projects SET quoted_scope = '{{"phases": "x"}}' WHERE id = '{{{broken.Id}}}'""");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .ListAsync(Tenant, null, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal([newest.Id, broken.Id, oldest.Id], rows.Select(row => row.Id));
+        Assert.Equal(ProjectPersistenceTests.SampleScope(), rows[0].QuotedScope);
+        Assert.Null(rows[1].QuotedScope);
+        Assert.Equal((0, 4, 2), (rows[1].StoriesDone, rows[1].StoriesTotal, rows[1].EpicsTotal));
+        Assert.Equal(ProjectPersistenceTests.SampleScope(), rows[2].QuotedScope);
+        var error = Assert.Single(logger.Errors);
+        Assert.Contains(broken.Id.ToString(), error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Proyecto roto", error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task TheListReadsTheScopesInOneQueryForAnySize(int projects)
+    {
+        var interceptor = new ScopeReadCounter();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.ConfigureDbContext<ProjectsDbContext>(options => options.AddInterceptors(interceptor)));
+        await using var _ = database;
+        using var __ = factory;
+        for (var index = 0; index < projects; index++)
+        {
+            await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectRepository>();
+        interceptor.Reads = 0;
+        var rows = await repository.ListAsync(Tenant, null, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(projects, rows.Count);
+        Assert.All(rows, row => Assert.Equal(ProjectPersistenceTests.SampleScope(), row.QuotedScope));
+        Assert.Equal(1, interceptor.Reads);
+    }
+
+    /// <summary>Cuenta los comandos de lectura que traen <c>quoted_scope</c>.</summary>
+    private sealed class ScopeReadCounter : DbCommandInterceptor
+    {
+        public int Reads { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("quoted_scope", StringComparison.Ordinal))
+            {
+                Reads++;
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 }

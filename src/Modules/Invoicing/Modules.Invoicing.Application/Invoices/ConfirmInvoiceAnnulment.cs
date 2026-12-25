@@ -22,7 +22,6 @@ public sealed record ConfirmInvoiceAnnulmentCommand(Guid TenantId, Guid OrderId)
 public sealed partial class ConfirmInvoiceAnnulmentHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingOrders orders,
     IInvoiceRepository invoices,
@@ -39,7 +38,7 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
         ConfirmInvoiceAnnulmentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();
         var now = clock.UtcNow;

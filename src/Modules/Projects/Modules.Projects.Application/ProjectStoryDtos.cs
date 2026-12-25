@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
 
 namespace Modules.Projects.Application;
 
@@ -28,8 +29,10 @@ public sealed record UpdateProjectStoryRequest(
     /// anterior, que no la manda, no la borre; <c>null</c> la borra (a diferencia de <c>DueDate</c>, que ausente también borra). Por eso es un
     /// <see cref="JsonElement"/> y propiedad, no un <c>DateOnly?</c> ni un parámetro del constructor: ausente y <c>null</c> llegarían iguales, y
     /// el exportador de OpenAPI responde 500 con un <see cref="JsonElement"/> por defecto en el constructor. Lo que no es una fecha, o un
-    /// inicio posterior a la fecha objetivo, es 422 <c>validation.failed</c> en <c>startDate</c>.
+    /// inicio posterior a la fecha objetivo, es 422 <c>validation.failed</c> en <c>startDate</c>. <see cref="JsonFieldTypeAttribute"/> es
+    /// lo que hace que el OpenAPI lo publique como fecha.
     /// </summary>
+    [JsonFieldType(typeof(DateOnly))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement StartDate { get; init; }
 }

@@ -2,6 +2,7 @@ using BuildingBlocks.Domain.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
 using Npgsql;
@@ -25,6 +26,7 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforeApprovalLinks = "AddProjectQuotationApproval";
     private const string LastMigrationBeforePromisedOn = "AllowZeroMinimumUnits";
     private const string LastMigrationBeforeClientResponse = "AddQuotationPromisedOn";
+    private const string LastMigrationBeforeChangeRequestCount = "AddProjectClientResponse";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -255,6 +257,48 @@ public sealed class ProjectQuotationsMigrationTests
         Assert.Equal(before, await ListAsync(connectionString, snapshot));
     }
 
+    // Spec 813: el contador de pedidos de cambios llega en cero a los enlaces que ya existen y a los que inserte un pod viejo.
+    [Fact]
+    public async Task TheChangeRequestCountMigrationOnlyAddsACounterToTheLinks()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeChangeRequestCount}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        static string InsertLink(string hash) =>
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{OldQuotation}', '\\x{hash}'::bytea, 2, '{CreatedAt}')";
+        await ExecuteAsync(connectionString, InsertLink("0a0b"));
+        const string links =
+            "SELECT id::text || '|' || tenant_id::text || '|' || quotation_id::text || '|' || encode(token_hash, 'hex') || '|' "
+            + "|| quotation_version::text || '|' || created_at::text || '|' || coalesce(revoked_at::text, '-') || '|' "
+            + "|| coalesce(approved_at::text, '-') FROM quotations.project_approval_links ORDER BY token_hash";
+        const string counterColumn =
+            "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'project_approval_links' AND column_name = 'change_request_count'";
+        const string counters =
+            "SELECT change_request_count::text FROM quotations.project_approval_links ORDER BY token_hash";
+        var before = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, links));
+        Assert.Equal(["integer|NO"], await ListAsync(connectionString, counterColumn));
+        Assert.Equal(["0"], await ListAsync(connectionString, counters));
+        await ExecuteAsync(connectionString, InsertLink("0c0d"));
+        Assert.Equal(["0", "0"], await ListAsync(connectionString, counters));
+        var withBoth = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ListAsync(connectionString, counterColumn));
+        Assert.Equal(withBoth, await ListAsync(connectionString, links));
+    }
+
     // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin
     // líneas físicas tampoco.
     [Fact]
@@ -278,7 +322,7 @@ public sealed class ProjectQuotationsMigrationTests
         }
 
         await using var reading = NewContext(connectionString);
-        var quotations = await new QuotationRepository(reading).FindIdsRequiringShippingAsync(
+        var quotations = await new QuotationRepository(reading, NullLogger<QuotationRepository>.Instance).FindIdsRequiringShippingAsync(
             plan.TenantId, [plan.Id, standard.Id], TestContext.Current.CancellationToken);
         var orders = await new OrderRepository(reading).FindIdsRequiringShippingAsync(
             physicalOrder.TenantId, [physicalOrder.Id, serviceOrder.Id], TestContext.Current.CancellationToken);
@@ -458,7 +502,7 @@ public sealed class ProjectQuotationsMigrationTests
         }
 
         await using var reading = NewContext(connectionString);
-        var repository = new QuotationRepository(reading);
+        var repository = new QuotationRepository(reading, NullLogger<QuotationRepository>.Instance);
         var found = await repository.FindByEstimationTaskAsync(
             quotation.TenantId, taskId, TestContext.Current.CancellationToken);
         var elsewhere = await repository.FindByEstimationTaskAsync(
@@ -621,7 +665,7 @@ public sealed class ProjectQuotationsMigrationTests
             [
                 "id|uuid|NO", "tenant_id|uuid|NO", "quotation_id|uuid|NO", "token_hash|bytea|NO", "quotation_version|bigint|NO",
                 "created_at|timestamp with time zone|NO", "revoked_at|timestamp with time zone|YES",
-                "approved_at|timestamp with time zone|YES"
+                "approved_at|timestamp with time zone|YES", "change_request_count|integer|NO"
             ],
             await ListAsync(
                 connectionString,

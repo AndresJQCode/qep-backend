@@ -77,7 +77,6 @@ public static class PermissionVocabulary
         ["Soporte"] = "Soporte",
         ["Compras"] = "Compras",
         ["Mayorista"] = "Mayorista",
-        ["Siigo"] = "Siigo",
         ["Coordinadora"] = "Coordinadora",
         ["Facturación electrónica"] = "Facturación electrónica",
         ["Recursos humanos"] = "Recursos humanos",

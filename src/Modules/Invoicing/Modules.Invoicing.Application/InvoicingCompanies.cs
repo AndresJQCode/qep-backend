@@ -176,8 +176,7 @@ public sealed class AssignInvoicingProviderValidator : AbstractValidator<AssignI
 /// versión (412 <c>concurrency.conflict</c>); la conexión, que algún proveedor liste (422 <c>connection_invalid</c>) y una empresa
 /// activa (422 <c>company_invalid</c>); sin cambio, responde la fila sin escribir ni auditar; la conexión libre (409
 /// <c>connection_taken</c>; la carrera la cierra el índice único, que <c>InvoicingUnitOfWork</c> traduce); y lo demás —facturas
-/// abiertas de la conexión que se suelta, transacción, proveedor y auditoría— es de <see cref="AssignmentWriter"/>, el mismo núcleo de la
-/// ruta vieja.
+/// abiertas de la conexión que se suelta, transacción, proveedor y auditoría— es de <see cref="AssignmentWriter"/>.
 /// </summary>
 public sealed class AssignInvoicingProviderHandler(
     IExecutionContext executionContext,
@@ -238,8 +237,8 @@ public sealed class AssignInvoicingProviderHandler(
         }
 
         var step = new AssignmentStep(command.CompanyId, current, target?.Key, command.ConnectionId);
-        var rows = await writer.ApplyAsync(command.TenantId, executionContext.SubjectId, [step], cancellationToken);
-        return await ComposeAsync(command.TenantId, company, rows[0], cancellationToken);
+        var row = await writer.ApplyAsync(command.TenantId, executionContext.SubjectId, step, cancellationToken);
+        return await ComposeAsync(command.TenantId, company, row, cancellationToken);
     }
 
     // El proveedor dueño de una conexión es el que la lista; ninguno la lista, no es de nadie.

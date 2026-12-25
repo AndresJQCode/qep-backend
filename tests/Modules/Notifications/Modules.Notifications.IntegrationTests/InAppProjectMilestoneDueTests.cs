@@ -1,8 +1,5 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using BuildingBlocks.Application.Realtime;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Qep.Testing;
@@ -35,63 +32,11 @@ public sealed class InAppProjectMilestoneDueTests
             occurredAt = DateTimeOffset.UtcNow,
         });
 
-    /// <summary>The real adapter behind a switch: while <see cref="Fails"/> is on, reading the recipients throws (the provoked failure);
-    /// otherwise it delegates to the real <c>ProjectBillingNoticeRecipients</c>, so the retry is not a double.</summary>
-    private sealed class RecipientsFailure
-    {
-        public volatile bool Fails;
-    }
-
-    private sealed class SwitchableRecipients(IProjectBillingNoticeRecipients real, RecipientsFailure failure) : IProjectBillingNoticeRecipients
-    {
-        public Task<IReadOnlyList<Guid>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
-            failure.Fails
-                ? throw new InvalidOperationException("The recipients are down.")
-                : real.ListAsync(tenantId, cancellationToken);
-    }
-
-    // The recipients are read before the transaction opens and a failure is never swallowed: the message stays unprocessed with no entry
-    // and no live notice, and when its lease expires the retry (healthy read, the real adapter) leaves the entries.
+    // The recipients are read before the transaction opens and a failure is never swallowed (see the shared assertion).
     [Fact]
-    public async Task IfTheRecipientsCannotBeReadTheMessageIsRetriedAndNothingIsLost()
-    {
-        await using var database = await StartDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        var publisher = new RecordingMemberPublisher();
-        var failure = new RecipientsFailure { Fails = true };
-        using var factory = new NotificationsApiFactory(
-            connectionString,
-            configureServices: services =>
-            {
-                services.RemoveAll<IRealtimeMemberPublisher>();
-                services.AddSingleton<IRealtimeMemberPublisher>(publisher);
-                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
-                var real = services.Single(descriptor => descriptor.ServiceType == typeof(IProjectBillingNoticeRecipients));
-                services.Remove(real);
-                services.AddSingleton(failure);
-                services.AddScoped<IProjectBillingNoticeRecipients>(provider => new SwitchableRecipients(
-                    (IProjectBillingNoticeRecipients)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
-            });
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
-        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
-        var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
-
-        await DrainAsync(factory, Consumer);
-
-        var failed = await FindInboxAsync(connectionString, Consumer, messageId);
-        Assert.Null(failed!.ProcessedAt);
-        Assert.Empty(await EntriesAsync(connectionString, tenantId));
-        Assert.Empty(publisher.Published);
-
-        // The lease expires and the read is healthy again.
-        failure.Fails = false;
-        await PutInboxAsync(connectionString, Consumer, messageId, processedAt: null, DateTimeOffset.UtcNow.AddMinutes(-1), failed.Attempts);
-        await DrainAsync(factory, Consumer);
-
-        Assert.NotNull((await FindInboxAsync(connectionString, Consumer, messageId))!.ProcessedAt);
-        Assert.Equal(owner, Assert.Single(await EntriesAsync(connectionString, tenantId)).MemberId);
-        Assert.Single(publisher.Published);
-    }
+    public Task IfTheRecipientsCannotBeReadTheMessageIsRetriedAndNothingIsLost() =>
+        AssertRetriedUntilThePortRecoversAsync<IProjectBillingNoticeRecipients>(
+            Consumer, DueEvent, (tenantId, _) => DuePayload(tenantId, Guid.CreateVersion7()));
 
     // CA-1: the owner (admin) and a member whose own role grants projects.billing.manage; not an advisor, not a suspended or removed
     // membership even with the admin role.
@@ -102,7 +47,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
         var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
@@ -150,7 +95,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
         var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
@@ -174,7 +119,7 @@ public sealed class InAppProjectMilestoneDueTests
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = NewFactory(connectionString, new RecordingMemberPublisher());
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         var milestoneId = Guid.CreateVersion7();
         var first = Guid.CreateVersion7();
@@ -199,9 +144,9 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
-        var (otherTenantId, otherOwnerUserId, _) = await RegisterOwnerAsync(factory);
+        var (otherTenantId, otherOwnerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var otherOwner = await MemberIdOfAsync(connectionString, otherTenantId, otherOwnerUserId);
         await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
 
@@ -220,7 +165,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, _, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
         await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
 
@@ -239,7 +184,7 @@ public sealed class InAppProjectMilestoneDueTests
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = NewFactory(connectionString, new RecordingMemberPublisher());
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var (_, advisorUserId) = await SeedMemberAsync(connectionString, tenantId, "Asesora");
         var chargeId = Guid.CreateVersion7();
         var projectId = Guid.CreateVersion7();
@@ -283,7 +228,7 @@ public sealed class InAppProjectMilestoneDueTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         await SetMembershipAsync(connectionString, owner, "advisor", "Active");
         var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));

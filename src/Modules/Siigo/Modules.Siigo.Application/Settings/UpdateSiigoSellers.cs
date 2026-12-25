@@ -8,7 +8,7 @@ namespace Modules.Siigo.Application.Settings;
 /// <summary>Un asesor (membresía) y el usuario de Siigo vinculado; <c>SiigoUserId</c> null es «sin vincular» y no se guarda.</summary>
 public sealed record SiigoSellerLinkInput(Guid MembershipId, string? SiigoUserId, string? SiigoUserName);
 
-/// <summary><c>PUT …/sellers</c> (<c>siigo.settings.manage</c>): los vínculos de vendedor del paso entero (spec 2026-11-20 §4.2).</summary>
+/// <summary><c>PUT …/sellers</c> (<c>invoicing.settings.manage</c>): los vínculos de vendedor del paso entero (spec 2026-11-20 §4.2).</summary>
 public sealed record UpdateSiigoSellersCommand(
     Guid TenantId,
     Guid ConnectionId,

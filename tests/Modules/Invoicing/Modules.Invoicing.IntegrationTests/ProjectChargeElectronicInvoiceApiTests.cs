@@ -424,7 +424,7 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
             charged.World.ConnectionString,
             """
             UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now()
-            WHERE tenant_id = @tenant AND module_key IN ('invoicing', 'siigo')
+            WHERE tenant_id = @tenant AND module_key = 'invoicing'
             """,
             ("tenant", charged.World.TenantId));
 
@@ -494,7 +494,7 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
             charged.World.ConnectionString,
             """
             UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now()
-            WHERE tenant_id = @tenant AND module_key IN ('invoicing', 'siigo')
+            WHERE tenant_id = @tenant AND module_key = 'invoicing'
             """,
             ("tenant", charged.World.TenantId));
 

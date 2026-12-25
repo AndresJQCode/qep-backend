@@ -72,7 +72,6 @@ public sealed class IssueInvoiceValidator : AbstractValidator<IssueInvoiceComman
 public sealed class IssueInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingOrders orders,
     ICompanyInvoicingProviderRepository assignments,
@@ -88,7 +87,7 @@ public sealed class IssueInvoiceHandler(
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(IssueInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();

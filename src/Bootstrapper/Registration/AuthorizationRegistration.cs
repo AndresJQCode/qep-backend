@@ -27,7 +27,6 @@ using Modules.Purchases.Application;
 using Modules.Quotations.Application;
 using Modules.Reporting.Application;
 using Modules.Scheduling.Application;
-using Modules.Siigo.Application;
 using Modules.Storage.Application;
 using Modules.Suppliers.Application;
 using Modules.Tenancy.Application;
@@ -234,12 +233,7 @@ internal static class AuthorizationRegistration
                 // precios son catalog.price_list.manage desde el spec 2026-11-22 (más abajo).
                 WholesalePermissions.DistributorRead,
                 WholesalePermissions.DistributorManage,
-                // Spec 2026-11-18 (integración Siigo) §5.7: configurar las conexiones de Siigo y emitir la factura.
-                SiigoPermissions.SettingsManage,
-                SiigoPermissions.InvoiceIssue,
-                // Spec 2026-11-21: ver las llamadas a Siigo que fallaron; el cuerpo lleva datos del cliente.
-                SiigoPermissions.CallsRead,
-                // Spec 2026-12-15 (facturación electrónica): los equivalentes nuevos de los tres de Siigo; admin los lleva todos.
+                // Spec 2026-12-15 (facturación electrónica): configurar (también Siigo, tarjeta 511), emitir y ver las fallas.
                 InvoicingPermissions.SettingsManage,
                 InvoicingPermissions.InvoiceIssue,
                 InvoicingPermissions.CallsRead,
@@ -431,19 +425,14 @@ internal static class AuthorizationRegistration
                 // Facturación cobra las cuotas de los préstamos: las ve y las marca pagadas (spec de préstamos, 2026-10-31).
                 LoansPermissions.Read,
                 LoansPermissions.Manage,
-                // Spec 2026-11-18 (integración Siigo) §5.7: facturación emite la factura en Siigo, como marca el pedido facturado
-                // (quotations.order.invoice).
-                SiigoPermissions.InvoiceIssue,
-                // Decisión del owner (2026-11-24): facturación ve las empresas y configura la conexión de Siigo. De Integraciones
-                // sólo lee: integrations.connection.manage daría también WhatsApp, Instagram y Shopify, así que crear, editar la
-                // credencial y desconectar siguen siendo de admin.
+                // Decisión del owner (2026-11-24): facturación ve las empresas y configura la conexión de Siigo (con
+                // invoicing.settings.manage, más abajo). De Integraciones sólo lee: integrations.connection.manage daría también WhatsApp,
+                // Instagram y Shopify, así que crear, editar la credencial y desconectar siguen siendo de admin.
                 CompaniesPermissions.CompanyRead,
                 IntegrationsPermissions.ConnectionRead,
-                SiigoPermissions.SettingsManage,
-                // Decisión del owner (2026-11-25): facturación ve las fallas de las llamadas a Siigo para saber por qué no salió
-                // su factura, aunque la petición y la respuesta lleven datos del cliente.
-                SiigoPermissions.CallsRead,
-                // Spec 2026-12-15 (facturación electrónica): facturación recibe los equivalentes nuevos de sus tres permisos de Siigo.
+                // Decisión del owner (2026-11-25): facturación ve las fallas de las llamadas al proveedor para saber por qué no salió
+                // su factura, aunque la petición y la respuesta lleven datos del cliente. Spec 2026-12-15: emite con
+                // invoicing.invoice.issue, como marca el pedido facturado (quotations.order.invoice).
                 InvoicingPermissions.SettingsManage,
                 InvoicingPermissions.InvoiceIssue,
                 InvoicingPermissions.CallsRead,
@@ -571,7 +560,6 @@ internal static class AuthorizationRegistration
         services.AddSuppliersModulePermissions();
         services.AddPurchasesModulePermissions();
         services.AddWholesaleModulePermissions();
-        services.AddSiigoModulePermissions();
         services.AddInvoicingModulePermissions();
         services.AddCoordinadoraModulePermissions();
         services.AddApiAccessModulePermissions();
@@ -620,7 +608,6 @@ internal static class AuthorizationRegistration
             .AddSuppliersModulePolicies()
             .AddPurchasesModulePolicies()
             .AddWholesaleModulePolicies()
-            .AddSiigoModulePolicies()
             .AddInvoicingModulePolicies()
             .AddCoordinadoraModulePolicies()
             .AddServiceContractsModulePolicies()

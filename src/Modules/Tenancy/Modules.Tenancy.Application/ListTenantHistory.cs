@@ -13,7 +13,7 @@ public sealed class ListTenantHistoryValidator : AbstractValidator<ListTenantHis
     public ListTenantHistoryValidator()
     {
         RuleFor(query => query.Module)
-            .Must(OperatorInput.IsModuleKey).When(query => query.Module is not null)
+            .Must(OperatorInput.IsHistoryModuleKey).When(query => query.Module is not null)
             .WithMessage("Unknown module key.");
         RuleFor(query => query.Page).InclusiveBetween(1, OperatorInput.MaxPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, OperatorInput.MaxPageSize);

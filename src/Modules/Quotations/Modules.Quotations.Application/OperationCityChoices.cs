@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Application;
@@ -11,14 +12,24 @@ namespace Modules.Quotations.Application;
 public static class OperationCityChoices
 {
     /// <param name="codePrefix"><c>quotation</c> u <c>order</c>.</param>
-    public static OperationCityChoice From(JsonElement value, string codePrefix) => value.ValueKind switch
+    public static OperationCityChoice From(JsonElement value, string codePrefix)
     {
-        JsonValueKind.Undefined => OperationCityChoice.Keep,
-        JsonValueKind.Null => OperationCityChoice.Company,
-        JsonValueKind.String when value.TryGetGuid(out var cityId) && cityId != Guid.Empty =>
-            OperationCityChoice.Explicit(cityId),
-        _ => throw new QuotationsDomainException(
-            $"{codePrefix}.billing.operation_city_invalid",
-            "The operation municipality must be a municipality id or null."),
-    };
+        if (!JsonFieldChoice.TryRead(
+                value,
+                JsonValueKind.String,
+                static (JsonElement text, out Guid id) => text.TryGetGuid(out id) && id != Guid.Empty,
+                out var field))
+        {
+            throw new QuotationsDomainException(
+                $"{codePrefix}.billing.operation_city_invalid",
+                "The operation municipality must be a municipality id or null.");
+        }
+
+        if (field.Keeps)
+        {
+            return OperationCityChoice.Keep;
+        }
+
+        return field.Value is { } cityId ? OperationCityChoice.Explicit(cityId) : OperationCityChoice.Company;
+    }
 }

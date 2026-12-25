@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Products;
 
-/// <summary><c>GET …/products?search=&amp;filter=all|unlinked|linked&amp;page=</c> (<c>siigo.settings.manage</c>).</summary>
+/// <summary><c>GET …/products?search=&amp;filter=all|unlinked|linked&amp;page=</c> (<c>invoicing.settings.manage</c>).</summary>
 public sealed record ListSiigoVariantLinksQuery(Guid TenantId, Guid ConnectionId, string? Search, string? Filter, int? Page)
     : IQuery<SiigoVariantLinksPageDto>;
 

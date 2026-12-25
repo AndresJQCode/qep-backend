@@ -1,15 +1,16 @@
 using Modules.Invoicing.Application;
 using Modules.Projects.Application;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
 /// <summary>
-/// Le dice a Projects qué cobros tienen una factura electrónica vigente (tarjeta 677) y cuáles quedaron anuladas (tarjeta 753). Con Facturación electrónica apagada (ni ella ni sus
-/// alias) no hay ninguna: la empresa no tendría cómo resolverla, así que no la puede frenar. Calco de <c>InvoicingOpenInvoiceCheck</c>.
+/// Le dice a Projects qué cobros tienen una factura electrónica vigente (tarjeta 677) y cuáles quedaron anuladas (tarjeta 753). Con Facturación electrónica apagada
+/// no hay ninguna: la empresa no tendría cómo resolverla, así que no la puede frenar. Calco de <c>InvoicingOpenInvoiceCheck</c>.
 /// </summary>
 internal sealed class ProjectChargeElectronicInvoices(
-    IInvoiceRepository invoices, ITenantModules tenantModules, InvoicingAccess access) : IProjectChargeElectronicInvoices
+    IInvoiceRepository invoices, ITenantModules tenantModules) : IProjectChargeElectronicInvoices
 {
     public async Task<IReadOnlySet<Guid>> ListLiveAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken)
@@ -37,6 +38,6 @@ internal sealed class ProjectChargeElectronicInvoices(
     private async Task<bool> IsEnabledAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
-        return modules is null || access.AcceptedModules.Any(modules.IsEnabled);
+        return modules is null || modules.IsEnabled(TenantModuleKeys.Invoicing);
     }
 }

@@ -30,7 +30,6 @@ public sealed record InvoiceAvailabilityDto(
 public sealed class GetInvoiceAvailabilityHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoicingOrders orders,
     IInvoicingCompanyDirectory companies,
     ICompanyInvoicingProviderRepository assignments,
@@ -40,7 +39,7 @@ public sealed class GetInvoiceAvailabilityHandler(
     public async Task<InvoiceAvailabilityDto> HandleAsync(GetInvoiceAvailabilityQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var queuedBatchId = await batches.FindOpenBatchIdAsync(query.TenantId, query.OrderId, cancellationToken);
         var target = await InvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);

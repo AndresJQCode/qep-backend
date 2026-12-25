@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Settings;
 
-/// <summary><c>PUT …/document</c> (<c>siigo.settings.manage</c>): comprobante, centro de costo, bodega, los interruptores y el
+/// <summary><c>PUT …/document</c> (<c>invoicing.settings.manage</c>): comprobante, centro de costo, bodega, los interruptores y el
 /// producto del flete. Reemplaza el paso entero; <paramref name="ExpectedVersion"/> llega por <c>If-Match</c>.</summary>
 public sealed record UpdateSiigoDocumentCommand(
     Guid TenantId,
@@ -38,7 +38,7 @@ public sealed class UpdateSiigoDocumentValidator : AbstractValidator<UpdateSiigo
     }
 }
 
-/// <summary>Spec 2026-11-18 §5.3, paso 3. Mismo orden de comprobaciones que <see cref="AssignSiigoCompanyHandler"/>. Los ids de Siigo
+/// <summary>Spec 2026-11-18 §5.3, paso 3. Mismo orden de comprobaciones que los demás pasos. Los ids de Siigo
 /// no se revalidan contra la lista de Siigo: la lista se lee en vivo cuando la pantalla la pide, y una llamada a Siigo por cada
 /// guardado gastaría peticiones que cuentan para el bloqueo del 80 %. Audita el nombre del paso, nunca los valores.</summary>
 public sealed class UpdateSiigoDocumentHandler(

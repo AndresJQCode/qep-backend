@@ -260,7 +260,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tarjeta 487). Es SQL crudo en Bootstrapper sobre la conexión del `SiigoDbContext` (los `DbSet` de Siigo son internos y Projects no ve
   Siigo), con `DISTINCT ON (variant_id) ... ORDER BY variant_id, linked_at DESC`: un tenant puede tener varias conexiones de Siigo y
   gana el vínculo más reciente. Renombrar una de esas columnas compila y deja `GET /projects/service-types` en 500 (`42703`) en todo
-  tenant con el módulo `siigo` prendido; lo amarra `ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn`,
+  tenant con el módulo `invoicing` prendido; lo amarra `ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheInvoicingModuleOn`,
   que inserta dos conexiones y dos vínculos contra el esquema migrado.
 - **`InvoicingOpenInvoiceCheck` lee `invoicing.invoices (tenant_id, order_id, status)` por nombre** (spec 2026-12-15 facturas y
   tandas). Es SQL crudo en Bootstrapper sobre la conexión del `InvoicingDbContext`; renombrar una de esas columnas compila y deja en

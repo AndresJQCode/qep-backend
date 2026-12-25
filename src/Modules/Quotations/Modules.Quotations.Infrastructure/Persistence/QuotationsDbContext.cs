@@ -312,8 +312,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         quotation.HasIndex(value => new { value.TenantId, value.QuotationNumber })
             .IsUnique()
             .HasDatabaseName("IX_quotations_tenant_number");
-        // Spec 2026-10-29 §8.3 (agentes IA): la idempotencia del borrador que crea una integración. Parcial, para que las
-        // cotizaciones de las personas (sin clave) no compitan entre sí; QuotationsUnitOfWork lo traduce por nombre.
+        // La idempotencia del borrador que crea una integración (spec 2026-10-29 §8.3) y de la copia al duplicar una
+        // cotización de proyecto (spec 794). Parcial, para que las cotizaciones sin clave no compitan entre sí;
+        // QuotationsUnitOfWork lo traduce por nombre.
         quotation.Property(value => value.ExternalKey)
             .HasColumnName("external_key")
             .HasMaxLength(Quotation.ExternalKeyMaxLength);
@@ -740,6 +741,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         link.Property(value => value.CreatedAt).HasColumnName("created_at");
         link.Property(value => value.RevokedAt).HasColumnName("revoked_at");
         link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
+        // Default en la base (spec 813): un pod viejo inserta enlaces sin nombrar la columna.
+        link.Property(value => value.ChangeRequestCount).HasColumnName("change_request_count").HasDefaultValue(0);
         link.HasOne<Quotation>()
             .WithMany()
             .HasForeignKey(value => value.QuotationId)

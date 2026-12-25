@@ -513,7 +513,7 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
         await ProblemAsync(withoutIfMatch, HttpStatusCode.PreconditionRequired, "precondition.if_match_required");
         var detail = await JsonOfAsync(voided, HttpStatusCode.OK);
         Assert.Equal(("Voided", 3), (detail.GetProperty("status").GetString(), detail.GetProperty("version").GetInt32()));
-        Assert.Equal(["Comment"], detail.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(["Comment", "Duplicate"], detail.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Equal(["Created", "Edited", "Voided"], await HistoryOfAsync(setup.Factory, created.Id));
         Assert.Contains("quotation.quotation.voided", await AuditActionsOfAsync(setup.Factory, created.Id));
         // Una anulada queda de sólo lectura: ni el alcance ni la cabecera se pueden tocar.

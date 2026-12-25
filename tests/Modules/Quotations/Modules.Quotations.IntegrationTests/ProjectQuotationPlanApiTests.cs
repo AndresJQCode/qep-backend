@@ -153,7 +153,7 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
         Assert.Empty(created.Progress.HoursByRole);
         Assert.Equal([new ProjectPlanGapDto("ScopeEmpty", null, 1)], created.Missing);
         Assert.NotNull(created.Pricing);
-        Assert.Equal(["Update", "EditScope", "SubmitScope", "Void", "Comment"], created.AllowedActions);
+        Assert.Equal(["Update", "EditScope", "SubmitScope", "Void", "Comment", "Duplicate"], created.AllowedActions);
         Assert.StartsWith("QUO-", created.QuotationNumber, StringComparison.Ordinal);
 
         Assert.Equal(["Created"], await HistoryOfAsync(setup.Factory, created.Id));

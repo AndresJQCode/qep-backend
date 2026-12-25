@@ -20,6 +20,11 @@ internal static class OperatorInput
     public static bool IsModuleKey(string? value) =>
         value is not null && TenantModuleKeys.All.Any(key => string.Equals(key.Value, value, StringComparison.Ordinal));
 
+    /// <summary>Las claves que puede nombrar el filtro del historial: las del catálogo y las retiradas, que siguen escritas en
+    /// <c>tenant_changes</c>. Sólo para leer: prender o apagar usa <see cref="IsModuleKey"/>.</summary>
+    public static bool IsHistoryModuleKey(string? value) =>
+        IsModuleKey(value) || TenantModuleKeys.Retired.Any(key => string.Equals(key.Value, value, StringComparison.Ordinal));
+
     public static bool IsProviderKey(string? value) => TenantProviderKeys.IsKnown(value);
 
     /// <summary><c>active</c> o <c>inactive</c>: la dirección de un cambio de módulo o de tenant.</summary>

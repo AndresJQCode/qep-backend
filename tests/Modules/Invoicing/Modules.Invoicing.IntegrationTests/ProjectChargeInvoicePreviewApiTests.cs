@@ -134,7 +134,7 @@ public sealed class ProjectChargeInvoicePreviewApiTests
             world.ConnectionString,
             """
             UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now()
-            WHERE tenant_id = @tenant AND module_key IN ('invoicing', 'siigo')
+            WHERE tenant_id = @tenant AND module_key = 'invoicing'
             """,
             ("tenant", world.TenantId));
         foreach (var last in new[] { "availability", "preview" })

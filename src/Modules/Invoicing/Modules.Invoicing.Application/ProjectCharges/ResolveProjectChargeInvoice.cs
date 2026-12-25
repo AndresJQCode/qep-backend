@@ -33,7 +33,6 @@ public sealed class ResolveProjectChargeInvoiceValidator : AbstractValidator<Res
 public sealed class ResolveProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     IInvoiceRepository invoices,
@@ -47,7 +46,7 @@ public sealed class ResolveProjectChargeInvoiceHandler(
     public async Task<InvoiceDto> HandleAsync(ResolveProjectChargeInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
         await charges.EnsureAccessAsync(key, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);

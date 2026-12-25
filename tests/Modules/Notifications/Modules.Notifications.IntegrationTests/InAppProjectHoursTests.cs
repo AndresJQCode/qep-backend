@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -22,23 +23,15 @@ public sealed class InAppProjectHoursTests
         var connectionString = database.GetConnectionString();
         var publisher = new RecordingMemberPublisher();
         using var factory = NewFactory(connectionString, publisher);
-        var (tenantId, _, _) = await RegisterOwnerAsync(factory);
+        var (tenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
+        await SeedRoleAsync(connectionString, tenantId, "proyectos", "projects.read");
         var (responsible, _) = await SeedMemberAsync(connectionString, tenantId, "Rita Responsable");
+        await SetMembershipAsync(connectionString, responsible, "proyectos", "Active");
         await SeedMemberAsync(connectionString, tenantId, "Asesora");
         var projectId = Guid.CreateVersion7();
 
-        string Payload(string status, int loggedMinutes, int notice) => JsonSerializer.Serialize(new
-        {
-            tenantId,
-            projectId,
-            projectName = "Portal de pacientes",
-            responsibleMemberId = responsible,
-            status,
-            loggedMinutes,
-            estimatedMinutes = 1920,
-            notice,
-            occurredAt = DateTimeOffset.UtcNow,
-        });
+        string Payload(string status, int loggedMinutes, int notice) =>
+            HoursPayload(tenantId, projectId, responsible, status, loggedMinutes, notice);
 
         var atRisk = Payload("AtRisk", 1440, 1);
         var messageId = await InsertOutboxAsync(connectionString, HoursEvent, atRisk);
@@ -77,4 +70,61 @@ public sealed class InAppProjectHoursTests
         Assert.All(publisher.Published, notice => Assert.Equal(responsible, notice.MemberId));
         Assert.Equal(3, publisher.Published.Count);
     }
+
+    // Tarjeta 812: el aviso trae el nombre del proyecto y sus horas, así que sólo le llega a un responsable activo que puede leer proyectos
+    // (projects.read). No se busca un reemplazo: ni siquiera el dueño de la empresa, que sí tiene el permiso, recibe el de otro.
+    [Fact]
+    public async Task AResponsibleWhoCannotReadProjectsGetsNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(connectionString, publisher);
+        var (tenantId, _, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
+        var (otherTenantId, otherOwnerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
+        var otherOwner = await MemberIdOfAsync(connectionString, otherTenantId, otherOwnerUserId);
+        await SeedRoleAsync(connectionString, tenantId, "proyectos", "projects.read");
+        var (advisor, _) = await SeedMemberAsync(connectionString, tenantId, "Asesora");
+        var (suspended, _) = await SeedMemberAsync(connectionString, tenantId, "Suspendido");
+        await SetMembershipAsync(connectionString, suspended, "proyectos", "Suspended");
+        var (removed, _) = await SeedMemberAsync(connectionString, tenantId, "Retirado");
+        await SetMembershipAsync(connectionString, removed, "proyectos", "Removed");
+        var messageIds = new List<Guid>();
+        foreach (var responsible in new[] { advisor, suspended, removed, Guid.CreateVersion7(), otherOwner })
+        {
+            messageIds.Add(await InsertOutboxAsync(
+                connectionString, HoursEvent, HoursPayload(tenantId, Guid.CreateVersion7(), responsible, "AtRisk", 1440, 1)));
+        }
+
+        await DrainAsync(factory, Consumer);
+
+        Assert.Empty(await EntriesAsync(connectionString, tenantId));
+        Assert.Empty(await EntriesAsync(connectionString, otherTenantId));
+        Assert.Empty(publisher.Published);
+        foreach (var messageId in messageIds)
+        {
+            Assert.NotNull((await FindInboxAsync(connectionString, Consumer, messageId))!.ProcessedAt);
+        }
+    }
+
+    // Una lectura fallida del permiso no se toma como «no puede»: el mensaje queda sin procesar y se reintenta al vencer su plazo.
+    [Fact]
+    public Task IfThePermissionCannotBeReadTheMessageIsRetriedAndNothingIsLost() =>
+        AssertRetriedUntilThePortRecoversAsync<IProjectNoticeRecipients>(
+            Consumer, HoursEvent, (tenantId, owner) => HoursPayload(tenantId, Guid.CreateVersion7(), owner, "AtRisk", 1440, 1));
+
+    private static string HoursPayload(
+        Guid tenantId, Guid projectId, Guid responsibleMemberId, string status, int loggedMinutes, int notice) =>
+        JsonSerializer.Serialize(new
+        {
+            tenantId,
+            projectId,
+            projectName = "Portal de pacientes",
+            responsibleMemberId,
+            status,
+            loggedMinutes,
+            estimatedMinutes = 1920,
+            notice,
+            occurredAt = DateTimeOffset.UtcNow,
+        });
 }

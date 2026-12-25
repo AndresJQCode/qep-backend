@@ -60,4 +60,9 @@ public static class RateLimiterPolicies
 
     /// <summary>Página pública de la prefactura, aceptar y pedir cambios, con un solo cupo: 10 por minuto por IP del visitante (tarjeta 662).</summary>
     public const string ProjectPreInvoicePublicRespond = "project-pre-invoice-public-respond";
+
+    /// <summary>Crear y duplicar cotizaciones de proyecto, con un solo cupo: 120 por minuto por IP (spec 814). Va por IP y no
+    /// por usuario porque el limitador corre antes de autenticar; el tope por miembro lo pone el alta
+    /// (<c>ProjectQuotationCreationLimit</c>).</summary>
+    public const string ProjectQuotationCreate = "project-quotation-create";
 }

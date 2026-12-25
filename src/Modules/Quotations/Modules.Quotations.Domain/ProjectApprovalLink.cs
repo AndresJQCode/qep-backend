@@ -45,6 +45,16 @@ public sealed class ProjectApprovalLink
     /// <summary>Cuándo el cliente aprobó por este enlace; el enlace sigue mostrando esa aprobación en sólo lectura.</summary>
     public DateTimeOffset? ApprovedAt { get; private set; }
 
+    /// <summary>Cuántos pedidos de cambios registró este enlace: cada uno escribe historial, evento, auditoría y campana, así que
+    /// está acotado a <see cref="MaxChangeRequests"/> (spec 813). Reenviar emite un enlace nuevo que empieza en cero.</summary>
+    public int ChangeRequestCount { get; private set; }
+
+    /// <summary>El tope de pedidos de cambios de un enlace.</summary>
+    public const int MaxChangeRequests = 20;
+
+    /// <summary>Todavía cabe otro pedido de cambios. Aprobar y rechazar no lo miran.</summary>
+    public bool HasRoomForChanges() => ChangeRequestCount < MaxChangeRequests;
+
     /// <summary>Un enlace nuevo para la versión <paramref name="quotationVersion"/> (la de después de enviar), sin revocar ni aprobar.</summary>
     public static ProjectApprovalLink Issue(
         Guid tenantId, QuotationId quotationId, byte[] tokenHash, long quotationVersion, DateTimeOffset now)
@@ -101,8 +111,9 @@ public sealed class ProjectApprovalLink
 
     /// <summary>
     /// El cliente pidió cambios por este enlace (spec 792, R1): la respuesta subió la versión de la cotización pero lo que recibió
-    /// no cambió, así que el enlace pasa a la versión nueva y sigue abierto. Sobre uno revocado, aprobado, de otra cotización o de
-    /// una que ya no está enviada lanza: quien llama lo encontró abierto antes de registrar la respuesta.
+    /// no cambió, así que el enlace pasa a la versión nueva, cuenta un pedido (spec 813) y sigue abierto. Sobre uno revocado,
+    /// aprobado, de otra cotización, de una que ya no está enviada o sin cupo (<see cref="HasRoomForChanges"/>) lanza sin cambiar
+    /// nada: quien llama lo encontró abierto y con cupo antes de registrar la respuesta.
     /// </summary>
     public void KeepOpenFor(Quotation quotation)
     {
@@ -112,7 +123,13 @@ public sealed class ProjectApprovalLink
             throw new InvalidOperationException("Only an open approval link of a sent quotation can stay open.");
         }
 
+        if (!HasRoomForChanges())
+        {
+            throw new InvalidOperationException("The approval link has no room for another change request.");
+        }
+
         QuotationVersion = quotation.Version;
+        ChangeRequestCount++;
     }
 
     /// <summary>Este enlace fue el que rechazó la cotización (spec 792, R2) y ese rechazo sigue vigente: la página lo muestra en
