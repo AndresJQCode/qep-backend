@@ -46,11 +46,14 @@ public sealed class InAppProjectsModuleOffTests
                 nameof(InAppNotificationKind.ProjectCutReady),
                 nameof(InAppNotificationKind.ProjectHoursAtRisk),
                 nameof(InAppNotificationKind.ProjectMilestoneDue),
+                nameof(InAppNotificationKind.ProjectQuotationClientResponded),
+                nameof(InAppNotificationKind.ProjectQuotationScopeSubmitted),
             ],
             entries.Select(entry => entry.Kind).Order(StringComparer.Ordinal));
     }
 
-    // Un evento de cada uno, como los escribe el productor; la persona es responsable del proyecto en el de horas.
+    // Un evento de cada uno, como los escribe el productor; la persona es responsable del proyecto en el de horas y líder en los de
+    // cotización.
     private static async Task<IReadOnlyList<Guid>> InsertPendingEventsAsync(string connectionString, Guid tenantId, Guid memberId)
     {
         var occurredAt = DateTimeOffset.UtcNow;
@@ -86,6 +89,28 @@ public sealed class InAppProjectsModuleOffTests
                 projectName = "Portal de pacientes",
                 chargeId = Guid.CreateVersion7(),
                 cutOn = "2027-02-28",
+                occurredAt,
+            }),
+            ("quotations.project-quotation.scope-submitted.v1", new
+            {
+                tenantId,
+                quotationId = Guid.CreateVersion7(),
+                quotationNumber = "QUO-2026-0001",
+                name = "Portal de pacientes",
+                leadMemberId = memberId,
+                submittedByMemberId = Guid.CreateVersion7(),
+                version = 3,
+                occurredAt,
+            }),
+            ("quotations.project-quotation.client-responded.v1", new
+            {
+                tenantId,
+                quotationId = Guid.CreateVersion7(),
+                quotationNumber = "QUO-2026-0001",
+                name = "Portal de pacientes",
+                leadMemberId = memberId,
+                answer = "ChangesRequested",
+                version = 7,
                 occurredAt,
             }),
         ];

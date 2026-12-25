@@ -14,6 +14,8 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// version the step left), never the message: a republished message finds the entry already there, and a second pass after the lead
 /// returned the quotation (a higher version) notifies again. When the lead is the one who passed it, there is nobody to tell: the message is
 /// processed with no entry, as Support does with a self-assignment. Only the keys the screen draws are copied.
+/// Since card 815 the lead receives it only if they can read the quotation (<see cref="IProjectHoursNoticeRecipients"/>: active membership,
+/// <c>projects.read</c> and the Projects module on), checked when the entry is created; otherwise the message is processed with no entry.
 /// <para>
 /// Spec 2026-12-20 §2 (rebanada 8): <c>projects.timer.running-long.v1</c> becomes <see cref="InAppNotificationKind.ProjectTimerRunningLong"/>
 /// for <c>memberId</c>, the owner of the timer (already a member). The key is per timer (<c>timerId</c>), never per message: a republished
@@ -36,7 +38,7 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// Spec 792 §2.7: <c>quotations.project-quotation.client-responded.v1</c> becomes
 /// <see cref="InAppNotificationKind.ProjectQuotationClientResponded"/> for <c>leadMemberId</c>. The key is the quotation and the version
 /// the answer left, so each answer notifies once and a republished message does not duplicate it. The text of the client is not in the
-/// event nor in the entry.
+/// event nor in the entry. Since card 815 it asks the same question about the lead as «Pasar a precio».
 /// </para>
 /// <para>
 /// Card 790: <c>projects.hours.threshold-reached.v1</c> becomes <see cref="InAppNotificationKind.ProjectHoursAtRisk"/> or
@@ -82,7 +84,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
 
         if (record.EventName == ProjectQuotationEvents.ClientResponded)
         {
-            return BuildClientResponded(record, root, context);
+            return await BuildClientRespondedAsync(record, root, context, cancellationToken);
         }
 
         if (record.EventName == ProjectHoursEvents.ThresholdReached)
@@ -93,6 +95,12 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
         var submittedByMemberId = root.GetProperty("submittedByMemberId").GetGuid();
         if (leadMemberId == submittedByMemberId)
+        {
+            return [];
+        }
+
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        if (!await CanReceiveAsync(tenantId, leadMemberId, cancellationToken))
         {
             return [];
         }
@@ -109,7 +117,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         return
         [
             InAppNotification.Create(
-                root.GetProperty("tenantId").GetGuid(),
+                tenantId,
                 leadMemberId,
                 InAppNotificationKind.ProjectQuotationScopeSubmitted,
                 resourceId: quotationId,
@@ -194,8 +202,16 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         ];
     }
 
-    private static IReadOnlyList<InAppNotification> BuildClientResponded(OutboxRecord record, JsonElement root, InAppContext context)
+    private async Task<IReadOnlyList<InAppNotification>> BuildClientRespondedAsync(
+        OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
     {
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
+        if (!await CanReceiveAsync(tenantId, leadMemberId, cancellationToken))
+        {
+            return [];
+        }
+
         var quotationId = root.GetProperty("quotationId").GetGuid();
         var data = JsonSerializer.Serialize(new
         {
@@ -207,8 +223,8 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         return
         [
             InAppNotification.Create(
-                root.GetProperty("tenantId").GetGuid(),
-                root.GetProperty("leadMemberId").GetGuid(),
+                tenantId,
+                leadMemberId,
                 InAppNotificationKind.ProjectQuotationClientResponded,
                 resourceId: quotationId,
                 data,
@@ -219,8 +235,19 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     }
 
     /// <summary>
-    /// One entry for the responsible of the project, only if they can still read projects (<see cref="IProjectHoursNoticeRecipients"/>).
-    /// Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>. Nobody takes
+    /// The question of every notice addressed to one person: whether they can still read projects
+    /// (<see cref="IProjectHoursNoticeRecipients"/>). Asked in a scope of its own, one per message, and it throws if the read fails, as
+    /// <see cref="BuildForBillingAsync"/>.
+    /// </summary>
+    private async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IProjectHoursNoticeRecipients>()
+            .CanReceiveAsync(tenantId, memberId, cancellationToken);
+    }
+
+    /// <summary>
+    /// One entry for the responsible of the project, only if they can still read projects (<see cref="CanReceiveAsync"/>). Nobody takes
     /// their place and the notice is not kept for later: the message is processed with no entry.
     /// </summary>
     private async Task<IReadOnlyList<InAppNotification>> BuildHoursThresholdAsync(
@@ -235,13 +262,9 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         };
         var tenantId = root.GetProperty("tenantId").GetGuid();
         var responsibleMemberId = root.GetProperty("responsibleMemberId").GetGuid();
-        await using (var scope = _scopeFactory.CreateAsyncScope())
+        if (!await CanReceiveAsync(tenantId, responsibleMemberId, cancellationToken))
         {
-            if (!await scope.ServiceProvider.GetRequiredService<IProjectHoursNoticeRecipients>()
-                    .CanReceiveAsync(tenantId, responsibleMemberId, cancellationToken))
-            {
-                return [];
-            }
+            return [];
         }
 
         var projectId = root.GetProperty("projectId").GetGuid();
