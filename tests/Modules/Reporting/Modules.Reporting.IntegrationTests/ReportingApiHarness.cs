@@ -881,6 +881,11 @@ internal static class ReportingApiHarness
         SendChargeAsync(
             biller, HttpMethod.Delete, ChargeUrl(tenantId, projectId, chargeId, "invoice"), version, new { reason = "Número mal digitado" });
 
+    /// <summary>Quita el pago (<c>DELETE …/payment</c>): el cobro vuelve a <c>Invoiced</c>.</summary>
+    public static Task<long> RemoveChargePaymentAsync(
+        HttpClient biller, Guid tenantId, Guid projectId, Guid chargeId, long version) =>
+        SendChargeAsync(biller, HttpMethod.Delete, ChargeUrl(tenantId, projectId, chargeId, "payment"), version, new { });
+
     /// <summary>Anula un cobro <c>Confirmed</c> (<c>POST …/void</c>).</summary>
     public static Task<long> VoidChargeAsync(
         HttpClient biller, Guid tenantId, Guid projectId, Guid chargeId, long version) =>
