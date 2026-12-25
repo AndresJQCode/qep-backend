@@ -651,8 +651,14 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
 
     public List<StoryTimer> Removed { get; } = [];
 
-    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+    /// <summary>Cuántas veces se preguntó por el cronómetro corriendo.</summary>
+    public int FindCalls { get; private set; }
+
+    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+    }
 
     public Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
     {

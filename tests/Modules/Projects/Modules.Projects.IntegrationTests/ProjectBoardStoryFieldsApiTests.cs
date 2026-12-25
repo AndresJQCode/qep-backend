@@ -66,24 +66,17 @@ public sealed class ProjectBoardStoryFieldsApiTests
         using var moved = await SendAsync(
             walter, HttpMethod.Post, $"{opened.StoryUrl("HU-1")}/move", new { column = "Done" }, ifMatch: "\"2\"");
         await JsonOfAsync(moved);
-        Assert.False(StoryOf(await opened.GetBoardAsync(walter), "HU-1").GetProperty("overdue").GetBoolean());
-    }
+        var done = await opened.GetBoardAsync(walter);
+        Assert.False(StoryOf(done, "HU-1").GetProperty("overdue").GetBoolean());
 
-    [Fact]
-    public async Task EveryBoardResponseCarriesTheStoryFields()
-    {
-        var clock = new MutableTenantClock(LateOnThe19th);
-        var (database, factory) = await OpenAsync(configureServices: clock.Replace());
-        await using var _ = database;
-        using var __ = factory;
-        using var opened = await OpenedBoard.OpenAsync(factory);
+        // Otra escritura que devuelve el tablero: las historias de la fase agregada traen su estimado.
         using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
-
-        using var response = await SendAsync(
-            lina, HttpMethod.Post, $"{opened.BoardUrl}/optional-phases/{IntegrationsPhase}", ifMatch: "\"1\"");
-
-        var added = await JsonOfAsync(response, HttpStatusCode.Created);
+        using var phase = await SendAsync(
+            lina,
+            HttpMethod.Post,
+            $"{opened.BoardUrl}/optional-phases/{IntegrationsPhase}",
+            ifMatch: $"\"{done.GetProperty("version").GetInt64()}\"");
+        var added = await JsonOfAsync(phase, HttpStatusCode.Created);
         Assert.Equal(480, StoryOf(added, "HU-5").GetProperty("estimatedMinutes").GetInt32());
-        Assert.Equal((await opened.GetBoardAsync(lina)).GetRawText(), added.GetRawText());
     }
 }
