@@ -67,6 +67,9 @@ public sealed class SaveProjectScheduleValidatorTests
             ["Changes[0]", "Changes[1].StoryId", "Changes[2].StoryId", "Changes[3].StartDate"],
             result.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal));
         Assert.Equal(
+            "Indica la historia y sus fechas.",
+            Assert.Single(result.Errors, error => error.PropertyName == "Changes[0]").ErrorMessage);
+        Assert.Equal(
             "La fecha de inicio no puede ser posterior a la fecha objetivo.",
             Assert.Single(result.Errors, error => error.PropertyName == "Changes[3].StartDate").ErrorMessage);
     }

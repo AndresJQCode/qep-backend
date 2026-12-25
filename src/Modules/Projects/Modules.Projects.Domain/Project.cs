@@ -309,7 +309,7 @@ public sealed class Project
             var change = changes[index];
             if (!seen.Add(change.StoryId))
             {
-                errors["Changes"] = ["Hay historias repetidas en la lista."];
+                errors["Changes"] = [ProjectSchedule.RepeatedStoryMessage];
             }
 
             if (!stories.ContainsKey(change.StoryId))

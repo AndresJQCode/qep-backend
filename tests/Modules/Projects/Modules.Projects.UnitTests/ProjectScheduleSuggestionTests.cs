@@ -72,6 +72,9 @@ public sealed class ProjectScheduleSuggestionTests
 
     private static DateOnly January(int day) => new(2027, 1, day);
 
+    private const string DoesNotFit =
+        "El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día, revisa los estimados o elige una fecha de inicio anterior.";
+
     [Fact]
     public void EachAssigneeAndEachUnassignedEpicIsItsOwnLine()
     {
@@ -219,6 +222,7 @@ public sealed class ProjectScheduleSuggestionTests
                 () => ProjectScheduleSuggestion.Propose(Quoted([item]), Start, 1, []));
             Assert.Equal("validation.failed", exception.Code);
             Assert.Equal(["HoursPerDay"], exception.FieldErrors.Keys);
+            Assert.Equal([DoesNotFit], exception.FieldErrors["HoursPerDay"]);
         }
     }
 
@@ -234,5 +238,6 @@ public sealed class ProjectScheduleSuggestionTests
         var exception = Assert.Throws<ProjectsDomainException>(
             () => ProjectScheduleSuggestion.Propose(Quoted([Item(16)]), last, 8, []));
         Assert.Equal(["HoursPerDay"], exception.FieldErrors.Keys);
+        Assert.Equal([DoesNotFit], exception.FieldErrors["HoursPerDay"]);
     }
 }

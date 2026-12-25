@@ -15,6 +15,9 @@ public static class ProjectSchedule
     /// <summary>Cuántas historias admite un guardado en lote.</summary>
     public const int MaxChanges = 500;
 
+    /// <summary>El texto del 422 en <c>changes</c> cuando una historia viene dos veces; lo comparten el agregado y el validador del <c>PUT</c>.</summary>
+    public const string RepeatedStoryMessage = "Hay historias repetidas en la lista.";
+
     /// <summary>Los días que la pantalla dibuja antes y después del rango.</summary>
     public const int MarginDays = 60;
 

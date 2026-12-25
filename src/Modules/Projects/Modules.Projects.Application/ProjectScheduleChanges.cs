@@ -24,11 +24,12 @@ public sealed class SaveProjectScheduleValidator : AbstractValidator<SaveProject
             .Must(changes => changes!.Count <= ProjectSchedule.MaxChanges)
             .WithMessage($"Puedes guardar hasta {ProjectSchedule.MaxChanges} cambios a la vez.")
             .Must(HaveNoRepeatedStory)
-            .WithMessage("Hay historias repetidas en la lista.");
+            .WithMessage(ProjectSchedule.RepeatedStoryMessage);
 
         // Con más de MaxChanges sale un solo error y ninguna regla por fila corre.
         RuleForEach(request => request.Changes)
             .NotNull()
+            .WithMessage("Indica la historia y sus fechas.")
             .ChildRules(row =>
             {
                 row.RuleFor(item => item!.StoryId)

@@ -190,7 +190,7 @@ El contrato no dice qué pasa cuando lo propuesto no cabe en el calendario. Pued
 
 Decisión tomada: `suggest` propone hasta cinco años desde `startsOn` y lo que no cabe da 422 `validation.failed` en `hoursPerDay`; alternativa: omitir en silencio las historias que no caben; se deshace con: cambiar `Propose` y su fila del README.
 
-El mensaje es «El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día o revisa los estimados.» No agrega códigos; sí un
+El mensaje es «El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día, revisa los estimados o elige una fecha de inicio anterior.» No agrega códigos; sí un
 caso de error que la tarjeta no enumera.
 
 ### 2.6 Desviaciones del contrato y precisiones

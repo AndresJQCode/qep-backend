@@ -99,6 +99,8 @@ public static class ProjectScheduleSuggestion
             new Dictionary<string, string[]>(StringComparer.Ordinal)
             {
                 ["HoursPerDay"] =
-                ["El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día o revisa los estimados."],
+                [
+                    "El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día, revisa los estimados o elige una fecha de inicio anterior.",
+                ],
             });
 }
