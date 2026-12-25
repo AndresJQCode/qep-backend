@@ -4,10 +4,8 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Invoicing.Application;
 
-/// <summary>El PDF de la factura actual de un cobro. <paramref name="FallbackName"/> es el nombre del archivo, sin extensión, de una sin
-/// número.</summary>
-public sealed record GetProjectChargeInvoicePdfQuery(Guid TenantId, Guid ProjectId, Guid ChargeId, string FallbackName = "factura")
-    : IQuery<InvoicePdfDto>;
+/// <summary>El PDF de la factura actual de un cobro.</summary>
+public sealed record GetProjectChargeInvoicePdfQuery(Guid TenantId, Guid ProjectId, Guid ChargeId) : IQuery<InvoicePdfDto>;
 
 /// <summary>El PDF vive en el proveedor y no se guarda aquí. Sin una factura actual con PDF es 404 sin llamar al proveedor.</summary>
 public sealed class GetProjectChargeInvoicePdfHandler(
@@ -32,6 +30,6 @@ public sealed class GetProjectChargeInvoicePdfHandler(
             ?? throw new ResourceNotFoundException(
                 InvoicingErrorCodes.InvoiceNotFound, "The project charge has no invoice with a PDF.");
         var content = await InvoiceSupport.LoadPdfAsync(providers, row, cancellationToken);
-        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row, query.FallbackName));
+        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row));
     }
 }

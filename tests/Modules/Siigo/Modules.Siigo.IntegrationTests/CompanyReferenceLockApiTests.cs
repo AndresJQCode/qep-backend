@@ -4,7 +4,6 @@ using System.Text.Json.Nodes;
 using BuildingBlocks.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Invoicing.Application;
-using Modules.Siigo.Application;
 using Npgsql;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 

@@ -493,23 +493,6 @@ public sealed class SiigoInvoicingOperationsTests
     {
         public Task<SiigoInvoiceInput?> GetAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<SiigoInvoiceInput?>(orderId == input.OrderId ? input : null);
-
-        public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task MarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, string siigoInvoiceId, Guid memberId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> IsMarkedInvoicedAsync(Guid tenantId, Guid orderId, string number, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> UnmarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, Guid memberId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 
     private sealed class FakeSettings(SiigoSettings? settings) : ISiigoSettingsRepository

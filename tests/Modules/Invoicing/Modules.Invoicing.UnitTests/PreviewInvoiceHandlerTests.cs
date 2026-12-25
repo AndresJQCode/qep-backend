@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 
@@ -76,11 +77,23 @@ public sealed class PreviewInvoiceHandlerTests
         Assert.Equal(code, failure.Code);
     }
 
+    [Fact]
+    public async Task AnOrderThatDoesNotExistIs404()
+    {
+        var harness = new Harness(_ => throw new NotSupportedException()) { OrderMissing = true };
+
+        var failure = await Assert.ThrowsAsync<ResourceNotFoundException>(() => harness.AskAsync());
+
+        Assert.Equal("order.order.not_found", failure.Code);
+    }
+
     private sealed class Harness
     {
         private readonly FakeAssignmentRepository _assignments = new();
         private readonly ScriptedProvider _provider;
         private readonly Guid? _companyId;
+
+        public bool OrderMissing { get; init; }
 
         public Harness(
             Func<InvoicePreparationRequest, InvoicePreparation> preparation, bool assigned = true)
@@ -104,7 +117,11 @@ public sealed class PreviewInvoiceHandlerTests
             new PreviewInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                new MarkedOrders { Order = new InvoicingOrderRef(OrderId, "COP", _companyId, 1) },
+                new MarkedOrders
+                {
+                    Order = OrderMissing ? null : new InvoicingOrderRef(OrderId, "COP", _companyId, 1),
+                    OrderMissing = OrderMissing,
+                },
                 _assignments,
                 [_provider])
                 .HandleAsync(new PreviewInvoiceQuery(TenantId, OrderId), TestContext.Current.CancellationToken);

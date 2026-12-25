@@ -1103,7 +1103,7 @@ public sealed class SiigoInvoiceApiTests
         var item = await RunBatchOfOneAsync(world with { Tenant = intruder, Client = client });
 
         Assert.All(viaForeignRoute, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
-        Assert.NotEqual(HttpStatusCode.OK, viaOwnRoute.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, viaOwnRoute.StatusCode);
         Assert.Equal(("Skipped", "order.order.not_found"), Outcome(item));
         await AssertUntouchedAsync(world);
     }

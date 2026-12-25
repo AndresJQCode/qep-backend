@@ -119,8 +119,7 @@ public abstract record SiigoLookupResult
 }
 
 /// <summary>
-/// Spec 2026-12-15 §2: lo que Siigo hace por Facturación electrónica cuando es su proveedor. Es lo que antes vivía dentro de
-/// <c>IssueSiigoInvoiceHandler</c>, <c>StampSiigoInvoiceHandler</c> y <c>ConfirmSiigoAnnulmentHandler</c> y es de Siigo: cargar la foto del
+/// Spec 2026-12-15 §2: lo que Siigo hace por Facturación electrónica cuando es su proveedor, y es sólo de Siigo: cargar la foto del
 /// pedido y la configuración de la conexión, armar con <see cref="SiigoInvoiceBuilder"/>, el cliente, <c>POST /v1/invoices</c> con su
 /// clasificación de errores, el envío a la DIAN, la lectura de la factura y su PDF. No sabe nada de filas, candados ni tandas: devuelve
 /// records de Siigo y el adaptador de Bootstrapper (<c>SiigoInvoicingProvider</c>) los traduce al puerto de Facturación electrónica.

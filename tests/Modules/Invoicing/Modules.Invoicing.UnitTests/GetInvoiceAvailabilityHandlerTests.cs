@@ -115,6 +115,16 @@ public sealed class GetInvoiceAvailabilityHandlerTests
         Assert.Equal((0, 0), (harness.Assignments.Calls, harness.Companies.Calls));
     }
 
+    [Fact]
+    public async Task AnOrderThatDoesNotExistIs404()
+    {
+        var harness = new Harness { OrderMissing = true };
+
+        var failure = await Assert.ThrowsAsync<ResourceNotFoundException>(() => harness.AskAsync());
+
+        Assert.Equal("order.order.not_found", failure.Code);
+    }
+
     private sealed class Harness
     {
         public Guid CallerTenantId { get; init; } = TenantId;
@@ -122,6 +132,8 @@ public sealed class GetInvoiceAvailabilityHandlerTests
         public Guid? OrderCompanyId { get; init; } = CompanyId;
 
         public Guid? OpenBatchId { get; init; }
+
+        public bool OrderMissing { get; init; }
 
         public ScriptedProvider Provider { get; } = new("scripted")
         {
@@ -145,7 +157,11 @@ public sealed class GetInvoiceAvailabilityHandlerTests
             new GetInvoiceAvailabilityHandler(
                 new IssuerContext(CallerTenantId),
                 new NoModuleRegistry(),
-                new MarkedOrders { Order = new InvoicingOrderRef(OrderId, "COP", OrderCompanyId, 1) },
+                new MarkedOrders
+                {
+                    Order = OrderMissing ? null : new InvoicingOrderRef(OrderId, "COP", OrderCompanyId, 1),
+                    OrderMissing = OrderMissing,
+                },
                 Companies,
                 Assignments,
                 [Provider],

@@ -24,7 +24,7 @@ public sealed class GetInvoicingCallFailureHandler(
         await InvoicingAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, InvoicingPermissions.CallsRead, cancellationToken);
 
-        var failure = await repository.FindAsync(query.TenantId, query.Id, providerKey: null, cancellationToken)
+        var failure = await repository.FindAsync(query.TenantId, query.Id, cancellationToken)
             ?? throw new ResourceNotFoundException(InvoicingErrorCodes.CallFailureNotFound, "The failed call was not found.");
         return InvoicingCallFailureDetailDto.From(failure, reader);
     }

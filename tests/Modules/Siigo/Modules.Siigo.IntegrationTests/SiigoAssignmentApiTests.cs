@@ -15,7 +15,7 @@ namespace Modules.Siigo.IntegrationTests;
 /// <summary>
 /// Spec 2026-12-15 (Facturación electrónica): Siigo emite con la asignación vigente de Invoicing, la configuración de Siigo la espeja y la
 /// emisión y la reasignación de la misma empresa se serializan.
-/// Datos inventados: «Café La Montaña SAS» y «Distribuidora Norte SAS», conexiones «Siigo principal» y «Siigo norte».
+/// Datos inventados: «Café La Montaña SAS», conexiones «Siigo principal» y «Siigo norte».
 /// </summary>
 public sealed class SiigoAssignmentApiTests
 {

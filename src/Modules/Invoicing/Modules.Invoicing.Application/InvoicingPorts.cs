@@ -155,8 +155,8 @@ public interface IInvoicingCallFailureRepository
         int pageSize,
         CancellationToken cancellationToken);
 
-    /// <summary>La falla del tenant con ese id; con <paramref name="providerKey"/>, sólo si es de ese Proveedor de facturación.</summary>
-    Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken);
+    /// <summary>La falla del tenant con ese id, o <c>null</c>.</summary>
+    Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 }
 
 /// <summary>Companies. Todas las empresas del tenant (activas e inactivas) y la búsqueda de una; nunca una de otro tenant.</summary>

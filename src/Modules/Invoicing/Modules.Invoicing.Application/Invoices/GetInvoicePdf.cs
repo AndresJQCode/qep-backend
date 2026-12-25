@@ -26,6 +26,6 @@ public sealed class GetInvoicePdfHandler(
 
         var row = await InvoiceSupport.FindWithPdfAsync(invoices, query.TenantId, query.OrderId, query.InvoiceId, cancellationToken);
         var content = await InvoiceSupport.LoadPdfAsync(providers, row, cancellationToken);
-        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row, "factura"));
+        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row));
     }
 }

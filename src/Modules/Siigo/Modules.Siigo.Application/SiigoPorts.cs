@@ -146,9 +146,6 @@ public interface ISiigoVariantCatalog
     Task<IReadOnlyList<SiigoVariantRef>> ListAllActiveCodesAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
-/// <summary>El número de un pedido y el nombre de su cliente, como los muestra <c>/orders</c>.</summary>
-public sealed record SiigoOrderLabel(string OrderNumber, string? CustomerName);
-
 /// <summary>Geography. Anota en la bandeja del operador una ciudad del exterior que no se pudo vincular (spec 2026-11-26). Escribe y
 /// puede fallar: quien llama no deja que eso tumbe la facturación. Lo llaman sólo la vista previa y la emisión; la disponibilidad no lo
 /// recibe.</summary>

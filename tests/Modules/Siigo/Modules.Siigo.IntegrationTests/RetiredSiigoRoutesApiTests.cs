@@ -87,6 +87,10 @@ public sealed class RetiredSiigoRoutesApiTests
     {
         await using var lease = await RentAsync();
         using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database);
+        // Sin fila siigo: la configuración se entra sólo con invoicing.
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM tenancy.tenant_modules WHERE module_key = 'siigo'"));
         using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, permission);
 
         using var response = await client.GetAsync(
