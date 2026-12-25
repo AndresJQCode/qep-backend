@@ -1110,6 +1110,27 @@ public sealed class Quotation
                 ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)
                 : new ProjectMilestoneAmounts([], null);
 
+    /// <summary>La cotización de proyecto se atrasó: pasó la fecha prometida y sigue en borrador, o sea sin enviar, aprobar ni
+    /// anular. El día prometido todavía no cuenta. <paramref name="today"/> es el «hoy» de la empresa.</summary>
+    public bool IsProjectOverdue(DateOnly today) =>
+        Status == QuotationStatus.Draft && ProjectPlan?.PromisedOn is { } promisedOn && promisedOn < today;
+
+    /// <summary>La vigencia ya pasó para el cliente: está <c>Expired</c>, o sigue <c>Sent</c> con <see cref="ValidUntil"/> anterior a
+    /// <paramref name="today"/> (el barrido de vencimiento todavía no corrió). El día de la vigencia todavía vale. Es la misma regla
+    /// de la lista y del enlace de aprobación.</summary>
+    public bool IsPastValidity(DateOnly today) =>
+        Status == QuotationStatus.Expired || (Status == QuotationStatus.Sent && ValidUntil is { } validUntil && validUntil < today);
+
+    /// <summary>Hay un precio guardado: el global en <see cref="Domain.ProjectPricingMode.Global"/>, o el de alguna fase en
+    /// <see cref="Domain.ProjectPricingMode.PerPhase"/>. Tener <see cref="ProjectPricing"/> no basta: guardar sólo la vista del cliente
+    /// lo crea sin ningún precio.</summary>
+    public bool HasProjectPrice() =>
+        ProjectPlan is { } plan
+        && ProjectPricing is { } pricing
+        && (pricing.Mode == Domain.ProjectPricingMode.Global
+            ? pricing.GlobalPrice is not null
+            : plan.Scope.Phases.Any(phase => phase.Price is not null));
+
     /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
     /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de
     /// leer lo caro.</summary>

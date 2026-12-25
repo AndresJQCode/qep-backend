@@ -1199,4 +1199,62 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(firstSentAt, quotation.SentAt);
         Assert.Equal(versionBefore + 2, quotation.Version);
     }
+
+    // --- La fila de la lista (spec 777) ---
+
+    [Fact]
+    public void OnlyADraftPastItsPromisedDateIsOverdue()
+    {
+        var draft = NewPlan();
+        var withoutDate = NewPlan();
+        SeedPlan(withoutDate, withoutDate.ProjectPlan! with { PromisedOn = null });
+
+        Assert.False(draft.IsProjectOverdue(new DateOnly(2027, 2, 1)));
+        Assert.True(draft.IsProjectOverdue(new DateOnly(2027, 2, 2)));
+        Assert.False(withoutDate.IsProjectOverdue(new DateOnly(2027, 2, 2)));
+        foreach (var status in new[] { QuotationStatus.Sent, QuotationStatus.Approved, QuotationStatus.Voided })
+        {
+            var quotation = NewPlan();
+            SeedStatus(quotation, status);
+            Assert.False(quotation.IsProjectOverdue(new DateOnly(2027, 2, 2)));
+        }
+    }
+
+    [Fact]
+    public void ASentQuotationIsPastItsValidityFromTheNextDay()
+    {
+        // La vigencia del caso del prototipo es el 2027-01-20.
+        Quotation In(QuotationStatus status)
+        {
+            var quotation = _prices.PricedQuotation();
+            SeedStatus(quotation, status);
+            return quotation;
+        }
+
+        Assert.False(In(QuotationStatus.Sent).IsPastValidity(new DateOnly(2027, 1, 20)));
+        Assert.True(In(QuotationStatus.Sent).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.True(In(QuotationStatus.Expired).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.False(In(QuotationStatus.Draft).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.False(In(QuotationStatus.Approved).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.False(In(QuotationStatus.Voided).IsPastValidity(new DateOnly(2027, 1, 21)));
+    }
+
+    [Fact]
+    public void OnlyAWrittenPriceCountsAsAProjectPrice()
+    {
+        var onlyClientView = _prices.UnpricedQuotation();
+        onlyClientView.SetProjectClientView(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true), Lead, Now);
+        var blank = _prices.PricedQuotation(
+            edit: _prices.Edit() with
+            {
+                Phases = [.. _prices.Edit().Phases.Select(phase => phase with { Price = null })],
+                Items = [.. _prices.Edit().Items.Select(item => item with { Value = null })]
+            });
+
+        Assert.False(_prices.UnpricedQuotation().HasProjectPrice());
+        Assert.False(onlyClientView.HasProjectPrice());
+        Assert.True(_prices.PricedQuotation().HasProjectPrice());
+        Assert.True(_prices.PricedQuotation(edit: _prices.GlobalEdit()).HasProjectPrice());
+        Assert.False(blank.HasProjectPrice());
+    }
 }

@@ -1174,6 +1174,97 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Empty(audit.Actions);
     }
 
+    // --- La fila de la lista (spec 777) ---
+
+    private static async Task<IReadOnlyList<ProjectQuotationListItemDto>> ListRowsAsync(
+        IExecutionContext context, ITenantClock clock, params Quotation[] quotations) =>
+        (await new ListProjectQuotationsHandler(
+                new StubQuotationListRepository(quotations), Customer(), context, FixedTenantModules.Simulated, clock,
+                NewComposer(context))
+            .HandleAsync(
+                new ListProjectQuotationsQuery(TenantId, null, null, null, null, null, 1, 20),
+                TestContext.Current.CancellationToken))
+        .Items;
+
+    [Fact]
+    public async Task TheRowCarriesTheTotalOnlyForWhoManagesAndWithAPrice()
+    {
+        var prices = new ProjectPricingFixtures();
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+        var reader = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+        var clock = new FixedTenantClock(Now);
+
+        var priced = Assert.Single(await ListRowsAsync(manager, clock, prices.PricedQuotation()));
+        var withoutManage = Assert.Single(await ListRowsAsync(reader, clock, prices.PricedQuotation()));
+        var unpriced = Assert.Single(await ListRowsAsync(manager, clock, prices.UnpricedQuotation()));
+
+        Assert.Equal(new ProjectQuotationAmountDto(69_330_000m, "COP"), priced.Total);
+        Assert.Null(withoutManage.Total);
+        Assert.Null(unpriced.Total);
+    }
+
+    // El mismo instante es el 1 de febrero en Bogotá y el 2 en Tokio: la fecha prometida y la vigencia son el 1.
+    [Theory]
+    [InlineData("America/Bogota", false)]
+    [InlineData("Asia/Tokyo", true)]
+    public async Task OverdueAndExpiredFollowTheCalendarOfTheTenant(string timeZone, bool past)
+    {
+        var due = new DateOnly(2027, 2, 1);
+        var clock = new FixedTenantClock(new DateTimeOffset(2027, 2, 2, 3, 0, 0, TimeSpan.Zero), timeZone);
+        var prices = new ProjectPricingFixtures();
+        var draft = Promised(prices.PricedQuotation(), due);
+        var sent = Promised(prices.PricedQuotation(), new DateOnly(2027, 1, 1));
+        var sentAt = new DateTimeOffset(2027, 1, 10, 15, 0, 0, TimeSpan.Zero);
+        Seed(sent, nameof(Quotation.Status), QuotationStatus.Sent);
+        Seed(sent, nameof(Quotation.SentAt), sentAt);
+        Seed(sent, nameof(Quotation.ValidUntil), due);
+
+        var rows = await ListRowsAsync(new StubExecutionContext(SubjectId, TenantId), clock, draft, sent);
+
+        Assert.Equal((past, false), (rows[0].Overdue, rows[0].Expired));
+        Assert.Null(rows[0].SentAt);
+        // La enviada nunca está atrasada, aunque su fecha prometida ya pasó (CA-1).
+        Assert.Equal((false, past), (rows[1].Overdue, rows[1].Expired));
+        Assert.Equal((sentAt, due), (rows[1].SentAt, rows[1].ValidUntil));
+    }
+
+    private static void Seed(Quotation quotation, string property, object value) =>
+        typeof(Quotation).GetProperty(property)!.SetValue(quotation, value);
+
+    private static Quotation Promised(Quotation quotation, DateOnly promisedOn)
+    {
+        Seed(quotation, nameof(Quotation.ProjectPlan), quotation.ProjectPlan! with { PromisedOn = promisedOn });
+        return quotation;
+    }
+
+    [Theory]
+    [InlineData("Other", false)]
+    [InlineData("1", false)]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("created", true)]
+    [InlineData("VALIDUNTIL", true)]
+    public async Task AnUnknownSortIsRejectedInItsField(string? sort, bool accepted)
+    {
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new ListProjectQuotationsHandler(
+            new StubQuotationListRepository(), Customer(), context, FixedTenantModules.Simulated, new FixedTenantClock(Now),
+            NewComposer(context));
+
+        Task<ProjectQuotationPage> ListAsync() => handler.HandleAsync(
+            new ListProjectQuotationsQuery(TenantId, null, null, null, null, sort, 1, 20), TestContext.Current.CancellationToken);
+
+        if (accepted)
+        {
+            Assert.Empty((await ListAsync()).Items);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ValidationException>(ListAsync);
+            Assert.Equal("sort", Assert.Single(error.Errors).PropertyName);
+        }
+    }
+
     private static async Task<ProjectQuotationDto> GetAsync(
         Quotation quotation, IExecutionContext context, ProjectRoleFacts[]? roles = null) =>
         await new GetProjectQuotationHandler(

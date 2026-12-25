@@ -14,6 +14,18 @@ internal sealed record ProjectTotalsFacts(
 /// </summary>
 internal static class ProjectPricingTotals
 {
+    /// <summary>El total de una cotización con plan, el único que leen el detalle, la vista del cliente y la fila de la lista: el del
+    /// plan y, en una aprobada, el de lo que congeló al aprobar.</summary>
+    public static ProjectTotalsFacts Of(Quotation quotation)
+    {
+        var plan = quotation.ProjectPlan
+            ?? throw new InvalidOperationException("Only a quotation with a project plan has project totals.");
+        var totals = Of(plan, quotation.ProjectPricing, quotation.ChargesVat && quotation.ItemizesTax);
+        return quotation.ProjectApproval is null
+            ? totals
+            : ProjectClientViews.FrozenTotals(totals, quotation.AllocateProjectMilestones());
+    }
+
     public static ProjectTotalsFacts Of(ProjectPlan plan, ProjectPricing? pricing, bool itemizesVat)
     {
         if (pricing is null)

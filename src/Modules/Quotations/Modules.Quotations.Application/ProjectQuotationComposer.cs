@@ -103,7 +103,7 @@ public sealed class ProjectQuotationComposer(
 
     /// <summary>Las filas de una página, con una llamada a cada puerto para toda la página (no una por fila).</summary>
     public async Task<IReadOnlyList<ProjectQuotationListItemDto>> ComposeRowsAsync(
-        Guid tenantId, IReadOnlyList<Quotation> quotations, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyList<Quotation> quotations, DateOnly today, CancellationToken cancellationToken)
     {
         if (quotations.Count == 0)
         {
@@ -136,9 +136,21 @@ public sealed class ProjectQuotationComposer(
                     quotation.CreatedAt,
                     ProgressOf(plan.Scope, catalog),
                     canManage ? ListPricingOf(plan.Scope, quotation.ProjectPricing, catalog, quotation.Currency) : null,
-                    quotation.Version);
+                    quotation.Version,
+                    canManage && quotation.HasProjectPrice() ? ListTotalOf(quotation) : null,
+                    quotation.SentAt,
+                    quotation.ValidUntil,
+                    quotation.IsProjectOverdue(today),
+                    quotation.IsPastValidity(today));
             })
         ];
+    }
+
+    // Base más IVA: el mismo número que `pricing.totals.total` del detalle.
+    private static ProjectQuotationAmountDto ListTotalOf(Quotation quotation)
+    {
+        var totals = ProjectPricingTotals.Of(quotation);
+        return new ProjectQuotationAmountDto(totals.Base + totals.Tax, quotation.Currency);
     }
 
     private static ProjectPlanScopeDto ToDto(ProjectPlanScope scope) =>
@@ -227,8 +239,6 @@ public sealed class ProjectQuotationComposer(
             .ToList();
         var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog, quotation.Currency);
 
-        var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
-
         // Una aprobada sale de la foto que congeló al aprobar (spec 2026-12-15 de aprobación): no se recalcula nada, ni con el catálogo
         // ni con el reparto. Las demás, del reparto del precio que quedaría.
         var approval = quotation.ProjectApproval;
@@ -285,25 +295,12 @@ public sealed class ProjectQuotationComposer(
             billing,
             quotation.ValidUntil,
             quotation.Currency,
-            TotalsOf(plan, pricing, approval, amounts, itemizesVat, suggestedTotal));
+            TotalsOf(quotation, suggestedTotal));
     }
 
-    // Con aprobación, los totales son los del documento aprobado: las fases opcionales aceptadas suman a la base y al IVA (la suma de
-    // lo congelado en cada hito y en el soporte), y «con opcionales» no cambia, porque ya contaba todas.
-    private static ProjectPricingTotalsDto TotalsOf(
-        ProjectPlan plan,
-        ProjectPricing? pricing,
-        ProjectApproval? approval,
-        ProjectMilestoneAmounts amounts,
-        bool itemizesVat,
-        decimal suggestedTotal)
+    private static ProjectPricingTotalsDto TotalsOf(Quotation quotation, decimal suggestedTotal)
     {
-        var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
-        if (approval is not null)
-        {
-            totals = ProjectClientViews.FrozenTotals(totals, amounts);
-        }
-
+        var totals = ProjectPricingTotals.Of(quotation);
         return new ProjectPricingTotalsDto(
             totals.Base,
             totals.TaxableBase,

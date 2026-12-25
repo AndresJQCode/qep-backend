@@ -271,7 +271,7 @@ public static class ProjectQuotationEndpoints
         int page = 1,
         int pageSize = QuotationPaging.DefaultPageSize) =>
         Results.Ok(await dispatcher.QueryAsync(
-            new ListProjectQuotationsQuery(tenantId, search, stage, status, leadMemberId, page, pageSize),
+            new ListProjectQuotationsQuery(tenantId, search, stage, status, leadMemberId, Sort: null, page, pageSize),
             cancellationToken));
 
     private static async Task<IResult> GetAsync(

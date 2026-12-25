@@ -111,9 +111,11 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     public async Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
         CancellationToken cancellationToken)

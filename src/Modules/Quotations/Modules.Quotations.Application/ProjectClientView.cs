@@ -19,17 +19,12 @@ public static class ProjectClientView
             ?? throw new InvalidOperationException("Only a quotation with a project plan has a client view.");
         var pricing = quotation.ProjectPricing;
         var settings = pricing?.ClientView ?? ProjectClientViewSettings.Default;
-        var totals = ProjectPricingTotals.Of(plan, pricing, quotation.ChargesVat && quotation.ItemizesTax);
+        var totals = ProjectPricingTotals.Of(quotation);
 
         // Una aprobada se imprime desde la foto que congeló al aprobar (spec 2026-12-15 de aprobación, §2): sus hitos incluyen el de cada
-        // fase opcional aceptada, esa fase deja de ser opcional, y los totales suman lo congelado, como el detalle y el evento.
+        // fase opcional aceptada y esa fase deja de ser opcional; los totales ya suman lo congelado (ProjectPricingTotals.Of).
         var approval = quotation.ProjectApproval;
         var accepted = approval?.AcceptedOptionalPhaseIds.ToHashSet() ?? [];
-        if (approval is not null)
-        {
-            totals = ProjectClientViews.FrozenTotals(totals, amounts);
-        }
-
         ProjectClientItemDto ItemOf(ProjectPlanItem item) =>
             new(item.Id, item.Text, item.Detail, settings.ShowHours ? item.Estimates.Sum(estimate => estimate.Hours) : null);
 

@@ -98,7 +98,7 @@ public sealed class PublicProjectApprovals(
         ProjectPublicTenant tenant, Quotation quotation, CancellationToken cancellationToken)
     {
         var calendar = await tenantClock.GetAsync(tenant.TenantId, cancellationToken);
-        if (quotation.Status == QuotationStatus.Sent && quotation.ValidUntil is { } validUntil && validUntil < calendar.Today)
+        if (quotation.IsPastValidity(calendar.Today))
         {
             throw Closed();
         }
