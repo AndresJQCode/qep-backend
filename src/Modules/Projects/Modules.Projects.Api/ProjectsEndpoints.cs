@@ -99,6 +99,24 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-25 (tarjeta 784): varias fechas en un solo guardado, todo o nada. Sin ETag, como el GET: la versión va en el cuerpo.
+        group.MapPut("/{id:guid}/schedule", SaveScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Tarjeta 784: propone fechas para las historias sin fechas. Es POST porque lleva cuerpo, pero no escribe: sin If-Match ni 412.
+        group.MapPost("/{id:guid}/schedule/suggest", SuggestScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleSuggestionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
         group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -740,6 +758,24 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetScheduleAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectScheduleQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> SaveScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SaveProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SaveProjectScheduleCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
+
+    private static async Task<IResult> SuggestScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SuggestProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new SuggestProjectScheduleQuery(tenantId, id, request), cancellationToken));
 
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
