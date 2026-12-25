@@ -106,8 +106,8 @@ public static class JsonFieldChoice
 | De otra clase, o `read` lo rechaza | `false` | `default` |
 | Texto con un escape Unicode inválido (`"\ud800"`) | `false`, sin llamar a `read` | `default` |
 
-El último caso vive **sólo aquí**: si `kind` es `String`, antes de `read` se prueba `GetString()` y se atrapa su `InvalidOperationException`, que es
-la única señal que da `System.Text.Json`. El `catch` rodea esa llamada y nada más: no envuelve a `read`, para no esconder un error de quien lee.
+El último caso vive **sólo aquí**, en `JsonFieldChoice.TryGetText`, que también usa `PhoneInput`: se prueba `GetString()` y se atrapa su
+`InvalidOperationException`, que es la única señal que da `System.Text.Json`. Si `kind` es `String`, corre antes de `read`. El `catch` rodea esa llamada y nada más: no envuelve a `read`, para no esconder un error de quien lee.
 
 Cada módulo conserva su tipo, sus errores y sus mensajes; sólo delegan la lectura:
 
@@ -121,13 +121,17 @@ Cada módulo conserva su tipo, sus errores y sus mensajes; sólo delegan la lect
 Con eso `operationCityId: "\ud800"` pasa de 500 a 422 con el código que ya existe. Comprobado el 2026-12-25 en un programa aparte:
 `TryGetGuid("\ud800") throws InvalidOperationException: Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.`
 
-Las otras lecturas parecidas no entran:
+- `UpdateTaxRateRequestMapping.ToCommand` (Catalog) usa `JsonValueKind.Number` y `TryGetDecimal` para `minimumBase`, con el mismo error y mensaje.
+  Lo protege `UpdateTaxRateRequestTests`.
+
+Las otras lecturas parecidas no usan `TryRead`, porque su regla es otra:
 
 | Campo | Módulo | Por qué no |
 | --- | --- | --- |
-| `minimumBase` (`UpdateTaxRateRequestMapping`) | Catalog | Es la misma regla, pero CA-3 nombra Projects y Quotations. Queda dicho en el cierre |
 | `expectedRate` (`SaveIpcRateValidator`) | ServiceContracts | Ausente es un **error**, no «conserva» |
 | `phone` (`PhoneInput`) | Tenancy | Lo que no es texto pasa como texto crudo para que falle el validador |
+
+El texto ilegible de `phone` (`"\ud800"`) daba 500: ahora también pasa como texto crudo y es el mismo 422 en `Phone` de un teléfono inválido.
 
 ### 2.4 Lo que dice el OpenAPI (CA-4)
 
@@ -148,11 +152,12 @@ components.schemas.JsonElement         = { }
 Son dos piezas:
 
 - **BuildingBlocks.Application**, `JsonFieldTypeAttribute(Type valueType)`: `sealed`, sólo en propiedades. Dice qué valor lleva un campo `JsonElement`
-  cuando no es `null`. Va junto a la propiedad, para que el contrato se lea en el DTO.
-- **Api**, `src/Api/JsonFieldTypeSchemaTransformer.cs`, `internal sealed`, `IOpenApiSchemaTransformer`. Trabaja sobre el esquema del **cuerpo**
-  (`context.JsonPropertyInfo is null`): por cada `context.JsonTypeInfo.Properties` con el atributo, reemplaza `schema.Properties[property.Name]` por
-  `context.GetOrCreateSchemaAsync(Nullable<valueType>)`. No edita el esquema de la propiedad: es una referencia al componente `JsonElement`, que
-  comparten los demás cuerpos. Se registra con `AddOpenApi(options => options.AddSchemaTransformer<JsonFieldTypeSchemaTransformer>())`.
+  cuando no es `null`. Con `Required = true`, además, que la ausencia es un error. Va junto a la propiedad, para que el contrato se lea en el DTO.
+- **Api**, `src/Api/JsonFieldTypeSchemaTransformer.cs`, `internal sealed`, `IOpenApiSchemaTransformer`. Trabaja sobre el esquema de **cada objeto**, sea
+  el cuerpo o uno anidado: por cada `context.JsonTypeInfo.Properties` con el atributo, reemplaza `schema.Properties[property.Name]` (y agrega el nombre a
+  `required` si el atributo lo pide). Con un tipo de valor genera `Nullable<valueType>`; con uno de referencia, que `Nullable<>` no admite, agrega `null`
+  al `type` de una copia del esquema. No edita el esquema de la propiedad: es una referencia al componente `JsonElement`, que comparten los demás
+  cuerpos. Se registra con `AddOpenApi(options => options.AddSchemaTransformer<JsonFieldTypeSchemaTransformer>())`.
 
 Un número sale por defecto como `["null", "integer", "string"]` con un `pattern`, porque las opciones web leen números desde texto. Estos campos **no**
 lo aceptan (`"15"` es 422), así que el transformador quita `String` y `Pattern` cuando el tipo es `Integer` o `Number`. Con el prototipo salió, literal:
@@ -172,9 +177,11 @@ En la misma corrida, un `int?` y un `decimal?` normales conservaron su esquema y
 | `cutDay` | `SaveProjectPricingRequest` | `int` |
 | `minimumBase` | `UpdateTaxRateRequest` | `decimal` |
 | `operationCityId` | `CreateQuotationRequest`, `SaveQuotationRequest`, `SaveOrderEditsRequest` y las vistas previas que los heredan | `Guid` |
+| `expectedRate` | `SaveIpcRateRequest` | `decimal`, `Required = true`: ausente es 422 y `null` se acepta |
+| `phone` | `MembershipProfileUpdateRequest` | `string`: ausente conserva, `null` borra |
 
-`operationCityId` entra porque es el mismo caso en un módulo que ya se toca. `expectedRate` (ServiceContracts) y `phone` (Tenancy) salen igual de
-vacíos, pero la tarjeta no nombra esos módulos: quedan dichos en el cierre. Los `JsonElement` que sí son JSON libre (`flow`, `layout`, `variables`) están
+`operationCityId`, `expectedRate` y `phone` entran porque son el mismo caso: salían igual de vacíos.
+Los `JsonElement` que sí son JSON libre (`flow`, `layout`, `variables`) están
 bien sin tipo.
 
 El contrato en ejecución no cambia: sólo su descripción.
@@ -238,7 +245,7 @@ Decisión tomada: `OperationCityChoices` también usa la pieza, y un escape Unic
 
 Decisión tomada: el tipo se declara con `JsonFieldTypeAttribute` y lo publica un transformador de esquemas en Api, el primero del repo; alternativa: una lista de cuerpos y campos dentro de `Program.cs`, lejos del DTO y fácil de olvidar; se deshace con: quitar el atributo y el transformador.
 
-Decisión tomada: el OpenAPI se corrige en `startDate`, `cutDay`, `minimumBase` y `operationCityId`; alternativa: también `expectedRate` y `phone`, de módulos que la tarjeta no nombra; se deshace con: quitar el atributo del campo.
+Decisión tomada: el OpenAPI se corrige en `startDate`, `cutDay`, `minimumBase`, `operationCityId`, `expectedRate` y `phone`, todos los campos `JsonElement` que no son JSON libre; alternativa: sólo los que nombra la tarjeta, que deja dos campos sin tipo y una deuda que ya no genera tarjeta; se deshace con: quitar el atributo del campo.
 
 Decisión tomada: la prueba de orden apaga `indexscan` y `bitmapscan` en su cadena de conexión y comprueba antes que la entrada llega desordenada; alternativa: borrar el índice en la base de la prueba, que cambia el esquema; se deshace con: borrar la prueba.
 
@@ -285,7 +292,7 @@ Decisión tomada: la prueba de orden apaga `indexscan` y `bitmapscan` en su cade
 
 - `src/Bootstrapper/TenantCountry.cs`: la lectura del país con su error.
 - `src/BuildingBlocks/BuildingBlocks.Application/JsonFieldChoice.cs`: la lectura «ausente, `null` o valor».
-- `src/BuildingBlocks/BuildingBlocks.Application/JsonFieldTypeAttribute.cs`: el tipo que declara un campo `JsonElement`.
+- `src/BuildingBlocks/BuildingBlocks.Application/JsonFieldTypeAttribute.cs`: el tipo que declara un campo `JsonElement` y si es obligatorio.
 - `src/Api/JsonFieldTypeSchemaTransformer.cs`: lo publica en el OpenAPI.
 
 **Modificar en `src`**
@@ -296,6 +303,9 @@ Decisión tomada: la prueba de orden apaga `indexscan` y `bitmapscan` en su cade
 - `P.Application/ProjectStoryDtos.cs`, `Q.Application/ProjectPricingContract.cs`, `Q.Application/QuotationsDtos.cs`, `Q.Application/OrdersDtos.cs` y
   `src/Modules/Catalog/Modules.Catalog.Application/CatalogDtos.cs`: el atributo en su campo.
 - `src/Api/Program.cs`: registra el transformador.
+- `src/Modules/Catalog/Modules.Catalog.Application/UpdateTaxRate.cs`: delega la lectura.
+- `src/Modules/ServiceContracts/Modules.ServiceContracts.Application/SaveIpcRate.cs`: el atributo en `expectedRate`.
+- `src/Modules/Tenancy/Modules.Tenancy.Api/MembershipEndpoints.cs`: el atributo en `phone` y la lectura del texto con `TryGetText`.
 
 **Crear en pruebas**
 
@@ -311,8 +321,12 @@ Decisión tomada: la prueba de orden apaga `indexscan` y `bitmapscan` en su cade
 - `BT/ProjectsWorkCalendarTests.cs`, `HrBusinessCalendarSourceTests.cs` y `SchedulingHolidayCalendarTests.cs`: usan el doble compartido; ninguna
   afirmación cambia.
 - `BT/SupportBusinessCalendarTests.cs`: el adaptador de Soporte, que hoy no tiene prueba unitaria.
+- `tests/Modules/Catalog/Modules.Catalog.UnitTests/UpdateTaxRateRequestTests.cs`: lo que llega al comando con `minimumBase` ausente, `null`, número y otra cosa.
+- `tests/Modules/Tenancy/Modules.Tenancy.UnitTests/MembershipProfileRequestTests.cs`: el teléfono con un escape Unicode inválido.
+- `tests/ArchitectureTests/ArchitectureTests/JsonFieldTypeSchemaTransformerTests.cs` (nuevo): el tipo de referencia y el cuerpo anidado, sobre un host
+  mínimo; es el proyecto unitario que ve el interior de Api. Su `.csproj` habilita `InterceptorsNamespaces` para el generador de OpenAPI.
 
-No cambian: `tests/ArchitectureTests` (`MultiReplicaInventoryTests` mira el nombre `AddOpenApi`, que sigue igual), migraciones, `README.md`,
+No cambian: las pruebas que ya había en `tests/ArchitectureTests` (`MultiReplicaInventoryTests` mira el nombre `AddOpenApi`, que sigue igual), migraciones, `README.md`,
 `.claude/rules/` ni `docs/estado.md`, que se actualiza en `develop` al mergear.
 
 ## 6. Pasos
@@ -373,11 +387,11 @@ Cada paso deja su commit, con RED y GREEN literales. Si el fallo esperado es de 
    `.OrderBy(epic => epic.Position)` y, aparte, `.OrderBy(story => story.Number)` en `P.Application/ProjectSchedule.cs`. El archivo se restaura y
    `git diff` sobre él queda vacío. Si la comprobación previa falla, se corrige cómo se desordena; nunca se quita la comprobación.
 7. **Cierre del bloque.** Completos: `Bootstrapper.UnitTests`, `Modules.Projects.UnitTests`, `Modules.Quotations.UnitTests`,
-   `Modules.Catalog.UnitTests` y `ArchitectureTests`. De integración, filtradas: las dos clases nuevas, `ProjectScheduleApiTests`,
-   `ProjectStoryStartDateApiTests` y `TheOpenApiDocumentStillBuildsWithTheRateAndReviewRoutes`. El gate lo corre la sesión que cierra la rama.
+   `Modules.Catalog.UnitTests`, `Modules.ServiceContracts.UnitTests`, `Modules.Tenancy.UnitTests` y `ArchitectureTests`. De integración, filtradas: las
+   dos clases nuevas, `ProjectScheduleApiTests`, `ProjectStoryStartDateApiTests` y `TheOpenApiDocumentStillBuildsWithTheRateAndReviewRoutes`. El gate lo
+   corre la sesión que cierra la rama.
 
-   El comentario de cierre dice qué publicaba el OpenAPI y qué publica, el paso de 500 a 422 en `operationCityId`, y lo que queda: la lectura de
-   `minimumBase` y el tipo de `expectedRate` y `phone`.
+   El comentario de cierre dice qué publicaba el OpenAPI y qué publica, y los dos pasos de 500 a 422: `operationCityId` y `phone`.
 
 | Criterio | Pasos |
 | --- | --- |
