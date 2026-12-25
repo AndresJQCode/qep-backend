@@ -1201,6 +1201,7 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | estimates
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | estimates[]
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | text
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | durationBusinessDays
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | items[]
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | name
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | optional
