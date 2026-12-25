@@ -83,7 +83,7 @@ public sealed class ListSupplierCatalogHandler(
 {
     internal const int DefaultPageSize = 50;
 
-    internal const int MaxPageSize = 200;
+    internal const int MaxPageSize = PurchaseOrderPaging.MaxPageSize;
 
     public async Task<SupplierCatalogPageDto> HandleAsync(ListSupplierCatalogQuery query, CancellationToken cancellationToken)
     {
