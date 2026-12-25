@@ -621,7 +621,7 @@ public sealed class ProjectTests
 
         Assert.Equal(new HoursConsumption(90, 960), project.HoursOf(discovery, logged));
 
-        project.EditStory(moved.Id, null, new StoryEdit(moved.Title, null, mobile.Id, null, []), Responsible, Now);
+        project.EditStory(moved.Id, null, new StoryEdit(moved.Title, null, mobile.Id, null, null, []), Responsible, Now);
 
         Assert.Equal(new HoursConsumption(60, 960), project.HoursOf(discovery, logged));
         Assert.Equal(new HoursConsumption(30, 480), project.HoursOf(mobile, logged));
