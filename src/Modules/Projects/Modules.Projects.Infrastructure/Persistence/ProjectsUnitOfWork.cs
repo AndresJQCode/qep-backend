@@ -65,6 +65,16 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         return dbContext.Database.ExecuteSqlAsync(ProjectChargeInvoiceLock.Exclusive(tenantId, chargeId), cancellationToken);
     }
 
+    public Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The project hours lock needs an open transaction.");
+        }
+
+        return dbContext.Database.ExecuteSqlAsync(ProjectHoursLock.Exclusive(tenantId, projectId), cancellationToken);
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).

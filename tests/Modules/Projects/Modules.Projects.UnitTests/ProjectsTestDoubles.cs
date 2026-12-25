@@ -125,6 +125,19 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
+    /// <summary>Los proyectos cuyo candado de horas se tomó, y lo que pasa en la base justo después de tomarlo (tarjeta 790): quien escribía en
+    /// paralelo confirma ahí.</summary>
+    public List<Guid> LockedHours { get; } = [];
+
+    public Action<Guid>? OnHoursLock { get; set; }
+
+    public Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedHours.Add(projectId);
+        OnHoursLock?.Invoke(projectId);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
@@ -340,6 +353,12 @@ internal sealed class FakeProjectRepository : IProjectRepository
             .ToList();
         return Task.FromResult(rows);
     }
+
+    public Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(project => project.TenantId == tenantId && project.Id == projectId)
+            .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
+            .FirstOrDefault());
 
     public int FindCalls { get; private set; }
 
@@ -1343,4 +1362,49 @@ internal static class InvoiceGates
 {
     public static ProjectInvoiceGate Of(bool preInvoice = false, bool purchaseOrder = false, params Guid[] inForce) =>
         new(preInvoice, purchaseOrder, inForce.ToHashSet(), new HashSet<Guid>());
+}
+
+internal sealed class FakeProjectHoursNoticeRepository : IProjectHoursNoticeRepository
+{
+    public List<ProjectHoursNotice> Stored { get; } = [];
+
+    public Task<ProjectHoursNotice?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(notice => notice.TenantId == tenantId && notice.ProjectId == projectId));
+
+    public void Add(ProjectHoursNotice notice) => Stored.Add(notice);
+}
+
+/// <summary>El outbox es el borde: la prueba mira lo que se publicó.</summary>
+internal sealed class FakeProjectHoursEventPublisher : IProjectHoursEventPublisher
+{
+    public sealed record Published(
+        Guid TenantId, Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, HoursStatus Status, int LoggedMinutes,
+        int EstimatedMinutes, int Notice);
+
+    public List<Published> Events { get; } = [];
+
+    public void PublishThresholdReached(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid responsibleMemberId,
+        HoursStatus status,
+        int loggedMinutes,
+        int estimatedMinutes,
+        int notice,
+        DateTimeOffset occurredAt) =>
+        Events.Add(new Published(
+            tenantId, projectId, projectName, responsibleMemberId, status, loggedMinutes, estimatedMinutes, notice));
+}
+
+/// <summary>El <see cref="ProjectHoursWriter"/> de verdad sobre los dobles de sus puertos.</summary>
+internal static class TestHoursWriter
+{
+    public static ProjectHoursWriter Create(
+        FakeProjectsUnitOfWork unitOfWork,
+        FakeProjectRepository projects,
+        FakeTimeEntryRepository entries,
+        FakeProjectHoursNoticeRepository? notices = null,
+        FakeProjectHoursEventPublisher? events = null) =>
+        new(unitOfWork, projects, entries, notices ?? new(), events ?? new());
 }

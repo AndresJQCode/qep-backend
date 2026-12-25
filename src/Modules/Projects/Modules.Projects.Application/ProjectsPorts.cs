@@ -74,6 +74,10 @@ public interface IProjectRepository
     /// <summary>La actividad de una historia, sin seguimiento, de la más nueva a la más vieja (<c>Ordinal</c> descendente).</summary>
     Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento (tarjeta 790): lo que el aviso de horas lee del proyecto, sin historias ni épicas. <c>null</c> si no existe en el
+    /// tenant.</summary>
+    Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     /// <summary>El id del proyecto de esa cotización en el tenant, o null si no tiene. Sin seguimiento.</summary>
     Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 
@@ -96,6 +100,10 @@ public interface IProjectsUnitOfWork
     /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro, anular su prefactura y escribirle la factura a mano, antes de leer el gate, y marcar el pago,
     /// antes de preguntar si su factura electrónica está anulada (tarjeta 753).</summary>
     Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>El candado de las horas de un proyecto, hasta el commit (tarjeta 790): quien suma minutos para decidir el aviso lo toma antes de
+    /// leer. Exige la transacción de <see cref="BeginTransactionAsync"/>.</summary>
+    Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 }
 
 /// <summary>Los cobros con una factura electrónica vigente (tarjeta 677): la que existe o puede existir en el proveedor. El adaptador vive en
@@ -581,6 +589,22 @@ public interface IProjectHoursNoticeRepository
     Task<ProjectHoursNotice?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     void Add(ProjectHoursNotice notice);
+}
+
+/// <summary>El evento de un umbral de horas cruzado (tarjeta 790). Sólo agrega el mensaje al outbox: se guarda en la transacción de las
+/// horas.</summary>
+public interface IProjectHoursEventPublisher
+{
+    void PublishThresholdReached(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid responsibleMemberId,
+        HoursStatus status,
+        int loggedMinutes,
+        int estimatedMinutes,
+        int notice,
+        DateTimeOffset occurredAt);
 }
 
 /// <summary>Los ajustes de cobro de los proyectos (spec 2026-12-22, tarjeta 645). Todo método recibe <c>tenantId</c>: unos ajustes de otra empresa
