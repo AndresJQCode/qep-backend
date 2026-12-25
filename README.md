@@ -7335,7 +7335,9 @@ subidas que nunca se adjuntaron.
 
 **Aviso al líder.** «Pasar a precio» escribe `quotations.project-quotation.scope-submitted.v1` en el outbox, en la misma transacción;
 `ProjectsInAppConsumer` (Notifications) lo vuelve una entrada de la campanita del líder, una por cada pasada (`dedupeKey` con la versión)
-y ninguna si quien pasa es el líder. Sin correo todavía.
+y ninguna si quien pasa es el líder. Sin correo todavía. Desde la tarjeta 815 sólo se crea si, en ese momento, la empresa tiene el módulo
+Proyectos encendido, la membresía del líder está activa y alguno de sus roles concede `projects.read`; si no, el mensaje queda procesado sin
+aviso, no se le avisa a nadie más ni se guarda para después.
 
 **Las rutas de `/quotations` no atienden cotizaciones de proyecto.** Los quince handlers por id de `/quotations/{id}` responden
 `422 quotation.project.plan_required` (`ProjectQuotationGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
@@ -7562,7 +7564,9 @@ conservan. El historial guarda cada respuesta completa, con los tipos `ClientCha
 
 **Aviso al líder.** La respuesta escribe `quotations.project-quotation.client-responded.v1` en el outbox, en la misma transacción
 (`{ tenantId, quotationId, quotationNumber, name, leadMemberId, answer, version, occurredAt }`, sin el texto), y la campana le crea al líder un
-aviso `ProjectQuotationClientResponded` con `{ answer, name, quotationId, quotationNumber }`, uno por respuesta.
+aviso `ProjectQuotationClientResponded` con `{ answer, name, quotationId, quotationNumber }`, uno por respuesta. Desde la tarjeta 815 pide lo
+mismo que el aviso de «Pasar a precio»: módulo Proyectos encendido, membresía activa y `projects.read`; si no, el mensaje queda procesado sin
+aviso.
 
 **Persistencia.** `quotations.project_approval_links` (sólo el SHA-256 del token; sin IP ni navegador). La migración `AddProjectApprovalLinks`
 sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción antes.
@@ -7965,7 +7969,8 @@ estimado no rechaza ningún registro.
 **La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
 con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
 Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
-roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. El nombre del evento
+roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. Desde la tarjeta
+815, con el módulo Proyectos apagado tampoco se crea: el mensaje queda procesado sin aviso. El nombre del evento
 vive en dos copias (Projects y Notifications) con su prueba de paridad.
 
 **Migración `AddProjectHoursNotices`:** aditiva, su `Up` sólo crea `projects.project_hours_notices` (FK al proyecto en `CASCADE`); el `Down` la borra. La
@@ -8384,8 +8389,8 @@ occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que co
 `projects.billing.manage`**, sin tope. Los destinatarios salen del puerto `IProjectBillingNoticeRecipients`, que adapta Bootstrapper
 (`ProjectBillingNoticeRecipients`) con el algoritmo compartido `ActiveMembersWithPermission` (membresías `Active` del tenant del evento más
 `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
-consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso: mensaje
-procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
+consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
+módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
 `chargeId` y `dueOn` (`yyyy-MM-dd`, la fecha del hito, no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
 de lo congelado al aprobar) y **no hay montos**: el permiso se revisa al crear el aviso y no al leerlo. La clave es el **cobro**
 (`project-milestone-due:{chargeId}`, por miembro), nunca el mensaje ni sólo el `milestoneId`, que se repite entre cotizaciones: un evento
@@ -8426,7 +8431,8 @@ nace un borrador, sale un evento y no queda hueco en la numeración.
 No lleva montos ni destinatarios. Un corte sin borrador nuevo no publica nada ni se audita.
 
 **El aviso de la campana.** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lo lee y crea un aviso `ProjectCutReady` (sin
-migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos.
+migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos
+(con el módulo Proyectos apagado, el mensaje queda procesado sin aviso).
 `data` lleva cuatro claves, en camelCase y nunca nulas: `projectId`, `projectName`, `chargeId` y `cutOn`, **sin montos**. La clave es el cobro
 (`project-cut-ready:{chargeId}`, por miembro): un evento republicado no duplica. Para abrirlo, `GET /projects/{id}/charges/{chargeId}` dice si el
 borrador sigue: con 404 `projects.charge.not_found` se borró, y con `charge.status` distinto de `Draft` se confirmó. El aviso no se resuelve solo y no

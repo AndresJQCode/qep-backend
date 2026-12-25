@@ -164,6 +164,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
+- **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
+  de `ProjectsInAppConsumer` pregunta a `IProjectHoursNoticeRecipients` en un scope propio; lo usan el aviso de horas y los dos al líder de una
+  cotización, y un aviso nuevo a una persona también. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
+  `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con
+  `RegisterProjectsOwnerAsync` (ninguna nace con `projects`): con `RegisterOwnerAsync`, la que espera «ningún aviso» pasa sin probar nada.
 
 - **Las tarifas de los roles de un proyecto salen congeladas del plan y se calculan al leer; el equipo vive en ajustes con versión propia** (spec
   `2026-12-22-project-team-645-design.md`, tarjeta 645). La tarifa cotizada llega por `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`, de
