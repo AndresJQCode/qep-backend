@@ -46,7 +46,9 @@ public sealed class InAppProjectsModuleOffTests
                 nameof(InAppNotificationKind.ProjectCutReady),
                 nameof(InAppNotificationKind.ProjectHoursAtRisk),
                 nameof(InAppNotificationKind.ProjectMilestoneDue),
+                nameof(InAppNotificationKind.ProjectQuotationAwaitingReply),
                 nameof(InAppNotificationKind.ProjectQuotationClientResponded),
+                nameof(InAppNotificationKind.ProjectQuotationExpiring),
                 nameof(InAppNotificationKind.ProjectQuotationScopeSubmitted),
             ],
             entries.Select(entry => entry.Kind).Order(StringComparer.Ordinal));
@@ -111,6 +113,28 @@ public sealed class InAppProjectsModuleOffTests
                 leadMemberId = memberId,
                 answer = "ChangesRequested",
                 version = 7,
+                occurredAt,
+            }),
+            ("quotations.project-quotation.awaiting-reply.v1", new
+            {
+                tenantId,
+                quotationId = Guid.CreateVersion7(),
+                quotationNumber = "QUO-2026-0001",
+                name = "Portal de pacientes",
+                leadMemberId = memberId,
+                linkId = Guid.CreateVersion7(),
+                sentAt = "2026-12-04T15:00:00+00:00",
+                occurredAt,
+            }),
+            ("quotations.project-quotation.expiring.v1", new
+            {
+                tenantId,
+                quotationId = Guid.CreateVersion7(),
+                quotationNumber = "QUO-2026-0001",
+                name = "Portal de pacientes",
+                leadMemberId = memberId,
+                linkId = Guid.CreateVersion7(),
+                validUntil = "2026-12-20",
                 occurredAt,
             }),
         ];
