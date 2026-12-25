@@ -288,7 +288,7 @@ public sealed class ProjectPreInvoiceTests
         var accepted = Accepted();
 
         Assert.True(accepted.CanInvoice(InvoiceGates.Of(preInvoice: true)));
-        Assert.True(accepted.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later));
+        Assert.NotEmpty(accepted.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later));
         Assert.Equal(ProjectChargeStatus.Invoiced, accepted.Status);
     }
 
@@ -313,7 +313,7 @@ public sealed class ProjectPreInvoiceTests
 
         var changed = charge.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later);
 
-        Assert.True(changed);
+        Assert.NotEmpty(changed);
         Assert.Equal("FV-1025", charge.InvoiceNumber);
     }
 

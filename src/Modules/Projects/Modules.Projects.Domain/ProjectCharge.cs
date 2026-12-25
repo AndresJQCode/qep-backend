@@ -19,6 +19,16 @@ public enum ProjectInvoiceSource
     Electronic,
 }
 
+/// <summary>Lo que se escribe en un cobro al facturarlo o corregir su factura (tarjeta 818), en el orden en que va a la auditoría.</summary>
+public enum ProjectInvoiceField
+{
+    Status,
+    Number,
+    IssuedOn,
+    Source,
+    InvoicedResponsible,
+}
+
 /// <summary>En qué va un cobro. Viaja por nombre. <see cref="Draft"/> es de los borradores por horas. El ciclo de un cobro cobrable es
 /// <see cref="Confirmed"/> → <see cref="Invoiced"/> → <see cref="Paid"/>, y hacia atrás de a un paso.</summary>
 public enum ProjectChargeStatus
@@ -67,6 +77,16 @@ public sealed class ProjectCharge
 
     /// <summary>El tope del nombre de la empresa congelada: el de <c>Company.NameMaxLength</c>.</summary>
     public const int BillingCompanyNameMaxLength = 160;
+
+    /// <summary>Lo que escribe facturar un cobro confirmado, a mano o con la factura electrónica.</summary>
+    public static IReadOnlyList<ProjectInvoiceField> InvoicedFields { get; } =
+    [
+        ProjectInvoiceField.Status,
+        ProjectInvoiceField.Number,
+        ProjectInvoiceField.IssuedOn,
+        ProjectInvoiceField.Source,
+        ProjectInvoiceField.InvoicedResponsible,
+    ];
 
     private readonly List<ProjectPreInvoice> _preInvoices = [];
     private List<Guid> _excludedEntryIds = [];
@@ -715,14 +735,15 @@ public sealed class ProjectCharge
 
     /// <summary>
     /// Escribe la factura hecha por fuera: pasa de <see cref="ProjectChargeStatus.Confirmed"/> a <see cref="ProjectChargeStatus.Invoiced"/>, con
-    /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado) y
-    /// devuelve <c>false</c> sin tocar nada si los valores son los mismos. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
+    /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado).
+    /// Devuelve lo que cambió: al facturar, <see cref="InvoicedFields"/>; al corregir, el número normalizado, la fecha o los dos; con los
+    /// mismos valores, una lista vacía y no toca nada. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
     /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, según <paramref name="gate"/>: sin prefactura aceptada es
     /// <c>pre_invoice_not_accepted</c> y después, sin orden vigente, <c>purchase_order_required</c> (tarjeta 664). Corregir una factura no mira ni
     /// la prefactura ni la orden. Falla antes de tocar nada. <paramref name="responsibleMemberId"/> (tarjeta 817) sólo se guarda al facturar un
     /// cobro confirmado: corregir la factura no cambia a quién se le cuenta la venta, tampoco si quedó sin responsable.
     /// </summary>
-    public bool SetInvoice(string number, DateOnly issuedOn, Guid responsibleMemberId, ProjectInvoiceGate gate, DateTimeOffset now)
+    public IReadOnlyList<ProjectInvoiceField> SetInvoice(string number, DateOnly issuedOn, Guid responsibleMemberId, ProjectInvoiceGate gate, DateTimeOffset now)
     {
         EnsureResponsible(responsibleMemberId);
         var normalized = NormalizeInvoiceNumber(number);
@@ -738,9 +759,10 @@ public sealed class ProjectCharge
                 new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."));
         }
 
-        if (CanEditInvoice && InvoiceNumber == normalized && InvoiceIssuedOn == issuedOn)
+        var changed = Status == ProjectChargeStatus.Confirmed ? InvoicedFields : CorrectedInvoiceFields(normalized, issuedOn);
+        if (changed.Count == 0)
         {
-            return false;
+            return changed;
         }
 
         if (Status == ProjectChargeStatus.Confirmed)
@@ -753,7 +775,23 @@ public sealed class ProjectCharge
         InvoiceIssuedOn = issuedOn;
         InvoiceSource = ProjectInvoiceSource.Manual;
         Touch(now);
-        return true;
+        return changed;
+    }
+
+    private List<ProjectInvoiceField> CorrectedInvoiceFields(string normalizedNumber, DateOnly issuedOn)
+    {
+        List<ProjectInvoiceField> changed = [];
+        if (InvoiceNumber != normalizedNumber)
+        {
+            changed.Add(ProjectInvoiceField.Number);
+        }
+
+        if (InvoiceIssuedOn != issuedOn)
+        {
+            changed.Add(ProjectInvoiceField.IssuedOn);
+        }
+
+        return changed;
     }
 
     /// <summary>
