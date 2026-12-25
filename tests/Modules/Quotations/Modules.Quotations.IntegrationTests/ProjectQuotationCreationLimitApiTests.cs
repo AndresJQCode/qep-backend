@@ -18,8 +18,28 @@ public sealed class ProjectQuotationCreationLimitApiTests(SharedQuotationsHost s
 {
     private const string LimitCode = "quotation.project.creation_limit_reached";
 
-    private async Task<Setup> NewTenantAsync() =>
-        await ProjectPricingSupport.SetUpAsync(await sharedHost.StartTestAsync());
+    // Cada cliente llega con su propia IP: sin ella caería en la cubeta «unknown», que el host comparte con otras pruebas.
+    private static HttpClient FromItsOwnIp(QepApiFactory factory, HttpClient signedIn)
+    {
+        var client = PublicProjectApprovalApiTests.PublicClient(factory);
+        foreach (var header in signedIn.DefaultRequestHeaders)
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        signedIn.Dispose();
+        return client;
+    }
+
+    private async Task<Setup> NewTenantAsync()
+    {
+        var setup = await ProjectPricingSupport.SetUpAsync(await sharedHost.StartTestAsync());
+        return setup with
+        {
+            Manager = FromItsOwnIp(setup.Factory, setup.Manager),
+            Estimator = FromItsOwnIp(setup.Factory, setup.Estimator),
+        };
+    }
 
     private static object CreateRequest(Setup setup) => new
     {
@@ -85,8 +105,9 @@ public sealed class ProjectQuotationCreationLimitApiTests(SharedQuotationsHost s
         Assert.Equal(lastCopy.Id, (await ReadAsync(retry, HttpStatusCode.Created)).Id);
 
         var (_, otherUserId) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Gabriela Gestora");
-        using var other = CreateClient(
-            setup.Factory, otherUserId.ToString(), setup.TenantId.ToString(), ProjectManagerPermissions);
+        using var other = FromItsOwnIp(
+            setup.Factory,
+            CreateClient(setup.Factory, otherUserId.ToString(), setup.TenantId.ToString(), ProjectManagerPermissions));
         var theirs = await CreatedAsync(setup, other);
         Assert.Equal(SequenceOf(lastCopy) + 1, SequenceOf(theirs));
 
@@ -99,6 +120,28 @@ public sealed class ProjectQuotationCreationLimitApiTests(SharedQuotationsHost s
         }
 
         await CreatedAsync(setup);
+    }
+
+    [Fact]
+    public async Task OnlyProjectPlansCountAndVoidingDoesNotGiveTheSlotBack()
+    {
+        var setup = await NewTenantAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        for (var index = 0; index < 29; index++)
+        {
+            await CreatedAsync(setup);
+        }
+
+        await CreateQuotationAsync(setup.Manager, setup.TenantId, setup.ClientId);
+        var thirtieth = await CreatedAsync(setup);
+
+        using var voided = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{QuotationsOf(setup.TenantId)}/{thirtieth.Id}/void",
+            ifMatch: thirtieth.Version.ToString(CultureInfo.InvariantCulture));
+        await ReadAsync(voided, HttpStatusCode.OK);
+        using var oneMore = await PostCreateAsync(setup);
+        await AssertLimitedByMemberAsync(oneMore);
     }
 
     [Fact]
@@ -123,6 +166,7 @@ public sealed class ProjectQuotationCreationLimitApiTests(SharedQuotationsHost s
             using var limited = await SendAsync(visitor, HttpMethod.Post, url, new { });
             Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
             Assert.Empty(await limited.Content.ReadAsStringAsync(Ct));
+            Assert.Null(limited.Headers.RetryAfter);
         }
 
         using var otherIp = await SendAsync(other, HttpMethod.Post, createUrl, new { });

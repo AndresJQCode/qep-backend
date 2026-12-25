@@ -46,12 +46,13 @@ public sealed class DuplicateProjectQuotationHandlerTests
             "Exclusiones");
 
     /// <summary>Un original con precio, fecha prometida, vigencia, envío y tarea de estimación.</summary>
-    private static Quotation Original(string currency = "COP", Guid? role = null, string number = "QUO-2026-0009")
+    private static Quotation Original(
+        string currency = "COP", Guid? role = null, string number = "QUO-2026-0009", MemberId? createdBy = null)
     {
         var quotation = Quotation.CreateProjectPlan(
             QuotationId.New(), TenantId, number, ClientId, Lead,
             new ProjectPlanHeader("Portal de pacientes", "Un portal para agendar citas", Estimator.Value, new DateOnly(2027, 3, 1)),
-            currency, false, [], Lead, Now, PricedScope(role));
+            currency, false, [], createdBy ?? Lead, Now, PricedScope(role));
         quotation.AssignEstimationTask(EstimationTask, Estimator, Lead, Now);
         // Lo que aquí no se alcanza por el dominio se siembra como lo materializa EF, por la propiedad.
         typeof(Quotation).GetProperty(nameof(Quotation.ValidUntil))!.SetValue(quotation, new DateOnly(2027, 1, 31));
@@ -345,7 +346,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
         var harness = new Harness(Original());
         var request = Request();
         harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 29);
-        var copy = Original(number: "QUO-2026-0010");
+        // La copia es la trigésima alta de quien reintenta: el cupo está lleno.
+        var copy = Original(number: "QUO-2026-0010", createdBy: new MemberId(Duplicator));
         copy.AssignExternalKey($"project-duplicate:{harness.Original.Id.Value}:{request.ClientRequestId}");
         harness.Repository.Stored.Add(copy);
 
