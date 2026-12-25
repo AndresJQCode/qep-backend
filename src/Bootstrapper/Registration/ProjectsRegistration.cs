@@ -291,8 +291,9 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListUnbilledTimeQuery, Modules.Projects.Application.UnbilledTimeDto>,
             Modules.Projects.Application.ListUnbilledTimeHandler>();
-        // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
+        // Tarjeta 790: lo comparten los caminos que cambian los minutos o el estimado; guarda y avisa bajo el candado del proyecto.
         services.AddScoped<Modules.Projects.Application.ProjectHoursWriter>();
+        // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
         services.AddScoped<Modules.Projects.Application.ProjectStoryDetailComposer>();

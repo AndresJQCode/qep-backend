@@ -682,7 +682,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     }
 
     // El nivel avisado del consumo de horas (tarjeta 790), fuera del agregado para no subir la versión del proyecto. La llave es el proyecto:
-    // una fila por proyecto.
+    // una fila por proyecto. CASCADE porque la fila no significa nada sin su proyecto y porque el purgador de un pod viejo no conoce la tabla y
+    // borra los proyectos.
     private static void ConfigureHoursNotice(ModelBuilder modelBuilder)
     {
         var notice = modelBuilder.Entity<ProjectHoursNotice>();
@@ -693,7 +694,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         notice.Property(value => value.Level).HasColumnName("level").HasConversion<string>().HasMaxLength(16);
         notice.Property(value => value.Sent).HasColumnName("sent");
         notice.Property(value => value.UpdatedAt).HasColumnName("updated_at");
-        notice.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
+        notice.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las

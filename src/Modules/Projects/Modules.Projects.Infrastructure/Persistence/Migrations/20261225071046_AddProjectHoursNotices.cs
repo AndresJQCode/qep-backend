@@ -30,7 +30,8 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         column: x => x.project_id,
                         principalSchema: "projects",
                         principalTable: "projects",
-                        principalColumn: "id");
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Cascade);
                 });
         }
 

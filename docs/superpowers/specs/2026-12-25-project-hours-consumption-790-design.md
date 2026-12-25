@@ -181,7 +181,7 @@ en `ProjectsInAppConsumer`.
 
 | Columna | Tipo |
 | --- | --- |
-| `project_id` | `uuid`, llave primaria, FK a `projects.projects`, `NO ACTION` |
+| `project_id` | `uuid`, llave primaria, FK a `projects.projects`, `CASCADE` (el purgador de un pod viejo no conoce la tabla y borra los proyectos) |
 | `tenant_id` | `uuid` |
 | `level` | `varchar(16)`, por nombre |
 | `sent` | `integer`, cuántos avisos han salido |

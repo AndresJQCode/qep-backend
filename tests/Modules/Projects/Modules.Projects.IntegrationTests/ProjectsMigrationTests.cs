@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Modules.Projects.Infrastructure.Persistence.Migrations;
 
@@ -343,6 +344,8 @@ public sealed class ProjectsMigrationTests
     {
         var table = Assert.IsType<CreateTableOperation>(Assert.Single(new AddProjectHoursNotices().UpOperations));
         Assert.Equal(("projects", "project_hours_notices"), (table.Schema, table.Name));
+        // CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+        Assert.Equal(ReferentialAction.Cascade, Assert.Single(table.ForeignKeys).OnDelete);
     }
 
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
