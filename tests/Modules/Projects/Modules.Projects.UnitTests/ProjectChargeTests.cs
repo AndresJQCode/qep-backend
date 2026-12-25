@@ -71,9 +71,9 @@ public sealed class ProjectChargeTests
     {
         var confirmed = Marked();
         var invoiced = Marked();
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Later);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later);
         var paid = Marked();
-        paid.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Later);
+        paid.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
         var voided = Marked();
         voided.Void("Cobro duplicado", InvoiceGates.Of(), Later);

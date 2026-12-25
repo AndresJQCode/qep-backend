@@ -20,7 +20,7 @@ public sealed class ProjectChargeTotalsTests
             new ProjectChargeAmounts(@base, 0m, @base, 0m), Guid.CreateVersion7(), null, Now);
         if (status is ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)
         {
-            charge.SetInvoice("FV-1", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
+            charge.SetInvoice("FV-1", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         }
 
         if (status == ProjectChargeStatus.Paid)

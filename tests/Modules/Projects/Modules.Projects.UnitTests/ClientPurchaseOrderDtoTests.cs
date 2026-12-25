@@ -23,7 +23,7 @@ public sealed class ClientPurchaseOrderDtoTests
         charge.SetPurchaseOrder(order.Id, currentInForce: false, Now);
         if (invoiced)
         {
-            charge.SetInvoice("FV-1", Today, InvoiceGates.Of(), Now);
+            charge.SetInvoice("FV-1", Today, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
         }
 
         if (paid)

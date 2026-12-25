@@ -584,6 +584,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.PaidOn).HasColumnName("paid_on").HasColumnType("date");
         charge.Property(value => value.PaymentNote).HasColumnName("payment_note").HasMaxLength(ProjectCharge.PaymentNoteMaxLength);
         charge.Property(value => value.CreatedByMemberId).HasColumnName("created_by_member_id");
+        // Tarjeta 817: referencia blanda a la membresía, sin FK ni índice, como created_by_member_id.
+        charge.Property(value => value.InvoicedResponsibleMemberId).HasColumnName("invoiced_responsible_member_id");
         charge.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         charge.Property(value => value.CreatedAt).HasColumnName("created_at");
         charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");

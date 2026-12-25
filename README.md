@@ -2311,8 +2311,11 @@ una fila más, con `source = "Pos"`, y un Cobro (`ProjectCharge`) facturado o pa
 **Cobros de proyectos** (tarjeta 666): un cobro `Invoiced` o `Paid` es una fila más, con `source = "Project"` (tercera
 rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`). Suma **una vez**, en la fecha de su factura
 (`invoice_issued_on`, a las 00:00 de la empresa en `convertedAt`); pagarlo no mueve la fecha ni agrega otra fila. Uno `Draft`,
-`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
-`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. Es el responsable **de hoy**: cambiarlo ([Proyectos (cambiar el nombre y el responsable)](#proyectos-cambiar-el-nombre-y-el-responsable)) mueve también las ventas ya facturadas. `orderNumber` es el
+`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es **quien era responsable del proyecto cuando el cobro
+quedó facturado** (tarjeta 817, a mano o por factura electrónica), y de ese mismo dato salen `advisorId`, el ranking y el alcance de quien no tiene
+`reporting.all_advisors.read`: [cambiar al responsable](#proyectos-cambiar-el-nombre-y-el-responsable) no mueve lo ya facturado, y pagar o corregir
+la factura tampoco. Quitar la factura lo suelta, y al facturar otra vez la venta es del responsable de ese momento. Un cobro que quedó sin ese dato
+([ventana del despliegue](#factura-a-mano-y-pago-tarjeta-635)) se cuenta al responsable vigente. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
 quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
 `projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
@@ -7954,8 +7957,8 @@ trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions
 (`errors.responsibleMemberId`).
 
 Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
-van al responsable nuevo; los que ya salieron no cambian. **El informe de ventas cuenta los cobros al responsable de hoy**, así que cambiarlo mueve
-también las ventas ya facturadas.
+van al responsable nuevo; los que ya salieron no cambian. En el informe de ventas, **los cobros ya facturados siguen siendo de quien era responsable
+al facturarlos** (tarjeta 817); los que se facturen después van al nuevo.
 
 ### Proyectos (cronómetro y registro de tiempo)
 
@@ -8416,6 +8419,23 @@ la versión del proyecto.
 mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae. Desde la tarjeta 731 `charged` y
 `paid` son sólo de la moneda del plan (`currency`); lo de cualquier otra (una empresa que cambió de moneda) va aparte en `totals.otherCurrencies`,
 `{ currency, charged, paid }` por código de moneda, sin convertir. La lista viaja siempre y lo normal es que esté vacía.
+
+**De quién es la venta** (tarjeta 817, spec `docs/superpowers/specs/2026-12-25-project-charge-advisor-817-design.md`). Al quedar facturado, a mano o
+por [factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677), el cobro guarda al responsable que el proyecto tenga en ese momento
+(`invoiced_responsible_member_id`, no viaja en ninguna respuesta); quitar o anular la factura lo suelta, y corregirla o pagarla no lo tocan. La
+migración `AddProjectChargeInvoicedResponsible` es aditiva: agrega la columna nula y la llena en los cobros ya `Invoiced` o `Paid` con el responsable
+que tenga el proyecto al migrar, sin tocar `version` ni `updated_at`. **Durante el despliegue** un pod de la versión anterior puede facturar sin
+escribirla: ese cobro se cuenta al responsable vigente (y se mueve si lo cambian) hasta que una migración de una release posterior, ya sin pods
+viejos, repita el relleno. Para saber si hace falta:
+
+```sql
+SELECT count(*) FROM projects.project_charges
+WHERE status IN ('Invoiced', 'Paid') AND invoiced_responsible_member_id IS NULL;
+```
+
+Esa consulta no ve otro caso, más raro: un pod viejo que quita la factura no suelta al responsable, y si otro pod viejo la vuelve a poner después de
+cambiar al responsable, la venta se le sigue contando al anterior. Repetir el relleno no lo corrige. Después de desplegar, revisa los cobros
+`Invoiced` o `Paid` con `invoice_removed_at` dentro de la ventana del despliegue; si alguno quedó mal, quitar la factura y volverla a poner lo arregla.
 
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las

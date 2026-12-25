@@ -12,6 +12,8 @@ public sealed class ProjectChargeElectronicInvoicingTests
     private static readonly Guid OtherTenant = Guid.Parse("01900000-0000-7000-8000-0000000000ff");
     private static readonly DateTimeOffset Now = new(2026, 12, 23, 15, 0, 0, TimeSpan.Zero);
     private const string Number = "FV-1-123";
+    private static readonly Guid Ana = Guid.Parse("01900000-0000-7000-8000-000000000a02");
+    private static readonly Guid Beto = Guid.Parse("01900000-0000-7000-8000-000000000a03");
 
     private readonly FakeProjectRepository _projects = new();
     private readonly FakeProjectChargeRepository _charges = new();
@@ -142,6 +144,60 @@ public sealed class ProjectChargeElectronicInvoicingTests
         Assert.Equal(2, attempts);
         Assert.Equal(ProjectChargeStatus.Invoiced, Stored.Status);
         Assert.Equal("projects.charge.invoice_set", Assert.Single(_audit.Entries).Action);
+    }
+
+    // Tarjeta 817: el responsable que se congela es el del proyecto al marcar.
+    [Fact]
+    public async Task TheMarkTakesTheResponsibleOfTheProject()
+    {
+        _project.Update(_project.Name, Ana, Now);
+
+        await MarkAsync();
+
+        Assert.Equal(Ana, Stored.InvoicedResponsibleMemberId);
+    }
+
+    [Fact]
+    public async Task TheRetryReadsTheResponsibleAgain()
+    {
+        _project.Update(_project.Name, Ana, Now);
+        var loaded = FakeProjectChargeRepository.Snapshot(Stored);
+        var attempts = 0;
+        _unitOfWork.OnSave = () =>
+        {
+            if (++attempts == 1)
+            {
+                throw new RequestConcurrencyException("concurrency.conflict", "Changed.");
+            }
+        };
+        _unitOfWork.OnDiscard = () =>
+        {
+            _charges.Stored[0] = loaded;
+            var changed = FakeProjectRepository.Snapshot(_project);
+            changed.Update(changed.Name, Beto, Now);
+            _projects.Stored[0] = changed;
+        };
+
+        await MarkAsync();
+
+        Assert.Equal(2, attempts);
+        Assert.Equal(Beto, Stored.InvoicedResponsibleMemberId);
+    }
+
+    [Fact]
+    public async Task MarkingAndReleasingAuditTheResponsibleByNameOnly()
+    {
+        _project.Update(_project.Name, Ana, Now);
+
+        await MarkAsync();
+        await Service().ReleaseInvoiceAsync(Key, Number, CancellationToken.None);
+
+        Assert.Equal(2, _audit.ChangedFields.Count);
+        Assert.All(_audit.ChangedFields, fields =>
+        {
+            Assert.Contains("invoicedResponsibleMemberId", fields);
+            Assert.DoesNotContain(Ana.ToString(), fields);
+        });
     }
 
     [Fact]

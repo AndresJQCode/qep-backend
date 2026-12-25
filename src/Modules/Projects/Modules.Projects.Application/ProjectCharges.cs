@@ -191,6 +191,7 @@ public sealed class ProjectChargeWriter(
     IExecutionContext executionContext,
     IProjectsUnitOfWork unitOfWork,
     IProjectChargeRepository charges,
+    IProjectRepository projects,
     IProjectChargeNumberGenerator numbers,
     ITimeEntryRepository timeEntries,
     IProjectsAuditPublisher auditPublisher,
@@ -218,10 +219,11 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
 
     // Tarjeta 635: tampoco viajan el número, las fechas, la nota ni el motivo; el motivo de quitar la factura queda en el cobro.
-    internal static readonly string[] InvoiceSetFields = ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource"];
+    internal static readonly string[] InvoiceSetFields =
+        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId"];
 
     internal static readonly string[] InvoiceRemovedFields =
-        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoiceRemovedReason", "invoiceRemovedAt"];
+        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId", "invoiceRemovedReason", "invoiceRemovedAt"];
 
     // Los campos que cambian al marcar el pago y al quitarlo son los mismos.
     private static readonly string[] PaymentFields = ["status", "paidOn", "paymentNote"];
@@ -646,17 +648,23 @@ public sealed class ProjectChargeWriter(
     }
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
-    /// responden 200 sin versión nueva ni auditoría.</summary>
+    /// responden 200 sin versión nueva ni auditoría. El responsable que se congela se lee ya con el candado (tarjeta 817): el proyecto que
+    /// cargó el handler puede ser el de antes de esperarlo.</summary>
     internal Task<ProjectChargeDto> SetInvoiceAsync(
         ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken) =>
         ChangeUnderInvoicingLockAsync(
             reference,
-            gate => ApplyChargeAsync(
-                reference,
-                (charge, now) => charge.SetInvoice(number, issuedOn, gate, now),
-                ProjectsAuditActions.ChargeInvoiceSet,
-                InvoiceSetFields,
-                cancellationToken),
+            async gate =>
+            {
+                var responsible = await projects.FindResponsibleAsync(reference.TenantId, reference.Project.Id, cancellationToken)
+                    ?? throw ProjectsNotFound.Project(reference.Project.Id);
+                await ApplyChargeAsync(
+                    reference,
+                    (charge, now) => charge.SetInvoice(number, issuedOn, responsible, gate, now),
+                    ProjectsAuditActions.ChargeInvoiceSet,
+                    InvoiceSetFields,
+                    cancellationToken);
+            },
             cancellationToken);
 
     /// <summary>Lo que cambia un cobro según su factura electrónica vigente: abre la transacción, toma el candado del cobro y, ya con él, lee el
