@@ -40,14 +40,14 @@ public static class ProjectScheduleShift
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(changes);
         var rows = changes.ToDictionary(change => change.StoryId);
-        var stories = project.Stories.ToDictionary(story => story.Id);
+        var graph = new StoryDependencyGraph(project.Stories);
         DateOnly? latest = null;
         foreach (var dependent in project.Stories.Where(story => !rows.ContainsKey(story.Id) && story.Column != StoryColumn.Done))
         {
-            foreach (var dependency in dependent.Dependencies)
+            foreach (var previous in graph.PreviousOf(dependent))
             {
-                if (rows.TryGetValue(dependency.DependsOnStoryId, out var row)
-                    && Clash(DatesOf(dependent), row, stories[row.StoryId].Column == StoryColumn.Done)
+                if (rows.TryGetValue(previous.Id, out var row)
+                    && Clash(DatesOf(dependent), row, previous.Column == StoryColumn.Done)
                     && (latest is null || EndOf(row) > latest))
                 {
                     latest = EndOf(row);
@@ -80,7 +80,7 @@ public static class ProjectScheduleShift
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(nonWorkingDays);
-        var stories = project.Stories.ToDictionary(story => story.Id);
+        var graph = new StoryDependencyGraph(project.Stories);
         var dates = project.Stories.ToDictionary(story => story.Id, DatesOf);
         foreach (var change in changes)
         {
@@ -94,7 +94,7 @@ public static class ProjectScheduleShift
             ? []
             : ProjectSchedule.WorkingDaysOf(window, nonWorkingDays.ToHashSet()).ToArray();
         var moved = new List<Guid>();
-        foreach (var story in InDependencyOrder(project, fixedRows))
+        foreach (var story in InDependencyOrder(project, graph, fixedRows))
         {
             var current = dates[story.Id];
             if (fixedRows.Contains(story.Id)
@@ -104,7 +104,7 @@ public static class ProjectScheduleShift
                 continue;
             }
 
-            var previous = story.Dependencies.Select(dependency => stories[dependency.DependsOnStoryId]).ToList();
+            var previous = graph.PreviousOf(story).ToList();
             if (!previous.Any(other => touched.Contains(other.Id)
                     && Clash(current, dates[other.Id], other.Column == StoryColumn.Done)))
             {
@@ -124,7 +124,7 @@ public static class ProjectScheduleShift
         var rows = changes
             .Select(change => new ShiftedStory(change.StoryId, change.StartDate, change.DueDate, false))
             .Concat(moved
-                .OrderBy(id => stories[id].Number)
+                .OrderBy(id => graph[id].Number)
                 .Select(id => new ShiftedStory(id, dates[id].StartDate, dates[id].DueDate, true)))
             .ToList();
         var conflicts = ConflictsOf(project, dates)
@@ -137,11 +137,10 @@ public static class ProjectScheduleShift
     private static List<StoryDependencyConflict> ConflictsOf(
         Project project, Dictionary<Guid, StoryScheduleChange> dates)
     {
-        var stories = project.Stories.ToDictionary(story => story.Id);
+        var graph = new StoryDependencyGraph(project.Stories);
         return project.Stories
             .OrderBy(story => story.Number)
-            .SelectMany(story => story.Dependencies
-                .Select(dependency => stories[dependency.DependsOnStoryId])
+            .SelectMany(story => graph.PreviousOf(story)
                 .OrderBy(previous => previous.Number)
                 .Where(previous => Clash(dates[story.Id], dates[previous.Id], previous.Column == StoryColumn.Done))
                 .Select(previous => new StoryDependencyConflict(story.Id, previous.Id)))
@@ -150,30 +149,17 @@ public static class ProjectScheduleShift
 
     /// <summary>Las historias de <paramref name="roots"/> y las que dependen de ellas, cada una después de todas sus anteriores alcanzables. Con
     /// cola y sin recursión.</summary>
-    private static List<ProjectStory> InDependencyOrder(Project project, HashSet<Guid> roots)
+    private static List<ProjectStory> InDependencyOrder(Project project, StoryDependencyGraph graph, HashSet<Guid> roots)
     {
-        var stories = project.Stories.ToDictionary(story => story.Id);
-        var dependentsByStory = project.Stories
-            .SelectMany(story => story.Dependencies)
-            .ToLookup(dependency => dependency.DependsOnStoryId, dependency => dependency.StoryId);
-        var reachable = roots.ToHashSet();
-        var pending = new Queue<Guid>(roots);
-        while (pending.TryDequeue(out var current))
-        {
-            foreach (var dependent in dependentsByStory[current].Where(reachable.Add))
-            {
-                pending.Enqueue(dependent);
-            }
-        }
-
+        var reachable = graph.WithDependents(roots);
         var waiting = reachable.ToDictionary(
-            id => id, id => stories[id].Dependencies.Count(dependency => reachable.Contains(dependency.DependsOnStoryId)));
+            id => id, id => graph.PreviousOf(graph[id]).Count(previous => reachable.Contains(previous.Id)));
         var ready = new Queue<Guid>(reachable.Where(id => waiting[id] == 0));
         var ordered = new List<ProjectStory>(reachable.Count);
         while (ready.TryDequeue(out var current))
         {
-            ordered.Add(stories[current]);
-            foreach (var dependent in dependentsByStory[current])
+            ordered.Add(graph[current]);
+            foreach (var dependent in graph.DependentsOf(current))
             {
                 if (--waiting[dependent] == 0)
                 {

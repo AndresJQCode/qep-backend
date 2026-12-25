@@ -386,7 +386,8 @@ public sealed class Project
             throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The dependencies are not valid.", errors);
         }
 
-        var dependents = DependentsOf(storyId);
+        // La historia y todas las que dependen de ella.
+        var dependents = new StoryDependencyGraph(_stories).WithDependents([storyId]);
         for (var index = 0; index < dependsOnStoryIds.Count; index++)
         {
             if (dependents.Contains(dependsOnStoryIds[index]))
@@ -409,25 +410,6 @@ public sealed class Project
         _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
         Touch(now);
         return true;
-    }
-
-    /// <summary>La historia y todas las que dependen de ella, directa o indirectamente.</summary>
-    private HashSet<Guid> DependentsOf(Guid storyId)
-    {
-        var dependentsByStory = _stories
-            .SelectMany(story => story.Dependencies)
-            .ToLookup(dependency => dependency.DependsOnStoryId, dependency => dependency.StoryId);
-        var visited = new HashSet<Guid> { storyId };
-        var pending = new Queue<Guid>([storyId]);
-        while (pending.TryDequeue(out var current))
-        {
-            foreach (var dependent in dependentsByStory[current].Where(visited.Add))
-            {
-                pending.Enqueue(dependent);
-            }
-        }
-
-        return visited;
     }
 
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
