@@ -87,7 +87,10 @@ public sealed class ProjectScheduleApiTests
             NamesOf(schedule));
         Assert.Equal(["id", "name", "startsOn", "endsOn", "storiesDone", "storiesTotal"], NamesOf(schedule.GetProperty("epics")[0]));
         Assert.Equal(
-            ["id", "key", "title", "epicId", "column", "assigneeName", "startDate", "dueDate", "estimatedMinutes", "overdue"],
+            [
+                "id", "key", "title", "epicId", "column", "assigneeName", "startDate", "dueDate", "estimatedMinutes", "overdue",
+                "dependsOnStoryIds", "dependencyConflict",
+            ],
             NamesOf(fourth));
         Assert.Equal(["id", "name", "date"], NamesOf(milestone));
         AssertNoMoney(schedule, MoneyProperties, ScheduleUrl(projectId));

@@ -32,7 +32,9 @@ public sealed record ProjectScheduleEpicDto(
 
 /// <summary>Las fechas salen tal como están guardadas: la que falta viaja <c>null</c>. <c>column</c> viaja por nombre. <c>assigneeName</c> es
 /// <c>null</c> sin responsable o sin nombre, como en el tablero. <c>estimatedMinutes</c> y <c>overdue</c> son reglas del dominio (la foto del
-/// alcance y el «hoy» de la empresa) que la pantalla no puede calcular.</summary>
+/// alcance y el «hoy» de la empresa) que la pantalla no puede calcular. <c>dependsOnStoryIds</c> va por número de historia y vacía si no depende de
+/// ninguna. <c>dependencyConflict</c> es <c>true</c> si empieza antes de que termine alguna de ellas: viaja porque la regla cuenta historias hechas y
+/// fechas sueltas, y la pantalla no debe repetirla.</summary>
 public sealed record ProjectScheduleStoryDto(
     Guid Id,
     string Key,
@@ -43,7 +45,9 @@ public sealed record ProjectScheduleStoryDto(
     DateOnly? StartDate,
     DateOnly? DueDate,
     int? EstimatedMinutes,
-    bool Overdue);
+    bool Overdue,
+    IReadOnlyList<Guid> DependsOnStoryIds,
+    bool DependencyConflict);
 
 /// <summary>Un hito de pago por fecha: nombre y día, sin montos, porque esta lectura sólo pide <c>projects.read</c>.</summary>
 public sealed record ProjectScheduleMilestoneDto(Guid Id, string Name, DateOnly Date);
@@ -66,21 +70,15 @@ public sealed class ProjectScheduleComposer(
             project.Stories.Where(story => story.AssigneeMemberId is not null).Select(story => story.AssigneeMemberId!.Value)
                 .Distinct().ToList(),
             cancellationToken);
-        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+        var milestones = await ListDateMilestonesAsync(tenantId, project, cancellationToken);
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
-
-        // OrderBy es estable: dos hitos del mismo día quedan en el orden del plan.
-        var milestones = plan.Milestones
-            .Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Date && milestone.Date is not null)
-            .Select(milestone => new ProjectScheduleMilestoneDto(milestone.Id, milestone.Name, milestone.Date!.Value))
-            .OrderBy(milestone => milestone.Date)
-            .ToList();
-        var range = ProjectSchedule.RangeOf(
-            DatesOf(project.Stories).Concat(milestones.Select(milestone => (DateOnly?)milestone.Date)));
+        var range = RangeOf(project, milestones);
         var window = ProjectSchedule.NonWorkingWindow(range, today);
         var nonWorkingDays = window is null
             ? []
             : await calendar.ListNonWorkingDaysAsync(tenantId, window.StartsOn, window.EndsOn, cancellationToken);
+        var dependsOn = project.DependsOnByStory();
+        var conflicted = ProjectScheduleShift.ConflictsOf(project).Select(conflict => conflict.StoryId).ToHashSet();
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
 
         return new ProjectScheduleDto(
@@ -102,11 +100,38 @@ public sealed class ProjectScheduleComposer(
                     story.StartDate,
                     story.DueDate,
                     project.EstimatedMinutesOf(story),
-                    story.IsOverdue(today)))
+                    story.IsOverdue(today),
+                    dependsOn[story.Id],
+                    conflicted.Contains(story.Id)))
                 .ToList(),
             milestones,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
     }
+
+    /// <summary>Los hitos de pago por fecha del plan, por día. Los dibuja el cronograma y cuentan para su último día, también en la vista previa
+    /// (tarjeta 786).</summary>
+    public async Task<IReadOnlyList<ProjectScheduleMilestoneDto>> ListDateMilestonesAsync(
+        Guid tenantId, Project project, CancellationToken cancellationToken)
+    {
+        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+
+        // OrderBy es estable: dos hitos del mismo día quedan en el orden del plan.
+        return plan.Milestones
+            .Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Date && milestone.Date is not null)
+            .Select(milestone => new ProjectScheduleMilestoneDto(milestone.Id, milestone.Name, milestone.Date!.Value))
+            .OrderBy(milestone => milestone.Date)
+            .ToList();
+    }
+
+    /// <summary>El rango del cronograma con las fechas guardadas: el <c>startsOn</c> y <c>endsOn</c> del <c>GET</c> y el
+    /// <c>previousEndsOn</c> de la vista previa.</summary>
+    internal static ProjectScheduleRange? RangeOf(Project project, IReadOnlyList<ProjectScheduleMilestoneDto> milestones) =>
+        RangeOf(DatesOf(project.Stories), milestones);
+
+    /// <summary>De la menor a la mayor entre las fechas de las historias y los hitos por fecha, que comparten eje.</summary>
+    internal static ProjectScheduleRange? RangeOf(
+        IEnumerable<DateOnly?> storyDates, IReadOnlyList<ProjectScheduleMilestoneDto> milestones) =>
+        ProjectSchedule.RangeOf(storyDates.Concat(milestones.Select(milestone => (DateOnly?)milestone.Date)));
 
     private static IEnumerable<DateOnly?> DatesOf(IEnumerable<ProjectStory> stories) =>
         stories.SelectMany(story => new[] { story.StartDate, story.DueDate });

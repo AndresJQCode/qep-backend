@@ -1360,6 +1360,29 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("service_types", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.StoryDependency", b =>
+                {
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.Property<Guid>("DependsOnStoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("depends_on_story_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("StoryId", "DependsOnStoryId")
+                        .HasName("PK_project_story_dependencies");
+
+                    b.HasIndex("DependsOnStoryId")
+                        .HasDatabaseName("IX_project_story_dependencies_depends_on");
+
+                    b.ToTable("project_story_dependencies", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.StoryTimer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1766,6 +1789,23 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.StoryDependency", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany()
+                        .HasForeignKey("DependsOnStoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_project_story_dependencies_depends_on");
+
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany("Dependencies")
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_project_story_dependencies_story");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.StoryTimer", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.ProjectStory", null)
@@ -1818,6 +1858,8 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
                 {
                     b.Navigation("Criteria");
+
+                    b.Navigation("Dependencies");
                 });
 #pragma warning restore 612, 618
         }

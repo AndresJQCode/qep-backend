@@ -54,7 +54,13 @@ public sealed class ProjectStory
     /// <summary>El texto del 422 en <c>startDate</c>; lo comparten el agregado y el validador del <c>PUT</c>.</summary>
     public const string StartAfterDueMessage = "La fecha de inicio no puede ser posterior a la fecha objetivo.";
 
+    public const int MaxDependencies = 20;
+
+    /// <summary>El texto del 422 en <c>dependsOnStoryIds</c>; lo comparten el agregado y el validador del <c>PUT</c>.</summary>
+    public const string RepeatedDependencyMessage = "Hay historias repetidas en la lista.";
+
     private readonly List<AcceptanceCriterion> _criteria = [];
+    private readonly List<StoryDependency> _dependencies = [];
 
     private ProjectStory()
     {
@@ -104,6 +110,10 @@ public sealed class ProjectStory
     /// <summary>En el orden en que se dibujan (<see cref="AcceptanceCriterion.Position"/>): siempre ordenados aquí, porque la base no
     /// garantiza el orden con que EF los trae.</summary>
     public IReadOnlyList<AcceptanceCriterion> Criteria => _criteria.OrderBy(criterion => criterion.Position).ToList();
+
+    /// <summary>De qué historias depende ésta. Ordenadas por id para que la lista no dependa de cómo las traiga EF.</summary>
+    public IReadOnlyList<StoryDependency> Dependencies =>
+        _dependencies.OrderBy(dependency => dependency.DependsOnStoryId).ToList();
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -217,6 +227,30 @@ public sealed class ProjectStory
 
         return changed;
     }
+
+    /// <summary>Deja exactamente las que llegan: quita las que sobran, agrega las que faltan y no toca las demás. Devuelve si algo cambió. Las
+    /// reglas (del proyecto, sin ciclos) las revisó antes <see cref="Project.SetStoryDependencies"/>, que es quien ve las otras historias.</summary>
+    internal bool ReplaceDependencies(IReadOnlyCollection<Guid> dependsOnStoryIds, DateTimeOffset now)
+    {
+        var wanted = dependsOnStoryIds.ToHashSet();
+        var changed = _dependencies.RemoveAll(dependency => !wanted.Contains(dependency.DependsOnStoryId)) > 0;
+        wanted.ExceptWith(_dependencies.Select(dependency => dependency.DependsOnStoryId));
+        foreach (var dependsOnStoryId in wanted)
+        {
+            _dependencies.Add(StoryDependency.Create(TenantId, Id, dependsOnStoryId));
+            changed = true;
+        }
+
+        if (changed)
+        {
+            UpdatedAt = now;
+        }
+
+        return changed;
+    }
+
+    internal void ForgetDependencyOn(Guid storyId) =>
+        _dependencies.RemoveAll(dependency => dependency.DependsOnStoryId == storyId);
 
     private void SetDates(DateOnly? startDate, DateOnly? dueDate, List<StoryEditField> changed)
     {

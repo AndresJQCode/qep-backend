@@ -68,4 +68,23 @@ public static class ProjectSchedule
             ? new ProjectScheduleRange(DateOnly.FromDayNumber(from), DateOnly.FromDayNumber(through))
             : null;
     }
+
+    /// <summary>Los días hábiles de <paramref name="window"/>, en orden. Por número de día: no desborda aunque la ventana termine en el último día
+    /// de <see cref="DateOnly"/>. La usan la propuesta de fechas y el corrimiento.</summary>
+    public static IReadOnlyList<DateOnly> WorkingDaysOf(ProjectScheduleRange window, IReadOnlySet<DateOnly> nonWorkingDays)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(nonWorkingDays);
+        var days = new List<DateOnly>();
+        for (var number = window.StartsOn.DayNumber; number <= window.EndsOn.DayNumber; number++)
+        {
+            var day = DateOnly.FromDayNumber(number);
+            if (!nonWorkingDays.Contains(day))
+            {
+                days.Add(day);
+            }
+        }
+
+        return days;
+    }
 }

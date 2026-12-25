@@ -38,6 +38,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "project_story_timers"),
         new("projects", "project_story_activities"),
         new("projects", "project_story_criteria"),
+        new("projects", "project_story_dependencies"),
         new("projects", "project_stories"),
         new("projects", "project_epics"),
         new("projects", "projects"),
@@ -103,6 +104,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.project_story_activities WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_story_criteria WHERE tenant_id = {tenantId}", cancellationToken);
+        // Las dependencias antes que las historias: la FK en cascada las borraría igual, pero así quedan contadas.
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_story_dependencies WHERE tenant_id = {tenantId}", cancellationToken);
         // Historias antes que épicas (la FK de la historia a su épica) y épicas antes que proyectos.
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_stories WHERE tenant_id = {tenantId}", cancellationToken);
