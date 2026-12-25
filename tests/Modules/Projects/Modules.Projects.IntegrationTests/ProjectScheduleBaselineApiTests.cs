@@ -68,6 +68,19 @@ public sealed class ProjectScheduleBaselineApiTests
         Assert.Equal(0, schedule.GetProperty("delayBusinessDays").GetInt32());
         Assert.Equal(schedule.GetRawText(), (await GetScheduleAsync(lina, opened)).GetRawText());
         Assert.Equal(1, await CountAuditEntriesAsync(factory, AuditAction, opened.ProjectId.ToString()));
+
+        // Una historia creada después no tiene línea base.
+        using var created = await SendAsync(
+            lina,
+            HttpMethod.Post,
+            opened.StoriesUrl,
+            new { title = "Historia nueva", serviceTypeId = opened.DevelopmentType },
+            ifMatch: "\"3\"");
+        await JsonOfAsync(created, HttpStatusCode.Created);
+        var added = StoryOf(await GetScheduleAsync(lina, opened), "HU-5");
+        Assert.Equal(JsonValueKind.Null, added.GetProperty("baselineStartDate").ValueKind);
+        Assert.Equal(JsonValueKind.Null, added.GetProperty("baselineDueDate").ValueKind);
+        Assert.Equal(JsonValueKind.Null, added.GetProperty("delayBusinessDays").ValueKind);
     }
 
     [Fact]
@@ -90,31 +103,6 @@ public sealed class ProjectScheduleBaselineApiTests
         Assert.Equal(1, late.GetProperty("delayBusinessDays").GetInt32());
         Assert.Equal(-1, StoryOf(early, "HU-1").GetProperty("delayBusinessDays").GetInt32());
         Assert.Equal(-1, early.GetProperty("delayBusinessDays").GetInt32());
-    }
-
-    [Fact]
-    public async Task AStoryCreatedLaterHasNoBaseline()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        using var opened = await OpenedBoard.OpenAsync(factory);
-        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
-        await SaveDatesAsync(lina, opened, "2026-12-21", "2026-12-24", 1);
-        await SetBaselineAsync(lina, opened, 2);
-        using var created = await SendAsync(
-            lina,
-            HttpMethod.Post,
-            opened.StoriesUrl,
-            new { title = "Historia nueva", serviceTypeId = opened.DevelopmentType },
-            ifMatch: "\"3\"");
-        await JsonOfAsync(created, HttpStatusCode.Created);
-
-        var story = StoryOf(await GetScheduleAsync(lina, opened), "HU-5");
-
-        Assert.Equal(JsonValueKind.Null, story.GetProperty("baselineStartDate").ValueKind);
-        Assert.Equal(JsonValueKind.Null, story.GetProperty("baselineDueDate").ValueKind);
-        Assert.Equal(JsonValueKind.Null, story.GetProperty("delayBusinessDays").ValueKind);
     }
 
     [Fact]
