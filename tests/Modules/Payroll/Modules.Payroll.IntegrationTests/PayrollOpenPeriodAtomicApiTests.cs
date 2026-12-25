@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
@@ -18,6 +17,9 @@ namespace Modules.Payroll.IntegrationTests;
 public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly (DateOnly Start, DateOnly End, PayrollHalf Half) FirstHalfOfNovember =
+        (new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15), PayrollHalf.First);
 
     private readonly PayrollApiFixture _fixture;
 
@@ -54,17 +56,9 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
                 item.GetProperty("version").GetInt64()))
             .ToList();
 
-    private async Task<NpgsqlConnection> OpenConnectionAsync()
-    {
-        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        return connection;
-    }
-
     private async Task<long> CreatedPeriodAuditsAsync(Guid tenantId)
     {
-        await using var connection = await OpenConnectionAsync();
+        await using var connection = await OpenConnectionAsync(_fixture);
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM audit.entries WHERE tenant_id = @tenant AND action = @action", connection);
         command.Parameters.AddWithValue("tenant", tenantId);
@@ -112,7 +106,7 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
 
         try
         {
-            await LoadValuesOf2027Async();
+            await LoadValuesOf2027Async(_fixture);
 
             var list = await OkAsync(await EnsureAsync(tenant, setup.Company.Id));
 
@@ -122,7 +116,7 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
         }
         finally
         {
-            await RemoveValuesOf2027Async();
+            await RemoveValuesOf2027Async(_fixture);
         }
     }
 
@@ -137,7 +131,7 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
 
         try
         {
-            await LoadValuesOf2027Async();
+            await LoadValuesOf2027Async(_fixture);
 
             var list = await OkAsync(await OpenNextAsync(tenant, setup.Company.Id));
 
@@ -145,7 +139,7 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
         }
         finally
         {
-            await RemoveValuesOf2027Async();
+            await RemoveValuesOf2027Async(_fixture);
         }
     }
 
@@ -157,10 +151,10 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IPayrollUnitOfWork>();
         await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
-        var other = await FlushCurrentPeriodAsync(scope.ServiceProvider, tenant.Id, setup.Company.Id);
+        var other = await FlushPeriodAsync(scope.ServiceProvider, tenant.Id, setup.Company.Id, FirstHalfOfNovember);
 
         var pending = EnsureAsync(tenant, setup.Company.Id);
-        await WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(pending);
+        await WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(_fixture, pending);
         await unitOfWork.SaveChangesAsync(Ct);
 
         var period = Assert.Single(Periods(await OkAsync(await pending)));
@@ -179,9 +173,9 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
         Task<HttpResponseMessage> pending;
         await using (await unitOfWork.BeginTransactionAsync(Ct))
         {
-            other = await FlushCurrentPeriodAsync(scope.ServiceProvider, tenant.Id, setup.Company.Id);
+            other = await FlushPeriodAsync(scope.ServiceProvider, tenant.Id, setup.Company.Id, FirstHalfOfNovember);
             pending = EnsureAsync(tenant, setup.Company.Id);
-            await WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(pending);
+            await WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(_fixture, pending);
         }
 
         var period = Assert.Single(Periods(await OkAsync(await pending)));
@@ -199,62 +193,21 @@ public sealed class PayrollOpenPeriodAtomicApiTests : IClassFixture<PayrollApiFi
         _fixture.Clock.UtcNow = new DateTimeOffset(2027, 1, 10, 15, 0, 0, TimeSpan.Zero);
         try
         {
-            await LoadValuesOf2027Async();
+            await LoadValuesOf2027Async(_fixture);
             await OkAsync(await EnsureAsync(tenant, setup.Company.Id));
-            await RemoveValuesOf2027Async();
+            await RemoveValuesOf2027Async(_fixture);
 
             await AssertMissingLegalValuesAsync(await tenant.Payroll.GetAsync(PeriodsUrl(tenant, setup.Company.Id), Ct));
 
-            await LoadValuesOf2027Async();
+            await LoadValuesOf2027Async(_fixture);
             var period = Assert.Single(Periods(await ListAsync(tenant, setup.Company.Id)));
             Assert.Equal("2027-01-01", period.StartDate);
         }
         finally
         {
-            await RemoveValuesOf2027Async();
+            await RemoveValuesOf2027Async(_fixture);
         }
     }
-
-    // What another request has in flight: the current period sent to its open transaction, not committed yet.
-    private static async Task<Guid> FlushCurrentPeriodAsync(IServiceProvider provider, Guid tenantId, Guid companyId)
-    {
-        var period = PayrollPeriod.Open(
-            PayrollPeriodId.New(), tenantId, companyId,
-            (new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15), PayrollHalf.First),
-            new PayrollActor(Guid.Parse(SubjectId), "Ana Gómez"), PayrollApiFixture.DefaultNow);
-        provider.GetRequiredService<IPayrollPeriodRepository>().Add(period);
-        await provider.GetRequiredService<IPayrollUnitOfWork>().FlushAsync(Ct);
-        return period.Id.Value;
-    }
-
-    // The request's INSERT waits on the unique index for the other transaction; if it finishes first, there was no race to test.
-    private Task WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(Task pending) =>
-        WaitUntilBlockedAsync(
-            _fixture, pending, "The request", "the other transaction",
-            """
-            SELECT count(*) FROM pg_locks l
-            JOIN pg_stat_activity a ON a.pid = l.pid
-            WHERE l.locktype = 'transactionid' AND NOT l.granted
-                AND a.datname = current_database() AND a.query LIKE '%INSERT INTO payroll.periods (%'
-            """);
-
-    // The 2027 values are a copy of the ones in force from 2026-01-01.
-    private Task LoadValuesOf2027Async() => ChangeLegalValuesAsync(
-        _fixture,
-        """
-        INSERT INTO hr.legal_parameters (key, effective_from, value)
-        SELECT key, DATE '2027-01-01', value FROM hr.legal_parameters WHERE effective_from = DATE '2026-01-01';
-        INSERT INTO hr.legal_parameter_brackets (key, effective_from, lower_bound, upper_bound, rate)
-        SELECT key, DATE '2027-01-01', lower_bound, upper_bound, rate
-        FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2026-01-01';
-        """);
-
-    private Task RemoveValuesOf2027Async() => ChangeLegalValuesAsync(
-        _fixture,
-        """
-        DELETE FROM hr.legal_parameters WHERE effective_from = DATE '2027-01-01';
-        DELETE FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2027-01-01';
-        """);
 
     // Both halves of December 2026 open and today in the second one.
     private async Task<List<(Guid Id, string StartDate, long Version)>> OpenDecemberAsync(PayrollTenant tenant, Guid companyId)

@@ -97,10 +97,7 @@ public sealed class EnsureCurrentPeriodsHandler(
     ITenantClock tenantClock,
     PayrollCompanies companies,
     IPayrollPeriodRepository periods,
-    IPayrollUnitOfWork unitOfWork,
-    IPayrollAuditPublisher auditPublisher,
-    PeriodActors actors,
-    PeriodComposer composer)
+    PeriodOpener opener)
     : ICommandHandler<EnsureCurrentPeriodsCommand, PayrollPeriodListDto>
 {
     public async Task<PayrollPeriodListDto> HandleAsync(EnsureCurrentPeriodsCommand command, CancellationToken cancellationToken)
@@ -116,9 +113,7 @@ public sealed class EnsureCurrentPeriodsHandler(
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var existing = await periods.ListAsync(command.TenantId, command.CompanyId, cancellationToken);
         var missing = PeriodPlan.Missing(existing, calendar.Today);
-        return await PeriodOpener.OpenAndComposeAsync(
-            missing, existing, command.TenantId, company, calendar, executionContext, periods, unitOfWork,
-            auditPublisher, actors, composer, cancellationToken);
+        return await opener.OpenAndComposeAsync(missing, existing, command.TenantId, company, calendar, cancellationToken);
     }
 }
 
@@ -132,85 +127,34 @@ internal static class ListComposer
         IReadOnlyList<PayrollPeriod> periods,
         PayrollCompanyRef company,
         DateOnly today,
+        CancellationToken cancellationToken) =>
+        Compose(await ComposeHeadersAsync(composer, actors, tenantId, periods, cancellationToken), periods, company, today);
+
+    /// <summary>Los encabezados de esas quincenas, de la más reciente a la más antigua.</summary>
+    public static async Task<IReadOnlyList<PayrollPeriodDto>> ComposeHeadersAsync(
+        PeriodComposer composer,
+        PeriodActors actors,
+        Guid tenantId,
+        IEnumerable<PayrollPeriod> periods,
         CancellationToken cancellationToken)
     {
         var caller = await actors.CurrentAsync(tenantId, cancellationToken);
         var permissions = actors.CallerPermissions();
-        var items = new List<PayrollPeriodDto>(periods.Count);
+        var items = new List<PayrollPeriodDto>();
         foreach (var period in periods.OrderByDescending(period => period.StartDate))
         {
             items.Add(await composer.ComposeHeaderAsync(period, caller, permissions, cancellationToken));
         }
 
-        return new PayrollPeriodListDto(PayrollCompanies.ToDto(company), items, PeriodPlan.FirstPeriodStartsOn(periods, today),
+        return items;
+    }
+
+    /// <summary>La respuesta con encabezados ya compuestos; <paramref name="periods"/> son todas las quincenas de la empresa.</summary>
+    public static PayrollPeriodListDto Compose(
+        IReadOnlyList<PayrollPeriodDto> items, IReadOnlyList<PayrollPeriod> periods, PayrollCompanyRef company, DateOnly today) =>
+        new(PayrollCompanies.ToDto(company), items, PeriodPlan.FirstPeriodStartsOn(periods, today),
             PeriodPlan.NextPeriodStartsOn(periods, today),
             PeriodPlan.CurrentPeriodId(periods, today));
-    }
-}
-
-/// <summary>
-/// Abre las quincenas dadas, con su auditoría, y responde la lista. Guardar y componer van en una transacción: si armar la respuesta
-/// falla, no queda ninguna quincena nueva.
-/// </summary>
-internal static class PeriodOpener
-{
-    public static async Task<PayrollPeriodListDto> OpenAndComposeAsync(
-        IReadOnlyList<(DateOnly Start, DateOnly End, PayrollHalf Half)> missing,
-        IReadOnlyList<PayrollPeriod> existing,
-        Guid tenantId,
-        PayrollCompanyRef company,
-        TenantCalendar calendar,
-        IExecutionContext executionContext,
-        IPayrollPeriodRepository periods,
-        IPayrollUnitOfWork unitOfWork,
-        IPayrollAuditPublisher auditPublisher,
-        PeriodActors actors,
-        PeriodComposer composer,
-        CancellationToken cancellationToken)
-    {
-        Task<PayrollPeriodListDto> ComposeAsync(IReadOnlyList<PayrollPeriod> list) =>
-            ListComposer.ComposeAsync(composer, actors, tenantId, list, company, calendar.Today, cancellationToken);
-
-        if (missing.Count == 0)
-        {
-            return await ComposeAsync(existing);
-        }
-
-        var actor = await actors.CurrentAsync(tenantId, cancellationToken);
-        await using (await unitOfWork.BeginTransactionAsync(cancellationToken))
-        {
-            foreach (var quincena in missing)
-            {
-                var period = PayrollPeriod.Open(PayrollPeriodId.New(), tenantId, company.Id, quincena, actor, calendar.UtcNow);
-                periods.Add(period);
-                PayrollSupport.PublishAudit(
-                    auditPublisher, executionContext, tenantId, PayrollAuditActions.PeriodCreated,
-                    PayrollAuditActions.Resources.Period, period.Id.ToString(), ["startDate", "endDate", "half"], calendar.UtcNow);
-            }
-
-            var sent = true;
-            try
-            {
-                await unitOfWork.FlushAsync(cancellationToken);
-            }
-            catch (ResourceConflictException exception) when (exception.Code == PayrollErrorCodes.PeriodAlreadyExists)
-            {
-                // Otra solicitud abrió alguna a la vez (nada de esto sale por HTTP).
-                sent = false;
-            }
-
-            if (sent)
-            {
-                var opened = await ComposeAsync(await periods.ListAsync(tenantId, company.Id, cancellationToken));
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                return opened;
-            }
-        }
-
-        // Quien pierde la carrera ya soltó la transacción (Postgres la deja abortada): descarta lo suyo y responde lo que quedó.
-        unitOfWork.DiscardPendingChanges();
-        return await ComposeAsync(await periods.ListAsync(tenantId, company.Id, cancellationToken));
-    }
 }
 
 public sealed record OpenNextPeriodCommand(Guid TenantId, Guid CompanyId) : ICommand<PayrollPeriodListDto>;
@@ -226,10 +170,7 @@ public sealed class OpenNextPeriodHandler(
     ITenantClock tenantClock,
     PayrollCompanies companies,
     IPayrollPeriodRepository periods,
-    IPayrollUnitOfWork unitOfWork,
-    IPayrollAuditPublisher auditPublisher,
-    PeriodActors actors,
-    PeriodComposer composer)
+    PeriodOpener opener)
     : ICommandHandler<OpenNextPeriodCommand, PayrollPeriodListDto>
 {
     public async Task<PayrollPeriodListDto> HandleAsync(OpenNextPeriodCommand command, CancellationToken cancellationToken)
@@ -244,8 +185,6 @@ public sealed class OpenNextPeriodHandler(
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var existing = await periods.ListAsync(command.TenantId, command.CompanyId, cancellationToken);
         var missing = PeriodPlan.MissingThroughNext(existing, calendar.Today);
-        return await PeriodOpener.OpenAndComposeAsync(
-            missing, existing, command.TenantId, company, calendar, executionContext, periods, unitOfWork,
-            auditPublisher, actors, composer, cancellationToken);
+        return await opener.OpenAndComposeAsync(missing, existing, command.TenantId, company, calendar, cancellationToken);
     }
 }

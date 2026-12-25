@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Nómina: abrir quincenas ya no tiene la transacción abierta mientras arma toda la historia de la empresa (15,3 s proyectados con 120 quincenas; ahora 0,2 s), así que otra petición no espera hasta el tiempo límite.**
+  Sin migración ni contrato nuevo, la petición completa no se acortó; rama `refactor/payroll-period-opener-763`, tarjeta https://trello.com/c/JCOzVxFb.
 - 2026-12-24 — **Nómina: abrir una quincena de un año sin valores legales sigue en 422, pero ya no deja la quincena guardada ni abre la siguiente al repetir.**
   Sin migración ni contrato nuevo; rama `fix/payroll-open-period-atomic-761`, tarjeta https://trello.com/c/fSv8pMzw.
 - 2026-12-24 — **Facturación electrónica: al cambiar de proveedor con facturas abiertas, el 409 dice de qué proyecto y cobro es cada una, para que la pantalla lleve a resolverla.**

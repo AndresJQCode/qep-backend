@@ -122,7 +122,7 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
                 "The period note was saved by someone else.",
                 exception);
         }
-        // Dos ensure-current a la vez abren la misma quincena. Es un código interno: no sale por HTTP, lo atrapa EnsureCurrentPeriods.
+        // Dos ensure-current a la vez abren la misma quincena. Es un código interno: no sale por HTTP, lo atrapa PeriodOpener.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, PeriodStartIndex))
         {
             throw new ResourceConflictException(
