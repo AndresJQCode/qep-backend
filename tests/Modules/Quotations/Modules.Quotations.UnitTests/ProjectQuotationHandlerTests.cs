@@ -202,6 +202,8 @@ public sealed class ProjectQuotationHandlerTests
             repository, unitOfWork, audit, customers, new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(),
             new SequentialQuotationNumberGenerator(), new DefaultNumberingFormats(), new FixedTenantClock(Now), context);
 
+    private static readonly ProjectQuotationSource Source = new("QUO-2026-0001", "project-duplicate:clave");
+
     private static ProjectQuotationOpeningInput FromASource() =>
         new(
             TenantId, ClientId, Lead,
@@ -211,8 +213,7 @@ public sealed class ProjectQuotationHandlerTests
                 [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)])],
                 "Supuestos",
                 string.Empty),
-            Lead,
-            new ProjectQuotationSource("QUO-2026-0001", "project-duplicate:clave"));
+            Lead);
 
     [Fact]
     public async Task OpeningFromASourceKeepsItsKeyAndScopeAndSaysDuplicated()
@@ -224,7 +225,7 @@ public sealed class ProjectQuotationHandlerTests
             Customer());
         var input = FromASource();
 
-        var quotation = await opening.OpenAsync(input, TestContext.Current.CancellationToken);
+        var quotation = await opening.OpenCopyAsync(input, Source, TestContext.Current.CancellationToken);
 
         Assert.NotNull(quotation);
         Assert.Same(quotation, Assert.Single(repository.Added));
@@ -245,7 +246,7 @@ public sealed class ProjectQuotationHandlerTests
             new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
             new RecordingQuotationAuditPublisher(), Customer());
 
-        Assert.Null(await opening.OpenAsync(FromASource(), TestContext.Current.CancellationToken));
+        Assert.Null(await opening.OpenCopyAsync(FromASource(), Source, TestContext.Current.CancellationToken));
     }
 
     [Fact]

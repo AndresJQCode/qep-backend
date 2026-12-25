@@ -48,7 +48,6 @@ public sealed class CreateProjectQuotationHandler(
                 createdBy),
             cancellationToken);
 
-        // Sin Source no hay clave que perder: OpenAsync devuelve la cotización o lanza.
-        return await composer.ComposeAsync(command.TenantId, quotation!, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, quotation, cancellationToken);
     }
 }

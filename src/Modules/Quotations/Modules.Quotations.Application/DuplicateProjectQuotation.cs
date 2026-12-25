@@ -54,7 +54,7 @@ public sealed class DuplicateProjectQuotationHandler(
         var lead = eligible.Contains(original.AdvisorId.Value) ? original.AdvisorId : duplicator;
         var estimator = eligible.Contains(plan.EstimatorMemberId) ? plan.EstimatorMemberId : duplicator.Value;
 
-        var quotation = await opening.OpenAsync(
+        var quotation = await opening.OpenCopyAsync(
             new ProjectQuotationOpeningInput(
                 command.TenantId,
                 request.CustomerId ?? original.ClientId,
@@ -62,8 +62,8 @@ public sealed class DuplicateProjectQuotationHandler(
                 new ProjectPlanHeader(
                     request.Name?.Trim() ?? plan.Name, plan.ClientRequest, estimator, PromisedOn: null),
                 plan.Scope.CopyForNewQuotation(),
-                duplicator,
-                new ProjectQuotationSource(original.QuotationNumber, key)),
+                duplicator),
+            new ProjectQuotationSource(original.QuotationNumber, key),
             cancellationToken);
         // null: otra petición con la misma clave guardó primero, y la suya es la copia.
         quotation ??= await FindCopyAsync(command.TenantId, key, cancellationToken)
