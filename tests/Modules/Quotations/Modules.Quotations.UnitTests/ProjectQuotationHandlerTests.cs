@@ -42,7 +42,8 @@ public sealed class ProjectQuotationHandlerTests
         ITenantModules? modules = null,
         IQuotationAdvisorLookup? advisors = null,
         IQuotationProjectLookup? projects = null,
-        ProjectRoleFacts[]? roles = null) =>
+        ProjectRoleFacts[]? roles = null,
+        IProjectApprovalLinkRepository? links = null) =>
         new(
             Customer(),
             advisors ?? new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
@@ -51,7 +52,8 @@ public sealed class ProjectQuotationHandlerTests
             new StubMembershipDirectory(Lead.Value),
             context,
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
-            projects ?? new StubQuotationProjectLookup());
+            projects ?? new StubQuotationProjectLookup(),
+            links ?? new StubProjectApprovalLinks());
 
     [Fact]
     public async Task TheDetailCarriesTheProjectIdOfItsProjectOrNull()
@@ -345,7 +347,8 @@ public sealed class ProjectQuotationHandlerTests
                 new StubMembershipDirectory(callerMembershipId),
                 context,
                 new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
-                new StubQuotationProjectLookup()));
+                new StubQuotationProjectLookup(),
+                new StubProjectApprovalLinks()));
 
     [Fact]
     public async Task AnotherReaderCannotEditTheScope()
@@ -1353,6 +1356,56 @@ public sealed class ProjectQuotationHandlerTests
         Assert.NotEmpty(actionsOfSent);
         Assert.Equal(actionsOfSent, (await GetAsync(rejected, manager)).AllowedActions);
     }
+
+    // Spec 796 (R1): las aperturas del último envío viajan en el detalle y en la fila, a todo lector.
+    [Fact]
+    public async Task TheDetailAndTheRowSayWhenTheClientOpenedIt()
+    {
+        var quotation = NewPlan();
+        var views = new ProjectQuotationViews(Now.AddHours(1), Now.AddHours(2));
+        var links = new StubProjectApprovalLinks((quotation.Id.Value, views));
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+        var reader = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+
+        foreach (var context in new IExecutionContext[] { manager, reader })
+        {
+            var detail = await new GetProjectQuotationHandler(
+                    new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated,
+                    NewComposer(context, links: links))
+                .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+            var row = Assert.Single((await ListViewsPageAsync(context, links, quotation)).Items);
+
+            Assert.Equal((views.FirstViewedAt, views.LastViewedAt), (detail.FirstViewedAt, detail.LastViewedAt));
+            Assert.Equal((views.FirstViewedAt, views.LastViewedAt), (row.FirstViewedAt, row.LastViewedAt));
+        }
+    }
+
+    [Fact]
+    public async Task WithoutViewsBothFieldsAreNull()
+    {
+        var first = NewPlan();
+        var second = NewPlan();
+        var links = new StubProjectApprovalLinks();
+
+        var page = await ListViewsPageAsync(new StubExecutionContext(SubjectId, TenantId), links, first, second);
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.All(page.Items, row => Assert.Equal((null, null), (row.FirstViewedAt, row.LastViewedAt)));
+        // Una sola consulta a la base para toda la página, con los dos ids.
+        Assert.Equal(
+            new[] { first.Id.Value, second.Id.Value }.Order(), Assert.Single(links.ViewQueries).Order());
+        var detail = await GetAsync(first, new StubExecutionContext(SubjectId, TenantId));
+        Assert.Equal((null, null), (detail.FirstViewedAt, detail.LastViewedAt));
+    }
+
+    private static Task<ProjectQuotationPage> ListViewsPageAsync(
+        IExecutionContext context, StubProjectApprovalLinks links, params Quotation[] quotations) =>
+        new ListProjectQuotationsHandler(
+                new StubQuotationListRepository(quotations), Customer(), context, FixedTenantModules.Simulated,
+                new FixedTenantClock(Now), NewComposer(context, links: links))
+            .HandleAsync(
+                new ListProjectQuotationsQuery(TenantId, null, null, null, null, null, 1, 20),
+                TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData("norte", 1)]

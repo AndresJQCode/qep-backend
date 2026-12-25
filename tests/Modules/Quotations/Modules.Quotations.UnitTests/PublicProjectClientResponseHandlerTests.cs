@@ -1,6 +1,8 @@
 using System.Reflection;
+using System.Text.Json;
 using BuildingBlocks.Application;
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
@@ -341,6 +343,88 @@ public sealed class PublicProjectClientResponseHandlerTests
         Assert.Equal(19, world.PublishedAnswers.Count);
     }
 
+    // Spec 796 (R1): abrir la página deja la marca en el enlace abierto, sin tocar la cotización.
+    [Fact]
+    public async Task LookingUpAnOpenLinkRecordsTheView()
+    {
+        var world = new World();
+        var version = world.Quotation.Version;
+
+        var page = await world.LookupAsync();
+
+        Assert.Equal("Open", page.State);
+        Assert.Equal((world.Quotation.TenantId, world.Link.Id, ClockNow), Assert.Single(world.Views));
+        Assert.Equal(version, world.Quotation.Version);
+
+        await world.RequestChangesAsync("Quitar la app móvil");
+        var after = await world.LookupAsync();
+
+        Assert.Equal("Open", after.State);
+        Assert.Equal(2, world.Views.Count);
+    }
+
+    // CA-1: si registrar la apertura falla, el cliente ve igual su cotización, y el log no lleva el token ni el mensaje.
+    [Fact]
+    public async Task IfTheViewCannotBeRecordedTheClientStillReadsTheQuotation()
+    {
+        var world = new World();
+        var expected = JsonSerializer.Serialize(await world.LookupAsync());
+        world.RecordBehavior = _ => throw new InvalidOperationException("secret detail of the database");
+
+        var page = await world.LookupAsync();
+
+        Assert.Equal(expected, JsonSerializer.Serialize(page));
+        var entry = Assert.Single(world.Log);
+        Assert.Contains(world.Link.Id.ToString(), entry, StringComparison.Ordinal);
+        Assert.Contains(nameof(InvalidOperationException), entry, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret detail", entry, StringComparison.Ordinal);
+        Assert.DoesNotContain(world.Token, entry, StringComparison.Ordinal);
+    }
+
+    // Una base lenta no retiene la página: el registro tiene un plazo propio.
+    [Fact]
+    public async Task ASlowRecordDoesNotHoldThePage()
+    {
+        var world = new World { RecordBehavior = token => Task.Delay(Timeout.Infinite, token) };
+
+        var page = await world.LookupAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Open", page.State);
+    }
+
+    [Fact]
+    public async Task AClosedApprovedOrRejectedLinkRecordsNothing()
+    {
+        var revoked = new World();
+        revoked.Link.Revoke(ClockNow);
+        await AssertClosedAsync(() => revoked.LookupAsync());
+
+        var approved = new World();
+        approved.ApproveByTheLinkFromElsewhere();
+        Assert.Equal("Approved", (await approved.LookupAsync()).State);
+
+        var rejected = new World();
+        rejected.RejectFromElsewhere();
+        Assert.Equal("Rejected", (await rejected.LookupAsync()).State);
+
+        Assert.All(new[] { revoked, approved, rejected }, world => Assert.Empty(world.Views));
+    }
+
+    // R4: sólo abrir la página cuenta; la vista previa, aprobar, pedir cambios y rechazar no.
+    [Fact]
+    public async Task PreviewingApprovingAndAnsweringRecordNothing()
+    {
+        var approving = new World();
+        await approving.PreviewAsync();
+        await approving.ApproveAsync();
+        var asking = new World();
+        await asking.RequestChangesAsync("Quitar la app móvil");
+        var rejecting = new World();
+        await rejecting.RejectAsync("No");
+
+        Assert.All(new[] { approving, asking, rejecting }, world => Assert.Empty(world.Views));
+    }
+
     private static async Task FillTheLimitAsync(World world, int requests)
     {
         foreach (var comment in Enumerable.Range(1, requests).Select(number => $"Cambio {number}"))
@@ -376,6 +460,20 @@ public sealed class PublicProjectClientResponseHandlerTests
         where T : class =>
         (T)typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(source, null)!;
 
+    private sealed class LookupLogger : ILogger<LookupPublicProjectQuotationHandler>
+    {
+        public List<string> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add($"{formatter(state, exception)} {exception}");
+    }
+
     /// <summary>Lo confirmado, lo rastreado y lo pendiente; los handlers reales encima.</summary>
     private sealed class World : IProjectApprovalLinkRepository, IQuotationsUnitOfWork, ITenantSlugDirectory, ITenantDirectory,
         IProjectQuotationBranding
@@ -384,6 +482,7 @@ public sealed class PublicProjectClientResponseHandlerTests
 
         private readonly string _token = PublicLinkTokens.NewToken();
         private readonly RecordingQuotationLifecycleEventPublisher _lifecycle = new();
+        private readonly LookupLogger _log = new();
         private readonly DateTimeOffset _now;
         private readonly List<QuotationHistoryEntry> _pendingHistory = [];
         private Quotation? _trackedQuotation;
@@ -408,6 +507,17 @@ public sealed class PublicProjectClientResponseHandlerTests
 
         /// <summary>Las respuestas cuyo evento se confirmó: lo pedido antes de un guardado que choca se descarta, como el outbox.</summary>
         public List<ProjectClientAnswer?> PublishedAnswers { get; } = [];
+
+        public string Token => _token;
+
+        /// <summary>Las aperturas que se pidió registrar.</summary>
+        public List<(Guid TenantId, Guid LinkId, DateTimeOffset ViewedAt)> Views { get; } = [];
+
+        /// <summary>Lo que hace el registro antes de anotar: nada, lanzar o esperar.</summary>
+        public Func<CancellationToken, Task>? RecordBehavior { get; set; }
+
+        /// <summary>Lo que la consulta escribió en el log, con la excepción si se la adjuntaron.</summary>
+        public List<string> Log => _log.Entries;
 
         public void Collide(int times, Action? onLast = null) => (_collisions, _onLastCollision) = (times, onLast);
 
@@ -469,8 +579,12 @@ public sealed class PublicProjectClientResponseHandlerTests
             approvals, Repository(), this, new NoOpQuotationAuditPublisher(), _lifecycle);
 
         public Task<PublicProjectQuotationDto> LookupAsync() =>
-            new LookupPublicProjectQuotationHandler(NewRequest()).HandleAsync(
+            new LookupPublicProjectQuotationHandler(NewRequest(), this, new FixedClock(_now), _log).HandleAsync(
                 new LookupPublicProjectQuotationQuery(Slug, _token), CancellationToken.None);
+
+        public Task<PublicProjectQuotationPreviewDto> PreviewAsync() =>
+            new PreviewPublicProjectQuotationHandler(NewRequest(), new PreviewPublicProjectQuotationValidator())
+                .HandleAsync(new PreviewPublicProjectQuotationQuery(Slug, _token, []), CancellationToken.None);
 
         public Task<PublicProjectQuotationDto> RequestChangesAsync(string? comment) =>
             new RequestPublicProjectQuotationChangesHandler(Responses(NewRequest()), new RequestPublicProjectQuotationChangesValidator())
@@ -530,6 +644,21 @@ public sealed class PublicProjectClientResponseHandlerTests
 
         Task IProjectApprovalLinkRepository.RevokeAsync(
             Guid tenantId, Guid linkId, DateTimeOffset now, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        async Task IProjectApprovalLinkRepository.RecordViewAsync(
+            Guid tenantId, Guid linkId, DateTimeOffset viewedAt, CancellationToken cancellationToken)
+        {
+            if (RecordBehavior is { } behavior)
+            {
+                await behavior(cancellationToken);
+            }
+
+            Views.Add((tenantId, linkId, viewedAt));
+        }
+
+        Task<IReadOnlyDictionary<Guid, ProjectQuotationViews>> IProjectApprovalLinkRepository.ListViewsAsync(
+            Guid tenantId, IReadOnlyCollection<QuotationId> quotationIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {

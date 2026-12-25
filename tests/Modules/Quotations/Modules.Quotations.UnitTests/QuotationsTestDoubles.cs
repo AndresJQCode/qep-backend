@@ -2486,3 +2486,38 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
         return Task.FromResult(assignees.Any(assignee => assignee.MemberId == memberId));
     }
 }
+
+/// <summary>Del repositorio de enlaces, sólo lo que lee el armado de la cotización de proyecto (spec 796): las aperturas que se le den,
+/// anotando qué cotizaciones se pidieron en cada consulta.</summary>
+internal sealed class StubProjectApprovalLinks(params (Guid QuotationId, ProjectQuotationViews Views)[] views)
+    : IProjectApprovalLinkRepository
+{
+    public List<IReadOnlyCollection<Guid>> ViewQueries { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ProjectQuotationViews>> ListViewsAsync(
+        Guid tenantId, IReadOnlyCollection<QuotationId> quotationIds, CancellationToken cancellationToken)
+    {
+        ViewQueries.Add([.. quotationIds.Select(id => id.Value)]);
+        IReadOnlyDictionary<Guid, ProjectQuotationViews> found = views
+            .Where(view => quotationIds.Any(id => id.Value == view.QuotationId))
+            .ToDictionary(view => view.QuotationId, view => view.Views);
+        return Task.FromResult(found);
+    }
+
+    public Task<ProjectApprovalLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<ProjectApprovalLink?> FindUntrackedByTokenHashAsync(
+        Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ProjectApprovalLink>> ListUnrevokedAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public void Add(ProjectApprovalLink link) => throw new NotSupportedException();
+
+    public Task RevokeAsync(Guid tenantId, Guid linkId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task RecordViewAsync(Guid tenantId, Guid linkId, DateTimeOffset viewedAt, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
