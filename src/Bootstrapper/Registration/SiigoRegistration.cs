@@ -69,8 +69,6 @@ internal static class SiigoRegistration
         services.AddScoped<SiigoInvoicingFacts>();
         services.AddScoped<SiigoInvoicingOperations>();
         services.AddScoped<SiigoCompanyMirror>();
-        // La asignación de Invoicing, vista desde Siigo.
-        services.AddScoped<ISiigoCompanyAssignments, SiigoCompanyAssignments>();
         return services;
     }
 

@@ -49,7 +49,7 @@ public sealed class UpdateSiigoTaxesValidator : AbstractValidator<UpdateSiigoTax
     }
 }
 
-/// <summary>Spec 2026-11-18 §5.3, paso 4. Mismo orden de comprobaciones que <see cref="AssignSiigoCompanyHandler"/>. Siigo no recibe
+/// <summary>Spec 2026-11-18 §5.3, paso 4. Mismo orden de comprobaciones que los demás pasos. Siigo no recibe
 /// porcentaje ni valor, sólo el id de un impuesto de <c>GET /v1/taxes</c>, y puede haber varios activos con el mismo tipo y porcentaje:
 /// el vínculo lo elige una persona y acá no se adivina ni se revalida contra Siigo.</summary>
 public sealed class UpdateSiigoTaxesHandler(

@@ -19,8 +19,7 @@ namespace Bootstrapper.Registration;
 internal static class InvoicingRegistration
 {
     /// <summary>Casos de uso y validadores de Invoicing, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su
-    /// endpoint y responde 500, no 404. <c>AssignmentWriter</c> e <c>InvoicingAssignments</c> son los servicios que comparten el <c>PUT</c> y
-    /// la ruta vieja de Siigo.</summary>
+    /// endpoint y responde 500, no 404.</summary>
     internal static IServiceCollection AddInvoicingModule(this IServiceCollection services)
     {
         services.AddScoped<IQueryHandler<ListInvoicingCompaniesQuery, InvoicingCompaniesDto>, ListInvoicingCompaniesHandler>();
@@ -30,7 +29,6 @@ internal static class InvoicingRegistration
         services.AddScoped<InvoicingStoredCodes>();
         services.AddScoped<InvoiceDtoReader>();
         services.AddScoped<AssignmentWriter>();
-        services.AddScoped<InvoicingAssignments>();
 
         // Lo que la pantalla del pedido lee antes de facturar.
         services.AddScoped<IQueryHandler<GetInvoiceAvailabilityQuery, InvoiceAvailabilityDto>, GetInvoiceAvailabilityHandler>();

@@ -107,6 +107,13 @@ public sealed class SiigoAssignmentApiTests
             return value is null or DBNull ? null : (Guid)value;
         }
 
+        /// <summary>Las entradas de auditoría de la configuración de Siigo de esa conexión.</summary>
+        public Task<long> SettingsAuditsAsync(Guid connectionId) =>
+            ScalarAsync<long>(
+                ConnectionString,
+                "SELECT count(*) FROM audit.entries WHERE action = 'siigo.settings.updated' AND resource_id = @connection",
+                ("connection", connectionId.ToString()));
+
         public Task<long> SettingsVersionAsync(Guid connectionId) =>
             ScalarAsync<long>(
                 ConnectionString, "SELECT version FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
@@ -268,6 +275,7 @@ public sealed class SiigoAssignmentApiTests
         using var world = await World.ArrangeAsync(lease.Database);
         (await AssignConnectionAsync(world.Client, world.TenantId, world.CafeCompany, world.MainConnection)).EnsureSuccessStatusCode();
         Assert.Equal(1L, await world.SettingsVersionAsync(world.MainConnection));
+        Assert.Equal(1L, await world.SettingsAuditsAsync(world.MainConnection));
 
         var (request, response) = await PutAsync(
             world.Client,
@@ -284,6 +292,9 @@ public sealed class SiigoAssignmentApiTests
         Assert.Equal(world.CafeCompany, await world.MirrorOfAsync(world.NorthConnection));
         // Soltar la empresa es un solo cambio de la configuración: la versión sube una vez, no dos.
         Assert.Equal(2L, await world.SettingsVersionAsync(world.MainConnection));
+        // Una sola entrada de auditoría por cada conexión que el cambio tocó.
+        Assert.Equal(2L, await world.SettingsAuditsAsync(world.MainConnection));
+        Assert.Equal(1L, await world.SettingsAuditsAsync(world.NorthConnection));
     }
 
     // Tarjeta 516, pendiente 1: la emisión y la reasignación de la misma empresa se serializan con un candado de la asignación.

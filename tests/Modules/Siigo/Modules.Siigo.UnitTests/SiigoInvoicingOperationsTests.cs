@@ -530,7 +530,6 @@ public sealed class SiigoInvoicingOperationsTests
 
         public void Remove(SiigoSettings settings) => throw new NotSupportedException();
 
-        public Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class ActiveConnections : ISiigoConnectionDirectory

@@ -38,7 +38,7 @@ public sealed class UpdateSiigoDocumentValidator : AbstractValidator<UpdateSiigo
     }
 }
 
-/// <summary>Spec 2026-11-18 §5.3, paso 3. Mismo orden de comprobaciones que <see cref="AssignSiigoCompanyHandler"/>. Los ids de Siigo
+/// <summary>Spec 2026-11-18 §5.3, paso 3. Mismo orden de comprobaciones que los demás pasos. Los ids de Siigo
 /// no se revalidan contra la lista de Siigo: la lista se lee en vivo cuando la pantalla la pide, y una llamada a Siigo por cada
 /// guardado gastaría peticiones que cuentan para el bloqueo del 80 %. Audita el nombre del paso, nunca los valores.</summary>
 public sealed class UpdateSiigoDocumentHandler(
