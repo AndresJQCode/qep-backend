@@ -719,10 +719,12 @@ public sealed class ProjectCharge
     /// devuelve <c>false</c> sin tocar nada si los valores son los mismos. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
     /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, según <paramref name="gate"/>: sin prefactura aceptada es
     /// <c>pre_invoice_not_accepted</c> y después, sin orden vigente, <c>purchase_order_required</c> (tarjeta 664). Corregir una factura no mira ni
-    /// la prefactura ni la orden. Falla antes de tocar nada.
+    /// la prefactura ni la orden. Falla antes de tocar nada. <paramref name="responsibleMemberId"/> (tarjeta 817) sólo se guarda al facturar un
+    /// cobro confirmado: corregir la factura no cambia a quién se le cuenta la venta, tampoco si quedó sin responsable.
     /// </summary>
-    public bool SetInvoice(string number, DateOnly issuedOn, ProjectInvoiceGate gate, DateTimeOffset now)
+    public bool SetInvoice(string number, DateOnly issuedOn, Guid responsibleMemberId, ProjectInvoiceGate gate, DateTimeOffset now)
     {
+        EnsureResponsible(responsibleMemberId);
         var normalized = NormalizeInvoiceNumber(number);
         if (!CanInvoice(gate) && !CanEditInvoice)
         {
@@ -741,6 +743,11 @@ public sealed class ProjectCharge
             return false;
         }
 
+        if (Status == ProjectChargeStatus.Confirmed)
+        {
+            InvoicedResponsibleMemberId = responsibleMemberId;
+        }
+
         Status = ProjectChargeStatus.Invoiced;
         InvoiceNumber = normalized;
         InvoiceIssuedOn = issuedOn;
@@ -753,10 +760,12 @@ public sealed class ProjectCharge
     /// Marca el cobro con la factura electrónica que ya existe en el proveedor (tarjeta 677): <see cref="ProjectChargeStatus.Confirmed"/> →
     /// <see cref="ProjectChargeStatus.Invoiced"/> con origen <see cref="ProjectInvoiceSource.Electronic"/>. No mira el gate: la factura ya
     /// existe, y negar la marca la dejaría escondida. El mismo número y origen, también ya pagado, devuelve <c>false</c> sin tocar nada. En
-    /// otro estado, los códigos de siempre (<c>not_confirmed</c>, <c>invoiced</c>, <c>paid</c>).
+    /// otro estado, los códigos de siempre (<c>not_confirmed</c>, <c>invoiced</c>, <c>paid</c>). Al marcar guarda
+    /// <paramref name="responsibleMemberId"/> (tarjeta 817).
     /// </summary>
-    public bool MarkInvoicedElectronically(string number, DateOnly issuedOn, DateTimeOffset now)
+    public bool MarkInvoicedElectronically(string number, DateOnly issuedOn, Guid responsibleMemberId, DateTimeOffset now)
     {
+        EnsureResponsible(responsibleMemberId);
         var normalized = NormalizeInvoiceNumber(number);
         if (CarriesElectronicInvoice(normalized))
         {
@@ -777,6 +786,7 @@ public sealed class ProjectCharge
         InvoiceNumber = normalized;
         InvoiceIssuedOn = issuedOn;
         InvoiceSource = ProjectInvoiceSource.Electronic;
+        InvoicedResponsibleMemberId = responsibleMemberId;
         Touch(now);
         return true;
     }
@@ -806,10 +816,20 @@ public sealed class ProjectCharge
         InvoiceNumber = null;
         InvoiceIssuedOn = null;
         InvoiceSource = null;
+        InvoicedResponsibleMemberId = null;
         InvoiceRemovedReason = $"Factura electrónica {normalized} anulada.";
         InvoiceRemovedAt = now;
         Touch(now);
         return true;
+    }
+
+    // Un id vacío es un error de programación, no un 422: quien factura siempre tiene un proyecto con responsable.
+    private static void EnsureResponsible(Guid responsibleMemberId)
+    {
+        if (responsibleMemberId == Guid.Empty)
+        {
+            throw new ArgumentException("The responsible member is required.", nameof(responsibleMemberId));
+        }
     }
 
     /// <summary>Si el cobro lleva esa factura electrónica.</summary>
@@ -842,6 +862,7 @@ public sealed class ProjectCharge
         InvoiceNumber = null;
         InvoiceIssuedOn = null;
         InvoiceSource = null;
+        InvoicedResponsibleMemberId = null;
         InvoiceRemovedReason = normalized;
         InvoiceRemovedAt = now;
         Touch(now);

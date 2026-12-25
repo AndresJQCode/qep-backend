@@ -505,8 +505,8 @@ public sealed class OrdersReportProjectApiTests
             Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
         }
 
-        Assert.True(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, DateTimeOffset.UtcNow)));
-        Assert.False(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, DateTimeOffset.UtcNow)));
+        Assert.True(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, Guid.CreateVersion7(), DateTimeOffset.UtcNow)));
+        Assert.False(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, Guid.CreateVersion7(), DateTimeOffset.UtcNow)));
         await AssertOneSaleAsync("Invoiced");
 
         await ChangeAsync(value => value.SetPayment(new DateOnly(2026, 12, 31), null, new DateOnly(2026, 12, 31), DateTimeOffset.UtcNow));

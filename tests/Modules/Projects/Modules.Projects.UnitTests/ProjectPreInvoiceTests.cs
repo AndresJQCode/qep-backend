@@ -171,9 +171,9 @@ public sealed class ProjectPreInvoiceTests
         var voided = Marked();
         voided.Void("Se marcó por error", InvoiceGates.Of(), Now);
         var invoiced = Marked();
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         var paid = Marked();
-        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
+        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);
 
         foreach (var (charge, code) in new[]
@@ -230,7 +230,7 @@ public sealed class ProjectPreInvoiceTests
         Assert.Equal(4, voidable.Version);
 
         var invoiced = Accepted();
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: true), Later);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later);
 
         Assert.False(invoiced.CanVoidPreInvoice(InvoiceGates.Of()));
         Assert.Equal("projects.pre_invoice.closed", CodeOf(() => invoiced.VoidPreInvoice("Tarde", InvoiceGates.Of(), Later)));
@@ -280,7 +280,7 @@ public sealed class ProjectPreInvoiceTests
             Assert.False(charge.CanInvoice(InvoiceGates.Of(preInvoice: true)));
             Assert.Equal(
                 "projects.charge.pre_invoice_not_accepted",
-                CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: true), Later)));
+                CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later)));
             Assert.Equal((ProjectChargeStatus.Confirmed, version), (charge.Status, charge.Version));
             Assert.Null(charge.InvoiceNumber);
         }
@@ -288,7 +288,7 @@ public sealed class ProjectPreInvoiceTests
         var accepted = Accepted();
 
         Assert.True(accepted.CanInvoice(InvoiceGates.Of(preInvoice: true)));
-        Assert.True(accepted.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: true), Later));
+        Assert.True(accepted.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later));
         Assert.Equal(ProjectChargeStatus.Invoiced, accepted.Status);
     }
 
@@ -299,7 +299,7 @@ public sealed class ProjectPreInvoiceTests
         {
             Assert.True(charge.CanInvoice(InvoiceGates.Of(preInvoice: false)));
 
-            charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Later);
+            charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later);
 
             Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
         }
@@ -309,9 +309,9 @@ public sealed class ProjectPreInvoiceTests
     public void AnAlreadyInvoicedChargeIsCorrectedWithTheOptionOn()
     {
         var charge = Marked();
-        charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Now);
+        charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
 
-        var changed = charge.SetInvoice("FV-1025", IssuedOn, InvoiceGates.Of(preInvoice: true), Later);
+        var changed = charge.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later);
 
         Assert.True(changed);
         Assert.Equal("FV-1025", charge.InvoiceNumber);
@@ -323,12 +323,12 @@ public sealed class ProjectPreInvoiceTests
         var voided = Marked();
         voided.Void("Se marcó por error", InvoiceGates.Of(), Now);
         var paid = Marked();
-        paid.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Now);
+        paid.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);
 
         Assert.Equal(
             "projects.charge.not_confirmed",
-            CodeOf(() => voided.SetInvoice("FV-1025", IssuedOn, InvoiceGates.Of(preInvoice: true), Later)));
-        Assert.Equal("projects.charge.paid", CodeOf(() => paid.SetInvoice("FV-1025", IssuedOn, InvoiceGates.Of(preInvoice: true), Later)));
+            CodeOf(() => voided.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later)));
+        Assert.Equal("projects.charge.paid", CodeOf(() => paid.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later)));
     }
 }

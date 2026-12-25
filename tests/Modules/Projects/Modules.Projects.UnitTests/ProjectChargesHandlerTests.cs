@@ -44,6 +44,7 @@ public sealed class ProjectChargesHandlerTests
         context,
         _unitOfWork,
         _charges,
+        _projects,
         _numbers,
         _entries,
         _audit,

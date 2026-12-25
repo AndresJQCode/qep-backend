@@ -131,7 +131,7 @@ public sealed class ProjectChargePersistenceTests
         var readVersion = read.Version;
         await ChangeChargeAsync(
             factory, project.Id, first.Id,
-            stored => stored.MarkInvoicedElectronically("FV-1024", new DateOnly(2026, 12, 22), DateTimeOffset.UtcNow));
+            stored => stored.MarkInvoicedElectronically("FV-1024", new DateOnly(2026, 12, 22), Guid.CreateVersion7(), DateTimeOffset.UtcNow));
         var tracked = await repository.FindAsync(Tenant, project.Id, first.Id, ct);
 
         Assert.NotNull(tracked);
@@ -153,7 +153,7 @@ public sealed class ProjectChargePersistenceTests
         var at = new DateOnly(2026, 12, 22);
         // Ya facturado: la foto no arma líneas, que en un proyecto en blanco no tienen de dónde salir.
         await ChangeChargeAsync(
-            factory, projectId, charge.Id, stored => stored.MarkInvoicedElectronically("FV-1024", at, DateTimeOffset.UtcNow));
+            factory, projectId, charge.Id, stored => stored.MarkInvoicedElectronically("FV-1024", at, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
         var ct = TestContext.Current.CancellationToken;
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -225,9 +225,10 @@ public sealed class ProjectChargePersistenceTests
         var charge = Charge(project.Id, 1, AdvanceMilestone);
         await SaveChargeAsync(factory, charge);
         var invoicedAt = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+        var responsible = Guid.CreateVersion7();
         await ChangeChargeAsync(factory, project.Id, charge.Id, stored =>
         {
-            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), invoicedAt);
+            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), responsible, new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), invoicedAt);
             stored.SetPayment(new DateOnly(2026, 12, 21), "Transferencia", new DateOnly(2026, 12, 22), invoicedAt.AddMinutes(1));
         });
 
@@ -241,6 +242,7 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal("Transferencia", paid.PaymentNote);
         Assert.Equal(3, paid.Version);
         Assert.Null(paid.InvoiceRemovedReason);
+        Assert.Equal(responsible, paid.InvoicedResponsibleMemberId);
 
         await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.RemovePayment(advanceInUse: false, invoicedAt.AddMinutes(2)));
         var invoiced = await ReadChargeAsync(factory, project.Id, charge.Id);
@@ -248,6 +250,7 @@ public sealed class ProjectChargePersistenceTests
         Assert.Null(invoiced.PaidOn);
         Assert.Null(invoiced.PaymentNote);
         Assert.Equal("FV-1024", invoiced.InvoiceNumber);
+        Assert.Equal(responsible, invoiced.InvoicedResponsibleMemberId);
 
         await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.RemoveInvoice("Número mal digitado", invoicedAt.AddMinutes(3)));
         var confirmed = await ReadChargeAsync(factory, project.Id, charge.Id);
@@ -255,6 +258,7 @@ public sealed class ProjectChargePersistenceTests
         Assert.Null(confirmed.InvoiceNumber);
         Assert.Null(confirmed.InvoiceIssuedOn);
         Assert.Null(confirmed.InvoiceSource);
+        Assert.Null(confirmed.InvoicedResponsibleMemberId);
         Assert.Null(confirmed.PaidOn);
         Assert.Equal("Número mal digitado", confirmed.InvoiceRemovedReason);
         Assert.Equal(invoicedAt.AddMinutes(3), confirmed.InvoiceRemovedAt);

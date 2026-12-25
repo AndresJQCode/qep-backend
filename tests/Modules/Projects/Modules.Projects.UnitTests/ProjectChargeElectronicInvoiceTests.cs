@@ -11,6 +11,9 @@ public sealed class ProjectChargeElectronicInvoiceTests
     private static readonly DateTimeOffset Later = new(2026, 12, 24, 10, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly IssuedOn = new(2026, 12, 23);
 
+    private static readonly Guid Ana = Guid.Parse("01900000-0000-7000-8000-0000000000a2");
+    private static readonly Guid Beto = Guid.Parse("01900000-0000-7000-8000-0000000000a3");
+
     private static ProjectCharge Confirmed() => ProjectCharge.Mark(
         Tenant, ProjectId, 1, ProjectChargeKind.Milestone, "Anticipo", "COP",
         new ProjectChargeAmounts(1_000m, 1_000m, 0m, 190m), Guid.CreateVersion7(), null, Now);
@@ -18,18 +21,49 @@ public sealed class ProjectChargeElectronicInvoiceTests
     private static ProjectCharge Marked()
     {
         var charge = Confirmed();
-        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Now);
+        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Now);
         return charge;
     }
 
     private static string CodeOf(Action action) => Assert.Throws<ProjectsDomainException>(action).Code;
+
+    // Tarjeta 817: el responsable se congela al marcar; repetir la marca no lo cambia y soltar la factura lo suelta.
+    [Fact]
+    public void TheMarkKeepsTheResponsibleAndRepeatingItDoesNotChangeIt()
+    {
+        var charge = Confirmed();
+
+        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Ana, Now);
+        Assert.Equal(Ana, charge.InvoicedResponsibleMemberId);
+        Assert.False(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Beto, Later));
+        Assert.Equal(Ana, charge.InvoicedResponsibleMemberId);
+        charge.SetPayment(IssuedOn, null, IssuedOn, Now);
+        Assert.False(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Beto, Later));
+
+        Assert.Equal(Ana, charge.InvoicedResponsibleMemberId);
+    }
+
+    [Fact]
+    public void ReleasingTheInvoiceReleasesTheResponsible()
+    {
+        var charge = Confirmed();
+        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Ana, Now);
+
+        charge.ReleaseElectronicInvoice("FV-1-123", Later);
+        Assert.Null(charge.InvoicedResponsibleMemberId);
+        Assert.Throws<ArgumentException>(() => charge.MarkInvoicedElectronically("FV-1-124", IssuedOn, Guid.Empty, Later));
+        Assert.Equal((ProjectChargeStatus.Confirmed, 3L), (charge.Status, charge.Version));
+        charge.MarkInvoicedElectronically("FV-1-124", IssuedOn, Beto, Later);
+
+        Assert.Equal(Beto, charge.InvoicedResponsibleMemberId);
+    }
 
     [Fact]
     public void ACreatedInvoiceLeavesTheChargeInvoiced()
     {
         var charge = Confirmed();
 
-        var changed = charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Now);
+        var changed = charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Now);
 
         Assert.True(changed);
         Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
@@ -38,7 +72,7 @@ public sealed class ProjectChargeElectronicInvoiceTests
         Assert.Equal(IssuedOn, charge.InvoiceIssuedOn);
         Assert.Equal(2, charge.Version);
 
-        Assert.False(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Later));
+        Assert.False(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Later));
         Assert.Equal(2, charge.Version);
     }
 
@@ -48,10 +82,10 @@ public sealed class ProjectChargeElectronicInvoiceTests
         var charge = Marked();
         charge.SetPayment(IssuedOn, null, IssuedOn, Now);
 
-        Assert.False(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Later));
+        Assert.False(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Later));
         Assert.Equal(ProjectChargeStatus.Paid, charge.Status);
         Assert.Equal(
-            "projects.charge.paid", CodeOf(() => charge.MarkInvoicedElectronically("FV-1-124", IssuedOn, Later)));
+            "projects.charge.paid", CodeOf(() => charge.MarkInvoicedElectronically("FV-1-124", IssuedOn, Guid.CreateVersion7(), Later)));
     }
 
     [Fact]
@@ -61,7 +95,7 @@ public sealed class ProjectChargeElectronicInvoiceTests
         var gate = InvoiceGates.Of(preInvoice: true, purchaseOrder: true);
 
         Assert.False(charge.CanInvoice(gate));
-        Assert.True(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Now));
+        Assert.True(charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Now));
     }
 
     [Fact]
@@ -70,10 +104,10 @@ public sealed class ProjectChargeElectronicInvoiceTests
         var voided = Confirmed();
         voided.Void("Error", InvoiceGates.Of(), Now);
         var manual = Confirmed();
-        manual.SetInvoice("FV-9", IssuedOn, InvoiceGates.Of(), Now);
+        manual.SetInvoice("FV-9", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
 
-        Assert.Equal("projects.charge.not_confirmed", CodeOf(() => voided.MarkInvoicedElectronically("FV-1-123", IssuedOn, Later)));
-        Assert.Equal("projects.charge.invoiced", CodeOf(() => manual.MarkInvoicedElectronically("FV-9", IssuedOn, Later)));
+        Assert.Equal("projects.charge.not_confirmed", CodeOf(() => voided.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Later)));
+        Assert.Equal("projects.charge.invoiced", CodeOf(() => manual.MarkInvoicedElectronically("FV-9", IssuedOn, Guid.CreateVersion7(), Later)));
     }
 
     // Tarjeta 753: la factura ya se anuló en el proveedor y el cobro todavía no se suelta; no se le puede marcar el pago.
@@ -93,7 +127,7 @@ public sealed class ProjectChargeElectronicInvoiceTests
     {
         var other = Marked();
         var manual = Confirmed();
-        manual.SetInvoice("FV-1-123", IssuedOn, InvoiceGates.Of(), Now);
+        manual.SetInvoice("FV-1-123", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
         var paid = Marked();
         paid.SetPayment(IssuedOn, null, IssuedOn, Now);
 
@@ -116,7 +150,7 @@ public sealed class ProjectChargeElectronicInvoiceTests
         Assert.Null(charge.InvoiceSource);
         Assert.Equal("Factura electrónica FV-1-123 anulada.", charge.InvoiceRemovedReason);
         Assert.Equal(Later, charge.InvoiceRemovedAt);
-        Assert.True(charge.MarkInvoicedElectronically("FV-1-200", IssuedOn, Later));
+        Assert.True(charge.MarkInvoicedElectronically("FV-1-200", IssuedOn, Guid.CreateVersion7(), Later));
     }
 
     [Fact]
@@ -135,7 +169,7 @@ public sealed class ProjectChargeElectronicInvoiceTests
     {
         var electronic = Marked();
         var manual = Confirmed();
-        manual.SetInvoice("FV-1-123", IssuedOn, InvoiceGates.Of(), Now);
+        manual.SetInvoice("FV-1-123", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
 
         Assert.False(electronic.ReleaseElectronicInvoice("FV-1-999", Later));
         Assert.False(manual.ReleaseElectronicInvoice("FV-1-123", Later));
