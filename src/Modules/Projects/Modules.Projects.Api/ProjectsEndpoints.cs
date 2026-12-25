@@ -501,6 +501,27 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/epics/{epicId:guid}/delivery", RecordEpicDeliveryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<RecordEpicDeliveryRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete("/{id:guid}/epics/{epicId:guid}/delivery", RevertEpicDeliveryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<UpdateProjectRequest>("application/json")
@@ -1322,6 +1343,31 @@ public static class ProjectsEndpoints
         Results.Ok(await dispatcher.SendAsync(
             new RenameProjectEpicCommand(tenantId, id, epicId, RequireVersion(httpContext), request),
             cancellationToken));
+
+    /// <summary>Registra la entrega de la fase de una épica y devuelve el tablero con 200: no nace un recurso aparte, y la pantalla que la
+    /// registra es el tablero. Sin <c>ETag</c>, como pausar.</summary>
+    private static async Task<IResult> RecordEpicDeliveryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid epicId,
+        RecordEpicDeliveryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RecordEpicDeliveryCommand(tenantId, id, epicId, RequireVersion(httpContext), request),
+            cancellationToken));
+
+    /// <summary>Revierte la entrega (sin cuerpo) y devuelve el tablero con 200.</summary>
+    private static async Task<IResult> RevertEpicDeliveryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid epicId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RevertEpicDeliveryCommand(tenantId, id, epicId, RequireVersion(httpContext)), cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
     /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin
