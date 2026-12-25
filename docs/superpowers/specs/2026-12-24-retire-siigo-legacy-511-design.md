@@ -205,6 +205,8 @@ Decisión tomada: la migración aborta en ese caso; alternativa: prenderlo por S
 
 - **Es compatible con el `RollingUpdate` de hoy, sin corte.** La versión anterior ya conoce `invoicing` y sus permisos, y las filas `siigo`
   siguen ahí: un pod viejo atiende igual con los datos nuevos, y volver a la imagen anterior no exige `Down`.
+- **Las consultas vigentes son las de README § «Despliegue del retiro»:** la revisión final les sumó la exclusión de empresas en eliminación
+  y la de roles que ganan acceso.
 - **Antes de desplegar** se corren estas consultas de sólo lectura. La primera tiene que dar 0; las otras dicen cuántas filas va a tocar el `Up`:
 
 ```sql
