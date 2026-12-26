@@ -7715,7 +7715,7 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
+| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). Cada fila lleva además `closedOn`, `closingNote`, `cancelledAt` y `cancelReason` (tarjeta 804). `status`: `Active`, `Paused`, `Closed`, `Cancelled` o `Finished` (por nombre; otro valor es `422 validation.failed` en `status`); sin él, sólo `Active` y `Paused` (ver [Proyectos (cerrar, cancelar y reabrir)](#proyectos-cerrar-cancelar-y-reabrir)). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
 | `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)). No trae dinero |
@@ -7758,6 +7758,9 @@ sólo si el tipo cambia: uno ya guardado y archivado no impide guardar el resto;
 `errors.startDate` si no es una fecha `AAAA-MM-DD` o si el inicio queda posterior al fin, también cuando lo único que cambió fue `dueDate`) y
 `403` sin `projects.work` (también sin membresía activa de quien llama).
 
+**Proyecto terminado** (tarjeta 804): el `PUT` y `move` de una historia, y todas las escrituras del cronograma, responden `409
+projects.project.finished` en el sitio donde un proyecto pausado respondería `422 projects.project.paused`.
+
 **`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
 (`ProjectBoardActions`).
 
@@ -7784,6 +7787,8 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 
 **Migración:** `Projects` `AddStoryDependencies` (tarjeta 786), aditiva: el `Up` sólo crea `projects.project_story_dependencies` y su índice; el `Down`
 la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+Con el proyecto cerrado o cancelado, guardar fechas, dependencias y la línea base responde `409 projects.project.finished` (tarjeta 804).
 
 **Migración:** `Projects` `AddScheduleBaseline` (tarjeta 788), aditiva: el `Up` sólo agrega cinco columnas nulas (`baseline_set_at`,
 `baseline_set_by_member_id` y `baseline_ends_on` en `projects`; `baseline_start_date` y `baseline_due_date` en `project_stories`); no toca ninguna
@@ -7853,6 +7858,7 @@ Revertir nunca anula ni borra un cobro: con un cobro vivo de un hito de la fase 
 Errores de las dos rutas: `403`, `404 projects.project.not_found`, `404 projects.epic.not_found`, `412 concurrency.conflict`, `428` sin `If-Match` y
 `422 projects.project.paused`. El `POST` además: `422 validation.failed` (`errors.acceptedOn`, `errors.acceptedByName`, `errors.note`),
 `409 projects.epic.already_delivered` y `422 projects.epic.stories_open` (sin `errors`). El `DELETE` además: `409 projects.epic.delivery_charged`.
+Con el proyecto cerrado o cancelado, las dos, como las demás escrituras de esta sección, responden `409 projects.project.finished` (tarjeta 804).
 Se auditan `projects.epic.delivery_recorded` y `projects.epic.delivery_reverted`.
 
 Una fase entregada no recibe historias dentro del alcance: `POST /stories` y `PUT /stories/{storyId}` responden
@@ -7976,8 +7982,8 @@ está permitida), para que la pantalla dibuje esos controles apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
-una vez, en `Project.EnsureNotPaused`, primera línea de cada método del agregado que escribe el tablero; `ProjectBoardWriteGate` sólo la anticipa en
-Application para fijar el orden. **Orden de los errores:** 403, 422 `validation.failed`, 404, 412, 422 `paused` y después las reglas propias de la
+una vez, en `Project.EnsureWritable` (que antes mira si el proyecto está terminado, tarjeta 804), primera línea de cada método del agregado que
+escribe el tablero; `ProjectBoardWriteGate` sólo la anticipa en Application para fijar el orden. **Orden de los errores:** 403, 422 `validation.failed`, 404, 412, 422 `paused` y después las reglas propias de la
 escritura (409 `phase_already_added`, 422 `story.service_type_not_found`, `story.assignee_not_eligible`, ...); `428 precondition.if_match_required` si
 falta `If-Match`. `pause` sobre uno pausado responde 422 `projects.project.already_paused` y `resume` sobre uno activo, 422
 `projects.project.not_paused`; ninguno pasa por la compuerta (reanudar es escribir sobre un proyecto pausado).
@@ -7991,7 +7997,63 @@ pausó retiene al usuario.
 
 **Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
 registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
-`Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+`Project.EnsureWritable` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cerrar, cancelar y reabrir)
+
+Tarjeta 804 (spec `docs/superpowers/specs/2026-12-26-project-close-cancel-804-design.md`). Un proyecto termina de dos maneras: **Cerrado**
+(`Closed`), porque su trabajo se terminó, o **Cancelado** (`Cancelled`), porque no se va a terminar. «Terminado» (`Finished`) son los dos juntos y
+sólo existe como filtro de la lista.
+
+| Método y ruta (bajo `/api/v1/tenants/{tenantId}/projects`) | Política | Qué hace |
+| --- | --- | --- |
+| `POST /{id}/close` `{ closedOn, note? }` | `projects.manage` | `closedOn` obligatoria y no posterior a hoy en la zona de la empresa; `note` hasta 2000. Exige `If-Match`. `200` con el tablero. Deja cobrables los hitos de cierre. Audita `projects.project.closed` (`status`, `closedOn`, `closingNote`) |
+| `POST /{id}/cancel` `{ reason }` | `projects.manage` | `reason` obligatorio, hasta 2000. Exige `If-Match`. Detiene los cronómetros que corran, de cualquier persona, y guarda su tiempo. No crea ni anula cobros. Audita `projects.project.cancelled` (`status`, `cancelledAt`, `cancelReason`), más `projects.timer.stopped` y `projects.time_entry.created` por cada reloj |
+| `POST /{id}/reopen` | `projects.manage` | Sin cuerpo; exige `If-Match`. Vuelve a `Active` y limpia fecha, nota y motivo. No anula cobros ni vuelve a arrancar relojes. Audita `projects.project.reopened` |
+
+**Transiciones.**
+
+| Paso | `Active` | `Paused` | `Closed` | `Cancelled` |
+| --- | --- | --- | --- | --- |
+| `pause` | `Paused` | 422 `already_paused` | 409 `invalid_transition` | 409 `invalid_transition` |
+| `resume` | 422 `not_paused` | `Active` | 409 `invalid_transition` | 409 `invalid_transition` |
+| `close` y `cancel` | `Closed` o `Cancelled` | `Closed` o `Cancelled` | 409 `invalid_transition` | 409 `invalid_transition` |
+| `reopen` | 409 `invalid_transition` | 409 `invalid_transition` | `Active` | `Active` |
+
+**Errores.** `409 projects.project.invalid_transition`; para cerrar, `422 projects.project.stories_open` (alguna historia sin hacer, también fuera del
+alcance; el mensaje dice cuántas), `422 projects.project.timer_running` y `422 validation.failed` en `closedOn`, `note` o `reason`. Orden de `close`:
+403, 422 `validation.failed` del cuerpo, 404, 412, 409 `invalid_transition`, `stories_open`, `timer_running` y fecha futura; `428` sin `If-Match`.
+
+**Un proyecto terminado no admite trabajo:** `409 projects.project.finished` al escribir el tablero (historias, épicas, fases, entregas y sus
+reversiones, cronograma, línea base y dependencias), el tiempo (arrancar, registrar, editar y borrar) y el nombre o el responsable
+(`PUT /{id}`). Detener el propio cronómetro, leer, apartar horas del cobro y todo el dinero (cobros, prefacturas, facturas, pagos, órdenes de compra,
+ajustes y equipo) siguen. El tiempo no sube la `version`, así que se separa del cierre con la fila del proyecto: quien escribe tiempo la retiene
+compartida y relee el estado, y quien cambia el estado la toma para escribir.
+
+**El cobro del cierre.** Cada hito `Closing` nace `Confirmed` en la misma transacción que el cierre, con su orden de compra y su prefactura si aplican,
+y publica `projects.milestone.due.v1` con `dueOn` igual a `closedOn`. No crea otro si el hito ya tiene un cobro vivo, ni si se anuló sin cobrarlo;
+sí vuelve a cobrar uno que se marcó y después se anuló. Reabrir y volver a cerrar no lo cobra dos veces. Quien cierra no necesita
+`projects.billing.manage`.
+
+**Lo que ve la pantalla.** El tablero y la lista ganan `closedOn`, `closingNote`, `cancelledAt` y `cancelReason` (`null` en un proyecto vivo). El
+tablero gana además `closingMilestones`: los nombres, sin montos, de los hitos que cerrar dejaría cobrables ahora (`[]` sin `projects.manage`, en un
+terminado o si no hay). `allowedActions` suma `Close` y `Cancel` en `Active` y `Paused`, y en un terminado sólo trae `Reopen`. `GET /projects` sin
+`status` trae los vivos (`Active` y `Paused`); `status` acepta `Active`, `Paused`, `Closed`, `Cancelled` y `Finished`.
+
+**Los procesos.** En un cerrado siguen los hitos por fecha y el corte mensual. En un cancelado nada nace solo: ni el cobro de un hito por fecha ni el
+borrador del corte, que además no mueve su marca; al reabrirlo, la corrida siguiente los atiende. A mano se sigue pudiendo cobrar. Cobros todavía
+muestra `nextCutOn` en un cancelado, aunque ese corte no cree borrador.
+
+El motivo de cancelar y la nota de cierre no van a la auditoría (sólo nombres de campos): quedan en `projects.project_status_changes`, con quién y
+cuándo, y no se pierden al reabrir.
+
+**Migración `AddProjectClosing`:** aditiva. Su `Up` agrega a `projects.projects` `closed_on`, `closing_note`, `cancelled_at` y `cancel_reason`,
+anulables y sin valor por defecto, y crea `projects.project_status_changes` con su índice; no borra ni pisa datos y ningún proyecto cambia de estado.
+La tabla entra a `ProjectsTenantDataPurger` y su `actor_member_id` a `ProjectsUserReferenceProbe`.
+
+**Despliegue y rollback.** Un pod viejo no sabe leer `Closed` ni `Cancelled`: si alguien cierra o cancela durante el despliegue, la lista de esa
+empresa y ese proyecto fallan en el pod viejo hasta que se retire. Vale igual para un rollback después del primer cierre: antes de volver atrás hay que
+reabrir los proyectos terminados. No corrompe datos.
 
 ### Proyectos (cambiar el nombre y el responsable)
 
@@ -8006,8 +8068,8 @@ El nombre se recorta y admite hasta 200 caracteres; cambiar sólo mayúsculas o 
 trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions` lleva `Update` (`projects.manage`) en los dos estados.
 
 **Orden de los errores:** 403 y `428 precondition.if_match_required`; 422 `validation.failed` (`errors.name`, `errors.responsibleMemberId`); 404
-`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 422 `projects.project.responsible_not_eligible`
-(`errors.responsibleMemberId`).
+`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 409 `projects.project.finished` si el proyecto está cerrado o cancelado
+(tarjeta 804); 422 `projects.project.responsible_not_eligible` (`errors.responsibleMemberId`).
 
 Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
 van al responsable nuevo; los que ya salieron no cambian. En el informe de ventas, **los cobros ya facturados siguen siendo de quien era responsable
@@ -8057,7 +8119,8 @@ de esa historia, `404 projects.time_entry.not_found`. La política compuesta `pr
 `work`; no es un permiso y no se asigna a roles. `canEdit` es verdadero para el autor con `work` o para quien gestiona, y **falso con el proyecto
 pausado** y **falso si el registro está cobrado** (un cobro confirmado, facturado o pagado lo reclama), aun para quien gestiona.
 
-**Pausa.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`); detener funciona. **Orden de los
+**Pausa y fin.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`) y, con el proyecto cerrado
+o cancelado, `409 projects.project.finished` en el mismo sitio (tarjeta 804); detener funciona. **Orden de los
 errores:** 403 permiso o tenant, 422 `validation.failed`, 403 sin membresía (arrancar y registrar), 404 proyecto, historia y registro, 403
 `not_owner`, 422 `paused`, 422 `projects.time_entry.billed` (editar o borrar un registro cobrado, tampoco con `projects.manage`) y 422 `future_date` (el 422 de minutos que cambian a más de 1440 en el `PUT` sale aquí, después de `future_date`). Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
 la historia mientras alguien registra o arranca en ella (FK `NoAction`).
@@ -8571,7 +8634,8 @@ y los demás siguen.
 **Qué se cobra.** Un hito con fecha `<=` hoy (en la zona de la empresa) que **no tiene ningún cobro**, en el estado que sea: uno anulado, o cuyo
 cobro se anuló, no se vuelve a marcar solo, y uno ya marcado a mano no crea otro. La diferencia con marcar a mano es deliberada (a mano, un cobro
 anulado deja volver a marcar). El `<=` recupera los días en que el proceso estuvo apagado: el primer despliegue deja cobrables los hitos por fecha ya
-vencidos que nadie ha tocado. Un proyecto pausado también se cobra, y uno creado después de la fecha del hito, en la primera corrida. Lo congelado
+vencidos que nadie ha tocado. Un proyecto pausado o cerrado también se cobra, y uno creado después de la fecha del hito, en la primera corrida. Uno
+**cancelado** no (tarjeta 804): se quita antes de leer los planes y se vuelve a mirar con la fila retenida; al reabrirlo, la corrida siguiente cobra lo vencido. Lo congelado
 al aprobar la cotización es lo único que se lee (`IProjectsBillingPlanSource`).
 
 **Un solo cobro y un solo evento con dos réplicas.** `ProjectChargeWriter.ChargeDueMilestoneAsync` abre la transacción, toma el candado de la fila del
@@ -8617,8 +8681,9 @@ Proyectos apagado) y no hace nada si su estado no es `Active`; lee **todas** las
 propio scope y transacción, y el fallo de uno se registra con el id del proyecto y el tipo de la excepción, sin nombres ni montos.
 
 **Qué se cobra.** Todo lo facturable sin cobrar con fecha hasta el día del corte, incluidas las horas registradas tarde (salen con `late`). Con el
-proceso apagado, varios cortes perdidos dan **un solo** borrador hasta el último. Un proyecto pausado también se corta. Un proyecto `Fixed` no tiene
-corte.
+proceso apagado, varios cortes perdidos dan **un solo** borrador hasta el último. Un proyecto pausado o cerrado también se corta. Un proyecto `Fixed`
+no tiene corte. Uno **cancelado** no recibe borrador **ni mueve la marca** (tarjeta 804): al reabrirlo se atiende el último corte pendiente, y sus horas
+se pueden cobrar a mano.
 
 **La marca.** `projects.project_billing_cuts` guarda, por proyecto, hasta qué corte se atendió (`handled_through`); sólo avanza. Un corte queda
 atendido si nace el borrador, si no hay horas por cobrar o si ya hay un borrador abierto (a mano o de otro corte), así que un borrador borrado no
