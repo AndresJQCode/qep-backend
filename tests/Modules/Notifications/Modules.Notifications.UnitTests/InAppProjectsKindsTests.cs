@@ -158,6 +158,33 @@ public sealed class InAppProjectsKindsTests
     }
 
     [Fact]
+    public async Task SupportEndingServesOnlyItsThreeKeys()
+    {
+        var projectId = Guid.CreateVersion7();
+        var stored = JsonSerializer.Serialize(new
+        {
+            projectId,
+            projectName = "Portal de pacientes",
+            endsOn = "2027-01-02",
+            amount = 1500000,
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), InAppNotificationKind.ProjectSupportEnding, projectId, stored, "k", null, DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal("ProjectSupportEnding", dtos[0].Kind);
+        Assert.Equal(
+            ["endsOn", "projectId", "projectName"],
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(projectId, data.GetProperty("projectId").GetGuid());
+        Assert.Equal("Portal de pacientes", data.GetProperty("projectName").GetString());
+        Assert.Equal("2027-01-02", data.GetProperty("endsOn").GetString());
+    }
+
+    [Fact]
     public async Task ClientRespondedServesOnlyItsFourKeys()
     {
         var quotationId = Guid.CreateVersion7();
