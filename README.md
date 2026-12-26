@@ -7006,7 +7006,7 @@ No nombran al Proveedor de facturación y piden `invoicing.invoice.issue`. El ha
 
 | Método | Ruta (bajo `/api/v1/tenants/{tenantId}`) | Qué hace |
 | ------ | ---------------------------------------- | -------- |
-| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `provider` nulo es «la empresa no tiene Proveedor de facturación» |
+| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `reason` puede ser una precondición del pedido (`order.*`, en un 200); `provider` nulo es «la empresa no tiene Proveedor de facturación» |
 | `GET`  | `/orders/{orderId}/electronic-invoices/preview` | Borradores con sus pagos (`providerPaymentTypeId`), faltantes y descuadre; no escribe en el Proveedor de facturación |
 | `GET`  | `/orders/{orderId}/electronic-invoices` | Las filas vigentes, con `provider: { key, name }` (el que la emitió) y `providerTotal` |
 | `GET`  | `/orders/{orderId}/electronic-invoices/{invoiceId}/pdf` | El PDF, pedido al Proveedor de facturación |
@@ -7034,8 +7034,14 @@ reescribirlas):
 | `siigo.invoice.siigo_service` | `invoicing.invoice.provider_service` |
 | `siigo.invoice.annulled_in_siigo`, `deleted_in_siigo` | `invoicing.invoice.annulled_by_provider`, `deleted_by_provider` |
 
-Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, Proveedor de facturación, moneda): un pedido
-en otra moneda cuya empresa no tiene Proveedor de facturación responde `invoicing.invoice.no_connection`, no `currency_unsupported`.
+Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (pedido, empresa, Proveedor de facturación, moneda):
+un pedido en otra moneda cuya empresa no tiene Proveedor de facturación responde `invoicing.invoice.no_connection`, no
+`currency_unsupported`. Lo del pedido va primero: anulado (`order.order.already_cancelled`), ya facturado
+(`order.order.already_invoiced`), sin pagar (`order.order.not_paid`), consumidor final sobre el tope
+(`order.billing.final_consumer_over_limit`), tipo de persona, documento y ciudad de envío del cliente facturado
+(`order.order.billed_person_type_required`, `billed_document_required` y `shipping_city_required`). `availability` lo responde con un
+**200**, `available: false` y ese código en `reason`, con `companyName`, `provider` y `queuedBatchId` como en cualquier otro pedido;
+`preview` responde 422 y la tanda deja el ítem `Skipped` con el mismo código.
 
 **Llamadas fallidas (rebanada 6,** spec `docs/superpowers/specs/2026-12-16-llamadas-fallidas-de-facturacion-design.md`**).** Toda llamada
 a un Proveedor de facturación que falla deja su `curl` (con las credenciales enmascaradas) y la respuesta en `invoicing.call_failures`

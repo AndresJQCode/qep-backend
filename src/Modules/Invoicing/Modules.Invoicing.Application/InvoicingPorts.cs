@@ -303,6 +303,10 @@ public sealed record InvoicingOrderLabel(string OrderNumber, string? CustomerNam
 /// su cuenta de cobro (<c>null</c> si no tiene) y su versión.</summary>
 public sealed record InvoicingOrderRef(Guid OrderId, string Currency, Guid? CompanyId, long Version);
 
+/// <summary>El pedido y el código de la primera precondición de facturación sin cumplir (<c>null</c> si las cumple todas). El código es de
+/// Quotations y aquí sólo se reenvía.</summary>
+public sealed record InvoicingOrderState(InvoicingOrderRef Order, string? UnmetCode);
+
 /// <summary>
 /// Quotations. El pedido visto desde Facturación electrónica y su marca de «facturado» con el proveedor, el número y el id de la factura.
 /// El adaptador (Bootstrapper) reenvía al contrato de pedidos de Quotations: Invoicing no referencia ese módulo. <c>provider</c> es la
@@ -313,6 +317,10 @@ public interface IInvoicingOrders
     /// <summary>El pedido o <c>null</c> si no es del tenant. Lanza los mismos 422 que la marca manual cuando el pedido no se puede
     /// facturar (anulado, ya facturado, sin pagar, sin datos del cliente).</summary>
     Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>El pedido sin exigir las precondiciones de <see cref="FindForInvoicingAsync"/>, o <c>null</c> si no es del tenant: la que
+    /// falte viene como código. Es para la disponibilidad, que la responde en vez de fallar.</summary>
+    Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 
     /// <summary>La versión actual del pedido, o <c>null</c> si no es del tenant. Sin las precondiciones de
     /// <see cref="FindForInvoicingAsync"/>: se usa después de crear la factura, cuando el pedido puede haber cambiado.</summary>

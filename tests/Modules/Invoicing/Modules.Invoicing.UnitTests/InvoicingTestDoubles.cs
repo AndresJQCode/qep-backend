@@ -272,6 +272,9 @@ internal sealed class FakeInvoicingOrders : IInvoicingOrders
 {
     public Dictionary<Guid, InvoicingOrderLabel> Labels { get; } = [];
 
+    public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

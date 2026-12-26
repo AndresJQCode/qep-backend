@@ -40,6 +40,11 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   La moneda es del Proveedor de facturación, así que no se pregunta antes de saber cuál factura. Una ruta nueva (las neutras de la
   tarjeta 503) sigue el mismo orden.
   Lo fija `AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder`.
+- **Una precondición del pedido sin cumplir es un 200 en la disponibilidad y un 422 en la vista previa** (tarjeta 819; la emisión es una
+  tanda: ítem `Skipped` con el código). La disponibilidad lee con `IInvoicingOrders.FindStateAsync` y responde el código en `reason`, con
+  empresa, proveedor y tanda; no le pregunta nada más al Proveedor de facturación. La lista vive una sola vez en
+  `OrderInvoicingPreconditions` (Quotations): una precondición con un tipo de excepción nuevo se suma al filtro de `FindUnmetAsync`, o la
+  disponibilidad vuelve a dar 422.
 - **`InvoicePreparationMode.Preview` es de la vista previa y no escribe en el Proveedor de facturación**
   (`APreviewPreparationThroughTheProviderPortNeverWritesInSiigo`). Puede dejar en QEP los avisos que el pedido necesita para quedar listo.
 - **La autorización es una sola y la hace el caso de uso** (`InvoicingAuthorization.EnsureAsync`: permiso de Facturación electrónica y
