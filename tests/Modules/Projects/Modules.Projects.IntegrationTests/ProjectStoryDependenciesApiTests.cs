@@ -82,6 +82,8 @@ public sealed class ProjectStoryDependenciesApiTests
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        // Editar una historia pide projects.work; las fechas y las dependencias, projects.manage.
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
         await SaveDependenciesAsync(lina, opened, "HU-2", 1, opened.Stories["HU-1"]);
 
         using var dates = await SendAsync(
@@ -94,7 +96,7 @@ public sealed class ProjectStoryDependenciesApiTests
         var story = (await opened.GetBoardAsync(lina)).GetProperty("stories").EnumerateArray()
             .Single(candidate => candidate.GetProperty("key").GetString() == "HU-2");
         using var edited = await SendAsync(
-            lina,
+            worker,
             HttpMethod.Put,
             opened.StoryUrl("HU-2"),
             new
