@@ -119,6 +119,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   **proyecto e hito**, nunca sólo por hito (los ids de hito salen de la foto de cada cotización y la siembra los repite). La regla de mover vive en
   `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`, y la lista la pide en lote (una
   consulta de planes, de exigencias quitadas y de pagos, nunca una por fila). Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
+  En un proyecto terminado el tablero y la lista no lo preguntan (tarjeta 835); `FindPendingAsync` sigue respondiendo ahí porque quitar la
+  exigencia es dinero: no muevas la guarda a él.
 - **Quitar la exigencia no pide `If-Match` ni sube la versión del proyecto, y vale para siempre.** Su fila vive fuera del agregado
   (`ProjectAdvanceWaiver`, llave primaria por proyecto) justo para no usar el token de versión del tablero: quien cobra chocaría con quien mueve
   historias. El motivo se guarda ahí y no viaja a la auditoría (sólo nombres de campos). Dos quitas a la vez las separa la llave primaria, que

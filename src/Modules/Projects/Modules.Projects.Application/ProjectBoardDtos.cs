@@ -29,7 +29,7 @@ public sealed record ProjectListDto(
 /// <c>StoriesDone</c>, <c>StoriesTotal</c> y <c>EpicsTotal</c> los calcula el servidor porque la lista no trae las historias, y la barra
 /// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids. <c>WaitingAdvance</c>
 /// (tarjeta 638) es si el proyecto espera el anticipo (ninguna historia entra a «En progreso» hasta que se pague o se quite la exigencia): un sí
-/// o no, sin dinero, en cualquier estado del proyecto y para cualquiera con <c>projects.read</c>. Lo calcula el servidor para toda la lista en un
+/// o no, sin dinero y para cualquiera con <c>projects.read</c>; en un proyecto cerrado o cancelado es <c>false</c> (tarjeta 835). Lo calcula el servidor para toda la lista en un
 /// solo lote, porque la pantalla no tiene los cobros ni el plan para decidirlo, y la lista lo filtra por <c>?waitingAdvance=true|false</c>.
 /// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) son los del proyecto, como en el tablero:
 /// la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sin cotización, <c>EstimatedMinutes</c> y <c>HoursStatus</c> son
@@ -175,8 +175,8 @@ public sealed record ProjectBoardDto(
 
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
-/// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia o el
-/// proyecto es en blanco. Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
+/// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia, el
+/// proyecto es en blanco o está cerrado o cancelado (tarjeta 835; reabrirlo lo devuelve). Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
 /// Cobros (BFF); registrar tiempo y mover entre las demás columnas no se ven afectados. <c>Percent</c> y <c>Amount</c> (la suma de los hitos
 /// del anticipo antes de IVA, también los ya pagados) son dinero y sólo viajan con <c>projects.billing.manage</c>: sin él, <c>null</c>, y la
 /// pantalla dibuja el aviso sin cifras. <c>Currency</c> (tarjeta 702) es la moneda de <c>Amount</c>, la congelada en la cotización: el tablero no
