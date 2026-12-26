@@ -66,5 +66,7 @@ internal static class CustomerContactsRule
             || !string.IsNullOrWhiteSpace(filter.IdentificationNumber)
             || !string.IsNullOrWhiteSpace(filter.Cuc)
             || (filter.Phone is not null && filter.Phone.Any(char.IsAsciiDigit))
+            // Elegir una etiqueta es buscar a quienes la tienen, también si son contactos de una empresa (spec 844).
+            || filter.TagIds is { Count: > 0 }
     };
 }

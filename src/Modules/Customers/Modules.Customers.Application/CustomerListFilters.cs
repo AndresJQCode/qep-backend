@@ -87,7 +87,7 @@ internal static class CustomerListing
             Phone: filter.Phone,
             CityIds: cityIds,
             IsComplete: filter.IsComplete is null ? null : bool.Parse(filter.IsComplete),
-            TagIds: filter.TagIds,
+            TagIds: filter.TagIds is { Count: > 0 } ? filter.TagIds : null,
             IncludeContacts: CustomerContactsRule.IncludeContacts(contacts, filter));
     }
 

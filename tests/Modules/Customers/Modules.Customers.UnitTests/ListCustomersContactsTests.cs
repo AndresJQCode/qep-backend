@@ -95,14 +95,37 @@ public sealed class ListCustomersContactsTests
 
     private static ListCustomersQuery Query(
         string? contacts = null, string? search = null, string? name = null, string? identificationNumber = null,
-        string? cuc = null, string? phone = null) =>
+        string? cuc = null, string? phone = null, Guid[]? tagIds = null) =>
         new(
             CustomerWriteDoubles.Tenant,
             new CustomerListFilter(
                 Search: search, Name: name, IdentificationNumber: identificationNumber, Cuc: cuc, Phone: phone,
-                DepartmentIds: null, CityIds: null, IsComplete: null, Contacts: contacts, TagIds: null),
+                DepartmentIds: null, CityIds: null, IsComplete: null, Contacts: contacts, TagIds: tagIds),
             1,
             50);
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("include", true)]
+    [InlineData("exclude", false)]
+    public async Task ATagFilterUnhidesContactsUnlessTheyAreExcluded(string? contacts, bool expected)
+    {
+        var bed = new Bed();
+
+        await bed.Handler().HandleAsync(Query(contacts, tagIds: [Guid.NewGuid()]), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.Single(bed.Repository.SearchCalls));
+    }
+
+    [Fact]
+    public async Task AnEmptyTagListIsNotASearch()
+    {
+        var bed = new Bed();
+
+        await bed.Handler().HandleAsync(Query(tagIds: []), TestContext.Current.CancellationToken);
+
+        Assert.False(Assert.Single(bed.Repository.SearchCalls));
+    }
 
     [Theory]
     [InlineData(null, null, false)]

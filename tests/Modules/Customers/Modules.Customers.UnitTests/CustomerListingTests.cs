@@ -76,6 +76,18 @@ public sealed class CustomerListingTests
     }
 
     [Fact]
+    public async Task AnEmptyTagListDoesNotFilter()
+    {
+        Guid[] tags = [Guid.Parse("01900000-0000-7000-8000-0000000000f1"), Guid.Parse("01900000-0000-7000-8000-0000000000f2")];
+
+        var empty = await ResolveAsync(Filter(tagIds: []));
+        var chosen = await ResolveAsync(Filter(tagIds: tags));
+
+        Assert.Null(empty.TagIds);
+        Assert.Equal(tags, chosen.TagIds);
+    }
+
+    [Fact]
     public async Task AnUnknownCompletenessOrContactsFailsOnItsOwnKey()
     {
         var result = await new CustomerListFilterValidator().ValidateAsync(
