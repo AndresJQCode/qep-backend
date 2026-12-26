@@ -90,13 +90,19 @@ public sealed class ListCustomersContactsTests
         public FakeCustomerCompanyDirectory Directory { get; }
 
         public ListCustomersHandler Handler() =>
-            new(Repository, new BatchClassifications(), new BatchGeography(), new CustomerWriteDoubles.TaxRates(), Directory, Reader, new ListCustomersValidator());
+            new(Repository, new BatchClassifications(), new BatchGeography(), new CustomerWriteDoubles.TaxRates(), Directory, Reader, new CustomerListFilterValidator());
     }
 
     private static ListCustomersQuery Query(
         string? contacts = null, string? search = null, string? name = null, string? identificationNumber = null,
         string? cuc = null, string? phone = null) =>
-        new(CustomerWriteDoubles.Tenant, search, name, identificationNumber, cuc, null, null, 1, 50, null, phone, contacts);
+        new(
+            CustomerWriteDoubles.Tenant,
+            new CustomerListFilter(
+                Search: search, Name: name, IdentificationNumber: identificationNumber, Cuc: cuc, Phone: phone,
+                DepartmentIds: null, CityIds: null, IsComplete: null, Contacts: contacts, TagIds: null),
+            1,
+            50);
 
     [Theory]
     [InlineData(null, null, false)]

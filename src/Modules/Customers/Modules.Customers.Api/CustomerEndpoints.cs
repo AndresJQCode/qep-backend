@@ -265,17 +265,19 @@ public static class CustomerEndpoints
         var result = await dispatcher.QueryAsync(
             new ListCustomersQuery(
                 tenantId,
-                search,
-                name,
-                identificationNumber,
-                cuc,
-                departmentIds,
-                cityIds,
+                new CustomerListFilter(
+                    Search: search,
+                    Name: name,
+                    IdentificationNumber: identificationNumber,
+                    Cuc: cuc,
+                    Phone: phone,
+                    DepartmentIds: departmentIds,
+                    CityIds: cityIds,
+                    IsComplete: isComplete,
+                    Contacts: contacts,
+                    TagIds: null),
                 page,
-                pageSize,
-                isComplete,
-                phone,
-                contacts),
+                pageSize),
             cancellationToken);
 
         return Results.Ok(new CustomersResponse(
@@ -570,7 +572,19 @@ public static class CustomerEndpoints
         string? contacts = null)
     {
         var result = await dispatcher.SendAsync(
-            new ExportCustomersCommand(tenantId, search, name, identificationNumber, cuc, phone, contacts),
+            new ExportCustomersCommand(
+                tenantId,
+                new CustomerListFilter(
+                    Search: search,
+                    Name: name,
+                    IdentificationNumber: identificationNumber,
+                    Cuc: cuc,
+                    Phone: phone,
+                    DepartmentIds: null,
+                    CityIds: null,
+                    IsComplete: null,
+                    Contacts: contacts,
+                    TagIds: null)),
             cancellationToken);
 
         return Results.Accepted(value: new ExportCustomersResponse(
