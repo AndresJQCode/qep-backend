@@ -24,7 +24,7 @@ public sealed record TimeEntryValues(DateOnly Date, int Minutes, string? Note);
 /// <summary>
 /// Registro de tiempo (<c>TimeEntry</c>): los minutos que una persona trabajó en una historia en una fecha. Vive fuera del agregado
 /// <see cref="Project"/> (su propia tabla y su propio repositorio, como <see cref="ProjectStoryActivity"/>), pero sólo lo crean y lo cambian
-/// los métodos de <see cref="Project"/> que llaman <see cref="Project.EnsureNotPaused"/>, y el cronómetro al detenerse
+/// los métodos de <see cref="Project"/> que llaman <see cref="Project.EnsureWritable()"/>, y el cronómetro al detenerse
 /// (<see cref="StoryTimer.Stop"/>). Registrar tiempo no sube la versión del proyecto: si lo hiciera, cada registro invalidaría el
 /// <c>If-Match</c> del tablero que tienen abierto los demás.
 /// </summary>

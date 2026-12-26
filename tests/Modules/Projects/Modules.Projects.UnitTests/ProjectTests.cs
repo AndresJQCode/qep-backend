@@ -543,6 +543,94 @@ public sealed class ProjectTests
         Assert.Empty(project.PullActivity());
     }
 
+    // Tarjeta 804: los dieciséis métodos que escriben el tablero o el tiempo, y el cambio de nombre y responsable.
+    [Theory]
+    [InlineData(ProjectStatus.Closed)]
+    [InlineData(ProjectStatus.Cancelled)]
+    public void EveryBoardWriteOnAFinishedProjectIsFinishedAndChangesNothing(ProjectStatus ending)
+    {
+        var project = CreateWithCleanActivity();
+        var added = project.AddStory("Soporte inicial", null, ServiceTypeA, Responsible, Now.AddHours(1));
+        foreach (var story in project.Stories.ToList())
+        {
+            project.MoveStory(story.Id, StoryColumn.Done, false, Responsible, Now);
+        }
+
+        var today = new DateOnly(2026, 12, 19);
+        var first = project.Stories[0];
+        var epic = project.Epics[0];
+        var entry = project.LogTime(first.Id, Lina, new TimeEntryValues(today, 30, null), today, Now);
+        var later = Now.AddDays(1);
+        Finish(project, ending, today);
+        project.PullActivity();
+        var version = project.Version;
+        var snapshot = project.Stories.Select(story => (story.Key, story.Title, story.Column)).ToArray();
+
+        var writes = new Action[]
+        {
+            () => project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later),
+            () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, null, []), Responsible, later),
+            () => project.RescheduleStories([new StoryScheduleChange(first.Id, today, today)], Responsible, later),
+            () => project.SetStoryDependencies(first.Id, [added.Id], Responsible, later),
+            () => project.SetScheduleBaseline(Responsible, later),
+            () => project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later),
+            () => project.RemoveStory(added.Id, false, later),
+            () => project.StartTimer(first.Id, Lina, later),
+            () => project.LogTime(first.Id, Lina, new TimeEntryValues(today, 10, null), today, later),
+            () => project.EditTimeEntry(entry, new TimeEntryValues(today, 45, null), today, later, null),
+            () => project.RemoveTimeEntry(entry, null),
+            () => project.AddEpic("Soporte", later),
+            () => project.AddOptionalPhase(IntegrationsPhase, Responsible, later),
+            () => project.RenameEpic(epic.Id, "Otra", later),
+            () => project.DeliverEpic(epic.Id, today, "Marta Ruiz", null, Responsible, today, later),
+            () => project.RevertEpicDelivery(epic.Id, later),
+            () => project.Update("Otro nombre", Developer, later),
+        };
+        foreach (var write in writes)
+        {
+            var exception = Assert.Throws<ProjectsDomainException>(write);
+            Assert.Equal("projects.project.finished", exception.Code);
+        }
+
+        Assert.Equal(version, project.Version);
+        Assert.Equal(snapshot, project.Stories.Select(story => (story.Key, story.Title, story.Column)));
+        Assert.Equal(30, entry.Minutes);
+        Assert.Empty(project.PullActivity());
+    }
+
+    [Theory]
+    [InlineData(ProjectStatus.Closed)]
+    [InlineData(ProjectStatus.Cancelled)]
+    public void AFinishedProjectStillSettlesItsTime(ProjectStatus ending)
+    {
+        var project = Project.CreateBlank(TenantId, "Interno", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+        var story = project.AddStory("Ajuste", null, ServiceTypeA, Responsible, Now);
+        project.MoveStory(story.Id, StoryColumn.Done, false, Responsible, Now);
+        var today = new DateOnly(2026, 12, 19);
+        var apart = project.LogTime(story.Id, Lina, new TimeEntryValues(today, 30, null), today, Now);
+        var claimed = project.LogTime(story.Id, Lina, new TimeEntryValues(today, 15, null), today, Now);
+        Finish(project, ending, today);
+        var chargeId = Guid.CreateVersion7();
+
+        Assert.True(project.SetTimeEntryBillable(apart, false, null, Now));
+        project.ClaimTimeEntry(claimed, chargeId, null, Now);
+
+        Assert.False(apart.Billable);
+        Assert.Equal(chargeId, claimed.ChargeId);
+    }
+
+    private static void Finish(Project project, ProjectStatus ending, DateOnly today)
+    {
+        if (ending == ProjectStatus.Closed)
+        {
+            project.Close(today, null, Lina, false, today, Now);
+        }
+        else
+        {
+            project.Cancel("El cliente no sigue", Lina, Now);
+        }
+    }
+
     [Fact]
     public void AfterResumingEveryBoardWriteWorksAgain()
     {
