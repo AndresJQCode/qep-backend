@@ -139,7 +139,8 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// reenvíe.</item>
 /// <item><c>Expired</c> (spec 847) dice si la vigencia ya pasó, con la misma regla y el mismo «hoy» de la fila de la lista; nunca omitido
 /// ni <c>null</c>. Viaja resuelto porque la pantalla no conoce la zona horaria de la empresa ni sabe si el barrido ya corrió: una enviada
-/// puede seguir con <c>Status</c> en <c>Sent</c> y ya no poderse aprobar. Viaja a todo lector.</item>
+/// puede seguir con <c>Status</c> en <c>Sent</c> y el cliente ya no poder aprobarla desde el enlace. No quita acciones: quien gestiona
+/// todavía la puede aprobar a mano o reenviar (<c>AllowedActions</c>). Viaja a todo lector.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
