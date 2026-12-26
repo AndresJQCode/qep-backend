@@ -154,7 +154,7 @@ La regla de entrada vive en `Project.EnsureEpicAcceptsStory(Guid? epicId, bool o
 la épica), justo después de comprobar que la épica existe y antes de tocar nada. Es 422 y no 409 porque es del agregado, marca un campo y las dos rutas
 ya declaran 422, como `StoryEpicNotFound`.
 
-**`ProjectCharge.CanChargeOnDelivery`**: `CanChargeAgain && VoidedAt != CreatedAt`, con su `Ignore`. Verdadera en un cobro que se marcó y después se
+**`ProjectCharge.CanChargeOnDelivery`**: `CanChargeAgain && !WasBornVoided`, con su `Ignore`. `ProjectCharge.WasBornVoided` (`VoidedAt == CreatedAt`) dice que el hito se anuló sin haberse cobrado. Verdadera en un cobro que se marcó y después se
 anuló; falsa en uno vivo y en el que nació anulado.
 
 **Códigos nuevos,** los del contrato: `EpicStoriesOpen`, `EpicAlreadyDelivered` y `EpicDeliveryCharged` en `ProjectsErrorCodes`.
@@ -315,7 +315,7 @@ El cobro que «se confirma» en paralelo no existe: el de un hito nace confirmad
 - Decisión tomada: el cobro se crea en la transacción de la entrega; alternativa: que lo cree `ProjectsMilestoneDueWorker`; se deshace con: un commit que mueva la creación al proceso.
 - Decisión tomada: entregar vuelve a cobrar un hito cuyo cobro se anuló, pero no uno anulado sin cobrarlo; alternativa: la regla de la 640, que no toca ninguno anulado; se deshace con: quitar `CanChargeOnDelivery`.
 - Decisión tomada: una épica creada en el proyecto sin historias dentro del alcance se entrega con todas las suyas hechas; alternativa: no mirar las de fuera; se deshace con: cambiar la selección en `CanDeliverEpic`.
-- Decisión del owner (2026-12-26): una fase cotizada exige al menos una historia dentro del alcance; alternativa: entregarla con las de fuera hechas, que cobraba el hito sin nada de lo cotizado; se deshace con: quitar la condición de `SourcePhaseId` en `HasOnlyDoneStories`.
+- Decisión del owner (2026-12-26): una fase cotizada exige al menos una historia dentro del alcance; alternativa: entregarla con las de fuera hechas, que cobraba el hito sin nada de lo cotizado; se deshace con: quitar la condición de `SourcePhaseId` en `StoriesBlockingDelivery`, de donde sale `CanDeliverEpic`.
 - Decisión tomada: una historia dentro del alcance no entra a una fase entregada (422 en `epicId`); alternativa: marcarla fuera del alcance en un proyecto en blanco; se deshace con: quitar `EnsureEpicAcceptsStory`.
 - Decisión tomada: devolver, sacar o borrar una historia no deshace la entrega; alternativa: bloquear esos cambios; se deshace con: una regla en `MoveStory`, `EditStory` y `RemoveStory`.
 - Decisión tomada: se avisa con el evento `projects.milestone.due.v1`; alternativa: no avisar; se deshace con: quitar la llamada a `PublishMilestoneDue`.
@@ -414,6 +414,8 @@ Ninguna frena el merge. Van en el comentario de cierre.
 - `P.Infrastructure/Persistence/Migrations/ProjectsDbContextModelSnapshot.cs`: generado.
 - `P.Api/ProjectsEndpoints.cs`: las dos rutas.
 - `src/Bootstrapper/Registration/ProjectsRegistration.cs`: los dos handlers.
+- Sólo comentario: `P.Application/ClientPurchaseOrderWriter.cs` y, en Notifications, `IProjectBillingNoticeRecipients.cs`, `ProjectMilestoneEvents.cs` e
+  `InAppNotificationKind.cs`: el hito también queda cobrable al entregar la fase.
 
 **Crear en pruebas**
 

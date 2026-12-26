@@ -303,4 +303,5 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   la entrega, bajo el candado del consecutivo y en la misma transacción. Revertir nunca anula ni borra un cobro: con uno vivo es 409. Entregar vuelve
   a cobrar un cobro que se marcó y se anuló, al revés que el proceso por fecha, pero no el que nació anulado (`ProjectCharge.CanChargeOnDelivery`).
   Los hitos de una fase salen sólo de `ProjectPhaseMilestones.Of`, que quita los ids repetidos antes de filtrar. `Delivered` no se quita al reabrir
-  una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada.
+  una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada. Una fase de la cotización (`SourcePhaseId`) sin
+  historias dentro del alcance no se entrega, para no cobrar el hito sin nada de lo cotizado, y esa regla vive sólo en `Project.CanDeliverEpic`.
