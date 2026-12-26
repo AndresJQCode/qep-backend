@@ -222,6 +222,15 @@ public sealed class ProjectClosingTests
         }
     }
 
+    // Los cobros que nacen solos (hitos por fecha y corte mensual): sólo un cancelado deja de generarlos.
+    [Theory]
+    [InlineData(ProjectStatus.Active, true)]
+    [InlineData(ProjectStatus.Paused, true)]
+    [InlineData(ProjectStatus.Closed, true)]
+    [InlineData(ProjectStatus.Cancelled, false)]
+    public void OnlyACancelledProjectStopsChargingItself(ProjectStatus status, bool charged) =>
+        Assert.Equal(charged, Project.IsChargedAutomatically(status));
+
     private static void AssertStoriesHoldTheClosing(Project project)
     {
         var version = project.Version;

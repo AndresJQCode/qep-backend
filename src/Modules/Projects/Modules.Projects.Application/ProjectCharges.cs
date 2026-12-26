@@ -573,7 +573,7 @@ public sealed class ProjectChargeWriter(
         {
             var milestoneId = target.MilestoneId ?? throw new ArgumentException("A delivery only charges milestones.", nameof(targets));
             var latest = await charges.FindLatestOfMilestoneAsync(tenantId, project.Id, milestoneId, cancellationToken);
-            if (latest is null || latest.CanChargeOnDelivery)
+            if (ProjectCharge.IsChargedOnEvent(latest))
             {
                 pending.Add((target, milestoneId));
             }

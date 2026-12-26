@@ -115,6 +115,9 @@ public sealed class Project
 
     public static bool IsFinishedStatus(ProjectStatus status) => FinishedStatuses.Contains(status);
 
+    /// <summary>Si en este estado nacen cobros solos (hitos por fecha y corte mensual): todos menos un cancelado.</summary>
+    public static bool IsChargedAutomatically(ProjectStatus status) => status != ProjectStatus.Cancelled;
+
     /// <summary>Cuándo se fijó la línea base; <c>null</c> sin ella.</summary>
     public DateTimeOffset? BaselineSetAt { get; private set; }
 
