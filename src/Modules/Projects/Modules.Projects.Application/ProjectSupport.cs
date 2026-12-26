@@ -70,6 +70,31 @@ public sealed class ProjectSupportNoticeWriter(
     IProjectSupportNoticeMarks marks,
     IProjectSupportEventPublisher events)
 {
+    /// <summary>Dentro de la transacción del cierre, ya aplicado al agregado; no guarda ni confirma. Avisa si el plazo ya está por vencer al
+    /// cerrar, incluida una fecha de cierre pasada; uno ya vencido no avisa. Si el cierre no se guarda, la marca y el evento se deshacen con
+    /// él.</summary>
+    internal async Task NotifyOnClosingAsync(
+        Guid tenantId,
+        Project project,
+        Guid closingId,
+        int supportDays,
+        DateOnly today,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var term = SupportTerm.Of(supportDays, project.Status, project.ClosedOn);
+        if (term is null || !term.IsEndingOn(today))
+        {
+            return;
+        }
+
+        await TryPublishAsync(
+            tenantId,
+            new ProjectSupportEnding(project.Id, project.Name, project.ResponsibleMemberId, closingId, term.EndsOn!.Value),
+            now,
+            cancellationToken);
+    }
+
     /// <summary>Desde el barrido, en su propia transacción. Con la fila del proyecto retenida relee el cierre vigente: la página pudo leerse antes
     /// de que se reabriera o se volviera a cerrar. <c>false</c> si no avisó. No sube la versión del proyecto.</summary>
     internal async Task<bool> NotifyEndingAsync(

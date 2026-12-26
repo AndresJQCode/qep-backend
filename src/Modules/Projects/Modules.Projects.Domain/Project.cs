@@ -691,7 +691,7 @@ public sealed class Project
     /// Application), alguna historia sin hacer (422 <c>stories_open</c>), un cronómetro corriendo (<paramref name="hasRunningTimer"/> lo
     /// responde Application, 422 <c>timer_running</c>) y fecha posterior a <paramref name="today"/>, la del tenant (422
     /// <c>validation.failed</c> en <c>ClosedOn</c>). Cerrar uno pausado borra la pausa. No deja actividad, que es de las historias.</summary>
-    public void Close(
+    public ProjectStatusChange Close(
         DateOnly closedOn, string? note, Guid? actorMemberId, bool hasRunningTimer, DateOnly today, DateTimeOffset now)
     {
         EnsureTransition(!IsFinished);
@@ -720,6 +720,7 @@ public sealed class Project
         ClosedOn = closedOn;
         ClosingNote = string.IsNullOrEmpty(trimmed) ? null : trimmed;
         Finish(ProjectStatus.Closed, ClosingNote, actorMemberId, now);
+        return _pendingStatusChanges[^1];
     }
 
     /// <summary>Cancela el proyecto, con su motivo. Sólo mira la transición: ni las historias ni el tiempo lo frenan. Los cronómetros los
