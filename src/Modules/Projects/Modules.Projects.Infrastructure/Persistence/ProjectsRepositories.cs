@@ -479,6 +479,14 @@ internal sealed class StoryTimerRepository(ProjectsDbContext dbContext) : IStory
          select new RunningTimerRow(project.Id, project.Name, story.Id, story.Number, story.Title, timer.StartedAt))
         .FirstOrDefaultAsync(cancellationToken);
 
+    // Con seguimiento: cancelar el proyecto los detiene y los quita.
+    public async Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.StoryTimers
+            .Where(timer => timer.TenantId == tenantId && timer.ProjectId == projectId)
+            .OrderBy(timer => timer.StartedAt)
+            .ThenBy(timer => timer.Id)
+            .ToListAsync(cancellationToken);
+
     public void Add(StoryTimer timer) => dbContext.StoryTimers.Add(timer);
 
     public void Remove(StoryTimer timer) => dbContext.StoryTimers.Remove(timer);

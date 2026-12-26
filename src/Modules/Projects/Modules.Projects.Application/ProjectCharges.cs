@@ -463,8 +463,8 @@ public sealed class ProjectChargeWriter(
 
     /// <summary>
     /// El orden del candado de un alta de <b>un</b> cobro (tarjeta 697; el porqué, en <c>.claude/rules/projects.md</c>). La entrega de una
-    /// fase y su reversión (<see cref="SaveDeliveryAsync"/> y <see cref="SaveDeliveryRevertAsync"/>, tarjeta 802) toman el mismo candado por
-    /// su cuenta, porque crean varios cobros o ninguno. El orden: abrir la
+    /// fase, su reversión y el cierre (<see cref="SaveDeliveryAsync"/>, <see cref="SaveDeliveryRevertAsync"/> y <see cref="SaveClosingAsync"/>,
+    /// tarjetas 802 y 804) toman el mismo candado por su cuenta, porque crean varios cobros o ninguno. El orden: abrir la
     /// transacción, <b>tomar el consecutivo</b> (deja bloqueada la fila del contador de la empresa), leer lo que se necesita (el cobro más
     /// reciente, o el borrador abierto y las horas: <typeparamref name="TSeen"/>) <b>ya con el candado</b>, decidir, agregar el cobro, dejar lo que publica (auditoría y evento), guardar y confirmar. Lo que cambia entre marcar a mano y el
     /// proceso por fecha entra como argumento: <paramref name="readLatest"/> (cómo se lee el más reciente), <paramref name="decide"/> (decide y crea;
@@ -568,10 +568,59 @@ public sealed class ProjectChargeWriter(
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await numbers.LockAsync(tenantId, cancellationToken);
+        await ChargeMilestonesAsync(tenantId, project, targets, acceptedOn, memberId, now, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Guarda el cierre de un proyecto y, en la misma transacción, deja cobrables sus hitos de cierre (tarjeta 804). El orden de candados:
+    /// <b>consecutivo</b> (sólo con hitos) y después la <b>fila del proyecto</b>; ya con ella <paramref name="close"/> aplica el cierre al
+    /// agregado, así que ningún tiempo en vuelo se cuela. La regla de qué hito se cobra es la de la entrega; el aviso sale con la fecha de cierre
+    /// como <c>dueOn</c>.
+    /// </summary>
+    internal async Task SaveClosingAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyList<ProjectChargeTarget> targets,
+        DateOnly closedOn,
+        Guid? memberId,
+        DateTimeOffset now,
+        Func<CancellationToken, Task> close,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        if (targets.Count > 0)
+        {
+            await numbers.LockAsync(tenantId, cancellationToken);
+        }
+
+        await unitOfWork.LockStatusAsync(tenantId, project.Id, cancellationToken);
+        await close(cancellationToken);
+        if (targets.Count > 0)
+        {
+            await ChargeMilestonesAsync(tenantId, project, targets, closedOn, memberId, now, cancellationToken);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>Ya con el candado del consecutivo, marca los hitos de <paramref name="targets"/> que un hecho del proyecto cobra
+    /// (<see cref="ProjectCharge.IsChargedOnEvent"/>), con su orden de compra, su prefactura, su auditoría y su aviso. No guarda.</summary>
+    private async Task ChargeMilestonesAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyList<ProjectChargeTarget> targets,
+        DateOnly dueOn,
+        Guid? memberId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         var pending = new List<(ProjectChargeTarget Target, Guid MilestoneId)>();
         foreach (var target in targets)
         {
-            var milestoneId = target.MilestoneId ?? throw new ArgumentException("A delivery only charges milestones.", nameof(targets));
+            var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only milestones are charged on an event.", nameof(targets));
             var latest = await charges.FindLatestOfMilestoneAsync(tenantId, project.Id, milestoneId, cancellationToken);
             if (ProjectCharge.IsChargedOnEvent(latest))
             {
@@ -594,11 +643,8 @@ public sealed class ProjectChargeWriter(
                 "success",
                 CreatedFields,
                 now);
-            events.PublishMilestoneDue(tenantId, project.Id, project.Name, milestoneId, target.Concept, charge.Id, acceptedOn, now);
+            events.PublishMilestoneDue(tenantId, project.Id, project.Name, milestoneId, target.Concept, charge.Id, dueOn, now);
         }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>

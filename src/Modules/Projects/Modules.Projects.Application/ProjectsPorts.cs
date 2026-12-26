@@ -329,6 +329,10 @@ public interface IStoryTimerRepository
     /// <summary>Sin seguimiento: la proyección de <c>GET /projects/timer</c>.</summary>
     Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>Con seguimiento: los que corren en el proyecto, de cualquier persona, por hora de inicio e id (tarjeta 804: cerrar los mira y
+    /// cancelar los detiene).</summary>
+    Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(StoryTimer timer);
 
     void Remove(StoryTimer timer);

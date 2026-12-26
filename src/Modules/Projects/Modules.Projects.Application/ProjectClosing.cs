@@ -1,5 +1,7 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
@@ -26,4 +28,89 @@ public sealed class CloseProjectValidator : AbstractValidator<CloseProjectReques
 public sealed class CancelProjectValidator : AbstractValidator<CancelProjectRequest>
 {
     public CancelProjectValidator() => RuleFor(request => request.Reason).Reason(Project.CancelReasonMaxLength);
+}
+
+public sealed record CloseProjectCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion, CloseProjectRequest Request)
+    : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Cierra un proyecto (tarjeta 804) y, en la misma transacción, deja cobrables sus hitos de cierre. Orden: permiso de gestionar (403), cuerpo
+/// (422 <c>validation.failed</c>), proyecto 404, versión 412, 409 <c>invalid_transition</c> y, ya con la fila del proyecto bloqueada, el agregado
+/// (422 <c>stories_open</c>, <c>timer_running</c> y la fecha posterior a hoy, el de la empresa). Los relojes se miran bajo ese candado: arrancar
+/// uno no sube la versión. Quien cierra puede no tener membresía activa ni <c>projects.billing.manage</c>: el cobro no depende de ese permiso y
+/// quien cobra se entera por el aviso. Devuelve el tablero.
+/// </summary>
+public sealed class CloseProjectHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    ITenantClock tenantClock,
+    IProjectRepository projects,
+    IStoryTimerRepository timers,
+    ProjectBillingPlanReader planReader,
+    ProjectChargeWriter writer,
+    IProjectsAuditPublisher auditPublisher,
+    ProjectsCaller caller,
+    ProjectBoardComposer composer,
+    IValidator<CloseProjectRequest> validator)
+    : ICommandHandler<CloseProjectCommand, ProjectBoardDto>
+{
+    // Sólo nombres de campos, nunca sus valores.
+    private static readonly string[] ChangedFields = ["status", "closedOn", "closingNote"];
+
+    public async Task<ProjectBoardDto> HandleAsync(CloseProjectCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectConflicts.EnsureTransition(!project.IsFinished);
+
+        var memberId = await caller.FindAsync(command.TenantId, cancellationToken);
+        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+        var closedOn = command.Request.ClosedOn!.Value;
+        var targets = await TargetsOfAsync(command.TenantId, project, cancellationToken);
+
+        await writer.SaveClosingAsync(
+            command.TenantId,
+            project,
+            targets,
+            closedOn,
+            memberId,
+            calendar.UtcNow,
+            async token =>
+            {
+                var running = await timers.ListByProjectAsync(command.TenantId, project.Id, token);
+                project.Close(closedOn, command.Request.Note, memberId, running.Count > 0, calendar.Today, calendar.UtcNow);
+                auditPublisher.Publish(
+                    command.TenantId,
+                    executionContext.SubjectId,
+                    ProjectsAuditActions.ProjectClosed,
+                    ProjectsAuditActions.Resources.Project,
+                    project.Id.ToString(),
+                    "success",
+                    ChangedFields,
+                    calendar.UtcNow);
+            },
+            cancellationToken);
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+
+    // Un proyecto en blanco no tiene hitos: no se lee el plan. Si el plan falta o no se puede leer, lanza y no se guarda nada.
+    private async Task<IReadOnlyList<ProjectChargeTarget>> TargetsOfAsync(
+        Guid tenantId, Project project, CancellationToken cancellationToken)
+    {
+        if (project.QuotationId is null)
+        {
+            return [];
+        }
+
+        var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+        return ProjectPlanMilestones.OfClosing(plan)
+            .Select(milestone => ProjectChargeTarget.OfMilestone(plan, milestone))
+            .ToList();
+    }
 }

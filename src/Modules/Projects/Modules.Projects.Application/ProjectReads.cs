@@ -354,7 +354,7 @@ public sealed class ProjectBoardComposer(
 
         var milestonesByEpic = project.Epics
             .Where(epic => epic.IsDelivered && epic.SourcePhaseId is not null)
-            .Select(epic => (epic.Id, Milestones: ProjectPhaseMilestones.Of(plan, epic.SourcePhaseId!.Value)))
+            .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
             .Where(epic => epic.Milestones.Count > 0)
             .ToList();
         if (milestonesByEpic.Count == 0)

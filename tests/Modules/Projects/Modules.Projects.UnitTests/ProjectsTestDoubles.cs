@@ -144,6 +144,9 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
 
     public List<Guid> LockedStatuses { get; } = [];
 
+    /// <summary>Lo que pasa en la base justo después de bloquear la fila del proyecto: quien arrancaba un cronómetro confirma ahí.</summary>
+    public Action<Guid>? OnStatusLock { get; set; }
+
     public Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
         LockedStatuses.Add(projectId);
@@ -153,6 +156,7 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
     public Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
         LockedStatuses.Add(projectId);
+        OnStatusLock?.Invoke(projectId);
         return Task.CompletedTask;
     }
 
@@ -741,6 +745,16 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
         return Task.FromResult(row);
     }
 
+    public Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoryTimer> rows = Stored
+            .Where(timer => timer.TenantId == tenantId && timer.ProjectId == projectId)
+            .OrderBy(timer => timer.StartedAt)
+            .ThenBy(timer => timer.Id)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public void Add(StoryTimer timer)
     {
         Added.Add(timer);
@@ -1142,8 +1156,15 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
         return Task.FromResult(_last[tenantId]);
     }
 
+    /// <summary>Cuántas veces se tomó el candado del consecutivo sin gastar número.</summary>
+    public int Locks { get; private set; }
+
     // El candado sin gastar número es SQL (ClientPurchaseOrderPersistenceTests).
-    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Locks++;
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Las órdenes de compra del cliente, en memoria (tarjeta 664).</summary>
