@@ -381,7 +381,7 @@ Cada paso deja su commit, con RED y GREEN literales. Si el fallo esperado es de 
 | CA-5 | 1, 4 |
 
 **Riesgo al traer `develop`:** hay dos ramas de Proyectos con migraciones sin mergear, `feat/project-schedule-baseline-788` (`20261225145416_AddScheduleBaseline`) y
-`feat/project-phase-delivery-802` (`20261225150545_AddEpicDelivery`). Las dos tocan el snapshot, `ProjectsDbContext` y `ProjectsUserReferenceProbe`. El snapshot no se
+`feat/project-phase-delivery-802` (`20261226125739_AddEpicDelivery`). Las dos tocan el snapshot, `ProjectsDbContext` y `ProjectsUserReferenceProbe`. El snapshot no se
 resuelve a mano: se quita la migración propia, se trae `develop` y se genera otra vez, volviendo a escribir el `UPDATE`. En la sonda se conservan las condiciones de
 todas y se corrige el conteo del `<summary>`. La prueba del relleno baja a una migración con id fijo, anterior a todas: sigue sirviendo.
 

@@ -291,6 +291,11 @@ public sealed class Project
                 new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa épica ya no está en el proyecto."] });
         }
 
+        if (edit.EpicId != story.EpicId)
+        {
+            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope);
+        }
+
         EnsureStoryAcceptsServiceType(storyId, edit.ServiceTypeId);
         var previousAssignee = story.AssigneeMemberId;
         var changed = story.Edit(edit, now);
@@ -521,6 +526,7 @@ public sealed class Project
         }
 
         var fromQuotation = QuotationId is not null;
+        EnsureEpicAcceptsStory(epicId, fromQuotation);
         if (serviceTypeId is null)
         {
             throw new ProjectsDomainException(
@@ -796,8 +802,7 @@ public sealed class Project
     public bool RenameEpic(Guid epicId, string name, DateTimeOffset now)
     {
         EnsureNotPaused();
-        var epic = _epics.FirstOrDefault(candidate => candidate.Id == epicId)
-            ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
+        var epic = RequireEpic(epicId);
         if (!epic.Rename(name))
         {
             return false;
@@ -806,6 +811,106 @@ public sealed class Project
         Touch(now);
         return true;
     }
+
+    /// <summary>Una épica se puede entregar si no está entregada ya y todas las historias que cuentan están hechas. Cuentan las que tiene dentro
+    /// del alcance. Si no tiene ninguna dentro: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no se entrega,
+    /// porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas. Sin historias no se
+    /// entrega.</summary>
+    public bool CanDeliverEpic(ProjectEpic epic)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        return !epic.IsDelivered && StoriesBlockingDelivery(epic) is null;
+    }
+
+    /// <summary>Registra la entrega de la fase. Falla antes de tocar nada, en este orden: pausado, ya entregada (la red del agregado, el 409 lo
+    /// da antes el handler), historias abiertas (422 <c>stories_open</c>) y fecha posterior a <paramref name="today"/>, la del tenant (422
+    /// <c>validation.failed</c> en <c>AcceptedOn</c>). No deja actividad, que es de las historias.</summary>
+    public void DeliverEpic(
+        Guid epicId, DateOnly acceptedOn, string acceptedByName, string? note, Guid? actorMemberId, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var epic = RequireEpic(epicId);
+        if (epic.IsDelivered)
+        {
+            throw new InvalidOperationException($"Epic {epicId} is already delivered.");
+        }
+
+        if (StoriesBlockingDelivery(epic) is { } blocker)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.EpicStoriesOpen, blocker);
+        }
+
+        if (acceptedOn > today)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                "The acceptance date is after today in the tenant time zone.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["AcceptedOn"] = ["La fecha de la entrega no puede ser posterior a hoy."],
+                });
+        }
+
+        var trimmedNote = note?.Trim();
+        epic.Deliver(new PhaseDelivery(
+            acceptedOn,
+            acceptedByName.Trim(),
+            string.IsNullOrEmpty(trimmedNote) ? null : trimmedNote,
+            actorMemberId,
+            now));
+        Touch(now);
+    }
+
+    /// <summary>Borra la entrega de la fase y devuelve si había una: sin entrega no toca nada. Los cobros no son del agregado.</summary>
+    public bool RevertEpicDelivery(Guid epicId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var epic = RequireEpic(epicId);
+        if (!epic.IsDelivered)
+        {
+            return false;
+        }
+
+        epic.RevertDelivery();
+        Touch(now);
+        return true;
+    }
+
+    // La única regla de entrada a una fase entregada: una historia dentro del alcance no entra, porque sería trabajo que el cliente no aceptó.
+    // Una de fuera del alcance sí (en un proyecto cotizado toda historia agregada lo es).
+    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope)
+    {
+        if (!outOfScope && epicId is { } id && RequireEpic(id).IsDelivered)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.EpicAlreadyDelivered,
+                "The epic is already delivered.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa fase ya se entregó."] });
+        }
+    }
+
+    // Por qué sus historias no dejan entregar la épica, o null si la dejan. La regla y el mensaje del 422 salen de aquí.
+    private string? StoriesBlockingDelivery(ProjectEpic epic)
+    {
+        var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
+        if (own.Count == 0)
+        {
+            return "The epic has no stories to deliver.";
+        }
+
+        var inScope = own.Where(story => !story.OutOfScope).ToList();
+        if (inScope.Count == 0 && epic.SourcePhaseId is not null)
+        {
+            return "The quoted phase has no quoted stories to deliver.";
+        }
+
+        var counted = inScope.Count > 0 ? inScope : own;
+        return counted.All(story => story.Column == StoryColumn.Done) ? null : "The epic has stories that are not done.";
+    }
+
+    private ProjectEpic RequireEpic(Guid epicId) =>
+        _epics.FirstOrDefault(epic => epic.Id == epicId)
+        ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
 
     /// <summary>El siguiente número: nunca uno ya entregado ni uno en uso. El <c>Max</c> con las historias cubre al pod viejo que no escribe
     /// la columna durante el despliegue.</summary>

@@ -301,6 +301,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 /// (<c>ProjectsMilestoneDueWorkerTests</c>, tarjeta 640).</summary>
 internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPublisher
 {
+    /// <summary>Los hitos avisados: el aviso sale por un borde y es comportamiento (tarjeta 802).</summary>
+    public List<(Guid MilestoneId, Guid ChargeId, string MilestoneName, DateOnly DueOn)> MilestonesDue { get; } = [];
+
     public void PublishMilestoneDue(
         Guid tenantId,
         Guid projectId,
@@ -309,9 +312,7 @@ internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPubli
         string milestoneName,
         Guid chargeId,
         DateOnly dueOn,
-        DateTimeOffset occurredAt)
-    {
-    }
+        DateTimeOffset occurredAt) => MilestonesDue.Add((milestoneId, chargeId, milestoneName, dueOn));
 
     public void PublishCutReady(
         Guid tenantId, Guid projectId, string projectName, Guid chargeId, DateOnly cutOn, DateTimeOffset occurredAt)
@@ -828,15 +829,18 @@ internal static class TestBoardComposer
         ITimeEntryRepository? entries = null,
         IStoryTimerRepository? timers = null,
         Guid? memberId = null,
-        ITenantClock? clock = null) =>
+        ITenantClock? clock = null,
+        IProjectChargeRepository? charges = null,
+        IProjectsBillingPlanSource? plans = null) =>
         new(
             context,
             members,
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
-            TestAdvanceReader.Create(NoAdvancePlans),
+            new ProjectBillingPlanReader(plans ?? NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+            TestAdvanceReader.Create(plans ?? NoAdvancePlans),
+            charges ?? new FakeProjectChargeRepository(),
             clock ?? new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
@@ -1060,6 +1064,22 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
             .Distinct()
             .ToList();
         return Task.FromResult(rows);
+    }
+
+    /// <summary>Cuántas veces se preguntó por los hitos con un cobro vivo (tarjeta 802).</summary>
+    public int LiveMilestoneCalls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        LiveMilestoneCalls++;
+        IReadOnlySet<Guid> found = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.Status != ProjectChargeStatus.Voided
+                && charge.MilestoneId is { } milestone && milestoneIds.Contains(milestone))
+            .Select(charge => charge.MilestoneId!.Value)
+            .ToHashSet();
+        return Task.FromResult(found);
     }
 
     public List<ProjectChargeLine> Lines { get; } = [];

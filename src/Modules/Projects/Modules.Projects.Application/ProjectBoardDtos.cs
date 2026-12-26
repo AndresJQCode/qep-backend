@@ -176,8 +176,28 @@ public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int It
 /// calcula el servidor para que la pantalla no repita cuáles cuentan.</param>
 /// <param name="EstimatedMinutes">Las horas de la fase de la que nació, en minutos; <c>null</c> en una épica creada en el proyecto.</param>
 /// <param name="HoursStatus">El estado del consumo por nombre, o <c>null</c> sin estimado: la pantalla no repite los umbrales.</param>
+/// <param name="Delivery">La entrega de la fase (tarjeta 802), o <c>null</c> (viaja siempre): la pantalla dibuja «Entregada» con quién la aceptó
+/// sin pedirla aparte (BFF).</param>
+/// <param name="AllowedActions">Lo que quien lo pide puede hacer con esta épica (<c>RecordDelivery</c>, <c>RevertDelivery</c>); vacía sin
+/// <c>projects.manage</c> o con el proyecto pausado. Van por épica porque dependen de sus historias y de sus cobros, que la pantalla no conoce:
+/// <c>RevertDelivery</c> no se ofrece si respondería 409.</param>
 public sealed record ProjectEpicDto(
-    Guid Id, string Name, int Position, Guid? SourcePhaseId, int LoggedMinutes, int? EstimatedMinutes, string? HoursStatus);
+    Guid Id,
+    string Name,
+    int Position,
+    Guid? SourcePhaseId,
+    int LoggedMinutes,
+    int? EstimatedMinutes,
+    string? HoursStatus,
+    ProjectEpicDeliveryDto? Delivery,
+    IReadOnlyList<string> AllowedActions);
+
+/// <summary>La entrega de una fase (tarjeta 802). No trae montos: el tablero no muestra dinero.</summary>
+/// <param name="AcceptedOn">El día en que el cliente aceptó.</param>
+/// <param name="AcceptedByName">Quién aceptó, del lado del cliente: texto libre, no es un usuario.</param>
+/// <param name="RecordedByName">Quién la registró en QEP, ya resuelto para que la pantalla no cruce ids; <c>null</c> si registró alguien sin
+/// membresía y «Sin nombre» si la membresía ya no tiene, como <c>PausedByName</c>.</param>
+public sealed record ProjectEpicDeliveryDto(DateOnly AcceptedOn, string AcceptedByName, string? Note, string? RecordedByName);
 
 /// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
 /// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por

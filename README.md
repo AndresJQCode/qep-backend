@@ -7810,9 +7810,11 @@ inexistente: `404 projects.project.not_found`):
 | `DELETE /{id}/stories/{storyId}` | sin cuerpo | `200` con el tablero entero (`ProjectBoardDto`) sin la historia |
 | `POST /{id}/epics` | `{ name }` | `201` con el tablero entero; la épica nueva va al final (`sourcePhaseId` `null`) |
 | `PUT /{id}/epics/{epicId}` | `{ name }` | `200` con el tablero entero; conserva su posición. Con el mismo nombre (sin contar espacios de borde) no sube la versión ni audita |
+| `POST /{id}/epics/{epicId}/delivery` (tarjeta 802) | `{ acceptedOn, acceptedByName, note? }` | `200` con el tablero entero; registra la entrega de la fase y deja cobrables sus hitos |
+| `DELETE /{id}/epics/{epicId}/delivery` (tarjeta 802) | sin cuerpo | `200` con el tablero entero sin la entrega; sin entrega, `200` sin cambiar la versión |
 
-Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
-`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las otras tres no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
+Las seis exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
+`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las demás no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
 
 **Historia nueva.** En un proyecto con `quotationId` nace `outOfScope: true` y `serviceTypeId` es obligatorio (la pantalla siembra el de la épica; el
 backend no pone un tipo por defecto); `quotedItem` es `null`, `outOfScopeCount` sube y la actividad trae una `Created`. En un proyecto en blanco
@@ -7834,6 +7836,34 @@ versión o por el índice único del número.
 (borrar una del alcance), `422 projects.story.has_time` (borrar con tiempo), `404 projects.epic.not_found` (épica que no es del proyecto),
 `422 validation.failed` (`title` obligatorio y hasta 2000, `epicId` y `serviceTypeId` sin `Guid.Empty`; `name` de la épica obligatorio y hasta 200)
 y `403` sin `projects.manage`.
+
+**Entrega de fase** (tarjeta 802, spec `docs/superpowers/specs/2026-12-25-project-phase-delivery-802-design.md`). Es la aceptación del cliente de una
+fase terminada. `acceptedOn` es obligatoria y no posterior a hoy en la zona de la empresa; `acceptedByName`, obligatorio y hasta 200; `note`,
+opcional y hasta 2000. Se entrega una épica con todas sus historias dentro del alcance hechas. Una fase que viene de la cotización (también una
+opcional agregada) exige al menos una dentro del alcance: si se quedó sin ellas responde `422 projects.epic.stories_open`, aunque las de fuera estén
+hechas. Una épica creada en el proyecto sin historias dentro del alcance se entrega con todas las suyas hechas, y no cobra nada. Sin historias no se
+entrega.
+
+El cobro de cada hito `PhaseDelivery` de la fase nace `Confirmed` en la misma transacción que la entrega, con su prefactura y su orden de compra si
+aplican, y publica `projects.milestone.due.v1` con `dueOn` igual a la fecha de aceptación. No crea otro si el hito ya tiene un cobro vivo ni si se
+anuló sin cobrarlo; sí vuelve a cobrar uno que se marcó y después se anuló. Quien entrega no necesita `projects.billing.manage`.
+
+Revertir nunca anula ni borra un cobro: con un cobro vivo de un hito de la fase responde `409`, y hay que anularlo antes en «Cobros».
+
+Errores de las dos rutas: `403`, `404 projects.project.not_found`, `404 projects.epic.not_found`, `412 concurrency.conflict`, `428` sin `If-Match` y
+`422 projects.project.paused`. El `POST` además: `422 validation.failed` (`errors.acceptedOn`, `errors.acceptedByName`, `errors.note`),
+`409 projects.epic.already_delivered` y `422 projects.epic.stories_open` (sin `errors`). El `DELETE` además: `409 projects.epic.delivery_charged`.
+Se auditan `projects.epic.delivery_recorded` y `projects.epic.delivery_reverted`.
+
+Una fase entregada no recibe historias dentro del alcance: `POST /stories` y `PUT /stories/{storyId}` responden
+`422 projects.epic.already_delivered` (`errors.epicId`). En un proyecto con cotización una historia nueva nace fuera del alcance y sí entra.
+
+Cada épica del tablero trae `delivery: { acceptedOn, acceptedByName, note, recordedByName } | null` (`recordedByName` es `null` si la registró
+alguien sin membresía) y su `allowedActions`: `RecordDelivery` o `RevertDelivery`, con `projects.manage` y el proyecto activo.
+`RevertDelivery` no se ofrece con un cobro vivo.
+
+**Migración:** `Projects` `AddEpicDelivery`, aditiva: el `Up` sólo agrega cinco columnas nulas a `projects.project_epics` (`delivery_accepted_on`,
+`delivery_accepted_by_name`, `delivery_note`, `delivery_recorded_by_member_id` y `delivery_recorded_at`); no toca ninguna fila y el `Down` las quita.
 
 **`allowedActions`:** el tablero (`GET /{id}`) suma `CreateStory`, `CreateEpic` y `RenameEpic` con `projects.manage`; el detalle de la historia
 suma `DeleteStory` sólo si quien llama tiene `projects.manage` y la historia se puede borrar (agregada y sin tiempo). Los valores anteriores
@@ -7917,7 +7947,7 @@ en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no c
 
 **Hito del plan de pagos (tarjeta 670).** En cobro fijo, agregar la fase crea en el mismo `SaveChanges` un hito propio en
 `projects.project_added_milestones`: se dispara con la entrega de la fase (`PhaseDelivery`, con su `phaseId`, sin fecha, nunca es anticipo) y se
-marca a mano como cualquier otro. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
+cobra al registrar la entrega de la fase (tarjeta 802) o a mano. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
 servicio congelado, y el IVA se redondea al centavo una vez por tasa (lo calcula `Quotation.PendingOptionalPhaseAmount`; el puerto es
 `IProjectsBillingPlanSource.FindOptionalPhaseAsync`). Ningún monto aprobado cambia. Con `RecalculatePercentages`, los hitos aprobados (también los
 acordados por monto) y los agregados así muestran su parte de la suma de sus bases, a dos decimales y sumando 100; un agregado `FixedAmount` siempre
@@ -8154,8 +8184,8 @@ minutesWithoutCost, marginPercent, minutesOverEstimate }`, `outOfScope { minutes
 - **Costo** de cada hora (facturable o no, cobrada o no): el del rol que la persona tiene **hoy**, vigente en la fecha de la hora, redondeado por
   registro. Sin costo (sin rol, rol sin costo en esa moneda y fecha) los minutos van a `minutesWithoutCost` y no suman cero.
 - **Fase** (una por épica y la suelta, sólo si tiene algo): `value` es el precio cotizado de sus ítems (por cotización) o sus horas facturables a
-  tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress` o `Done`. `margin` sólo si está
-  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen.
+  tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress`, `Done` o `Delivered` (tarjeta 802: la fase
+  con entrega registrada, aunque después se reabra una historia). `margin` sólo si está `Done` o `Delivered`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen.
 - **`byPhase[].marginPercent`** es `margin / value × 100`, con el redondeo del de la raíz; `null` sin `margin` o con `value` 0.
   **`minutesOverEstimate`** es cuánto pasan los `minutes` de la fila de su `estimatedMinutes` (0 si no lo pasan, `null` sin estimado), en cualquier
   estado de la fase.
@@ -8526,8 +8556,8 @@ bloqueo y deja mover mientras dura el despliegue, sin corromper nada. El backend
 Rebanada 5 de 21 (spec `docs/superpowers/specs/2026-12-22-project-milestone-auto-charge-640-design.md`). Un hito por fecha (`trigger` `Date`) queda
 cobrable solo el día de su fecha en la **zona de la empresa**, no en UTC: nace su cobro `Confirmed` sin que nadie lo marque. **Sin rutas, sin
 migración y sin permiso nuevo**: el cobro aparece por `GET …/billing` con la forma de siempre, y `createdByName` es `null` en el que creó el proceso
-(`CreatedByMemberId` nulo, D-16 de la 633). Los hitos que no van por fecha se siguen marcando a mano, y uno por fecha también se puede marcar a mano
-antes.
+(`CreatedByMemberId` nulo, D-16 de la 633). El hito por entrega de fase (`PhaseDelivery`) se cobra al registrar la entrega (tarjeta 802, ver las rutas de épicas); los demás se
+siguen marcando a mano, y uno por fecha o por entrega también se puede marcar a mano antes.
 
 **El proceso.** `ProjectsMilestoneDueWorker` (`PeriodicLoop`, `PeriodicSchedule.Immediately`) corre cada `Projects:Workers:MilestoneDueIntervalMinutes`
 (15 por defecto, mínimo 1): el hito queda cobrable a más tardar ese tiempo después de la medianoche de la empresa. `Projects:Workers:Enabled` lo
@@ -8552,7 +8582,8 @@ el cobro, la auditoría y el evento en un mismo `SaveChanges`. La segunda répli
 **Auditoría y evento.** `projects.charge.created` sobre `charge`, con los mismos campos que a mano, actor `Guid.Empty` y `AuditActorType.System`
 (`IProjectsAuditPublisher.PublishSystem`). El evento `projects.milestone.due.v1` (`ProjectsEventNames.MilestoneDue`) viaja por el outbox de la
 plataforma con `correlation_id` igual al id del cobro y un cuerpo `{ tenantId, projectId, projectName, milestoneId, milestoneName, chargeId, dueOn,
-occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios.
+occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios. El mismo evento se publica al
+registrar la entrega de una fase (tarjeta 802), con `dueOn` igual a la fecha de aceptación.
 
 **El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
 `ProjectMilestoneDue` (sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
@@ -8561,7 +8592,7 @@ occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que co
 `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
 consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
 módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
-`chargeId` y `dueOn` (`yyyy-MM-dd`, la fecha del hito, no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
+`chargeId` y `dueOn` (`yyyy-MM-dd`: la fecha del hito o, al entregar una fase, la de aceptación; no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
 de lo congelado al aprobar) y **no hay montos**: el permiso se revisa al crear el aviso y no al leerlo. La clave es el **cobro**
 (`project-milestone-due:{chargeId}`, por miembro), nunca el mensaje ni sólo el `milestoneId`, que se repite entre cotizaciones: un evento
 republicado no duplica y uno borrado no revive. El aviso no se resuelve solo (facturar, pagar o anular el cobro no lo cierra) y no tiene

@@ -106,6 +106,30 @@ public sealed class ProjectsUserReferenceProbeTests
     }
 
     [Fact]
+    public async Task WhoRecordedADeliveryIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var recorder = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = NewProject(
+            Guid.Parse(TenantId), Guid.CreateVersion7(), await SeedCustomerAsync(factory, Guid.Parse(TenantId), "Verde Esencial S.A.S."));
+        await SaveAsync(factory.Services, project);
+        var epic = project.Epics[0].Id;
+        Assert.False(await RetainsAsync(factory, recorder.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.project_epics SET delivery_accepted_on = '2026-12-22', delivery_accepted_by_name = 'Marta Ruiz', delivery_recorded_by_member_id = '{recorder.MembershipId}', delivery_recorded_at = now() WHERE id = '{epic}'");
+        Assert.True(await RetainsAsync(factory, recorder.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+
+        await ExecuteSqlAsync(factory, $"UPDATE projects.project_epics SET delivery_recorded_by_member_id = NULL WHERE id = '{epic}'");
+        Assert.False(await RetainsAsync(factory, recorder.UserId));
+    }
+
+    [Fact]
     public async Task WhoSetTheBaselineIsRetained()
     {
         var (database, factory) = await OpenAsync();

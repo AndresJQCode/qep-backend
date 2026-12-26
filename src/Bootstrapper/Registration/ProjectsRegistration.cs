@@ -270,6 +270,12 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.AddProjectOptionalPhaseCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.AddProjectOptionalPhaseHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RecordEpicDeliveryCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.RecordEpicDeliveryHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RevertEpicDeliveryCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.RevertEpicDeliveryHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Projects.Application.UpdateProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.UpdateProjectHandler>();
         services.AddScoped<

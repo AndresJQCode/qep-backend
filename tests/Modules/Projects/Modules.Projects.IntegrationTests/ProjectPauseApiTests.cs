@@ -263,8 +263,12 @@ public sealed class ProjectPauseApiTests
         using var phase = await SendAsync(
             lina, HttpMethod.Post, $"{opened.BoardUrl}/optional-phases/{IntegrationsPhase}",
             evidenceFile: "projects_paused_add_optional_phase.json", ifMatch: "\"2\"");
+        var deliveryUrl = $"{opened.EpicsUrl}/{opened.Epics["Descubrimiento"]}/delivery";
+        using var deliver = await SendAsync(
+            lina, HttpMethod.Post, deliveryUrl, new { acceptedOn = "2026-01-15", acceptedByName = "Marta Ruiz" }, ifMatch: "\"2\"");
+        using var revert = await SendAsync(lina, HttpMethod.Delete, deliveryUrl, ifMatch: "\"2\"");
 
-        foreach (var response in new[] { create, rename, phase })
+        foreach (var response in new[] { create, rename, phase, deliver, revert })
         {
             await AssertPausedAsync(response);
         }

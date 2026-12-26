@@ -12,9 +12,10 @@ public static class ProjectsEventNames
     /// y <c>storyKey</c> la clave «HU-n». Sin título de la historia ni nombre del proyecto.</summary>
     public const string TimerRunningLong = "projects.timer.running-long.v1";
 
-    /// <summary>Un hito por fecha de un proyecto quedó cobrable y el proceso creó su cobro (tarjeta 640). Payload
+    /// <summary>Un hito de un proyecto quedó cobrable sin que alguien lo marcara: el proceso de los hitos por fecha creó su cobro (tarjeta 640),
+    /// o la entrega de una fase el de su hito (tarjeta 802). Payload
     /// <c>{ tenantId, projectId, projectName, milestoneId, milestoneName, chargeId, dueOn, occurredAt }</c>; <c>dueOn</c> es la fecha del hito
-    /// (<c>yyyy-MM-dd</c>), no el día en que corrió el proceso, y <c>correlation_id</c> es el id del cobro. Lleva los nombres porque el aviso debe
+    /// (<c>yyyy-MM-dd</c>), no el día en que corrió el proceso, o la fecha de aceptación en una entrega, y <c>correlation_id</c> es el id del cobro. Lleva los nombres porque el aviso debe
     /// nombrar el proyecto y el hito y Notifications no referencia Projects. Sin montos ni destinatarios: quién tiene
     /// <c>projects.billing.manage</c> lo resuelve quien consume el evento.</summary>
     public const string MilestoneDue = "projects.milestone.due.v1";

@@ -239,20 +239,35 @@ public sealed class ProjectChargeWriter(
             project,
             target,
             whenLatestIsVoided: null,
-            (number, memberId, now) => ProjectCharge.Mark(
-                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now,
-                target.TaxedBases),
+            (number, memberId, now) => Mark(tenantId, project.Id, number, target, memberId, now),
             ProjectsAuditActions.ChargeCreated,
             ProjectsAuditActions.Resources.Charge,
             charge => charge.Id.ToString(),
             CreatedFields,
             cancellationToken,
-            async (charge, now) =>
-            {
-                await purchaseOrders.TakeMilestoneOrderAsync(tenantId, project.Id, charge, now, cancellationToken);
-                await preInvoices.GenerateIfRequiredAsync(
-                    tenantId, project.QuotationId is not null, target.Issuer, charge, now, cancellationToken);
-            });
+            (charge, now) => AttachToMarkedChargeAsync(tenantId, project, target, charge, now, cancellationToken));
+
+    /// <summary>El cobro que se marca desde lo que el plan dice del hito o del soporte.</summary>
+    private static ProjectCharge Mark(
+        Guid tenantId, Guid projectId, long number, ProjectChargeTarget target, Guid? memberId, DateTimeOffset now) =>
+        ProjectCharge.Mark(
+            tenantId, projectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now,
+            target.TaxedBases);
+
+    /// <summary>Lo que un cobro que marca una persona (a mano o al entregar la fase) arrastra al nacer: la orden de compra que cubre su
+    /// hito y la prefactura. Se llama <b>ya con el candado del consecutivo</b> y antes de agregar el cobro.</summary>
+    private async Task AttachToMarkedChargeAsync(
+        Guid tenantId,
+        Project project,
+        ProjectChargeTarget target,
+        ProjectCharge charge,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await purchaseOrders.TakeMilestoneOrderAsync(tenantId, project.Id, charge, now, cancellationToken);
+        await preInvoices.GenerateIfRequiredAsync(
+            tenantId, project.QuotationId is not null, target.Issuer, charge, now, cancellationToken);
+    }
 
     /// <summary>
     /// Crea el borrador por horas (tarjeta 650) con el mismo orden de candado que marcar: transacción, consecutivo y, ya con el candado, la lectura
@@ -447,7 +462,9 @@ public sealed class ProjectChargeWriter(
     }
 
     /// <summary>
-    /// El único sitio donde vive el orden del candado de los cobros (tarjeta 697; el porqué, en <c>.claude/rules/projects.md</c>): abrir la
+    /// El orden del candado de un alta de <b>un</b> cobro (tarjeta 697; el porqué, en <c>.claude/rules/projects.md</c>). La entrega de una
+    /// fase y su reversión (<see cref="SaveDeliveryAsync"/> y <see cref="SaveDeliveryRevertAsync"/>, tarjeta 802) toman el mismo candado por
+    /// su cuenta, porque crean varios cobros o ninguno. El orden: abrir la
     /// transacción, <b>tomar el consecutivo</b> (deja bloqueada la fila del contador de la empresa), leer lo que se necesita (el cobro más
     /// reciente, o el borrador abierto y las horas: <typeparamref name="TSeen"/>) <b>ya con el candado</b>, decidir, agregar el cobro, dejar lo que publica (auditoría y evento), guardar y confirmar. Lo que cambia entre marcar a mano y el
     /// proceso por fecha entra como argumento: <paramref name="readLatest"/> (cómo se lee el más reciente), <paramref name="decide"/> (decide y crea;
@@ -508,9 +525,7 @@ public sealed class ProjectChargeWriter(
             // Cualquier cobro del hito, también anulado, lo deja como está: lo que una persona anuló no se vuelve a marcar solo.
             (number, latest) => latest is not null
                 ? null
-                : ProjectCharge.Mark(
-                    tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now,
-                    target.TaxedBases),
+                : Mark(tenantId, due.ProjectId, number, target, null, now),
             created =>
             {
                 auditPublisher.PublishSystem(
@@ -527,6 +542,91 @@ public sealed class ProjectChargeWriter(
                     tenantId, quoted: true, target.Issuer, created, now, cancellationToken);
             });
         return charge is not null;
+    }
+
+    /// <summary>
+    /// Guarda la entrega de una fase y, en la misma transacción, deja cobrables sus hitos (spec 2026-12-25, tarjeta 802). Sin hitos sólo
+    /// guarda. Con hitos, el mismo orden que marcar a mano: transacción, <b>candado del consecutivo</b> (sin gastar número) y sólo entonces la
+    /// lectura del cobro de cada hito. Se cobra el que no tiene cobro o cuyo cobro se marcó y después se anuló
+    /// (<see cref="ProjectCharge.CanChargeOnDelivery"/>), todos o ninguno, con un solo guardado. El aviso sale con la fecha de aceptación como
+    /// <c>dueOn</c>, porque quien entrega puede no ser quien cobra.
+    /// </summary>
+    internal async Task SaveDeliveryAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyList<ProjectChargeTarget> targets,
+        DateOnly acceptedOn,
+        Guid? memberId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (targets.Count == 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await numbers.LockAsync(tenantId, cancellationToken);
+        var pending = new List<(ProjectChargeTarget Target, Guid MilestoneId)>();
+        foreach (var target in targets)
+        {
+            var milestoneId = target.MilestoneId ?? throw new ArgumentException("A delivery only charges milestones.", nameof(targets));
+            var latest = await charges.FindLatestOfMilestoneAsync(tenantId, project.Id, milestoneId, cancellationToken);
+            if (latest is null || latest.CanChargeOnDelivery)
+            {
+                pending.Add((target, milestoneId));
+            }
+        }
+
+        foreach (var (target, milestoneId) in pending)
+        {
+            var number = await numbers.NextAsync(tenantId, cancellationToken);
+            var charge = Mark(tenantId, project.Id, number, target, memberId, now);
+            await AttachToMarkedChargeAsync(tenantId, project, target, charge, now, cancellationToken);
+            charges.Add(charge);
+            auditPublisher.Publish(
+                tenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.ChargeCreated,
+                ProjectsAuditActions.Resources.Charge,
+                charge.Id.ToString(),
+                "success",
+                CreatedFields,
+                now);
+            events.PublishMilestoneDue(tenantId, project.Id, project.Name, milestoneId, target.Concept, charge.Id, acceptedOn, now);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Guarda la reversión de una entrega (tarjeta 802): <paramref name="revert"/> la aplica al agregado. Con hitos, bajo el mismo candado del
+    /// consecutivo que marcar a mano, y sólo si ninguno tiene un cobro vivo; si alguno lo tiene, 409 <c>delivery_charged</c> sin haber tocado
+    /// nada. Ningún cobro se anula ni se borra.
+    /// </summary>
+    internal async Task SaveDeliveryRevertAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, Action revert, CancellationToken cancellationToken)
+    {
+        if (milestoneIds.Count == 0)
+        {
+            revert();
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await numbers.LockAsync(tenantId, cancellationToken);
+        if ((await charges.ListLiveMilestonesAsync(tenantId, projectId, milestoneIds, cancellationToken)).Count > 0)
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.EpicDeliveryCharged, "The delivery already has a charge. Void it before reverting.");
+        }
+
+        revert();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private void PublishPreInvoice(

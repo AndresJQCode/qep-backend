@@ -165,4 +165,28 @@ public sealed class ProjectsRoutesTests
             [200, 403, 404, 422],
             route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
+
+    [Fact]
+    public void TheDeliveryRoutesDeclareTheirPolicyAndTheirAnswers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText == Base + "/{id:guid}/epics/{epicId:guid}/delivery")
+            .ToList();
+
+        Assert.Equal(
+            [HttpMethods.Delete, HttpMethods.Post],
+            routes.Select(route => route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single()).Order(StringComparer.Ordinal));
+        Assert.All(routes, route =>
+        {
+            Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+            Assert.Equal(
+                [200, 403, 404, 409, 412, 422, 428],
+                route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
+        });
+    }
 }

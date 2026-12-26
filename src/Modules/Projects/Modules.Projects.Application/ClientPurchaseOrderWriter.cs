@@ -141,8 +141,8 @@ public sealed class ClientPurchaseOrderWriter(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    /// <summary>El cobro que nace de un hito toma la orden vigente que lo cubre. Se llama <b>ya con el candado del consecutivo</b>, por los dos
-    /// caminos que marcan (a mano y por fecha). No audita: el alta del cobro ya se audita.</summary>
+    /// <summary>El cobro que nace de un hito toma la orden vigente que lo cubre. Se llama <b>ya con el candado del consecutivo</b>, por los tres
+    /// caminos que marcan (a mano, por fecha y al entregar la fase). No audita: el alta del cobro ya se audita.</summary>
     internal async Task TakeMilestoneOrderAsync(
         Guid tenantId, Guid projectId, ProjectCharge charge, DateTimeOffset now, CancellationToken cancellationToken)
     {

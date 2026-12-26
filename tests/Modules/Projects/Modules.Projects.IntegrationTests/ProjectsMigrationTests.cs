@@ -375,6 +375,32 @@ public sealed class ProjectsMigrationTests
         Assert.Null(column.DefaultValueSql);
     }
 
+    /// <summary>La migración <c>AddEpicDelivery</c> (tarjeta 802): su <c>Up</c> sólo agrega a <c>project_epics</c> las cinco columnas nulas de la
+    /// entrega de una fase.</summary>
+    [Fact]
+    public void TheEpicDeliveryUpOnlyAddsNullableColumns()
+    {
+        var operations = new AddEpicDelivery().UpOperations;
+
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.All(columns, column =>
+        {
+            Assert.Equal(("projects", "project_epics"), (column.Schema, column.Table));
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
+        Assert.Equal(
+            [
+                ("delivery_accepted_by_name", "character varying(200)", 200),
+                ("delivery_accepted_on", "date", null),
+                ("delivery_note", "character varying(2000)", 2000),
+                ("delivery_recorded_at", "timestamp with time zone", null),
+                ("delivery_recorded_by_member_id", "uuid", null),
+            ],
+            columns.Select(column => (column.Name, column.ColumnType!, column.MaxLength)).OrderBy(column => column.Name, StringComparer.Ordinal));
+    }
+
     /// <summary>La migración <c>AddProjectHoursNotices</c> (tarjeta 790): su <c>Up</c> sólo crea la tabla del aviso de horas.</summary>
     [Fact]
     public void TheHoursNoticesUpOnlyCreatesItsTable()

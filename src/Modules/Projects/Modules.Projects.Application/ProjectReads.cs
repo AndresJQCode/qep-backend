@@ -243,6 +243,7 @@ public sealed class ProjectBoardComposer(
     ProjectsCaller caller,
     ProjectBillingPlanReader plans,
     ProjectAdvanceReader advances,
+    IProjectChargeRepository charges,
     ITenantClock clock)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
@@ -256,6 +257,7 @@ public sealed class ProjectBoardComposer(
             .Select(story => story.AssigneeMemberId!.Value)
             .Append(project.ResponsibleMemberId)
             .Concat(project.PausedByMemberId is { } pausedBy ? [pausedBy] : [])
+            .Concat(project.Epics.Where(epic => epic.DeliveryRecordedByMemberId is not null).Select(epic => epic.DeliveryRecordedByMemberId!.Value))
             .Distinct()
             .ToList();
         var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
@@ -274,6 +276,7 @@ public sealed class ProjectBoardComposer(
         // «Hoy» en la zona de la empresa, una sola vez para todo el tablero.
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
         var hours = project.HoursOf(logged);
+        var charged = await ChargedEpicsAsync(tenantId, project, plan, cancellationToken);
 
         return new ProjectBoardDto(
             project.Id,
@@ -288,7 +291,7 @@ public sealed class ProjectBoardComposer(
             names.GetValueOrDefault(project.ResponsibleMemberId) ?? NoName,
             project.Epics
                 .OrderBy(epic => epic.Position)
-                .Select(epic => EpicOf(project, epic, logged))
+                .Select(epic => EpicOf(project, epic, logged, names, charged.Contains(epic.Id)))
                 .ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
@@ -317,11 +320,57 @@ public sealed class ProjectBoardComposer(
             hours.Status?.ToString());
     }
 
-    private static ProjectEpicDto EpicOf(Project project, ProjectEpic epic, IReadOnlyDictionary<Guid, int> logged)
+    private ProjectEpicDto EpicOf(
+        Project project,
+        ProjectEpic epic,
+        IReadOnlyDictionary<Guid, int> logged,
+        IReadOnlyDictionary<Guid, string> names,
+        bool charged)
     {
         var hours = project.HoursOf(epic, logged);
+        var delivery = epic.Delivery is { } delivered
+            ? new ProjectEpicDeliveryDto(
+                delivered.AcceptedOn,
+                delivered.AcceptedByName,
+                delivered.Note,
+                delivered.RecordedByMemberId is { } recorder ? names.GetValueOrDefault(recorder) ?? NoName : null)
+            : null;
         return new ProjectEpicDto(
-            epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString());
+            epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString(),
+            delivery,
+            ProjectBoardActions.ForEpic(
+                executionContext, project.Status, project.CanDeliverEpic(epic), epic.IsDelivered && !charged));
+    }
+
+    // Las épicas entregadas con un cobro vivo en alguno de sus hitos: una sola consulta para todo el tablero, y sólo cuando cambia la
+    // respuesta (se puede revertir: projects.manage y proyecto activo, y hay una entrega con hito).
+    private async Task<IReadOnlySet<Guid>> ChargedEpicsAsync(
+        Guid tenantId, Project project, ProjectsBillingPlan plan, CancellationToken cancellationToken)
+    {
+        if (project.Status != ProjectStatus.Active || !executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            return new HashSet<Guid>();
+        }
+
+        var milestonesByEpic = project.Epics
+            .Where(epic => epic.IsDelivered && epic.SourcePhaseId is not null)
+            .Select(epic => (epic.Id, Milestones: ProjectPhaseMilestones.Of(plan, epic.SourcePhaseId!.Value)))
+            .Where(epic => epic.Milestones.Count > 0)
+            .ToList();
+        if (milestonesByEpic.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var live = await charges.ListLiveMilestonesAsync(
+            tenantId,
+            project.Id,
+            milestonesByEpic.SelectMany(epic => epic.Milestones).Select(milestone => milestone.Id).ToList(),
+            cancellationToken);
+        return milestonesByEpic
+            .Where(epic => epic.Milestones.Any(milestone => live.Contains(milestone.Id)))
+            .Select(epic => epic.Id)
+            .ToHashSet();
     }
 
     private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)

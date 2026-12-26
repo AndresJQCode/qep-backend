@@ -498,6 +498,7 @@ public sealed class ProjectReadsHandlerTests
             new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
             new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency(), added),
             TestAdvanceReader.Create(plans, charges, waivers, added),
+            charges,
             clock);
 
         var board = await new GetProjectHandler(context, new FakeTenantModules(), _projects, composer)
@@ -568,5 +569,166 @@ public sealed class ProjectReadsHandlerTests
 
         Assert.Equal([healthy.Id], (await ListByAsync(null, "AtRisk")).Items.Select(row => row.Id));
         Assert.Empty((await ListByAsync(null, "OnTrack")).Items);
+    }
+
+    private static readonly DateTimeOffset DeliveredAt = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+
+    // Un proyecto cotizado con una fase por nombre, cada una con una historia hecha.
+    private Project WithDonePhases(params string[] phases)
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0008", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [.. phases.Select(name => new QuotedPhase(
+                    Guid.CreateVersion7(), name, false, true, [new QuotedItem(Guid.CreateVersion7(), name, null, null, [])]))],
+                [],
+                string.Empty,
+                string.Empty),
+            null,
+            DeliveredAt);
+        foreach (var story in project.Stories.ToList())
+        {
+            project.MoveStory(story.Id, StoryColumn.Done, false, MemberId, DeliveredAt);
+        }
+
+        _projects.Add(project);
+        return project;
+    }
+
+    private static void Deliver(Project project, ProjectEpic epic, Guid? recordedBy = null) =>
+        project.DeliverEpic(
+            epic.Id, new DateOnly(2026, 12, 19), "Marta Ruiz", "Acta firmada", recordedBy, new DateOnly(2026, 12, 20), DeliveredAt);
+
+    // Un hito por entrega de cada fase del proyecto.
+    private static FakeProjectsBillingPlanSource DeliveryPlans(Project project) => new()
+    {
+        DefaultPlan = new ProjectsBillingPlan(
+            ProjectBillingMode.Fixed, "COP", false,
+            [.. project.Epics.Select(epic => new ProjectsBillingMilestone(
+                Guid.CreateVersion7(), $"Entrega de {epic.Name}", ProjectMilestoneTrigger.PhaseDelivery, epic.SourcePhaseId, null, null,
+                new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null)))],
+            null, [], null, null),
+    };
+
+    private async Task<ProjectBoardDto> DeliveryBoardAsync(
+        Project project, FakeProjectsBillingPlanSource plans, FakeProjectChargeRepository charges, params string[] permissions)
+    {
+        var context = new FakeExecutionContext(Tenant, permissions);
+        var composer = TestBoardComposer.Create(context, _members, charges: charges, plans: plans);
+        return await new GetProjectHandler(context, new FakeTenantModules(), _projects, composer)
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheBoardCarriesTheDeliveryOfEachEpic()
+    {
+        var project = WithDonePhases("Con nombre", "Sin membresía", "Sin nombre", "Sin entregar");
+        var named = Guid.CreateVersion7();
+        _members.Names[named] = "Lina Líder";
+        Deliver(project, project.Epics[0], named);
+        Deliver(project, project.Epics[1]);
+        Deliver(project, project.Epics[2], Guid.CreateVersion7());
+
+        var board = await DeliveryBoardAsync(project, DeliveryPlans(project), new FakeProjectChargeRepository(), ProjectsPermissions.Read);
+
+        var date = new DateOnly(2026, 12, 19);
+        Assert.Equal(
+            [
+                new ProjectEpicDeliveryDto(date, "Marta Ruiz", "Acta firmada", "Lina Líder"),
+                new ProjectEpicDeliveryDto(date, "Marta Ruiz", "Acta firmada", null),
+                new ProjectEpicDeliveryDto(date, "Marta Ruiz", "Acta firmada", "Sin nombre"),
+                null,
+            ],
+            board.Epics.Select(epic => epic.Delivery));
+    }
+
+    [Theory]
+    [InlineData("Done", "RecordDelivery")]
+    [InlineData("Open", "")]
+    [InlineData("Delivered", "RevertDelivery")]
+    [InlineData("DeliveredWithConfirmedCharge", "")]
+    [InlineData("DeliveredWithVoidedCharge", "RevertDelivery")]
+    [InlineData("DeliveredAndPaused", "")]
+    public async Task TheEpicActionsFollowTheirState(string state, string expected)
+    {
+        var project = WithDonePhases("Descubrimiento");
+        var plans = DeliveryPlans(project);
+        var charges = new FakeProjectChargeRepository();
+        var milestoneId = plans.DefaultPlan!.Milestones[0].Id;
+        var amounts = new ProjectChargeAmounts(100m, 100m, 0m, 19m);
+        if (state == "Open")
+        {
+            project.MoveStory(project.Stories[0].Id, StoryColumn.InProgress, false, MemberId, DeliveredAt);
+        }
+        else if (state != "Done")
+        {
+            Deliver(project, project.Epics[0]);
+        }
+
+        if (state == "DeliveredWithConfirmedCharge")
+        {
+            charges.Add(ProjectCharge.Mark(
+                Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Entrega", "COP", amounts, milestoneId, null, DeliveredAt, null));
+        }
+        else if (state == "DeliveredWithVoidedCharge")
+        {
+            charges.Add(ProjectCharge.BornVoided(
+                Tenant, project.Id, 1, "Entrega", "COP", amounts, milestoneId, null, "No se cobra", DeliveredAt));
+        }
+        else if (state == "DeliveredAndPaused")
+        {
+            project.Pause(MemberId, DeliveredAt);
+        }
+
+        var board = await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        Assert.Equal(
+            expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), Assert.Single(board.Epics).AllowedActions);
+    }
+
+    [Theory]
+    [InlineData(ProjectsPermissions.Read)]
+    [InlineData(ProjectsPermissions.Work)]
+    public async Task WithoutManageNoEpicActionIsOffered(string permission)
+    {
+        var project = WithDonePhases("Descubrimiento", "Entrega");
+        Deliver(project, project.Epics[0]);
+
+        var board = await DeliveryBoardAsync(project, DeliveryPlans(project), new FakeProjectChargeRepository(), ProjectsPermissions.Read, permission);
+
+        Assert.All(board.Epics, epic => Assert.Empty(epic.AllowedActions));
+    }
+
+    // El cobro está en el borde: cuántas veces se le pregunta es el comportamiento (sin N+1 y sin lecturas que no cambian la respuesta).
+    [Theory]
+    [InlineData("ThreeDelivered", 1)]
+    [InlineData("NoneDelivered", 0)]
+    [InlineData("WithoutManage", 0)]
+    [InlineData("Paused", 0)]
+    public async Task TheLiveMilestonesAreAskedOnceAndOnlyWhenNeeded(string state, int calls)
+    {
+        var project = WithDonePhases("Uno", "Dos", "Tres");
+        if (state != "NoneDelivered")
+        {
+            foreach (var epic in project.Epics.ToList())
+            {
+                Deliver(project, epic);
+            }
+        }
+
+        if (state == "Paused")
+        {
+            project.Pause(MemberId, DeliveredAt);
+        }
+
+        var charges = new FakeProjectChargeRepository();
+        var permission = state == "WithoutManage" ? ProjectsPermissions.Work : ProjectsPermissions.Manage;
+
+        await DeliveryBoardAsync(project, DeliveryPlans(project), charges, ProjectsPermissions.Read, permission);
+
+        Assert.Equal(calls, charges.LiveMilestoneCalls);
     }
 }

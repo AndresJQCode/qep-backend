@@ -574,6 +574,11 @@ public interface IProjectChargeRepository
     Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento (tarjeta 802). De esos hitos del proyecto, los que tienen un cobro que no está <c>Voided</c>: con alguno, la
+    /// entrega de su fase no se puede revertir.</summary>
+    Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken);
+
     /// <summary>Sin seguimiento (tarjeta 651): las líneas congeladas de ese cobro.</summary>
     Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 

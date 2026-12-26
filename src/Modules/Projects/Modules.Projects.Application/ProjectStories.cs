@@ -39,6 +39,8 @@ public enum ProjectBoardAction
     CreateStory,
     CreateEpic,
     RenameEpic,
+    RecordDelivery,
+    RevertDelivery,
     DeleteStory,
     AddOptionalPhase,
     Update,
@@ -111,6 +113,29 @@ public static class ProjectBoardActions
         }
 
         return ByStatus(status, active, []);
+    }
+
+    /// <summary>Las acciones de una épica (tarjeta 802), con <c>projects.manage</c> y el proyecto en ejecución. No van en las del tablero:
+    /// <paramref name="canDeliver"/> es <see cref="Project.CanDeliverEpic"/> y <paramref name="canRevert"/>, que esté entregada sin un cobro
+    /// vivo.</summary>
+    public static IReadOnlyList<string> ForEpic(
+        IExecutionContext executionContext, ProjectStatus status, bool canDeliver, bool canRevert)
+    {
+        List<string> active = [];
+        if (executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            if (canDeliver)
+            {
+                active.Add(nameof(ProjectBoardAction.RecordDelivery));
+            }
+
+            if (canRevert)
+            {
+                active.Add(nameof(ProjectBoardAction.RevertDelivery));
+            }
+        }
+
+        return ByStatus(status, active, []).Allowed;
     }
 
     private static ProjectActionLists ByStatus(ProjectStatus status, List<string> active, List<string> whilePaused) =>

@@ -83,6 +83,9 @@ Persona con ficha en RRHH.
 Persona jurídica que factura y paga dentro de un **Espacio de trabajo**.
 _Evitar:_ compañía.
 
+**Entrega de fase** (`PhaseDelivery`):
+Aceptación del cliente de una **Fase** terminada; deja cobrable su **Hito**.
+
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 

@@ -131,6 +131,54 @@ public sealed class ProjectPersistenceTests
     private static readonly Guid Walter = Guid.Parse("01900000-0000-7000-8000-0000000000b3");
 
     [Fact]
+    public async Task TheDeliveryOfAnEpicRoundTrips()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var now = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 12, 22);
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
+        var epicId = saved.Epics[0].Id;
+        foreach (var story in saved.Stories.Where(story => story.EpicId == epicId).ToList())
+        {
+            saved.MoveStory(story.Id, StoryColumn.Done, advancePending: false, Responsible, now);
+        }
+
+        await SaveAsync(factory.Services, saved);
+
+        await ChangeAsync(factory, saved.Id, project =>
+            project.DeliverEpic(epicId, today, "Marta Ruiz", "Acta firmada", Walter, today, now));
+
+        var delivered = await ReadEpicAsync(factory, saved.Id, epicId);
+        Assert.Equal(new PhaseDelivery(today, "Marta Ruiz", "Acta firmada", Walter, now), delivered.Delivery);
+
+        await ChangeAsync(factory, saved.Id, project => Assert.True(project.RevertEpicDelivery(epicId, now)));
+
+        Assert.Null((await ReadEpicAsync(factory, saved.Id, epicId)).Delivery);
+    }
+
+    private static async Task ChangeAsync(QepApiFactory factory, Guid projectId, Action<Project> change)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Tenant, projectId, TestContext.Current.CancellationToken);
+        Assert.NotNull(project);
+        change(project);
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<ProjectEpic> ReadEpicAsync(QepApiFactory factory, Guid projectId, Guid epicId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Tenant, projectId, TestContext.Current.CancellationToken);
+        Assert.NotNull(project);
+        return project.Epics.Single(epic => epic.Id == epicId);
+    }
+
+    [Fact]
     public async Task AStoryRoundTripsWithItsCriteriaAndActivity()
     {
         var (database, factory) = await OpenAsync();

@@ -3,12 +3,14 @@ namespace Modules.Projects.Domain;
 /// <summary>Una hora registrada con lo que la rentabilidad necesita de ella.</summary>
 public sealed record CostedHour(Guid StoryId, Guid MemberId, DateOnly Date, int Minutes, bool Billable);
 
-/// <summary>El estado de una fase por sus historias dentro del alcance. Viaja por nombre; «Entregada» llega con la entrega 4.</summary>
+/// <summary>El estado de una fase por sus historias dentro del alcance, o <c>Delivered</c> si su épica tiene la entrega registrada (tarjeta
+/// 802), aunque después se reabra una historia. Viaja por nombre.</summary>
 public enum ProjectPhaseStatus
 {
     NotStarted,
     InProgress,
     Done,
+    Delivered,
 }
 
 public sealed record CurrencyRevenue(string Currency, decimal Value);
@@ -16,8 +18,8 @@ public sealed record CurrencyRevenue(string Currency, decimal Value);
 /// <summary>Un cobro de los que suman en <c>Revenue</c>. <c>Value</c> es su base, antes de IVA.</summary>
 public sealed record RevenueCharge(Guid ChargeId, long Number, ProjectChargeKind Kind, string Concept, decimal Value);
 
-/// <summary>Una fila por épica, o la suelta (<c>EpicId</c> y <c>Name</c> nulos). <c>Margin</c> sólo con la fase hecha, con valor y sin minutos sin
-/// costo. <c>MarginPercent</c> es el margen sobre el valor; <c>MinutesOverEstimate</c>, cuánto pasan sus minutos del estimado (<c>null</c> sin
+/// <summary>Una fila por épica, o la suelta (<c>EpicId</c> y <c>Name</c> nulos). <c>Margin</c> sólo con la fase hecha o entregada, con valor y sin
+/// minutos sin costo. <c>MarginPercent</c> es el margen sobre el valor; <c>MinutesOverEstimate</c>, cuánto pasan sus minutos del estimado (<c>null</c> sin
 /// estimado).</summary>
 public sealed record PhaseProfitability(
     Guid? EpicId,
@@ -195,7 +197,8 @@ public static class ProjectProfitabilityCalculator
                     valued,
                     phase is null ? null : QuotedItem.MinutesOf(phase.Items),
                     quotedValues,
-                    epic.SourcePhaseId);
+                    epic.SourcePhaseId,
+                    epic.IsDelivered);
             })
             .ToList();
 
@@ -204,7 +207,8 @@ public static class ProjectProfitabilityCalculator
         if (loose.Count > 0 || looseItems.Count > 0)
         {
             rows.Add(PhaseOf(
-                null, null, loose, valued, looseItems.Count > 0 ? QuotedItem.MinutesOf(looseItems) : null, quotedValues, Guid.Empty));
+                null, null, loose, valued, looseItems.Count > 0 ? QuotedItem.MinutesOf(looseItems) : null, quotedValues, Guid.Empty,
+                delivered: false));
         }
 
         return rows;
@@ -217,18 +221,20 @@ public static class ProjectProfitabilityCalculator
         IReadOnlyList<ValuedHour> valued,
         int? estimatedMinutes,
         IReadOnlyDictionary<Guid, decimal?>? quotedValues,
-        Guid? quotedPhaseId)
+        Guid? quotedPhaseId,
+        bool delivered)
     {
         var ids = stories.Select(story => story.Id).ToHashSet();
         var hours = valued.Where(hour => ids.Contains(hour.Story.Id)).ToList();
-        var status = StatusOf(stories, hours.Count > 0);
+        var status = StatusOf(stories, hours.Count > 0, delivered);
         var value = quotedValues is null
             ? BillableValue(hours)
             : quotedPhaseId is { } phaseId && quotedValues.TryGetValue(phaseId, out var quoted) ? quoted : null;
         var cost = hours.Sum(hour => hour.Cost);
         var withoutCost = hours.Sum(hour => hour.MinutesWithoutCost);
         var minutes = hours.Sum(hour => hour.Hour.Minutes);
-        var margin = status == ProjectPhaseStatus.Done && withoutCost == 0 && value is { } worth ? worth - cost : (decimal?)null;
+        var finished = status is ProjectPhaseStatus.Done or ProjectPhaseStatus.Delivered;
+        var margin = finished && withoutCost == 0 && value is { } worth ? worth - cost : (decimal?)null;
         return new PhaseProfitability(
             epicId,
             name,
@@ -243,8 +249,13 @@ public static class ProjectProfitabilityCalculator
             estimatedMinutes is { } estimate ? Math.Max(0, minutes - estimate) : null);
     }
 
-    private static ProjectPhaseStatus StatusOf(IReadOnlyList<ProjectStory> stories, bool hasTime)
+    private static ProjectPhaseStatus StatusOf(IReadOnlyList<ProjectStory> stories, bool hasTime, bool delivered)
     {
+        if (delivered)
+        {
+            return ProjectPhaseStatus.Delivered;
+        }
+
         if (stories.Count == 0 || (!hasTime && stories.All(story => story.Column == StoryColumn.ToDo)))
         {
             return ProjectPhaseStatus.NotStarted;
