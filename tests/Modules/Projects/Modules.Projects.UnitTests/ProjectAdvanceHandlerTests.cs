@@ -603,6 +603,75 @@ public sealed class ProjectAdvanceHandlerTests
         Assert.True(list.Items.Single(item => item.Id == waiting.Id).WaitingAdvance);
     }
 
+    // Termina el proyecto con las transiciones reales: cerrar exige todas las historias en «Hecha».
+    private static void Finish(Project project, ProjectStatus ending)
+    {
+        if (ending == ProjectStatus.Cancelled)
+        {
+            project.Cancel("El cliente no sigue", Lina, Now);
+            return;
+        }
+
+        foreach (var story in project.Stories)
+        {
+            project.MoveStory(story.Id, StoryColumn.Done, advancePending: false, Lina, Now);
+        }
+
+        project.Close(new DateOnly(2026, 12, 22), null, Lina, hasRunningTimer: false, new DateOnly(2026, 12, 22), Now);
+    }
+
+    [Theory]
+    [InlineData(ProjectStatus.Closed)]
+    [InlineData(ProjectStatus.Cancelled)]
+    public async Task AFinishedProjectShowsNoHoldUntilItIsReopened(ProjectStatus ending)
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        Finish(project, ending);
+        string[] permissions = [ProjectsPermissions.Read, ProjectsPermissions.BillingManage];
+
+        Assert.Null((await BoardAsync(project, permissions)).AdvanceHold);
+
+        project.Reopen(Lina, Now);
+        var hold = Assert.IsType<ProjectAdvanceHoldDto>((await BoardAsync(project, permissions)).AdvanceHold);
+        Assert.Equal(4000000m, hold.Amount);
+    }
+
+    [Theory]
+    [InlineData(ProjectStatus.Closed)]
+    [InlineData(ProjectStatus.Cancelled)]
+    public async Task AFinishedProjectIsNotWaitingInTheList(ProjectStatus ending)
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        Finish(project, ending);
+
+        var finished = await ListAsync(status: "Finished");
+        var waiting = await ListAsync(status: "Finished", waiting: "true");
+        var notWaiting = await ListAsync(status: "Finished", waiting: "false");
+
+        Assert.False(Assert.Single(finished.Items).WaitingAdvance);
+        Assert.Empty(waiting.Items);
+        Assert.Equal([project.Id], notWaiting.Items.Select(item => item.Id));
+        // Un terminado no pregunta por el anticipo: ni planes, ni exigencias quitadas, ni pagos.
+        Assert.Empty(_plans.ManyCalls);
+        Assert.Equal(0, _waivers.Calls);
+        Assert.Equal(0, _charges.PaidMilestoneCalls);
+    }
+
+    // Quitar la exigencia es dinero, que sigue con el proyecto terminado (spec 804, §2.4; tarjeta 835).
+    [Fact]
+    public async Task TheRequirementCanStillBeWaivedOnAFinishedProject()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        Finish(project, ProjectStatus.Cancelled);
+
+        await WaiveAsync(project.Id);
+
+        Assert.Equal(project.Id, Assert.Single(_waivers.Stored).ProjectId);
+    }
+
     [Fact]
     public async Task AStaleVersionIsAConflictBeforeTheAdvance()
     {

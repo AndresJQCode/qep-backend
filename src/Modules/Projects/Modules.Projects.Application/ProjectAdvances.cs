@@ -62,14 +62,14 @@ public sealed class ProjectAdvanceReader(
 
     /// <summary>Los proyectos de la lista que esperan el anticipo, con una consulta de planes, una de exigencias quitadas y una de pagos para
     /// toda la lista, nunca una por fila. Una cotización sin plan congelado no tumba la lista: esa fila no espera nada (un proyecto en blanco
-    /// tampoco).</summary>
+    /// tampoco), y uno terminado tampoco, porque ya no mueve historias (tarjeta 835).</summary>
     public async Task<IReadOnlySet<Guid>> ListWaitingAsync(
         Guid tenantId, IReadOnlyList<ProjectListRow> rows, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rows);
         // Sólo los cotizados: un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad.
         var quoted = rows
-            .Where(row => row.QuotationId is not null)
+            .Where(row => row.QuotationId is not null && !Project.IsFinishedStatus(row.Status))
             .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
             .ToList();
         if (quoted.Count == 0)
