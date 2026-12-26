@@ -114,7 +114,7 @@ public sealed class ProjectTimeEntriesHandlerTests
     {
         var (context, caller) = Caller(memberId, permissions);
         return new UpdateTimeEntryHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _entries, _unitOfWork, Hours(), _audit,
+            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _entries, Hours(), _audit,
             new TimeEntryWriteValidator(), caller, Composer(context, caller));
     }
 
@@ -352,6 +352,32 @@ public sealed class ProjectTimeEntriesHandlerTests
     }
 
     [Fact]
+    public async Task OnAFinishedProjectLogEditAndDeleteAre409AfterTheOwnerCheck()
+    {
+        var project = StoredProject();
+        var entry = StoredEntry(project, Walter);
+        var story = project.Stories[0].Id;
+        project.Cancel("Sin presupuesto", null, Now);
+
+        var notOwner = await Assert.ThrowsAsync<RequestForbiddenException>(() => UpdateHandler(Lina, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, story, entry.Id, new TimeEntryWriteRequest(Yesterday, 60, null)),
+            CancellationToken.None));
+        var log = await Assert.ThrowsAsync<ResourceConflictException>(() => LogHandler(Now, Walter, Work).HandleAsync(
+            new LogTimeEntryCommand(Tenant, project.Id, story, new TimeEntryWriteRequest(Yesterday, 60, null)), CancellationToken.None));
+        var edit = await Assert.ThrowsAsync<ResourceConflictException>(() => UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, story, entry.Id, new TimeEntryWriteRequest(Yesterday, 60, null)),
+            CancellationToken.None));
+        var delete = await Assert.ThrowsAsync<ResourceConflictException>(() => DeleteHandler(Walter, Work).HandleAsync(
+            new DeleteTimeEntryCommand(Tenant, project.Id, story, entry.Id), CancellationToken.None));
+
+        Assert.Equal("projects.time_entry.not_owner", notOwner.Code);
+        Assert.All([log, edit, delete], error => Assert.Equal("projects.project.finished", error.Code));
+        Assert.Equal([entry], _entries.Stored);
+        Assert.Equal(90, entry.Minutes);
+        AssertNothingHappened();
+    }
+
+    [Fact]
     public async Task AnEntryOfAnotherStoryIs404()
     {
         var project = StoredProject();
@@ -388,6 +414,9 @@ public sealed class ProjectTimeEntriesHandlerTests
         Assert.Equal([false, false], await CanEditAsync(Walter, ProjectsPermissions.Read));
 
         project.Pause(null, Now);
+        Assert.Equal([false, false], await CanEditAsync(null, Manage));
+
+        project.Cancel("Sin presupuesto", null, Now);
         Assert.Equal([false, false], await CanEditAsync(null, Manage));
     }
 

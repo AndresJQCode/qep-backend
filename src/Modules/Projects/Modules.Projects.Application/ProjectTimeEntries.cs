@@ -135,7 +135,7 @@ public sealed class ListStoryTimeEntriesHandler(
 
 /// <summary>
 /// Registra tiempo a mano (spec 2026-12-20). Orden: permiso de trabajar (403), validador (422 <c>validation.failed</c>), membresía (403; el
-/// registro se atribuye a una membresía), proyecto 404, historia 404 y el agregado: 422 <c>paused</c> y después 422 <c>future_date</c>, con
+/// registro se atribuye a una membresía), proyecto 404, historia 404, el estado (409 <c>finished</c> o 422 <c>paused</c>) y después 422 <c>future_date</c>, con
 /// el «hoy» del tenant (<see cref="ITenantClock"/>, nunca la fecha de la máquina). No pide <c>If-Match</c> ni sube la versión del proyecto.
 /// Devuelve la lista entera con el total (BFF).
 /// </summary>
@@ -161,6 +161,7 @@ public sealed class LogTimeEntryHandler(
 
         var (project, story) = await ProjectStoryLoader.LoadAsync(
             projects, command.TenantId, command.ProjectId, command.StoryId, cancellationToken);
+        ProjectConflicts.EnsureWritable(project.Status);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
 
         // El validador ya garantizó que la fecha y los minutos no son nulos.
@@ -177,7 +178,7 @@ public sealed class LogTimeEntryHandler(
             "success",
             entry.Note is null ? ["date", "minutes"] : ["date", "minutes", "note"],
             calendar.UtcNow);
-        await hours.SaveAsync(command.TenantId, project.Id, calendar.UtcNow, cancellationToken);
+        await hours.SaveTimeAsync(command.TenantId, project.Id, project.Id, calendar.UtcNow, cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, story.Id, cancellationToken);
     }
@@ -186,8 +187,8 @@ public sealed class LogTimeEntryHandler(
 /// <summary>
 /// Edita un registro de tiempo (spec 2026-12-20): sólo el autor o quien gestiona. Orden: permiso de trabajar o gestionar (403), validador
 /// (422), membresía (puede faltar: un gestor sin membresía edita el de otra persona), proyecto 404, historia 404, registro 404 (la búsqueda
-/// va por tenant, historia e id), <b>dueño</b> (403 <c>projects.time_entry.not_owner</c>, nunca 404: el registro existe) y el agregado (422
-/// <c>paused</c> y después <c>future_date</c>). El validador va en modo edición (sin el tope de 1440 minutos): unos minutos iguales a los
+/// va por tenant, historia e id), <b>dueño</b> (403 <c>projects.time_entry.not_owner</c>, nunca 404: el registro existe), el estado (409
+/// <c>finished</c> o 422 <c>paused</c>) y después <c>future_date</c>. El validador va en modo edición (sin el tope de 1440 minutos): unos minutos iguales a los
 /// guardados pasan, y los que cambian a más de 1440 dan 422 <c>validation.failed</c> en <c>minutes</c> desde el dominio, <b>después</b> del 403 de
 /// dueño, de los 404 y de <c>paused</c> y <c>future_date</c>. Sin cambios no audita ni guarda. La auditoría lleva los nombres del contrato de los campos
 /// que cambiaron.
@@ -198,7 +199,6 @@ public sealed class UpdateTimeEntryHandler(
     ITenantClock tenantClock,
     IProjectRepository projects,
     ITimeEntryRepository timeEntries,
-    IProjectsUnitOfWork unitOfWork,
     ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     IValidator<TimeEntryWriteRequest> validator,
@@ -213,6 +213,7 @@ public sealed class UpdateTimeEntryHandler(
 
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
+        ProjectConflicts.EnsureWritable(project.Status);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var chargeStatus = await TimeEntryAccess.ChargeStatusOfAsync(timeEntries, command.TenantId, entry, cancellationToken);
 
@@ -230,15 +231,9 @@ public sealed class UpdateTimeEntryHandler(
                 "success",
                 ProjectTimeEntryFields.ContractNames(changed),
                 calendar.UtcNow);
-            // Sólo los minutos mueven el consumo de horas; la fecha y la nota se guardan sin candado.
-            if (changed.Contains(TimeEntryField.Minutes))
-            {
-                await hours.SaveAsync(command.TenantId, project.Id, calendar.UtcNow, cancellationToken);
-            }
-            else
-            {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-            }
+            // Sólo los minutos mueven el consumo de horas; la fecha y la nota se guardan sin su candado.
+            var counted = changed.Contains(TimeEntryField.Minutes) ? project.Id : (Guid?)null;
+            await hours.SaveTimeAsync(command.TenantId, project.Id, counted, calendar.UtcNow, cancellationToken);
         }
 
         return await composer.ComposeAsync(command.TenantId, project, story.Id, cancellationToken);
@@ -246,7 +241,7 @@ public sealed class UpdateTimeEntryHandler(
 }
 
 /// <summary>
-/// Borra un registro de tiempo (spec 2026-12-20): el mismo orden que editar hasta el dueño, y después el agregado (422 <c>paused</c>). El
+/// Borra un registro de tiempo (spec 2026-12-20): el mismo orden que editar hasta el dueño, y después el estado (409 <c>finished</c> o 422 <c>paused</c>). El
 /// agregado no quita nada por sí mismo: el handler lo saca del repositorio cuando el guardián deja pasar. Devuelve la lista que queda, con su
 /// total, y no 204: la sección Tiempo repinta sin un segundo viaje (BFF).
 /// </summary>
@@ -271,6 +266,7 @@ public sealed class DeleteTimeEntryHandler(
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
 
+        ProjectConflicts.EnsureWritable(project.Status);
         project.RemoveTimeEntry(entry, await TimeEntryAccess.ChargeStatusOfAsync(timeEntries, command.TenantId, entry, cancellationToken));
         timeEntries.Remove(entry);
         auditPublisher.Publish(
@@ -282,7 +278,7 @@ public sealed class DeleteTimeEntryHandler(
             "success",
             ChangedFields,
             clock.UtcNow);
-        await hours.SaveAsync(command.TenantId, project.Id, clock.UtcNow, cancellationToken);
+        await hours.SaveTimeAsync(command.TenantId, project.Id, project.Id, clock.UtcNow, cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, story.Id, cancellationToken);
     }

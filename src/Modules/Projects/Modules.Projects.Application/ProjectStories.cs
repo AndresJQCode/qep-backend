@@ -450,15 +450,16 @@ internal static class ProjectStoryEditFields
         }).ToList();
 }
 
-/// <summary>La versión que el cliente leyó (412) y, después, que el proyecto no esté pausado (422 <c>projects.project.paused</c>): el orden de toda
-/// escritura del tablero. La regla vive en el agregado (<see cref="Project.EnsureWritable()"/>, que cada método de escritura llama primero); acá sólo
-/// se anticipa para que el 422 salga antes de las reglas propias de cada handler.</summary>
+/// <summary>La versión que el cliente leyó (412) y, después, que el proyecto admita trabajo (409 <c>projects.project.finished</c> o 422
+/// <c>projects.project.paused</c>): el orden de toda escritura del tablero. La regla vive en el agregado (<see cref="Project.EnsureWritable()"/>, que
+/// cada método de escritura llama primero); acá sólo se anticipa para que salga antes de las reglas propias de cada handler, y el terminado como
+/// 409 (<see cref="ProjectConflicts"/>).</summary>
 internal static class ProjectBoardWriteGate
 {
     public static void Ensure(Project project, long expectedVersion)
     {
         ProjectVersions.Ensure(project, expectedVersion);
-        project.EnsureWritable();
+        ProjectConflicts.EnsureWritable(project.Status);
     }
 }
 
