@@ -7839,8 +7839,10 @@ y `403` sin `projects.manage`.
 
 **Entrega de fase** (tarjeta 802, spec `docs/superpowers/specs/2026-12-25-project-phase-delivery-802-design.md`). Es la aceptación del cliente de una
 fase terminada. `acceptedOn` es obligatoria y no posterior a hoy en la zona de la empresa; `acceptedByName`, obligatorio y hasta 200; `note`,
-opcional y hasta 2000. Se entrega una épica con todas sus historias dentro del alcance hechas; si no tiene ninguna dentro, con todas las suyas
-hechas. Sin historias no se entrega. Una épica creada en el proyecto también se entrega y no cobra nada.
+opcional y hasta 2000. Se entrega una épica con todas sus historias dentro del alcance hechas. Una fase que viene de la cotización (también una
+opcional agregada) exige al menos una dentro del alcance: si se quedó sin ellas responde `422 projects.epic.stories_open`, aunque las de fuera estén
+hechas. Una épica creada en el proyecto sin historias dentro del alcance se entrega con todas las suyas hechas, y no cobra nada. Sin historias no se
+entrega.
 
 El cobro de cada hito `PhaseDelivery` de la fase nace `Confirmed` en la misma transacción que la entrega, con su prefactura y su orden de compra si
 aplican, y publica `projects.milestone.due.v1` con `dueOn` igual a la fecha de aceptación. No crea otro si el hito ya tiene un cobro vivo ni si se

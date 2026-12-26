@@ -121,15 +121,18 @@ handler, como `AddOptionalPhase`); 422 `projects.epic.stories_open`, sin mapa `e
 `AcceptedOn`, con «La fecha de la entrega no puede ser posterior a hoy.». Recorta nombre y nota (vacía queda `null`) y llama a `Touch` una vez. No deja
 actividad: esa tabla es de las historias.
 
-**Qué historias cuentan.** Las de la épica dentro del alcance. Si no tiene ninguna dentro, cuentan todas las suyas:
+**Qué historias cuentan.** Las de la épica dentro del alcance. Si no tiene ninguna dentro: una fase de la cotización (`SourcePhaseId`, también una
+opcional agregada) no se entrega, porque entregarla cobra su hito sin nada de lo cotizado; en una épica creada en el proyecto (`SourcePhaseId` nulo)
+cuentan todas las suyas. Regla corregida y aprobada por el owner el 2026-12-26:
 
 | Épica | ¿Se entrega? |
 | --- | --- |
 | Sin historias | No (CA-5): `stories_open`, con el mensaje «The epic has no stories to deliver.» |
 | Alguna dentro del alcance sin hacer | No |
 | Todas las de dentro hechas y una de fuera abierta | Sí: la de fuera no la frena, como en la rentabilidad |
-| Todas fuera del alcance, alguna abierta | No: se cobraría o se daría por aceptado algo sin terminar |
-| Todas fuera del alcance y hechas | Sí (CA-3): es la épica creada en un proyecto cotizado |
+| Fase cotizada sin ninguna dentro del alcance, aunque las de fuera estén hechas | No: cobraría el hito sin nada de lo cotizado. «The quoted phase has no quoted stories to deliver.» |
+| Épica creada en el proyecto, todas fuera del alcance, alguna abierta | No: se daría por aceptado algo sin terminar |
+| Épica creada en el proyecto, todas fuera del alcance y hechas | Sí (CA-3): es la épica creada en un proyecto cotizado |
 | De un proyecto en blanco, todas hechas | Sí (CA-3) |
 
 **`RevertEpicDelivery`**: `EnsureNotPaused`; sin entrega devuelve `false` sin tocar nada; con entrega borra las cinco propiedades, `Touch` y `true`.
@@ -311,7 +314,8 @@ El cobro que «se confirma» en paralelo no existe: el de un hito nace confirmad
 - Decisión tomada: el cobro del hito nace `Confirmed` y revertir exige anularlo antes; alternativa: crear el cobro del hito en `Draft`; se deshace con: un commit que cambie `SaveDeliveryAsync` y `SaveDeliveryRevertAsync`.
 - Decisión tomada: el cobro se crea en la transacción de la entrega; alternativa: que lo cree `ProjectsMilestoneDueWorker`; se deshace con: un commit que mueva la creación al proceso.
 - Decisión tomada: entregar vuelve a cobrar un hito cuyo cobro se anuló, pero no uno anulado sin cobrarlo; alternativa: la regla de la 640, que no toca ninguno anulado; se deshace con: quitar `CanChargeOnDelivery`.
-- Decisión tomada: una épica sin historias dentro del alcance se entrega con todas las suyas hechas; alternativa: no mirar las de fuera; se deshace con: cambiar la selección en `CanDeliverEpic`.
+- Decisión tomada: una épica creada en el proyecto sin historias dentro del alcance se entrega con todas las suyas hechas; alternativa: no mirar las de fuera; se deshace con: cambiar la selección en `CanDeliverEpic`.
+- Decisión del owner (2026-12-26): una fase cotizada exige al menos una historia dentro del alcance; alternativa: entregarla con las de fuera hechas, que cobraba el hito sin nada de lo cotizado; se deshace con: quitar la condición de `SourcePhaseId` en `HasOnlyDoneStories`.
 - Decisión tomada: una historia dentro del alcance no entra a una fase entregada (422 en `epicId`); alternativa: marcarla fuera del alcance en un proyecto en blanco; se deshace con: quitar `EnsureEpicAcceptsStory`.
 - Decisión tomada: devolver, sacar o borrar una historia no deshace la entrega; alternativa: bloquear esos cambios; se deshace con: una regla en `MoveStory`, `EditStory` y `RemoveStory`.
 - Decisión tomada: se avisa con el evento `projects.milestone.due.v1`; alternativa: no avisar; se deshace con: quitar la llamada a `PublishMilestoneDue`.
@@ -327,7 +331,8 @@ Ninguna frena el merge. Van en el comentario de cierre.
 | --- | --- |
 | **El CA-2 no quita ningún cobro.** Con cobro vivo siempre es 409; se anula a mano y después se revierte | El cobro de un hito nunca es borrador en el código, y el contrato prohíbe tocar el confirmado |
 | Una épica sin historias responde `projects.epic.stories_open` | El contrato no trae otro código |
-| Con todas las historias fuera del alcance, sí cuentan las de fuera | Sin eso se entregaría una épica sin nada hecho |
+| En una épica creada en el proyecto, con todas las historias fuera del alcance, sí cuentan las de fuera | Sin eso se entregaría una épica sin nada hecho |
+| Una fase cotizada sin historias dentro del alcance responde `projects.epic.stories_open` | El contrato no trae otro código; sin la regla se cobraba el hito sin nada de lo cotizado |
 | Fecha futura: 422 `validation.failed` en `acceptedOn` | El contrato no trae código; es el del pago |
 | `POST /stories` y `PUT /stories/{storyId}` responden 422 `projects.epic.already_delivered` en `epicId` | Es la mitad «se rechaza» del CA-4 |
 | `recordedByName` puede ser `null` | Se puede registrar sin membresía activa |
@@ -449,7 +454,7 @@ Cada paso deja su commit, con RED y GREEN literales. Si el fallo esperado es de 
 1. **Entregar y revertir (CA-3, CA-5).** `ProjectEpicDeliveryTests`. Hoy es 2026-12-22.
    - `ADoneEpicIsDelivered`: fase de dos historias hechas, con `"  Marta Ruiz  "` y nota `"  Acta firmada  "` → `Delivery` con 2026-12-22, «Marta Ruiz», «Acta
      firmada», el miembro y la hora; la versión sube en 1; sin actividad. Nota `"   "` → `null`.
-   - `WhichStoriesHoldTheDelivery`, teoría con las seis filas de la primera tabla de §2.3: afirma `CanDeliverEpic` y que `DeliverEpic` lanza
+   - `WhichStoriesHoldTheDelivery`, teoría con las siete filas de la primera tabla de §2.3: afirma `CanDeliverEpic` y que `DeliverEpic` lanza
      `projects.epic.stories_open` cuando es `false`, sin tocar versión ni `Delivery`.
    - `AFutureDateIsRejected`: 2026-12-23 → `validation.failed` con la única clave `AcceptedOn`; con una historia abierta gana `stories_open`.
    - `APausedProjectNeitherDeliversNorReverts`: `projects.project.paused`.

@@ -813,11 +813,13 @@ public sealed class Project
     }
 
     /// <summary>Una épica se puede entregar si no está entregada ya y todas las historias que cuentan están hechas. Cuentan las que tiene dentro
-    /// del alcance; si no tiene ninguna dentro, todas las suyas. Sin historias no se entrega.</summary>
+    /// del alcance. Si no tiene ninguna dentro: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no se entrega,
+    /// porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas. Sin historias no se
+    /// entrega.</summary>
     public bool CanDeliverEpic(ProjectEpic epic)
     {
         ArgumentNullException.ThrowIfNull(epic);
-        return !epic.IsDelivered && HasOnlyDoneStories(epic.Id);
+        return !epic.IsDelivered && HasOnlyDoneStories(epic);
     }
 
     /// <summary>Registra la entrega de la fase. Falla antes de tocar nada, en este orden: pausado, ya entregada (la red del agregado, el 409 lo
@@ -835,9 +837,7 @@ public sealed class Project
 
         if (!CanDeliverEpic(epic))
         {
-            throw new ProjectsDomainException(
-                ProjectsErrorCodes.EpicStoriesOpen,
-                _stories.Any(story => story.EpicId == epicId) ? "The epic has stories that are not done." : "The epic has no stories to deliver.");
+            throw new ProjectsDomainException(ProjectsErrorCodes.EpicStoriesOpen, StoriesOpenMessage(epic));
         }
 
         if (acceptedOn > today)
@@ -889,10 +889,28 @@ public sealed class Project
         }
     }
 
-    private bool HasOnlyDoneStories(Guid epicId)
+    private string StoriesOpenMessage(ProjectEpic epic)
     {
-        var own = _stories.Where(story => story.EpicId == epicId).ToList();
+        var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
+        if (own.Count == 0)
+        {
+            return "The epic has no stories to deliver.";
+        }
+
+        return epic.SourcePhaseId is not null && own.All(story => story.OutOfScope)
+            ? "The quoted phase has no quoted stories to deliver."
+            : "The epic has stories that are not done.";
+    }
+
+    private bool HasOnlyDoneStories(ProjectEpic epic)
+    {
+        var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
         var inScope = own.Where(story => !story.OutOfScope).ToList();
+        if (inScope.Count == 0 && epic.SourcePhaseId is not null)
+        {
+            return false;
+        }
+
         var counted = inScope.Count > 0 ? inScope : own;
         return counted.Count > 0 && counted.All(story => story.Column == StoryColumn.Done);
     }

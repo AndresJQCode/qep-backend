@@ -101,6 +101,7 @@ public sealed class ProjectEpicDeliveryTests
         OnlyOutOfScopeOpen,
         OnlyOutOfScopeDone,
         BlankProjectDone,
+        QuotedPhaseLeftWithoutQuotedStories,
     }
 
     private static (Project Project, Guid EpicId) Arrange(Board board)
@@ -114,6 +115,19 @@ public sealed class ProjectEpicDeliveryTests
         }
 
         var project = Quotation();
+        if (board is Board.QuotedPhaseLeftWithoutQuotedStories)
+        {
+            var discovery = Discovery(project);
+            var other = project.AddEpic("Nueva", Now).Id;
+            foreach (var quoted in project.Stories.Where(story => story.EpicId == discovery).ToList())
+            {
+                project.EditStory(quoted.Id, null, Edit(quoted.Title, other), Responsible, Now);
+            }
+
+            Move(project, Add(project, discovery).Id, StoryColumn.Done);
+            return (project, discovery);
+        }
+
         if (board is Board.InScopeOpen)
         {
             var discovery = Discovery(project);
@@ -150,6 +164,7 @@ public sealed class ProjectEpicDeliveryTests
     [InlineData(Board.OnlyOutOfScopeOpen, false)]
     [InlineData(Board.OnlyOutOfScopeDone, true)]
     [InlineData(Board.BlankProjectDone, true)]
+    [InlineData(Board.QuotedPhaseLeftWithoutQuotedStories, false)]
     public void WhichStoriesHoldTheDelivery(Board board, bool delivers)
     {
         var (project, epicId) = Arrange(board);
@@ -179,6 +194,16 @@ public sealed class ProjectEpicDeliveryTests
         var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
 
         Assert.Equal("The epic has no stories to deliver.", error.Message);
+    }
+
+    [Fact]
+    public void AQuotedPhaseWithoutQuotedStoriesSaysSo()
+    {
+        var (project, epicId) = Arrange(Board.QuotedPhaseLeftWithoutQuotedStories);
+
+        var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
+
+        Assert.Equal("The quoted phase has no quoted stories to deliver.", error.Message);
     }
 
     [Fact]
