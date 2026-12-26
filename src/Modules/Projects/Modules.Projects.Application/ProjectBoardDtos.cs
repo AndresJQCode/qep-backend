@@ -176,7 +176,7 @@ public sealed record ProjectBoardDto(
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
 /// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia, el
-/// proyecto es en blanco o está cerrado o cancelado (tarjeta 835; reabrirlo lo devuelve). Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
+/// proyecto es en blanco o está cerrado o cancelado (tarjeta 835; reabrirlo lo devuelve, y hasta entonces la exigencia sólo se quita por la API). Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
 /// Cobros (BFF); registrar tiempo y mover entre las demás columnas no se ven afectados. <c>Percent</c> y <c>Amount</c> (la suma de los hitos
 /// del anticipo antes de IVA, también los ya pagados) son dinero y sólo viajan con <c>projects.billing.manage</c>: sin él, <c>null</c>, y la
 /// pantalla dibuja el aviso sin cifras. <c>Currency</c> (tarjeta 702) es la moneda de <c>Amount</c>, la congelada en la cotización: el tablero no

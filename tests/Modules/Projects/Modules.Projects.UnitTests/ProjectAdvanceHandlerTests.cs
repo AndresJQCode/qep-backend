@@ -572,7 +572,7 @@ public sealed class ProjectAdvanceHandlerTests
         var pausedAndWaiting = await ListAsync(status: "Paused", waiting: "true");
         var activeAndNotWaiting = await ListAsync(status: "Active", waiting: "false");
 
-        // Esperar el anticipo no depende del estado: el proyecto pausado también lo espera.
+        // Pausar no quita la espera del anticipo; terminar sí (tarjeta 835).
         Assert.Equal([paused.Id], pausedAndWaiting.Items.Select(item => item.Id));
         Assert.True(Assert.Single(pausedAndWaiting.Items).WaitingAdvance);
         Assert.Empty(activeAndNotWaiting.Items);
@@ -631,6 +631,9 @@ public sealed class ProjectAdvanceHandlerTests
         string[] permissions = [ProjectsPermissions.Read, ProjectsPermissions.BillingManage];
 
         Assert.Null((await BoardAsync(project, permissions)).AdvanceHold);
+        // Terminado, el tablero tampoco lo consulta.
+        Assert.Equal(0, _waivers.Calls);
+        Assert.Equal(0, _charges.PaidMilestoneCalls);
 
         project.Reopen(Lina, Now);
         var hold = Assert.IsType<ProjectAdvanceHoldDto>((await BoardAsync(project, permissions)).AdvanceHold);
