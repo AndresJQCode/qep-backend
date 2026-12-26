@@ -108,10 +108,8 @@ public sealed class CloseProjectHandler(
             return [];
         }
 
-        var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
-        return ProjectPlanMilestones.OfClosing(plan)
-            .Select(milestone => ProjectChargeTarget.OfMilestone(plan, milestone))
-            .ToList();
+        return await ProjectPlanMilestones.ReadTargetsAsync(
+            planReader, tenantId, project, ProjectPlanMilestones.OfClosing, cancellationToken);
     }
 }
 

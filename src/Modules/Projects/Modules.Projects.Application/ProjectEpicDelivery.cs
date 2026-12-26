@@ -101,10 +101,8 @@ public sealed class RecordEpicDeliveryHandler(
             return [];
         }
 
-        var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
-        return ProjectPlanMilestones.OfPhase(plan, phaseId)
-            .Select(milestone => ProjectChargeTarget.OfMilestone(plan, milestone))
-            .ToList();
+        return await ProjectPlanMilestones.ReadTargetsAsync(
+            planReader, tenantId, project, plan => ProjectPlanMilestones.OfPhase(plan, phaseId), cancellationToken);
     }
 }
 

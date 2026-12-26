@@ -16,6 +16,21 @@ internal static class ProjectPlanMilestones
             .Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Closing)
             .ToList();
 
+    /// <summary>Lee el plan y deja listos para cobrar los hitos que <paramref name="select"/> escoge de él. Si el plan falta o no se puede leer,
+    /// lanza.</summary>
+    public static async Task<IReadOnlyList<ProjectChargeTarget>> ReadTargetsAsync(
+        ProjectBillingPlanReader planReader,
+        Guid tenantId,
+        Project project,
+        Func<ProjectsBillingPlan, IReadOnlyList<ProjectsBillingMilestone>> select,
+        CancellationToken cancellationToken)
+    {
+        var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+        return select(plan)
+            .Select(milestone => ProjectChargeTarget.OfMilestone(plan, milestone))
+            .ToList();
+    }
+
     /// <summary>Primero se quitan los ids repetidos dejando el primero <b>del plan entero</b>, como al marcar a mano (un hito del líder puede
     /// traer el id de una fase opcional aceptada), y sólo después se filtra. En el orden del plan.</summary>
     private static IEnumerable<ProjectsBillingMilestone> Distinct(ProjectsBillingPlan plan) =>
