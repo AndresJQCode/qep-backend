@@ -27,7 +27,14 @@ public sealed class ProjectPlanScopeTests
         ProjectPlanScope.Create(phases ?? [], items ?? [], string.Empty, string.Empty);
 
     public static TheoryData<string> ForbiddenShapes =>
-        new() { "phases31", "items301", "sharedId", "repeatedRole", "zeroHours", "tooManyHours", "threeDecimals" };
+        new()
+        {
+            "phases31", "items301", "sharedId", "repeatedRole", "zeroHours", "tooManyHours", "threeDecimals",
+            "zeroDays", "negativeDays", "tooManyDays"
+        };
+
+    private static ProjectPlanPhase Lasting(string name, int? days, bool optional = false) =>
+        new(Guid.CreateVersion7(), name, optional, [], DurationBusinessDays: days);
 
     [Theory]
     [MemberData(nameof(ForbiddenShapes))]
@@ -47,10 +54,71 @@ public sealed class ProjectPlanScopeTests
             "zeroHours" => () => Scope(items: [Item("Ítem", Hours(Development, 0m))]),
             "tooManyHours" => () => Scope(items: [Item("Ítem", Hours(Development, 10000.01m))]),
             "threeDecimals" => () => Scope(items: [Item("Ítem", Hours(Development, 1.005m))]),
+            "zeroDays" => () => Scope([Lasting("Fase", 0)]),
+            "negativeDays" => () => Scope([Lasting("Fase", -1)]),
+            "tooManyDays" => () => Scope([Lasting("Fase", 1001)]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
 
         Assert.Throws<ArgumentException>(build);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1000)]
+    [InlineData(null)]
+    public void ThePhaseDurationTakesTheEdgesOrNothing(int? days) =>
+        Assert.Equal(days, Assert.Single(Scope([Lasting("Fase", days)]).Phases).DurationBusinessDays);
+
+    [Fact]
+    public void TwoPhasesWithAnotherDurationAreDifferent()
+    {
+        var ten = Lasting("Fase", 10);
+
+        Assert.NotEqual(ten, ten with { DurationBusinessDays = 11 });
+        Assert.Equal(ten, ten with { DurationBusinessDays = 10 });
+        Assert.Equal(ten.GetHashCode(), (ten with { DurationBusinessDays = 10 }).GetHashCode());
+    }
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    public void APlanSavedBeforeTheDurationReadsWithoutIt()
+    {
+        var phase = JsonSerializer.Deserialize<ProjectPlanPhase>(
+            """{"id":"01900000-0000-7000-8000-000000000001","name":"Fase","optional":false,"items":[],"price":500}""",
+            Web);
+
+        Assert.NotNull(phase);
+        Assert.Equal(("Fase", (decimal?)500m, (int?)null), (phase.Name, phase.Price, phase.DurationBusinessDays));
+    }
+
+    [Fact]
+    public void TheTotalAddsTheIncludedPhases()
+    {
+        var mobile = Lasting("App móvil", 20, optional: true);
+        var scope = Scope(
+            [Lasting("Descubrimiento", 10), Lasting("Construcción", 30), Lasting("Pruebas", 15), Lasting("Salida a producción", 5), mobile]);
+
+        Assert.Equal(60, scope.TotalBusinessDays(new HashSet<Guid>()));
+        Assert.Equal(80, scope.TotalBusinessDays(new HashSet<Guid> { mobile.Id }));
+    }
+
+    [Fact]
+    public void TheTotalIsNullWhenAnIncludedPhaseHasNoDuration()
+    {
+        var none = new HashSet<Guid>();
+        var mobile = Lasting("App móvil", null, optional: true);
+
+        Assert.Null(Scope([Lasting("Descubrimiento", 10), Lasting("Pruebas", null)]).TotalBusinessDays(none));
+
+        var withoutMobile = Scope(
+            [Lasting("Descubrimiento", 10), Lasting("Construcción", 30), Lasting("Pruebas", 15), Lasting("Salida a producción", 5), mobile]);
+        Assert.Equal(60, withoutMobile.TotalBusinessDays(none));
+        Assert.Null(withoutMobile.TotalBusinessDays(new HashSet<Guid> { mobile.Id }));
+
+        Assert.Null(Scope().TotalBusinessDays(none));
+        Assert.Null(Scope([Lasting("App móvil", 20, optional: true)]).TotalBusinessDays(none));
     }
 
     [Fact]
@@ -189,7 +257,8 @@ public sealed class ProjectPlanScopeTests
                             Guid.CreateVersion7(), "Prototipo", "Con dos rondas",
                             [Hours(Development, 12.5m), Hours(Design, 4m)], serviceType, 2_000_000m)
                     ],
-                    5_000_000m)
+                    5_000_000m,
+                    10)
             ],
             [new ProjectPlanItem(Guid.CreateVersion7(), "Suelto", null, [], null, 1_000_000m)],
             "Supuestos",
@@ -200,6 +269,7 @@ public sealed class ProjectPlanScopeTests
 
         var phase = Assert.Single(copy.Phases);
         Assert.Equal(("Diseño", true, (decimal?)null), (phase.Name, phase.Optional, phase.Price));
+        Assert.Equal(10, phase.DurationBusinessDays);
         var item = Assert.Single(phase.Items);
         Assert.Equal(("Prototipo", "Con dos rondas"), (item.Text, item.Detail));
         Assert.Equal([Hours(Development, 12.5m), Hours(Design, 4m)], item.Estimates);
@@ -260,7 +330,8 @@ public sealed class ProjectPlanScopeTests
                     new ProjectPlanPhase(
                         Guid.CreateVersion7(), "Fase", true,
                         [new ProjectPlanItem(Guid.CreateVersion7(), "Ítem", "Detalle", [Hours(Development, 12.5m)], Design, 100m)],
-                        500m)
+                        500m),
+                    Lasting("Con duración", 10)
                 ],
                 [new ProjectPlanItem(Guid.CreateVersion7(), "Suelto", null, [])],
                 "Supuestos",
@@ -271,6 +342,7 @@ public sealed class ProjectPlanScopeTests
 
         Assert.Equal(plan, read);
         Assert.Contains("\"stage\":\"Pricing\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"durationBusinessDays\":10", json, StringComparison.Ordinal);
         Assert.DoesNotContain("itemCount", json, StringComparison.Ordinal);
         Assert.DoesNotContain("roleIds", json, StringComparison.Ordinal);
     }

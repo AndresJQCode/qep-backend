@@ -157,7 +157,8 @@ public static class QuotationPdfDocumentMapper
                 view.Settings.ShowHours,
                 [
                     .. view.Phases.Select(phase => new QuotationPdfPlanPhase(
-                        phase.Name, phase.Optional, phase.Price, phase.Hours, [.. phase.Items.Select(PlanItemFor)])),
+                        phase.Name, phase.Optional, phase.Price, phase.Hours, [.. phase.Items.Select(PlanItemFor)],
+                        phase.DurationBusinessDays)),
                 ],
                 [.. view.Items.Select(PlanItemFor)],
                 [
@@ -166,7 +167,8 @@ public static class QuotationPdfDocumentMapper
                 ],
                 new QuotationPdfPlanSupport(view.Support.Days, view.Support.Price, view.Support.TaxAmount),
                 view.Assumptions,
-                view.Exclusions);
+                view.Exclusions,
+                view.Totals.TotalBusinessDays);
 
     private static QuotationPdfPlanItem PlanItemFor(ProjectClientItemDto item) => new(item.Text, item.Detail, item.Hours);
 

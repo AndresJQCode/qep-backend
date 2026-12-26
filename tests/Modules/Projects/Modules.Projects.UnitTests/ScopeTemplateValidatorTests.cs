@@ -61,6 +61,35 @@ public sealed class ScopeTemplateValidatorTests
         Assert.All(result.Errors, error => Assert.Equal(expectedPath, error.PropertyName));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1001)]
+    public void ADurationOutOfRangeIsAValidationErrorOnItsPhase(int days)
+    {
+        var result = Validator.Validate(Template(phases: [Phase() with { DurationBusinessDays = days }]));
+
+        Assert.Equal("Content.Phases[0].DurationBusinessDays", Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    [InlineData(1000)]
+    public void AnEmptyOrValidDurationIsAccepted(int? days) =>
+        Assert.True(Validator.Validate(Template(phases: [Phase() with { DurationBusinessDays = days }])).IsValid);
+
+    [Fact]
+    public void TheDurationGoesToTheContentAndBack()
+    {
+        var content = ScopeTemplateMapping.ToContent(
+            new ScopeTemplateContentRequest([Phase() with { DurationBusinessDays = 10 }], [], "", ""));
+
+        var dto = ScopeTemplateMapping.ToDto(ScopeTemplate.Create(Tenant, "Tienda", content, DateTimeOffset.UnixEpoch));
+
+        Assert.Equal(10, Assert.Single(content.Phases).DurationBusinessDays);
+        Assert.Equal(10, Assert.Single(dto.Content.Phases).DurationBusinessDays);
+    }
+
     [Fact]
     public void AWellFormedTemplateIsValid()
     {

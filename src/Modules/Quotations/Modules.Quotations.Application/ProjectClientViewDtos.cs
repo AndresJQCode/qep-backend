@@ -11,7 +11,8 @@ namespace Modules.Quotations.Application;
 /// las tareas ni los tipos de servicio. Esconderlos en la pantalla no alcanza porque el cliente vería la respuesta, así que este DTO ni
 /// siquiera tiene dónde ponerlos.</item>
 /// <item><c>Phases[].Price</c> y <c>Phases[].Hours</c> son <c>null</c> cuando <c>Settings</c> los oculta, salvo el precio de una fase
-/// opcional, que viaja siempre: el cliente lo necesita para aceptarla. <c>Items[].Hours</c> sigue a <c>ShowHours</c>.</item>
+/// opcional, que viaja siempre: el cliente lo necesita para aceptarla. <c>Items[].Hours</c> sigue a <c>ShowHours</c>.
+/// <c>Phases[].DurationBusinessDays</c> y <c>Totals.TotalBusinessDays</c> son <c>null</c> mientras <c>ShowSchedule</c> esté apagado.</item>
 /// <item>Los hitos traen su base, su IVA y su total ya calculados; <c>Support</c> viaja siempre (en cero sin soporte) y
 /// <c>Totals.TotalWithOptional</c> es antes de IVA con las fases opcionales, mientras <c>Totals.Total</c> es con IVA y sin ellas.</item>
 /// <item>Sin logo (D-11): la consola ya lo dibuja en su marco y el PDF lo toma del tenant; lo suma la página pública.</item>
@@ -37,8 +38,11 @@ public sealed record ProjectClientViewDto(
     ProjectClientViewSettingsDto Settings,
     long Version);
 
+/// <param name="DurationBusinessDays">Los días hábiles que dura la fase; nulo con <c>Settings.ShowSchedule</c> apagado o sin duración.
+/// Una opcional sin elegir la trae igual: el cliente la necesita para decidir.</param>
 public sealed record ProjectClientPhaseDto(
-    Guid Id, string Name, bool Optional, decimal? Price, decimal? Hours, IReadOnlyList<ProjectClientItemDto> Items);
+    Guid Id, string Name, bool Optional, decimal? Price, decimal? Hours, IReadOnlyList<ProjectClientItemDto> Items,
+    int? DurationBusinessDays);
 
 public sealed record ProjectClientItemDto(Guid Id, string Text, string? Detail, decimal? Hours);
 
@@ -56,6 +60,10 @@ public sealed record ProjectClientMilestoneDto(
 
 public sealed record ProjectClientSupportDto(int Days, decimal? Price, decimal TaxAmount);
 
-public sealed record ProjectClientTotalsDto(decimal Base, decimal Tax, decimal Total, decimal TotalWithOptional);
+/// <summary><c>TotalBusinessDays</c> va dentro de los totales porque <c>preview</c> devuelve sólo este objeto y la página lo reemplaza
+/// cada vez que el cliente marca una fase. Es la suma de las fases incluidas, una tras otra; nulo (nunca 0 ni una suma parcial) con
+/// <c>Settings.ShowSchedule</c> apagado, si falta la duración de una incluida o si no hay ninguna.</summary>
+public sealed record ProjectClientTotalsDto(
+    decimal Base, decimal Tax, decimal Total, decimal TotalWithOptional, int? TotalBusinessDays);
 
-public sealed record ProjectClientViewSettingsDto(bool ShowPhasePrices, bool ShowHours);
+public sealed record ProjectClientViewSettingsDto(bool ShowPhasePrices, bool ShowHours, bool ShowSchedule);

@@ -425,6 +425,35 @@ public sealed class PublicProjectClientResponseHandlerTests
         Assert.All(new[] { approving, asking, rejecting }, world => Assert.Empty(world.Views));
     }
 
+    // Spec 798: las duraciones del prototipo; la App móvil (20 días) es opcional y sólo suma si el cliente la marca.
+    [Fact]
+    public async Task ThePreviewAddsTheDaysOfTheChosenOptionalPhases()
+    {
+        var world = new World(
+            durations: ProjectPricingFixtures.PrototypeDurations,
+            view: new ProjectClientViewSettings(true, false, ShowSchedule: true));
+        var app = world.Quotation.ProjectPlan!.Scope.Phases[4].Id;
+
+        Assert.Equal(60, (await world.LookupAsync()).Quotation.Totals.TotalBusinessDays);
+        Assert.Equal(60, (await world.PreviewAsync()).Totals.TotalBusinessDays);
+        Assert.Equal(80, (await world.PreviewAsync(app)).Totals.TotalBusinessDays);
+        Assert.Equal(80, (await world.ApproveAsync(app)).Quotation.Totals.TotalBusinessDays);
+    }
+
+    [Fact]
+    public async Task WithTheScheduleOffThePageHasNoDuration()
+    {
+        var world = new World(durations: ProjectPricingFixtures.PrototypeDurations);
+        var app = world.Quotation.ProjectPlan!.Scope.Phases[4].Id;
+
+        var page = await world.LookupAsync();
+        var preview = await world.PreviewAsync(app);
+
+        Assert.All(page.Quotation.Phases, phase => Assert.Null(phase.DurationBusinessDays));
+        Assert.Null(page.Quotation.Totals.TotalBusinessDays);
+        Assert.Null(preview.Totals.TotalBusinessDays);
+    }
+
     private static async Task FillTheLimitAsync(World world, int requests)
     {
         foreach (var comment in Enumerable.Range(1, requests).Select(number => $"Cambio {number}"))
@@ -491,10 +520,11 @@ public sealed class PublicProjectClientResponseHandlerTests
         private Action? _onLastCollision;
         private Action? _afterLinkRead;
 
-        public World(DateTimeOffset? now = null)
+        public World(
+            DateTimeOffset? now = null, IReadOnlyList<int?>? durations = null, ProjectClientViewSettings? view = null)
         {
             _now = now ?? ClockNow;
-            Quotation = ProjectClientResponseTests.Sent();
+            Quotation = ProjectClientResponseTests.Sent(durations, view);
             Link = ProjectApprovalLink.Issue(
                 Quotation.TenantId, Quotation.Id, PublicLinkTokens.HashOf(_token), Quotation.Version, IssuedAt);
         }
@@ -582,9 +612,9 @@ public sealed class PublicProjectClientResponseHandlerTests
             new LookupPublicProjectQuotationHandler(NewRequest(), this, new FixedClock(_now), _log).HandleAsync(
                 new LookupPublicProjectQuotationQuery(Slug, _token), CancellationToken.None);
 
-        public Task<PublicProjectQuotationPreviewDto> PreviewAsync() =>
+        public Task<PublicProjectQuotationPreviewDto> PreviewAsync(params Guid[] acceptedPhaseIds) =>
             new PreviewPublicProjectQuotationHandler(NewRequest(), new PreviewPublicProjectQuotationValidator())
-                .HandleAsync(new PreviewPublicProjectQuotationQuery(Slug, _token, []), CancellationToken.None);
+                .HandleAsync(new PreviewPublicProjectQuotationQuery(Slug, _token, acceptedPhaseIds), CancellationToken.None);
 
         public Task<PublicProjectQuotationDto> RequestChangesAsync(string? comment) =>
             new RequestPublicProjectQuotationChangesHandler(Responses(NewRequest()), new RequestPublicProjectQuotationChangesValidator())
@@ -594,11 +624,11 @@ public sealed class PublicProjectClientResponseHandlerTests
             new RejectPublicProjectQuotationHandler(Responses(NewRequest()), new RejectPublicProjectQuotationValidator())
                 .HandleAsync(new RejectPublicProjectQuotationCommand(Slug, _token, reason), CancellationToken.None);
 
-        public Task<PublicProjectQuotationDto> ApproveAsync() =>
+        public Task<PublicProjectQuotationDto> ApproveAsync(params Guid[] acceptedPhaseIds) =>
             new ApprovePublicProjectQuotationHandler(
                     NewRequest(), Repository(), this, new NoOpQuotationAuditPublisher(),
                     _lifecycle, new ApprovePublicProjectQuotationValidator())
-                .HandleAsync(new ApprovePublicProjectQuotationCommand(Slug, _token, []), CancellationToken.None);
+                .HandleAsync(new ApprovePublicProjectQuotationCommand(Slug, _token, acceptedPhaseIds), CancellationToken.None);
 
         private IQuotationRepository Repository()
         {

@@ -320,6 +320,11 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   Dos aprobaciones a la vez dejan una por el token de concurrencia `Version`: la segunda cae con 412 y se lleva su historial, su auditoría y su
   evento, que van en la misma transacción (`TwoApprovalsAtOnceLeaveOne`). El evento `quotations.project-quotation.approved.v1` lleva el payload de
   `sent.v1` (contrato con Pipeline) con el total del documento aprobado, fases aceptadas incluidas.
+- **La duración de una fase (spec 798): en `PUT …/scope` ausente conserva la guardada de ese id, por eso es un `JsonElement`
+  (`ProjectPhaseDurationChoice`), y el total sale sólo de `ProjectPlanScope.TotalBusinessDays`.** La consola, la página y el PDF leen
+  `ProjectClientView.Build`, que además decide con `showSchedule`: no sumes en la plantilla, en el mapper ni en un handler, y no
+  mandes duraciones con la vista apagada. Sin migración (fotos `jsonb`): un pod anterior que reescriba el plan las pierde, así que el
+  backend sale antes que el frontend.
 - **El enlace de aprobación (`ProjectApprovalLink`, spec 2026-12-15 de envío, tarjeta 497) se cierra por la versión, no revocando en cada
   handler.** `IsOpenFor` exige `Sent`, sin revocar ni aprobar y `quotation.Version == QuotationVersion`: editar la cabecera, anular, vencer,
   aprobar a mano, reasignar el estimador o cualquier otro cambio que suba la versión lo cierra sin tocar su fila

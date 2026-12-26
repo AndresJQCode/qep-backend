@@ -37,7 +37,8 @@ public static class ProjectClientView
                 // El precio de una fase opcional viaja siempre: el cliente lo necesita para aceptarla (D-10).
                 settings.ShowPhasePrices || entry.Optional ? entry.Phase.Price : null,
                 settings.ShowHours ? entry.Phase.Items.Sum(item => item.Estimates.Sum(estimate => estimate.Hours)) : null,
-                [.. entry.Phase.Items.Select(ItemOf)]))
+                [.. entry.Phase.Items.Select(ItemOf)],
+                settings.ShowSchedule ? entry.Phase.DurationBusinessDays : null))
             .ToList();
         var phaseNames = plan.Scope.Phases.ToDictionary(phase => phase.Id, phase => phase.Name);
 
@@ -74,8 +75,10 @@ public static class ProjectClientView
             plan.Scope.Exclusions,
             milestones,
             new ProjectClientSupportDto(support.Days, support.Price, amounts.Support?.TaxAmount ?? 0m),
-            new ProjectClientTotalsDto(totals.Base, totals.Tax, totals.Base + totals.Tax, totals.TotalWithOptional),
-            new ProjectClientViewSettingsDto(settings.ShowPhasePrices, settings.ShowHours),
+            new ProjectClientTotalsDto(
+                totals.Base, totals.Tax, totals.Base + totals.Tax, totals.TotalWithOptional,
+                settings.ShowSchedule ? plan.Scope.TotalBusinessDays(accepted) : null),
+            new ProjectClientViewSettingsDto(settings.ShowPhasePrices, settings.ShowHours, settings.ShowSchedule),
             quotation.Version);
     }
 }

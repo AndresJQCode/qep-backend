@@ -46,9 +46,12 @@ public sealed record ProjectPlanItem(
 }
 
 /// <summary>Una fase del alcance. Una fase <paramref name="Optional"/> la puede aceptar o no el cliente y no suma al
-/// total. <paramref name="Price"/> lo pone el líder (rebanada 4) y se conserva por id, como los del ítem.</summary>
+/// total. <paramref name="Price"/> lo pone el líder (rebanada 4) y se conserva por id, como los del ítem.
+/// <paramref name="DurationBusinessDays"/> son los días hábiles que dura la fase, o nulo si no se sabe (también en un plan
+/// guardado antes de que existiera).</summary>
 public sealed record ProjectPlanPhase(
-    Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItem> Items, decimal? Price = null)
+    Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItem> Items, decimal? Price = null,
+    int? DurationBusinessDays = null)
 {
     public bool Equals(ProjectPlanPhase? other) =>
         other is not null
@@ -56,9 +59,10 @@ public sealed record ProjectPlanPhase(
         && Name == other.Name
         && Optional == other.Optional
         && Price == other.Price
+        && DurationBusinessDays == other.DurationBusinessDays
         && Items.SequenceEqual(other.Items);
 
-    public override int GetHashCode() => HashCode.Combine(Id, Name, Optional, Price, Items.Count);
+    public override int GetHashCode() => HashCode.Combine(Id, Name, Optional, Price, DurationBusinessDays, Items.Count);
 }
 
 /// <summary>Los topes del plan (spec 2026-12-15 §2). Los que comparten nombre con <c>ScopeTemplateLimits</c> (Projects)
@@ -81,6 +85,11 @@ public static class ProjectPlanLimits
 
     /// <summary>Las horas de una estimación, con dos decimales.</summary>
     public const decimal MaxHours = 10_000m;
+
+    /// <summary>La duración de una fase, en días hábiles enteros.</summary>
+    public const int MinPhaseBusinessDays = 1;
+
+    public const int MaxPhaseBusinessDays = 1000;
 
     public const int ReturnNoteMaxLength = 2000;
     public const int CommentTextMaxLength = 4000;
@@ -167,6 +176,7 @@ public sealed record ProjectPlanScope(
             ArgumentNullException.ThrowIfNull(phase.Name);
             EnsureLength(phase.Name, ProjectPlanLimits.PhaseNameMaxLength, "A phase name", nameof(phases));
             EnsurePriceIsNotNegative(phase.Price, nameof(phases));
+            EnsureDuration(phase.DurationBusinessDays, nameof(phases));
             EnsureUnique(phase.Id, ids, nameof(phases));
             var phaseItems = CopyItems(
                 phase.Items ?? throw new ArgumentException("A phase needs its item list.", nameof(phases)),
@@ -218,7 +228,7 @@ public sealed record ProjectPlanScope(
     /// <summary>
     /// Este alcance para una cotización nueva (spec 794): la misma estructura y las mismas horas, con ids nuevos de fase
     /// e ítem y sin precios (<c>Price</c>, <c>ServiceTypeId</c> y <c>Value</c> quedan en <c>null</c>). Un campo de precio
-    /// nuevo en una fase o un ítem se limpia aquí.
+    /// nuevo en una fase o un ítem se limpia aquí. La duración de cada fase no es un precio: se copia.
     /// </summary>
     public ProjectPlanScope CopyForNewQuotation()
     {
@@ -237,6 +247,19 @@ public sealed record ProjectPlanScope(
             [.. Items.Select(Copy)],
             Assumptions,
             Exclusions);
+    }
+
+    /// <summary>Los días hábiles de las fases incluidas, una tras otra: las obligatorias y las opcionales aceptadas.
+    /// Nulo si falta la duración de alguna o si no hay ninguna fase incluida: nunca una suma parcial.</summary>
+    public int? TotalBusinessDays(IReadOnlySet<Guid> acceptedOptionalPhaseIds)
+    {
+        ArgumentNullException.ThrowIfNull(acceptedOptionalPhaseIds);
+        var included = Phases
+            .Where(phase => !phase.Optional || acceptedOptionalPhaseIds.Contains(phase.Id))
+            .ToList();
+        return included.Count == 0 || included.Any(phase => phase.DurationBusinessDays is null)
+            ? null
+            : included.Sum(phase => phase.DurationBusinessDays);
     }
 
     public ProjectPlanProgress Progress()
@@ -364,6 +387,16 @@ public sealed record ProjectPlanScope(
         {
             throw new ArgumentException(
                 $"The hours of an estimate are above 0 and at most {ProjectPlanLimits.MaxHours}, with two decimals.",
+                parameterName);
+        }
+    }
+
+    private static void EnsureDuration(int? businessDays, string parameterName)
+    {
+        if (businessDays is < ProjectPlanLimits.MinPhaseBusinessDays or > ProjectPlanLimits.MaxPhaseBusinessDays)
+        {
+            throw new ArgumentException(
+                $"The duration of a phase goes from {ProjectPlanLimits.MinPhaseBusinessDays} to {ProjectPlanLimits.MaxPhaseBusinessDays} business days.",
                 parameterName);
         }
     }

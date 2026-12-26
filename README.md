@@ -7279,7 +7279,7 @@ con `OfferedWith = [projects]`, para que con el módulo apagado cada ruta respon
 | `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra. Cada fila lleva `rates` (`[{ currency, hourlyRate }]`, la lista completa) **o** `hourlyRate` solo |
 | `GET`, `POST /service-types` | `read`, `manage` | Tipos de servicio apoyados en una variante de servicio activa del catálogo (`201` al crear) |
 | `PUT /service-types/{id}` · `POST /{id}/archive` · `/{id}/restore` | `projects.manage` | Edita, archiva (desmarca el por defecto) y restaura |
-| `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios |
+| `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios; cada fase admite `durationBusinessDays` (1 a 1000 o nulo; ausente es nulo) |
 
 **Tarifa por moneda** (spec 2026-12-22, tarjeta 713). Un rol tiene una tarifa por moneda: `rates` sale en el orden del catálogo de monedas y `hourlyRate` es la de la **moneda de la empresa**, o `null` si el rol no tiene una en ella (nunca la de otra moneda). `PUT` con `rates` reemplaza todas (al menos una, sin moneda repetida, 0..tope cada una, moneda del catálogo: `422` en `roles[i].rates[j].currency` o `.hourlyRate`) e ignora `hourlyRate`; sin `rates`, `hourlyRate` es obligatorio y cambia **sólo** la tarifa de la moneda de la empresa y conserva las demás (así la pantalla anterior no borra las de otras monedas). Sin `projects.manage`, `hourlyRate` y `rates` viajan `null`. Cambiar la moneda de la empresa no convierte ninguna tarifa: las ya escritas siguen en su moneda. Se guarda en `projects.roles`: `hourly_rate` es la tarifa base, `currency` su moneda (`NULL` = la escribió un binario anterior y se lee en la moneda de la empresa) y `other_rates` (`jsonb`, `{"USD":35}`) las demás, sin repetir la base. Migración `AddRoleRateCurrency`: agrega las dos columnas y escribe `currency` de cada rol desde `tenancy.tenants.default_currency` sólo donde está en `NULL`; no toca `hourly_rate`. **Topes:** hasta 100 roles (`422` en `roles`) y hasta una tarifa por moneda del catálogo en cada rol (`422` en `roles[i].rates`); pasado el tope sale un solo error y no se revisa fila por fila.
 
@@ -7350,7 +7350,7 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 | `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
 | `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
 | `POST /{id}/duplicate` `{ clientRequestId, name?, customerId? }` | `projects.manage` | Crea (201, con `ETag` y `Location`) una cotización nueva a partir de esa, en cualquier estado (ver [Duplicar](#duplicar-una-cotización-de-proyecto)) |
-| `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización |
+| `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización. Cada fase admite `durationBusinessDays` (ver [Duración de las fases](#duración-de-las-fases)) |
 | `POST /{id}/return-to-estimation` `{ note }` · `POST /{id}/void` | `projects.manage` | Devuelve a estimación (con nota en el historial) y anula |
 | `GET`, `POST /{id}/comments` | `projects.read` | El hilo, del más nuevo al más viejo; comentar (201) con hasta 5 archivos, en cualquier estado |
 | `POST /{id}/comments/attachments` · `…/{fileId}/complete` · `GET …/{fileId}/download` | `projects.read` | Abrir la subida (201), completarla (`available` o `rejected`) y la URL firmada de 5 minutos |
@@ -7362,6 +7362,23 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 el cuerpo. Otros 422: `quotation.project.stage_invalid`, `role_invalid`, `member_invalid`, `comment_file_invalid`, `plan_required` y
 `validation.failed` con el mapa `errors` (claves en minúscula inicial: `phases[0].items[0].estimates[0].roleId`). 404:
 `quotation.quotation.not_found` (un id sin plan) y `quotation.project.comment_file_not_found`.
+
+#### Duración de las fases
+
+Cada fase del alcance puede llevar `durationBusinessDays`: entero de 1 a 1000, en días hábiles (spec 798). Viaja en `scope.phases[]` del detalle,
+también para quien sólo lee; no es un precio ni un hueco de `missing[]`. En `PUT /{id}/scope`, **ausente conserva** la guardada de la fase con ese
+mismo id (una fase nueva queda en nulo), `null` la borra y un valor fuera de rango o que no sea un entero es `422 validation.failed` en
+`phases[i].durationBusinessDays`. Duplicar la copia; las plantillas de alcance también la guardan, y ahí ausente es nulo.
+
+El cliente sólo la ve si el líder prende `showSchedule` en `PUT /client-view` (apagado por defecto; ausente o `null` conserva). Con él prendido,
+la vista, la página pública y el PDF traen la duración de cada fase y `totals.totalBusinessDays`: la suma, una fase tras otra, de las obligatorias
+y las opcionales aceptadas o marcadas en `preview`. El total es `null` (nunca 0 ni una suma parcial) si falta la duración de una incluida o si no
+hay ninguna; apagado, todo viaja en `null`. El PDF no necesita cambios en `qcode-pdf`: la plantilla (`quotation.typ`) sale con el backend y sin
+duraciones imprime lo de antes, así que ningún PDF guardado se regenera.
+
+Sin migración: los tres campos entran en fotos `jsonb` existentes. **Orden de despliegue: el backend completo y después el frontend**, que es el
+único que los manda. Un pod anterior que reescriba el plan, el precio o la vista pierde la duración y `showSchedule`, y devolver el backend a la
+versión anterior tiene la misma pérdida.
 
 #### Duplicar una cotización de proyecto
 
@@ -7499,7 +7516,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 | `PUT /pricing` | sí | Guarda el precio. Cuerpo: `{ pricingMode: PerPhase\|Global, globalPrice, defaultServiceTypeId, billingMode: Fixed\|Executed, rates[{ roleId, hourlyRate }], phases[{ id, optional, price }], items[{ id, serviceTypeId, value }], support { days, price, serviceTypeId }, milestones[{ id, name, trigger: Approval\|PhaseDelivery\|Closing\|Date, phaseId, date, unit: Percent\|Amount, amount }], billingAccount, validUntil, pricesCurrency }`. 200 con el detalle y `ETag` |
 | `POST /pricing/preview` | no | El mismo cuerpo y los mismos pasos (`ProjectPricingApplication`) sobre un agregado leído sin rastreo; devuelve el `pricing` que quedaría. No escribe, no audita, no sube la versión |
 | `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`, `MilestonesInvalid`: el plan de pagos ya no cuadra con el alcance tras devolver a estimación) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
-| `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours }` en el `PUT`). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
+| `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours, showSchedule }` en el `PUT`; `showSchedule` es opcional y ausente conserva). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
 | `POST /pdf` | no | El PDF de lo que ve el cliente, en `Ready`, `Sent` y `Approved` (si no, `422 quotation.project.stage_invalid`). `{ url, generatedAt }` |
 
 **Reglas de cálculo** (`ProjectPricingMath`, `ProjectPlanLines`, `ProjectMilestoneAllocation`, funciones puras con sus pruebas):
@@ -7540,7 +7557,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 - `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
 
 **Lo que ve el cliente** (`ProjectClientView`, pantalla 5 y PDF): fases (precio sólo con `showPhasePrices`, salvo las opcionales, que lo traen
-siempre; horas sólo con `showHours`), ítems con su detalle, hitos con base, IVA y total, soporte, supuestos, exclusiones y totales. **Nunca**
+siempre; horas sólo con `showHours`; duración y `totals.totalBusinessDays` sólo con `showSchedule`), ítems con su detalle, hitos con base, IVA y total, soporte, supuestos, exclusiones y totales. **Nunca**
 tarifas, sugerido, roles, comentarios, lo que pidió el cliente, estimador, tareas ni tipos de servicio: el DTO no tiene dónde ponerlos.
 `quotation.typ` pinta el plan (con «Opcional», plan de pagos, soporte, supuestos y exclusiones) insertando todo texto del tenant como
 cadena, nunca con `eval`. La huella de `QuotationPdfSectionsBuilder.Fingerprint` no cambia (no se regeneran los PDF ya guardados): una
@@ -7604,7 +7621,7 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 | Método y ruta | Límite | Qué hace |
 | --- | --- | --- |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved\|Rejected, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat }, clientResponse: { answer: ChangesRequested\|Rejected, comment, at } \| null }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en las demás respuestas) |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional, totalBusinessDays } }` (`totalBusinessDays` suma las opcionales marcadas, ver [Duración de las fases](#duración-de-las-fases)): el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min entre las tres respuestas | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada. Aprobar después de pedir cambios gana |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/request-changes` `{ token, comment }` | (el mismo cupo) | `comment` obligatorio, hasta 2000 caracteres. 200 con `state: Open` y la respuesta en `clientResponse`: la cotización sigue enviada y el enlace abierto, y vale la última. Repetir el mismo texto no deja otra fila ni otro aviso. Cada enlace admite hasta 20 pedidos de cambios, desde cualquier IP; el siguiente con un texto distinto es `409 quotation.approval.changes_limit_reached` y no cambia la cotización ni escribe historial, evento, auditoría o campana (el rechazo queda en `platform.request_failures`, como el de `closed`). Aprobar y rechazar siguen valiendo, y reenviar emite un enlace que empieza en cero |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/reject` `{ token, reason }` | (el mismo cupo) | `reason` opcional, hasta 2000. 200 con `state: Rejected`: el enlace queda en sólo lectura (no hay un estado nuevo en la cotización). Rechazar otra vez devuelve lo guardado, con el primer motivo |

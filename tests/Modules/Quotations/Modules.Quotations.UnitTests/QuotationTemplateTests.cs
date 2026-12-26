@@ -710,6 +710,43 @@ public sealed partial class QuotationTemplateTests
         }
     }
 
+    // El SamplePlan con la duración de cada fase y el total (spec 798).
+    private static QuotationPdfProjectPlan SamplePlanLasting(int? first, int? second, int? total)
+    {
+        var plan = SamplePlan(showHours: true);
+        return plan with
+        {
+            Phases = [plan.Phases[0] with { DurationBusinessDays = first }, plan.Phases[1] with { DurationBusinessDays = second }],
+            TotalBusinessDays = total,
+        };
+    }
+
+    [Fact]
+    public async Task TheTemplatePrintsTheDurationOfEachPhaseAndTheTotal()
+    {
+        var text = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlanLasting(10, 20, 10) });
+        var oneDay = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlanLasting(1, null, 1) });
+
+        foreach (var expected in new[] { "10 días hábiles", "20 días hábiles", "Duración total", "(sin las fases opcionales)" })
+        {
+            Assert.Contains(expected, text, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("1 día hábil", oneDay, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WithoutDurationsTheTemplatePrintsNoSchedule()
+    {
+        var none = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlan(showHours: true) });
+        var partial = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlanLasting(10, null, null) });
+
+        Assert.DoesNotContain("hábil", none, StringComparison.Ordinal);
+        Assert.DoesNotContain("Duración total", none, StringComparison.Ordinal);
+        Assert.Contains("10 días hábiles", partial, StringComparison.Ordinal);
+        Assert.DoesNotContain("Duración total", partial, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TheTemplateCompilesWithoutLines()
     {
