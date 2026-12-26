@@ -128,9 +128,10 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// Viaja siempre: <c>[]</c> sin <c>projects.manage</c>, con el proyecto terminado o si no hay ninguno. Cuántas historias faltan ya lo dicen
 /// <c>StoriesDone</c> y <c>StoriesTotal</c>.
 /// </summary>
-/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c> y <c>Resume</c> (con <c>projects.manage</c>), sin
-/// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
-/// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
+/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c>, <c>Resume</c>, <c>Close</c> y
+/// <c>Cancel</c> (con <c>projects.manage</c>), sin ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en
+/// <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Update</c>, <c>Pause</c>, <c>Close</c> y
+/// <c>Cancel</c> van al final, con <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
 /// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>LogTime</c>
 /// (después de <c>EditStory</c>, con <c>projects.work</c>) no está en el contrato: la pantalla pinta el botón del cronómetro y el de registrar

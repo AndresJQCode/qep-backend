@@ -7974,11 +7974,12 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 | `POST /api/v1/tenants/{tenantId}/projects/{id}/resume` | `projects.manage` | Igual: `If-Match`, sin cuerpo, `200` con el tablero. Vuelve a `Active` y borra `pausedAt` y `pausedByMemberId` (quién y cuándo pausó antes queda en la auditoría). Audita `projects.project.resumed` con los mismos campos |
 
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
-pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
-(`projects.manage`) al final; `Paused` ofrece sólo `Update` y `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni
-fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
-**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause` ni `Update`, que ya
-está permitida), para que la pantalla dibuje esos controles apagados.
+pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Update`,
+`Pause`, `Close` y `Cancel` (`projects.manage`) al final; `Paused` ofrece sólo `Update`, `Resume`, `Close` y `Cancel` (`projects.manage`) y
+ninguna acción de escritura de historias, épicas ni fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los
+dos llevan además `pausedActions: string[]`, que viaja **siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al
+reanudar (en el tablero, sin `Pause` ni las que ya están permitidas: `Update`, `Close` y `Cancel`), para que la pantalla dibuje esos controles
+apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
@@ -8053,7 +8054,8 @@ La tabla entra a `ProjectsTenantDataPurger` y su `actor_member_id` a `ProjectsUs
 
 **Despliegue y rollback.** Un pod viejo no sabe leer `Closed` ni `Cancelled`: si alguien cierra o cancela durante el despliegue, la lista de esa
 empresa y ese proyecto fallan en el pod viejo hasta que se retire. Vale igual para un rollback después del primer cierre: antes de volver atrás hay que
-reabrir los proyectos terminados. No corrompe datos.
+reabrir los proyectos terminados. Además, durante el despliegue (o en un rollback) un pod viejo sí puede cobrar un hito por fecha de un proyecto
+cancelado, porque su feed no lee el estado. No corrompe datos: lo que queda es un cobro que no debía nacer y que se puede anular.
 
 ### Proyectos (cambiar el nombre y el responsable)
 

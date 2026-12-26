@@ -301,7 +301,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectHoursWriter` usa `ProjectEstimate.MinutesOf` y `FindHoursFactsAsync` devuelve `null` si no lo puede leer (tarjeta 812); sale sin aviso.
 - **La entrega de una fase y su cobro** (spec `2026-12-25-project-phase-delivery-802-design.md`, tarjeta 802). El cobro del hito nace `Confirmed` con
   la entrega, bajo el candado del consecutivo y en la misma transacción. Revertir nunca anula ni borra un cobro: con uno vivo es 409. Entregar vuelve
-  a cobrar un cobro que se marcó y se anuló, al revés que el proceso por fecha, pero no el que nació anulado (`ProjectCharge.CanChargeOnDelivery`).
+  a cobrar un cobro que se marcó y se anuló, al revés que el proceso por fecha, pero no el que nació anulado (`ProjectCharge.CanChargeOnEvent`).
   Los hitos de una fase salen sólo de `ProjectPlanMilestones.OfPhase`, que quita los ids repetidos antes de filtrar. `Delivered` no se quita al reabrir
   una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada. Una fase de la cotización (`SourcePhaseId`) sin
   historias dentro del alcance no se entrega, para no cobrar el hito sin nada de lo cotizado, y esa regla vive sólo en `Project.CanDeliverEpic`.
@@ -310,6 +310,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Closed` o `Cancelled` en un handler, el composer o un lector. El 409 sale de `ProjectConflicts` en Application; el dominio repite la guarda como red.
   Arrancar o registrar tiempo no sube la versión: quien escribe tiempo guarda por `ProjectHoursWriter.SaveTimeAsync`, que relee el estado con la fila
   del proyecto retenida (`HoldStatusAsync`), y quien cambia el estado mira los relojes sólo después de `LockStatusAsync`. **Orden de candados:**
-  contador de cobros, fila del proyecto, contador de prefacturas y horas. Los hitos que un hecho cobra salen de `ProjectPlanMilestones` y se crean en
-  `ProjectChargeWriter.ChargeMilestonesAsync` (entregar y cerrar). En un cancelado nada nace solo (`Project.IsChargedAutomatically`) y su corte no
-  mueve la marca. El motivo y la nota viven en `project_status_changes`, nunca en la auditoría.
+  cerrar toma el contador de cobros (sólo con hitos), la fila del proyecto y el contador de prefacturas si aplica; cancelar y quien escribe tiempo,
+  la fila del proyecto y después las horas. `SaveDeliveryAsync` no llama a `LockStatusAsync`: toma el contador de cobros, el de prefacturas si
+  aplica y la fila del proyecto al final, en el `UPDATE`; no hay ciclo con el cierre porque el contador de cobros los pone en fila. Los hitos que
+  un hecho cobra salen de `ProjectPlanMilestones` y se crean en `ProjectChargeWriter.ChargeMilestonesAsync` (entregar y cerrar). En un cancelado
+  nada nace solo (`Project.IsChargedAutomatically`) y su corte no mueve la marca; Cobros sigue mostrando su `nextCutOn` aunque ese corte no cree
+  borrador. El motivo y la nota viven en `project_status_changes`, nunca en la auditoría.

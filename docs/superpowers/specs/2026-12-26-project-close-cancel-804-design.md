@@ -147,7 +147,7 @@ agregan un `ProjectStatusChange` pendiente y llaman a `Touch` una vez. Ninguno d
 llegó), `DateOnly? ClosedOn`, `string? Reason` (la nota del cierre, el motivo de la cancelación o `null` al reabrir), `Guid? ActorMemberId`, `DateTimeOffset
 OccurredAt`. Fábrica `internal static ProjectStatusChange Of(Project project, string? reason, Guid? actorMemberId, DateTimeOffset now)`.
 
-**`ProjectCharge`** gana `public static bool IsChargedOnEvent(ProjectCharge? latest) => latest is null || latest.CanChargeOnDelivery;`: la condición que hoy está
+**`ProjectCharge`** gana `public static bool IsChargedOnEvent(ProjectCharge? latest) => latest is null || latest.CanChargeOnEvent;` (`CanChargeOnEvent` es el antiguo `CanChargeOnDelivery` de la 802, renombrado porque también decide el cierre): la condición que hoy está
 escrita en `SaveDeliveryAsync`, en un solo sitio para entregar, cerrar y avisar en el tablero.
 
 **Códigos nuevos** en `ProjectsErrorCodes`: `ProjectFinished` (`projects.project.finished`), `InvalidTransition` (`projects.project.invalid_transition`),
@@ -235,7 +235,9 @@ El cuerpo: abre la transacción, corre `before`, guarda, y sólo con `countedPro
 | Reintentar `close` | Versión vieja, 412; versión nueva, 409 `invalid_transition` |
 | `close` y marcar a mano el hito de cierre | El candado del consecutivo los pone en fila: queda un cobro |
 
-**Orden de candados, siempre éste:** contador de cobros, fila del proyecto, contador de prefacturas, horas. `SaveDeliveryAsync` ya va contador y después fila (su `UPDATE`).
+**Orden de candados.** Cerrar: contador de cobros (sólo con hitos), fila del proyecto y contador de prefacturas si aplica. Cancelar y quien escribe tiempo: fila del
+proyecto y horas. `SaveDeliveryAsync` no llama a `LockStatusAsync`: toma el contador de cobros, el de prefacturas si aplica y la fila del proyecto al final, en el `UPDATE`;
+no hay ciclo con el cierre porque el contador de cobros los pone en fila.
 
 ### 2.6 Cerrar y su cobro (R-1, R-4)
 
@@ -305,6 +307,8 @@ La regla es `Project.IsChargedAutomatically`: nada nace solo en un cancelado.
   cobra solo. `CreateCutDraftAsync` lo hace antes de `TryHandleAsync` y, en ese caso, **no** marca el corte al salir.
 - Al reabrir un cancelado, la corrida siguiente cobra las fechas ya vencidas y atiende el último corte pendiente.
 - A mano se sigue pudiendo todo: marcar un hito, el soporte, el borrador por horas.
+
+Cobros sigue mostrando `nextCutOn` en un cancelado, aunque ese corte no cree borrador.
 
 ### 2.9 La base
 
@@ -484,7 +488,7 @@ Ninguna frena el merge. Van en el comentario de cierre.
 **Modificar en `src`**
 
 - `P.Domain/Project.cs`: enum, propiedades, la comprobación y los tres pasos.
-- `P.Domain/ProjectCharge.cs`: `IsChargedOnEvent` y el comentario de `CanChargeOnDelivery`.
+- `P.Domain/ProjectCharge.cs`: `IsChargedOnEvent` y `CanChargeOnEvent`, con su comentario.
 - `P.Domain/ProjectsErrorCodes.cs`: los cuatro códigos.
 - `P.Domain/TimeEntry.cs`: sólo el comentario que nombra `EnsureNotPaused`.
 - `P.Application/ProjectStories.cs`: `ProjectBoardWriteGate`, las tres acciones y `ByStatus`.
