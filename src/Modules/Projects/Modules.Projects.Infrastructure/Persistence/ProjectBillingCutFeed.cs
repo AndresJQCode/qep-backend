@@ -29,6 +29,7 @@ internal sealed class ProjectBillingCutFeed(ProjectsDbContext dbContext) : IProj
                 dbContext.BillingCutMarks
                     .Where(mark => mark.ProjectId == project.Id && mark.TenantId == tenantId)
                     .Select(mark => (DateOnly?)mark.HandledThrough)
-                    .FirstOrDefault()))
+                    .FirstOrDefault(),
+                project.Status))
             .ToListAsync(cancellationToken);
 }
