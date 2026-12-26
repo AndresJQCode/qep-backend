@@ -9,7 +9,7 @@ public sealed record PauseProjectCommand(Guid TenantId, Guid ProjectId, long Exp
 public sealed record ResumeProjectCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion) : ICommand<ProjectBoardDto>;
 
 /// <summary>
-/// Pausa un proyecto (spec 2026-12-20, rebanada 6): congela el tablero hasta reanudarlo. Orden: permiso de gestionar, proyecto 404, versión 412
+/// Pausa un proyecto (spec 2026-12-20, rebanada 6): congela el tablero hasta reanudarlo. Orden: permiso de gestionar, proyecto 404, versión 412,
 /// que no esté terminado (409 <c>invalid_transition</c>) y el agregado (422 <c>already_paused</c>). No usa <see cref="ProjectBoardWriteGate"/>: pausar no es una escritura del tablero. Quien pausa
 /// sin membresía activa sigue pudiendo y la pausa queda sin autor (<c>PausedByMemberId</c> nulo); por eso no usa <c>RequireAsync</c>. Esperar
 /// el anticipo (tarjeta 638) no pausa el proyecto: no hay pausa automática. Se audita por <see cref="IProjectsAuditPublisher"/>, no por <c>IAuditRecorder</c>: su

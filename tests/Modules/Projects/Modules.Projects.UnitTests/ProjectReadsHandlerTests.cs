@@ -428,7 +428,7 @@ public sealed class ProjectReadsHandlerTests
         return project;
     }
 
-    // El cobro está en el borde: cuántas veces se le pregunta es el comportamiento (una consulta si hay hito que mirar, ninguna si no).
+    // El contador protege un número constante de consultas en el tablero: una para todos los hitos si hay alguno que mirar, ninguna si no.
     [Theory]
     [InlineData("Uncharged", "Saldo final", 1)]
     [InlineData("Confirmed", "", 1)]
