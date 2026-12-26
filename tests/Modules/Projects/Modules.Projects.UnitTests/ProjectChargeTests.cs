@@ -92,7 +92,7 @@ public sealed class ProjectChargeTests
             : Marked();
         if (state is "Invoiced" or "Paid")
         {
-            charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Later);
+            charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Lina, InvoiceGates.Of(preInvoice: false), Later);
         }
 
         if (state == "Paid")

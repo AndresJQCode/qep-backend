@@ -42,6 +42,7 @@ public sealed class ProjectEpicDeliveryHandlerTests
         context,
         _unitOfWork,
         _charges,
+        _projects,
         _numbers,
         new FakeTimeEntryRepository(),
         _audit,
@@ -146,7 +147,7 @@ public sealed class ProjectEpicDeliveryHandlerTests
             Tenant, project.Id, number, ProjectChargeKind.Milestone, "Entrega", "COP", amounts, milestoneId, null, earlier, null);
         if (state is "Invoiced" or "Paid")
         {
-            charge.SetInvoice("FV-1", Today, InvoiceGates.Of(), earlier);
+            charge.SetInvoice("FV-1", Today, MemberId, InvoiceGates.Of(), earlier);
         }
 
         if (state == "Paid")
