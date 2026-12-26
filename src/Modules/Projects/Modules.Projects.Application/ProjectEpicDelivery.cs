@@ -23,11 +23,7 @@ public sealed class RecordEpicDeliveryValidator : AbstractValidator<RecordEpicDe
             .Must(name => name!.Trim().Length <= PhaseDelivery.AcceptedByNameMaxLength)
             .WithMessage($"El nombre admite hasta {PhaseDelivery.AcceptedByNameMaxLength} caracteres.")
             .WithoutNullCharacter("El nombre tiene un carácter no permitido.");
-        RuleFor(request => request.Note)
-            .Must(note => note!.Trim().Length <= PhaseDelivery.NoteMaxLength)
-            .When(request => request.Note is not null)
-            .WithMessage($"La nota admite hasta {PhaseDelivery.NoteMaxLength} caracteres.")
-            .WithoutNullCharacter("La nota tiene un carácter no permitido.");
+        RuleFor(request => request.Note).OptionalNote(PhaseDelivery.NoteMaxLength);
     }
 }
 
