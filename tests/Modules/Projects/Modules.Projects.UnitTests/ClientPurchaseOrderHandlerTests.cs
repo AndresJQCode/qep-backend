@@ -38,7 +38,7 @@ public sealed class ClientPurchaseOrderHandlerTests
                     DeliveryId, "Entrega", ProjectMilestoneTrigger.PhaseDelivery, Guid.CreateVersion7(), null, null,
                     new ProjectsBillingAmounts(5000m, 5000m, 0m, 0m, null)),
             ],
-            null, [], null, null);
+            null, [], null, null, 0);
         _project = Project.CreateFromQuotation(
             Tenant, "Portal", MemberId,
             new ProjectQuotationOrigin(QuotationId, "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),

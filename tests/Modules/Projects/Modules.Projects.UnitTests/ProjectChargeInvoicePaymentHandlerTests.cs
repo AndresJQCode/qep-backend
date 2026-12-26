@@ -96,7 +96,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
             ],
             null,
-            [], null, null);
+            [], null, null, 0);
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal",

@@ -41,7 +41,7 @@ public sealed class ProjectDueMilestoneReaderTests
         ],
         null,
         [],
-        null, null);
+        null, null, 0);
 
     private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId, ProjectStatus status = ProjectStatus.Active) =>
         new(id, quotationId, "Portal de pacientes", status);

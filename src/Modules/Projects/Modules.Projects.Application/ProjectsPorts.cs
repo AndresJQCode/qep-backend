@@ -470,7 +470,9 @@ public sealed record ProjectsBillingIssuer(
 /// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. <c>CutDay</c> (tarjeta 648) es el día de corte de <c>ProjectPricing</c>
 /// (1 a 28); <c>null</c> es el último día del mes, y es lo que tiene un proyecto en blanco. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> ni <c>CutDay</c> ni <c>Issuer</c> llevan
 /// valor por defecto: quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración», y uno sin día de
-/// corte, «el último día del mes» sin que nadie lo decidiera).</summary>
+/// corte, «el último día del mes» sin que nadie lo decidiera). <c>SupportDays</c> (tarjeta 806) son los días de soporte cotizados, de
+/// <c>ProjectPricing</c>, y 0 sin soporte; no se deducen de <c>Support</c>, que es el monto. Tampoco lleva valor por defecto: un plan armado sin
+/// decirlo sería «no hay soporte» callado.</summary>
 public sealed record ProjectsBillingPlan(
     ProjectBillingMode BillingMode,
     string Currency,
@@ -479,7 +481,8 @@ public sealed record ProjectsBillingPlan(
     ProjectsBillingAmounts? Support,
     IReadOnlyList<ProjectsQuotedRate> RoleRates,
     int? CutDay,
-    ProjectsBillingIssuer? Issuer)
+    ProjectsBillingIssuer? Issuer,
+    int SupportDays)
 {
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>

@@ -124,7 +124,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         _projects.Add(project);
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Executed, "COP", false, [], null, [], 15,
-            new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true));
+            new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true), 0);
         var settings = ProjectBillingSettings.Create(Tenant, project.Id, Now);
         settings.ReplaceTeam([new ProjectTeamAssignment(Walter, Developer)], Now);
         _settings.Add(settings);

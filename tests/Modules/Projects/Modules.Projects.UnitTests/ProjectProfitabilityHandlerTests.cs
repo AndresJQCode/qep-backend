@@ -18,7 +18,7 @@ public sealed class ProjectProfitabilityHandlerTests
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null, 0),
     };
     private readonly FakeProjectRoleRepository _roles = new();
     private readonly FakeProjectRoleCostRepository _costs = new();
@@ -120,7 +120,7 @@ public sealed class ProjectProfitabilityHandlerTests
     {
         var project = Stored(1, out _);
         _plans.Plans[project.QuotationId!.Value] =
-            new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null);
+            new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null, 0);
 
         var dto = await GetAsync(project.Id);
 

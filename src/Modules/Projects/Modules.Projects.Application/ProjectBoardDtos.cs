@@ -127,6 +127,7 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// cobrables ahora, para que el diálogo de cerrar avise sin conocer el plan ni los cobros (BFF); sin montos, porque el tablero no muestra dinero.
 /// Viaja siempre: <c>[]</c> sin <c>projects.manage</c>, con el proyecto terminado o si no hay ninguno. Cuántas historias faltan ya lo dicen
 /// <c>StoriesDone</c> y <c>StoriesTotal</c>.
+/// <c>Support</c> (tarjeta 806, <see cref="ProjectSupportTermDto"/>) viaja siempre: <c>null</c> sin soporte cotizado o en un proyecto cancelado.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c>, <c>Resume</c>, <c>Close</c> y
 /// <c>Cancel</c> (con <c>projects.manage</c>), sin ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en
@@ -171,7 +172,8 @@ public sealed record ProjectBoardDto(
     string? ClosingNote,
     DateTimeOffset? CancelledAt,
     string? CancelReason,
-    IReadOnlyList<string> ClosingMilestones);
+    IReadOnlyList<string> ClosingMilestones,
+    ProjectSupportTermDto? Support);
 
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es

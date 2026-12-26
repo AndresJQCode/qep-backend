@@ -110,7 +110,7 @@ public sealed class ProjectClosingHandlerTests
 
     private void SeedPlan(params ProjectsBillingMilestone[] milestones) =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null);
+            ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null, 0);
 
     private void SeedClosingPlan() => SeedPlan(Milestone(ClosingId, "Saldo final", ProjectMilestoneTrigger.Closing));
 
@@ -228,7 +228,7 @@ public sealed class ProjectClosingHandlerTests
     {
         if (kind == "Executed")
         {
-            _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null);
+            _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null, 0);
         }
         else
         {

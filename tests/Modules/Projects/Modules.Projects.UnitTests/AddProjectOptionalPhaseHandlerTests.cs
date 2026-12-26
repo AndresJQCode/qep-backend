@@ -28,7 +28,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
 
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null, 0),
     };
     private readonly FakeProjectAddedMilestoneRepository _added = new();
 
@@ -255,7 +255,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
     {
         var project = StoredProject();
         _plans.Plans[project.QuotationId!.Value] =
-            new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null);
+            new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null, 0);
 
         var board = await Handler(Lina).HandleAsync(
             new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, new AddProjectOptionalPhaseRequest(paymentPlan)),

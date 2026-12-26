@@ -37,7 +37,7 @@ public sealed class ProjectDueCutReaderTests
     }
 
     private static ProjectsBillingPlan Plan(ProjectBillingMode mode, ProjectsBillingIssuer? issuer) =>
-        new(mode, "USD", false, [], null, [], 15, issuer);
+        new(mode, "USD", false, [], null, [], 15, issuer, 0);
 
     private static ProjectsBillingIssuer Issuer() => new(Company, "Bancolombia", "123456", "USD", "CO", true);
 

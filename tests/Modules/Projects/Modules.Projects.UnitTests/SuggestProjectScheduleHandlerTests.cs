@@ -143,7 +143,7 @@ public sealed class SuggestProjectScheduleHandlerTests
                 new ProjectBillingPlanReader(
                     new FakeProjectsBillingPlanSource
                     {
-                        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null),
+                        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null, 0),
                     },
                     new FakeTenantDefaultCurrency(),
                     new FakeProjectAddedMilestoneRepository()),

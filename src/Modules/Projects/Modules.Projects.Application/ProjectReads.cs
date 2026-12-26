@@ -349,7 +349,8 @@ public sealed class ProjectBoardComposer(
             project.ClosingNote,
             project.CancelledAt,
             project.CancelReason,
-            closingMilestones);
+            closingMilestones,
+            ProjectSupportTermDto.Of(SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn), today));
     }
 
     // Lo que cerrar dejaría cobrable ahora, con la misma regla que cerrar: una consulta, y sólo cuando cambia la respuesta (quien puede

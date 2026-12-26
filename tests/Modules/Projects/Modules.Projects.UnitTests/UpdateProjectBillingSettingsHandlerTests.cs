@@ -66,7 +66,7 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         _projects.Add(project);
         // Un proyecto de precio fijo no tiene corte.
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            mode, "COP", false, [], null, [], mode == ProjectBillingMode.Fixed ? null : 15, issuer);
+            mode, "COP", false, [], null, [], mode == ProjectBillingMode.Fixed ? null : 15, issuer, 0);
         return project;
     }
 

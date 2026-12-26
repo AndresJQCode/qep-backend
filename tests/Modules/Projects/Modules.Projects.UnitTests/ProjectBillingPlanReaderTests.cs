@@ -25,7 +25,7 @@ public sealed class ProjectBillingPlanReaderTests
                     Guid.CreateVersion7(), "Cierre", ProjectMilestoneTrigger.Closing, null, null, 100m,
                     new ProjectsBillingAmounts(10m, 10m, 0m, 1.9m, null)),
             ],
-            null, [], null, null);
+            null, [], null, null, 0);
 
     private static Project Quoted(Guid quotationId)
     {

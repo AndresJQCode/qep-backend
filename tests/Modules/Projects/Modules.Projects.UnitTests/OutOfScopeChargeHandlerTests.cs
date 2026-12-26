@@ -57,7 +57,7 @@ public sealed class OutOfScopeChargeHandlerTests
             new QuotedScope([], [], string.Empty, string.Empty), null, Now);
         _projects.Add(project);
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            mode, "COP", false, [], null, [], null, withIssuer ? new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true) : null);
+            mode, "COP", false, [], null, [], null, withIssuer ? new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true) : null, 0);
         return project;
     }
 

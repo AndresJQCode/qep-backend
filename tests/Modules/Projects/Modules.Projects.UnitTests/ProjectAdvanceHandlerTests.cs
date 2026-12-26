@@ -65,7 +65,7 @@ public sealed class ProjectAdvanceHandlerTests
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
             ],
             null,
-            [], null, null);
+            [], null, null, 0);
 
     private Project ProjectFromQuotation(Guid? quotationId = null)
     {
@@ -352,7 +352,7 @@ public sealed class ProjectAdvanceHandlerTests
         new(id, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, 0m, null));
 
     private void SeedMilestones(params ProjectsBillingMilestone[] milestones) =>
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", true, milestones, null, [], null, null);
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", true, milestones, null, [], null, null, 0);
 
     [Fact]
     public async Task TheBoardShowsTheHoldWithItsAmountsToWhoBills()

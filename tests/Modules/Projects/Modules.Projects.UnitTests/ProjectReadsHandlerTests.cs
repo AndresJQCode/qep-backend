@@ -409,6 +409,84 @@ public sealed class ProjectReadsHandlerTests
         Assert.Equal(status == ProjectStatus.Paused ? work : [], worker.PausedActions);
     }
 
+    // Tarjeta 806: el plazo de soporte. En estas pruebas hoy es 2026-12-26 en Bogotá.
+    private static readonly DateOnly SupportToday = new(2026, 12, 26);
+
+    private static FakeProjectsBillingPlanSource SupportPlans(int days, ProjectsBillingAmounts? amounts = null) => new()
+    {
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], amounts, [], null, null, days),
+    };
+
+    private async Task<ProjectBoardDto> SupportBoardAsync(
+        Project project, FakeProjectsBillingPlanSource plans, params string[] permissions)
+    {
+        var context = new FakeExecutionContext(Tenant, permissions);
+        var composer = TestBoardComposer.Create(
+            context, _members, clock: new FakeTenantClock(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)), plans: plans);
+        return await new GetProjectHandler(context, new FakeTenantModules(), _projects, composer)
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    private static void CloseOn(Project project, DateOnly closedOn) =>
+        project.Close(closedOn, null, MemberId, false, SupportToday, DateTimeOffset.UtcNow);
+
+    [Theory]
+    [InlineData("Active", null, "NotStarted")]
+    [InlineData("Paused", null, "NotStarted")]
+    [InlineData("ClosedToday", "2027-01-25", "Active")]
+    [InlineData("ClosedOn1126", "2026-12-26", "Active")]
+    [InlineData("ClosedOn1125", "2026-12-25", "Ended")]
+    [InlineData("Cancelled", null, null)]
+    [InlineData("Reopened", null, "NotStarted")]
+    public async Task TheBoardCarriesTheSupportTerm(string state, string? endsOn, string? status)
+    {
+        var project = Stored();
+        switch (state)
+        {
+            case "Paused":
+                project.Pause(MemberId, DateTimeOffset.UtcNow);
+                break;
+            case "ClosedToday":
+                CloseOn(project, SupportToday);
+                break;
+            case "ClosedOn1126":
+                CloseOn(project, new DateOnly(2026, 11, 26));
+                break;
+            case "ClosedOn1125":
+                CloseOn(project, new DateOnly(2026, 11, 25));
+                break;
+            case "Cancelled":
+                project.Cancel("Sin presupuesto", MemberId, DateTimeOffset.UtcNow);
+                break;
+            case "Reopened":
+                CloseOn(project, SupportToday);
+                project.Reopen(MemberId, DateTimeOffset.UtcNow);
+                break;
+        }
+
+        var board = await SupportBoardAsync(project, SupportPlans(30), ProjectsPermissions.Read);
+
+        var expected = status is null
+            ? null
+            : new ProjectSupportTermDto(
+                30, endsOn is null ? null : DateOnly.ParseExact(endsOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), status);
+        Assert.Equal(expected, board.Support);
+    }
+
+    [Fact]
+    public async Task WithoutQuotedSupportDaysTheBoardHasNoSupport()
+    {
+        var withoutDays = Stored();
+        var blank = BlankWithStory();
+        _projects.Add(blank);
+        var priced = new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null);
+
+        Assert.Null((await SupportBoardAsync(withoutDays, SupportPlans(0), ProjectsPermissions.Read)).Support);
+        Assert.Null((await SupportBoardAsync(blank, SupportPlans(30), ProjectsPermissions.Read)).Support);
+        // Los montos de soporte no dicen que haya plazo: sólo los días.
+        Assert.Null((await SupportBoardAsync(withoutDays, SupportPlans(0, priced), ProjectsPermissions.Read)).Support);
+    }
+
     private static Project InStatus(Project project, ProjectStatus status)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -448,7 +526,7 @@ public sealed class ProjectReadsHandlerTests
                 ProjectBillingMode.Fixed, "COP", false,
                 [new ProjectsBillingMilestone(
                     milestone, "Saldo final", trigger, null, null, null, new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null))],
-                null, [], null, null),
+                null, [], null, null, 0),
         };
         var charges = new FakeProjectChargeRepository();
         var amounts = new ProjectChargeAmounts(100m, 100m, 0m, 19m);
@@ -648,7 +726,7 @@ public sealed class ProjectReadsHandlerTests
                 [new ProjectsBillingMilestone(
                     Guid.CreateVersion7(), "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m,
                     new ProjectsBillingAmounts(100m, 100m, 0m, 0m, null))],
-                null, [], null, null),
+                null, [], null, null, 0),
         };
         var added = new FakeProjectAddedMilestoneRepository();
         var charges = new FakeProjectChargeRepository();
@@ -774,7 +852,7 @@ public sealed class ProjectReadsHandlerTests
             [.. project.Epics.Select(epic => new ProjectsBillingMilestone(
                 Guid.CreateVersion7(), $"Entrega de {epic.Name}", ProjectMilestoneTrigger.PhaseDelivery, epic.SourcePhaseId, null, null,
                 new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null)))],
-            null, [], null, null),
+            null, [], null, null, 0),
     };
 
     private async Task<ProjectBoardDto> DeliveryBoardAsync(
