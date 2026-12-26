@@ -574,7 +574,8 @@ public static class CustomerEndpoints
         // En un POST las minimal APIs no infieren un arreglo desde el query: lo tomarían como el cuerpo.
         [FromQuery] Guid[]? departmentIds = null,
         [FromQuery] Guid[]? cityIds = null,
-        string? isComplete = null)
+        string? isComplete = null,
+        [FromQuery] Guid[]? tagIds = null)
     {
         var result = await dispatcher.SendAsync(
             new ExportCustomersCommand(
@@ -589,7 +590,7 @@ public static class CustomerEndpoints
                     CityIds: cityIds,
                     IsComplete: isComplete,
                     Contacts: contacts,
-                    TagIds: null)),
+                    TagIds: tagIds)),
             cancellationToken);
 
         return Results.Accepted(value: new ExportCustomersResponse(

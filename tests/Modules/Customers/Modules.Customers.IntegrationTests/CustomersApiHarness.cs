@@ -348,7 +348,7 @@ internal static class CustomersApiHarness
             CustomersPermissions.ClassificationRead,
             CustomersPermissions.ClassificationManage);
 
-    /// <summary>Crea una etiqueta en el catálogo y devuelve su id. Pide <c>customers.tag.manage</c> o el permiso que exija la ruta.</summary>
+    /// <summary>Crea una etiqueta en el catálogo y devuelve su id.</summary>
     public static async Task<Guid> CreateTagAsync(HttpClient client, string name, string tenantId = TenantId)
     {
         var response = await client.PostAsJsonAsync(

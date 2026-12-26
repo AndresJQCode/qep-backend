@@ -454,6 +454,65 @@ public sealed class CustomerExportApiTests
         Assert.Null(storage.Content);
     }
 
+    // Spec 844 CA3 y CA5: con etiquetas, el Excel trae a los mismos clientes que la grilla, sin repetir y con la regla de contactos.
+    [Fact]
+    public async Task TheExportFollowsTheTagFilterLikeTheList()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = Factory(database, storage);
+        using var client = CreateClient(
+            factory,
+            SubjectId,
+            TenantId,
+            CustomersPermissions.CustomerRead,
+            CustomersPermissions.CustomerManage,
+            CustomersPermissions.TagManage,
+            CustomersPermissions.ClassificationRead,
+            CustomersPermissions.ClassificationManage);
+        await SeedTenantAsync(factory);
+        var cities = await EnsureCitiesAsync(client, 2);
+        var (north, south) = (cities[0], cities[1]);
+        var classification = await CreateClassificationAsync(client);
+        var wholesale = await CreateTagAsync(client, "Mayorista");
+        var fair = await CreateTagAsync(client, "Feria");
+        var onPerson = await CreateTagAsync(client, "Decisor");
+        var deleted = await CreateTagAsync(client, "Temporal");
+        var alfa = await CreateCustomerAsync(client, north.CityId, classification.Id, "Alfa del Norte", "900.111.111-1");
+        var beta = await CreateCustomerAsync(client, south.CityId, classification.Id, "Beta del Sur", "900.222.222-2");
+        var gama = await CreateCustomerAsync(client, north.CityId, classification.Id, "Gama del Norte", "900.333.333-3");
+        await CreateCustomerAsync(client, north.CityId, classification.Id, "Delta sin Etiqueta", "900.444.444-4");
+        var contact = await CreateCustomerAsync(client, north.CityId, classification.Id, "Laura Pérez", "900.555.555-5");
+        (await client.PutAsJsonAsync(
+            $"{CustomersUrl()}/{contact.Id}/company", new { companyId = alfa.Id }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+        await AssignTagsAsync(client, alfa.Id, [wholesale]);
+        await AssignTagsAsync(client, beta.Id, [fair]);
+        await AssignTagsAsync(client, gama.Id, [wholesale, fair]);
+        await AssignTagsAsync(client, contact.Id, [onPerson]);
+        await AssignTagsAsync(client, beta.Id, [fair, deleted]);
+        (await client.DeleteAsync($"{CustomersUrl()}/tags/{deleted}", TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        async Task SameAsTheListAsync(string query, params string[] expected)
+        {
+            var listed = await ListAsync(client, query);
+            Assert.Equal(expected, listed.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(expected, await ExportedNamesAsync(client, storage, query));
+        }
+
+        await SameAsTheListAsync($"?tagIds={wholesale}&tagIds={fair}", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
+        await SameAsTheListAsync($"?tagIds={fair}&departmentIds={north.DepartmentId}", "Gama del Norte");
+        await SameAsTheListAsync($"?tagIds={onPerson}", "Laura Pérez");
+
+        foreach (var query in new[] { $"?tagIds={onPerson}&contacts=exclude", $"?tagIds={deleted}" })
+        {
+            var empty = await client.PostAsync(ExportUrl() + query, content: null, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+            Assert.Equal("customers.export.empty", await ProblemCodeAsync(empty));
+        }
+    }
+
     // Los nombres de la columna «Nombre» del Excel que deja la exportación con ese query, en orden alfabético.
     private static async Task<string[]> ExportedNamesAsync(HttpClient client, CapturingExportStorage storage, string query)
     {
