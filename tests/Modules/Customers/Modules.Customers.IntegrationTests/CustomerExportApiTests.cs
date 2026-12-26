@@ -402,6 +402,71 @@ public sealed class CustomerExportApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
     }
 
+    // Spec 844 CA5: el Excel trae a los mismos clientes que la grilla con los mismos filtros, también Departamento, Ciudad y Ficha.
+    [Fact]
+    public async Task TheExportBringsTheSameCustomersAsTheList()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = Factory(database, storage);
+        using var client = CreateManager(factory);
+        await SeedTenantAsync(factory);
+        var cities = await EnsureCitiesAsync(client, 2);
+        var (north, south) = (cities[0], cities[1]);
+        var classification = await CreateClassificationAsync(client);
+        await CreateCustomerAsync(client, north.CityId, classification.Id, "Alfa del Norte", "900.111.111-1");
+        await CreateCustomerAsync(client, south.CityId, classification.Id, "Beta del Sur", "900.222.222-2");
+        await CreateCustomerAsync(client, north.CityId, classification.Id, "Gama del Norte", "900.333.333-3");
+        await SeedIncompleteAsync(factory);
+
+        async Task SameAsTheListAsync(string query, params string[] expected)
+        {
+            var listed = await ListAsync(client, query);
+            Assert.Equal(expected, listed.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(expected, await ExportedNamesAsync(client, storage, query));
+        }
+
+        await SameAsTheListAsync($"?departmentIds={north.DepartmentId}", "Alfa del Norte", "Gama del Norte");
+        await SameAsTheListAsync($"?cityIds={south.CityId}", "Beta del Sur");
+        await SameAsTheListAsync(
+            $"?departmentIds={north.DepartmentId}&departmentIds={south.DepartmentId}&cityIds={south.CityId}", "Beta del Sur");
+        await SameAsTheListAsync("?isComplete=true", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
+        await SameAsTheListAsync("?isComplete=false", "Laura Pérez");
+    }
+
+    [Fact]
+    public async Task TheExportRejectsAnUnknownIsCompleteOnItsKey()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = Factory(database, storage);
+        using var client = CreateManager(factory);
+        await SeedTenantAsync(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        await CreateCustomerAsync(client, city.CityId, classification.Id, "Verde Esencial S.A.S.", "900.123.456-1");
+
+        var response = await client.PostAsync(
+            ExportUrl() + "?isComplete=yes", content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("isComplete", await ValidationFieldsAsync(response), StringComparer.OrdinalIgnoreCase);
+        Assert.Null(storage.Content);
+    }
+
+    // Los nombres de la columna «Nombre» del Excel que deja la exportación con ese query, en orden alfabético.
+    private static async Task<string[]> ExportedNamesAsync(HttpClient client, CapturingExportStorage storage, string query)
+    {
+        var response = await client.PostAsync(
+            ExportUrl() + query, content: null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.NotNull(storage.Content);
+        using var workbook = new XLWorkbook(new MemoryStream(storage.Content));
+        var sheet = workbook.Worksheets.First();
+        var column = HeaderColumns(sheet)[CustomerImportColumns.Name];
+        return [.. sheet.RowsUsed().Skip(1).Select(row => row.Cell(column).GetString()).Order(StringComparer.Ordinal)];
+    }
+
     private static QepApiFactory Factory(
         TestDatabase database, CapturingExportStorage storage) =>
         new(
