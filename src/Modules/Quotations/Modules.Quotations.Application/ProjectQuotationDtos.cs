@@ -137,6 +137,9 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// un correo que precarga enlaces puede marcarlos. Si al reenviar el proveedor rechaza el correo, la cotización sigue <c>Sent</c> con su
 /// <c>SentAt</c> anterior pero sin ningún enlace abierto: las dos viajan <c>null</c> y no salen avisos de seguimiento hasta que se
 /// reenvíe.</item>
+/// <item><c>Expired</c> (spec 847) dice si la vigencia ya pasó, con la misma regla y el mismo «hoy» de la fila de la lista; nunca omitido
+/// ni <c>null</c>. Viaja resuelto porque la pantalla no conoce la zona horaria de la empresa ni sabe si el barrido ya corrió: una enviada
+/// puede seguir con <c>Status</c> en <c>Sent</c> y ya no poderse aprobar. Viaja a todo lector.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -162,6 +165,7 @@ public sealed record ProjectQuotationDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     long Version,
+    bool Expired,
     Guid? EstimationTaskId = null,
     ProjectQuotationApprovalDto? Approval = null,
     DateTimeOffset? SentAt = null,

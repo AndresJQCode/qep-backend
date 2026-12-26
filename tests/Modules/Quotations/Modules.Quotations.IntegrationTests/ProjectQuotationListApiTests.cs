@@ -155,12 +155,16 @@ public sealed class ProjectQuotationListApiTests(SharedQuotationsHost sharedHost
         Assert.Equal((await StoredAsync(setup.Factory, ready.Id)).SentAt, row.GetProperty("sentAt").GetDateTimeOffset());
         Assert.False(row.GetProperty("overdue").GetBoolean());
         Assert.False(row.GetProperty("expired").GetBoolean());
+        Assert.False((await DetailAsync(setup, ready.Id)).GetProperty("expired").GetBoolean());
 
         // Vencida antes de que corra el barrido: sigue en Sent.
         await SetValidUntilAsync(setup, ready.Id, InDays(-1));
         row = await RowOfAsync(setup, ready.Id);
         Assert.Equal("Sent", row.GetProperty("status").GetString());
         Assert.True(row.GetProperty("expired").GetBoolean());
+        var detail = await DetailAsync(setup, ready.Id);
+        Assert.Equal("Sent", detail.GetProperty("status").GetString());
+        Assert.True(detail.GetProperty("expired").GetBoolean());
 
         Assert.Equal(
             1,
@@ -169,6 +173,7 @@ public sealed class ProjectQuotationListApiTests(SharedQuotationsHost sharedHost
         row = await RowOfAsync(setup, ready.Id);
         Assert.True(row.GetProperty("expired").GetBoolean());
         Assert.False(row.GetProperty("overdue").GetBoolean());
+        Assert.True((await DetailAsync(setup, ready.Id)).GetProperty("expired").GetBoolean());
 
         var withOptional = await ReadyAsync(setup);
         using var approve = await SendAsync(
@@ -186,6 +191,14 @@ public sealed class ProjectQuotationListApiTests(SharedQuotationsHost sharedHost
         Assert.Single(
             (await ListAsync(setup.Manager, setup.TenantId)).GetProperty("items").EnumerateArray(),
             row => row.GetProperty("id").GetGuid() == quotationId);
+
+    // El detalle se lee como JSON y no con el DTO: un «expired» ausente tiene que fallar, no leerse como false.
+    private static async Task<JsonElement> DetailAsync(Setup setup, Guid quotationId)
+    {
+        using var response = await setup.Manager.GetAsync(
+            $"{QuotationsOf(setup.TenantId)}/{quotationId}", TestContext.Current.CancellationToken);
+        return await JsonOfAsync(response, HttpStatusCode.OK);
+    }
 
     // Los ayudantes crean la cotización con una fecha futura: se pasa al pasado por SQL sobre el jsonb, sin otro guardado que mueva
     // la versión con la que la prueba sigue.
