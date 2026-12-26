@@ -7,6 +7,12 @@ public enum ProjectStatus
 {
     Active,
     Paused,
+
+    /// <summary>Cerrado: el trabajo se terminó (<see cref="Project.Close"/>).</summary>
+    Closed,
+
+    /// <summary>Cancelado: no se va a terminar (<see cref="Project.Cancel"/>).</summary>
+    Cancelled,
 }
 
 /// <summary>Los campos del proyecto que cambia <see cref="Project.Update"/>. El orden es el del contrato.</summary>
@@ -37,6 +43,12 @@ public sealed class Project
     public const int NameMaxLength = 200;
 
     public const int CustomerNameMaxLength = 200;
+
+    public const int ClosingNoteMaxLength = 2000;
+
+    public const int CancelReasonMaxLength = 2000;
+
+    private readonly List<ProjectStatusChange> _pendingStatusChanges = [];
 
     private readonly List<ProjectEpic> _epics = [];
 
@@ -83,6 +95,26 @@ public sealed class Project
     /// <summary>La membresía que pausó; <c>null</c> en <c>Active</c> y también si quien pausó no tiene membresía activa o pausó el sistema.</summary>
     public Guid? PausedByMemberId { get; private set; }
 
+    /// <summary>Los estados en que el proyecto sigue vivo.</summary>
+    public static IReadOnlyList<ProjectStatus> LiveStatuses { get; } = [ProjectStatus.Active, ProjectStatus.Paused];
+
+    /// <summary>Los estados finales: «terminado» es los dos juntos.</summary>
+    public static IReadOnlyList<ProjectStatus> FinishedStatuses { get; } = [ProjectStatus.Closed, ProjectStatus.Cancelled];
+
+    /// <summary>La fecha de cierre; <c>null</c> salvo en <c>Closed</c>.</summary>
+    public DateOnly? ClosedOn { get; private set; }
+
+    public string? ClosingNote { get; private set; }
+
+    /// <summary>Cuándo se canceló; <c>null</c> salvo en <c>Cancelled</c>.</summary>
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    public string? CancelReason { get; private set; }
+
+    public bool IsFinished => IsFinishedStatus(Status);
+
+    public static bool IsFinishedStatus(ProjectStatus status) => FinishedStatuses.Contains(status);
+
     /// <summary>Cuándo se fijó la línea base; <c>null</c> sin ella.</summary>
     public DateTimeOffset? BaselineSetAt { get; private set; }
 
@@ -118,6 +150,9 @@ public sealed class Project
 
     /// <summary>Las historias en la columna Hecha. Es la misma regla que cuenta la lista de proyectos.</summary>
     public int StoriesDone => Stories.Count(story => story.Column == StoryColumn.Done);
+
+    /// <summary>Las que no están hechas, también las de fuera del alcance: con alguna, el proyecto no se cierra.</summary>
+    public int StoriesOpen => Stories.Count - StoriesDone;
 
     /// <summary>Las horas cotizadas de la historia, en minutos: todos los roles del ítem del que nació, leído de la foto del alcance. Un ítem
     /// da una sola historia, así que el estimado va entero y no se reparte. <c>null</c> si la historia se agregó en el proyecto o su ítem no
@@ -620,6 +655,7 @@ public sealed class Project
     /// la entrada a «En progreso», no pausa.</summary>
     public void Pause(Guid? actorMemberId, DateTimeOffset now)
     {
+        EnsureTransition(!IsFinished);
         if (Status == ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.AlreadyPaused, "The project is already paused.");
@@ -634,6 +670,7 @@ public sealed class Project
     /// <summary>Reanuda el proyecto y borra la pausa vigente (el historial de pausas vive en la auditoría). Sin pausar es 422 <c>not_paused</c>.</summary>
     public void Resume(DateTimeOffset now)
     {
+        EnsureTransition(!IsFinished);
         if (Status != ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.NotPaused, "The project is not paused.");
@@ -643,6 +680,92 @@ public sealed class Project
         PausedAt = null;
         PausedByMemberId = null;
         Touch(now);
+    }
+
+    /// <summary>Cierra el proyecto. Falla antes de tocar nada, en este orden: terminado (<c>invalid_transition</c>, la red; el 409 lo da antes
+    /// Application), alguna historia sin hacer (422 <c>stories_open</c>), un cronómetro corriendo (<paramref name="hasRunningTimer"/> lo
+    /// responde Application, 422 <c>timer_running</c>) y fecha posterior a <paramref name="today"/>, la del tenant (422
+    /// <c>validation.failed</c> en <c>ClosedOn</c>). Cerrar uno pausado borra la pausa. No deja actividad, que es de las historias.</summary>
+    public void Close(
+        DateOnly closedOn, string? note, Guid? actorMemberId, bool hasRunningTimer, DateOnly today, DateTimeOffset now)
+    {
+        EnsureTransition(!IsFinished);
+        if (StoriesOpen > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.StoriesOpen, $"{StoriesOpen} stories are not done.");
+        }
+
+        if (hasRunningTimer)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.TimerRunning, "Someone has a timer running on the project.");
+        }
+
+        if (closedOn > today)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                "The closing date is after today in the tenant time zone.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["ClosedOn"] = ["La fecha de cierre no puede ser posterior a hoy."],
+                });
+        }
+
+        var trimmed = note?.Trim();
+        ClosedOn = closedOn;
+        ClosingNote = string.IsNullOrEmpty(trimmed) ? null : trimmed;
+        Finish(ProjectStatus.Closed, ClosingNote, actorMemberId, now);
+    }
+
+    /// <summary>Cancela el proyecto, con su motivo. Sólo mira la transición: ni las historias ni el tiempo lo frenan. Los cronómetros los
+    /// detiene Application.</summary>
+    public void Cancel(string reason, Guid? actorMemberId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        EnsureTransition(!IsFinished);
+        CancelledAt = now;
+        CancelReason = reason.Trim();
+        Finish(ProjectStatus.Cancelled, CancelReason, actorMemberId, now);
+    }
+
+    /// <summary>Vuelve un proyecto terminado a <c>Active</c> y borra cómo terminó; el historial queda en los
+    /// <see cref="ProjectStatusChange"/>.</summary>
+    public void Reopen(Guid? actorMemberId, DateTimeOffset now)
+    {
+        EnsureTransition(IsFinished);
+        Status = ProjectStatus.Active;
+        ClosedOn = null;
+        ClosingNote = null;
+        CancelledAt = null;
+        CancelReason = null;
+        _pendingStatusChanges.Add(ProjectStatusChange.Of(this, null, actorMemberId, now));
+        Touch(now);
+    }
+
+    /// <summary>Los pasos de estado que el agregado dejó pendientes, una sola vez (calco de <see cref="PullActivity"/>).</summary>
+    public IReadOnlyList<ProjectStatusChange> PullStatusChanges()
+    {
+        var pending = _pendingStatusChanges.ToArray();
+        _pendingStatusChanges.Clear();
+        return pending;
+    }
+
+    private void Finish(ProjectStatus status, string? reason, Guid? actorMemberId, DateTimeOffset now)
+    {
+        Status = status;
+        PausedAt = null;
+        PausedByMemberId = null;
+        _pendingStatusChanges.Add(ProjectStatusChange.Of(this, reason, actorMemberId, now));
+        Touch(now);
+    }
+
+    private static void EnsureTransition(bool allowed)
+    {
+        if (!allowed)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.InvalidTransition, "That step does not apply to the status of the project.");
+        }
     }
 
     /// <summary>El guardián de toda escritura del tablero: con el proyecto pausado es 422 <c>projects.project.paused</c>, sin mapa de campos.

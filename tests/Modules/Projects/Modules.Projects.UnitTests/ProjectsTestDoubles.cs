@@ -138,6 +138,24 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
+    /// <summary>El estado que la base tiene al releerlo con la fila retenida (tarjeta 804), y los proyectos cuya fila se retuvo o se
+    /// bloqueó.</summary>
+    public ProjectStatus? StatusUnderLock { get; set; } = ProjectStatus.Active;
+
+    public List<Guid> LockedStatuses { get; } = [];
+
+    public Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedStatuses.Add(projectId);
+        return Task.FromResult(StatusUnderLock);
+    }
+
+    public Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedStatuses.Add(projectId);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;

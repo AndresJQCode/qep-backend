@@ -122,6 +122,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectHoursNotice> HoursNotices => Set<ProjectHoursNotice>();
 
+    public DbSet<ProjectStatusChange> StatusChanges => Set<ProjectStatusChange>();
+
     public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
 
     public DbSet<ProjectRoleCost> RoleCosts => Set<ProjectRoleCost>();
@@ -163,6 +165,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
         ConfigureHoursNotice(modelBuilder);
+        ConfigureStatusChange(modelBuilder);
         ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
@@ -342,12 +345,18 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
                     (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
                     value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
                     value => value == null ? null : JsonSerializer.Deserialize<QuotedScope>(JsonSerializer.Serialize(value, json), json)));
+        project.Property(value => value.ClosedOn).HasColumnName("closed_on").HasColumnType("date");
+        project.Property(value => value.ClosingNote).HasColumnName("closing_note").HasMaxLength(Project.ClosingNoteMaxLength);
+        project.Property(value => value.CancelledAt).HasColumnName("cancelled_at");
+        project.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(Project.CancelReasonMaxLength);
         project.Property(value => value.LastStoryNumber).HasColumnName("last_story_number").HasDefaultValue(0);
         project.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         project.Property(value => value.CreatedAt).HasColumnName("created_at");
         project.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         project.Ignore(value => value.OutOfScopeCount);
         project.Ignore(value => value.StoriesDone);
+        project.Ignore(value => value.StoriesOpen);
+        project.Ignore(value => value.IsFinished);
         project.Ignore(value => value.AvailableOptionalPhases);
         // Calculada: sin esto EF la toma por una navegación.
         project.Ignore(value => value.ScheduleBaseline);
@@ -748,6 +757,27 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         notice.Property(value => value.Sent).HasColumnName("sent");
         notice.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         notice.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Los pasos de estado (tarjeta 804), append-only y fuera del agregado. CASCADE porque el purgador de un pod viejo no conoce la tabla y
+    // borra los proyectos.
+    private static void ConfigureStatusChange(ModelBuilder modelBuilder)
+    {
+        var change = modelBuilder.Entity<ProjectStatusChange>();
+        change.ToTable("project_status_changes", Schema);
+        change.HasKey(value => value.Id);
+        change.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        change.Property(value => value.TenantId).HasColumnName("tenant_id");
+        change.Property(value => value.ProjectId).HasColumnName("project_id");
+        change.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        change.Property(value => value.ClosedOn).HasColumnName("closed_on").HasColumnType("date");
+        change.Property(value => value.Reason)
+            .HasColumnName("reason")
+            .HasMaxLength(Math.Max(Project.ClosingNoteMaxLength, Project.CancelReasonMaxLength));
+        change.Property(value => value.ActorMemberId).HasColumnName("actor_member_id");
+        change.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        change.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        change.HasIndex(value => new { value.ProjectId, value.OccurredAt }).HasDatabaseName("IX_project_status_changes_project");
     }
 
     // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las

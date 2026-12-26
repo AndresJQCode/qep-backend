@@ -75,12 +75,33 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         return dbContext.Database.ExecuteSqlAsync(ProjectHoursLock.Exclusive(tenantId, projectId), cancellationToken);
     }
 
+    public async Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        var status = await ReadStatusAsync(ProjectStatusLock.Shared(tenantId, projectId), cancellationToken);
+        return status is null ? null : Enum.Parse<ProjectStatus>(status);
+    }
+
+    public Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        ReadStatusAsync(ProjectStatusLock.Exclusive(tenantId, projectId), cancellationToken);
+
+    private async Task<string?> ReadStatusAsync(FormattableString sql, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The project status lock needs an open transaction.");
+        }
+
+        var rows = await dbContext.Database.SqlQuery<string>(sql).ToListAsync(cancellationToken);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).
         foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
         {
             dbContext.StoryActivities.AddRange(entry.Entity.PullActivity());
+            dbContext.StatusChanges.AddRange(entry.Entity.PullStatusChanges());
         }
 
         // La actividad de una historia quitada se va con ella, en el mismo SaveChanges: la FK es NoAction y no la borra la base. EF ordena

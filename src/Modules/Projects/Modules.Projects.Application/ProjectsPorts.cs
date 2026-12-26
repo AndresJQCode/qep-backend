@@ -111,6 +111,14 @@ public interface IProjectsUnitOfWork
     /// <summary>El candado de las horas de un proyecto, hasta el commit (tarjeta 790): quien suma minutos para decidir el aviso lo toma antes de
     /// leer. Exige la transacción de <see cref="BeginTransactionAsync"/>.</summary>
     Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>El estado guardado del proyecto, reteniendo su fila para compartir hasta el commit (tarjeta 804): quien escribe tiempo lo relee así,
+    /// porque no sube la versión. <c>null</c> si no existe en el tenant. Exige la transacción de <see cref="BeginTransactionAsync"/>.</summary>
+    Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Retiene la fila del proyecto para cambiar su estado, hasta el commit (tarjeta 804). Exige la transacción de
+    /// <see cref="BeginTransactionAsync"/>.</summary>
+    Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 }
 
 /// <summary>Los cobros con una factura electrónica vigente (tarjeta 677): la que existe o puede existir en el proveedor. El adaptador vive en

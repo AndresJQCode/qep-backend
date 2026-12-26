@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Modules.Notifications.Application;
 using Modules.Projects.Application;
+using Modules.Projects.Domain;
 using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
@@ -448,6 +449,12 @@ public sealed partial class PublicProjectPreInvoiceApiTests
 
         public Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
             inner.LockHoursAsync(tenantId, projectId, cancellationToken);
+
+        public Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+            inner.HoldStatusAsync(tenantId, projectId, cancellationToken);
+
+        public Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+            inner.LockStatusAsync(tenantId, projectId, cancellationToken);
     }
 
     private static Action<IServiceCollection> Colliding(Collisions collisions) => services =>
