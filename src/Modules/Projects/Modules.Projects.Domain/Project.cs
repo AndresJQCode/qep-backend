@@ -819,7 +819,7 @@ public sealed class Project
     public bool CanDeliverEpic(ProjectEpic epic)
     {
         ArgumentNullException.ThrowIfNull(epic);
-        return !epic.IsDelivered && HasOnlyDoneStories(epic);
+        return !epic.IsDelivered && StoriesBlockingDelivery(epic) is null;
     }
 
     /// <summary>Registra la entrega de la fase. Falla antes de tocar nada, en este orden: pausado, ya entregada (la red del agregado, el 409 lo
@@ -835,9 +835,9 @@ public sealed class Project
             throw new InvalidOperationException($"Epic {epicId} is already delivered.");
         }
 
-        if (!CanDeliverEpic(epic))
+        if (StoriesBlockingDelivery(epic) is { } blocker)
         {
-            throw new ProjectsDomainException(ProjectsErrorCodes.EpicStoriesOpen, StoriesOpenMessage(epic));
+            throw new ProjectsDomainException(ProjectsErrorCodes.EpicStoriesOpen, blocker);
         }
 
         if (acceptedOn > today)
@@ -889,7 +889,8 @@ public sealed class Project
         }
     }
 
-    private string StoriesOpenMessage(ProjectEpic epic)
+    // Por qué sus historias no dejan entregar la épica, o null si la dejan. La regla y el mensaje del 422 salen de aquí.
+    private string? StoriesBlockingDelivery(ProjectEpic epic)
     {
         var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
         if (own.Count == 0)
@@ -897,22 +898,14 @@ public sealed class Project
             return "The epic has no stories to deliver.";
         }
 
-        return epic.SourcePhaseId is not null && own.All(story => story.OutOfScope)
-            ? "The quoted phase has no quoted stories to deliver."
-            : "The epic has stories that are not done.";
-    }
-
-    private bool HasOnlyDoneStories(ProjectEpic epic)
-    {
-        var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
         var inScope = own.Where(story => !story.OutOfScope).ToList();
         if (inScope.Count == 0 && epic.SourcePhaseId is not null)
         {
-            return false;
+            return "The quoted phase has no quoted stories to deliver.";
         }
 
         var counted = inScope.Count > 0 ? inScope : own;
-        return counted.Count > 0 && counted.All(story => story.Column == StoryColumn.Done);
+        return counted.All(story => story.Column == StoryColumn.Done) ? null : "The epic has stories that are not done.";
     }
 
     private ProjectEpic RequireEpic(Guid epicId) =>
