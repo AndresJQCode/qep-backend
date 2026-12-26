@@ -171,6 +171,40 @@ public sealed class ProjectsBillingCutWorkerTests
         Assert.Single(await EventsAsync(factory));
     }
 
+    // Tarjeta 804: un cancelado no recibe borrador ni mueve la marca; al reabrirlo, la corrida siguiente atiende el corte pendiente.
+    [Fact]
+    public async Task ACancelledProjectIsCutOnlyAfterReopening()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, blank, "2027-02-28");
+        using var manager = CreateManager(factory);
+        using var cancelled = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{blank.Project}/cancel", new { reason = "El cliente no sigue" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        Assert.Empty(await ChargesOfAsync(factory, blank.Project));
+        Assert.Empty(await EventsAsync(factory));
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var marks = new NpgsqlCommand("SELECT count(*) FROM projects.project_billing_cuts", connection);
+        Assert.Equal(0L, await marks.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+
+        using var reopened = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{blank.Project}/reopen", ifMatch: "\"2\"");
+        Assert.Equal(HttpStatusCode.OK, reopened.StatusCode);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+        var charge = Assert.Single(await ChargesOfAsync(factory, blank.Project));
+        Assert.Equal(("Draft", "2027-02-01", "2027-02-28"), DraftOf(charge));
+        Assert.Single(await EventsAsync(factory));
+    }
+
     // Tarjeta 655: el borrador del corte pasa por el mismo cálculo que el manual. El proyecto es el cotizado, con su anticipo de 2.000.000
     // marcado, facturado y pagado por sus rutas.
     [Fact]
