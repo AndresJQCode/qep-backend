@@ -2311,8 +2311,11 @@ una fila más, con `source = "Pos"`, y un Cobro (`ProjectCharge`) facturado o pa
 **Cobros de proyectos** (tarjeta 666): un cobro `Invoiced` o `Paid` es una fila más, con `source = "Project"` (tercera
 rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`). Suma **una vez**, en la fecha de su factura
 (`invoice_issued_on`, a las 00:00 de la empresa en `convertedAt`); pagarlo no mueve la fecha ni agrega otra fila. Uno `Draft`,
-`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
-`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. Es el responsable **de hoy**: cambiarlo ([Proyectos (cambiar el nombre y el responsable)](#proyectos-cambiar-el-nombre-y-el-responsable)) mueve también las ventas ya facturadas. `orderNumber` es el
+`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es **quien era responsable del proyecto cuando el cobro
+quedó facturado** (tarjeta 817, a mano o por factura electrónica), y de ese mismo dato salen `advisorId`, el ranking y el alcance de quien no tiene
+`reporting.all_advisors.read`: [cambiar al responsable](#proyectos-cambiar-el-nombre-y-el-responsable) no mueve lo ya facturado, y pagar o corregir
+la factura tampoco. Quitar la factura lo suelta, y al facturar otra vez la venta es del responsable de ese momento. Un cobro que quedó sin ese dato
+([ventana del despliegue](#factura-a-mano-y-pago-tarjeta-635)) se cuenta al responsable vigente. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
 quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
 `projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
@@ -7003,7 +7006,7 @@ No nombran al Proveedor de facturación y piden `invoicing.invoice.issue`. El ha
 
 | Método | Ruta (bajo `/api/v1/tenants/{tenantId}`) | Qué hace |
 | ------ | ---------------------------------------- | -------- |
-| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `provider` nulo es «la empresa no tiene Proveedor de facturación» |
+| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `reason` puede ser una precondición del pedido (`order.*`, en un 200); `provider` nulo es «la empresa no tiene Proveedor de facturación» |
 | `GET`  | `/orders/{orderId}/electronic-invoices/preview` | Borradores con sus pagos (`providerPaymentTypeId`), faltantes y descuadre; no escribe en el Proveedor de facturación |
 | `GET`  | `/orders/{orderId}/electronic-invoices` | Las filas vigentes, con `provider: { key, name }` (el que la emitió) y `providerTotal` |
 | `GET`  | `/orders/{orderId}/electronic-invoices/{invoiceId}/pdf` | El PDF, pedido al Proveedor de facturación |
@@ -7031,8 +7034,14 @@ reescribirlas):
 | `siigo.invoice.siigo_service` | `invoicing.invoice.provider_service` |
 | `siigo.invoice.annulled_in_siigo`, `deleted_in_siigo` | `invoicing.invoice.annulled_by_provider`, `deleted_by_provider` |
 
-Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, Proveedor de facturación, moneda): un pedido
-en otra moneda cuya empresa no tiene Proveedor de facturación responde `invoicing.invoice.no_connection`, no `currency_unsupported`.
+Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (pedido, empresa, Proveedor de facturación, moneda):
+un pedido en otra moneda cuya empresa no tiene Proveedor de facturación responde `invoicing.invoice.no_connection`, no
+`currency_unsupported`. Lo del pedido va primero: anulado (`order.order.already_cancelled`), ya facturado
+(`order.order.already_invoiced`), sin pagar (`order.order.not_paid`), consumidor final sobre el tope
+(`order.billing.final_consumer_over_limit`), tipo de persona, documento y ciudad de envío del cliente facturado
+(`order.order.billed_person_type_required`, `billed_document_required` y `shipping_city_required`). `availability` lo responde con un
+**200**, `available: false` y ese código en `reason`, con `companyName`, `provider` y `queuedBatchId` como en cualquier otro pedido;
+`preview` responde 422 y la tanda deja el ítem `Skipped` con el mismo código.
 
 **Llamadas fallidas (rebanada 6,** spec `docs/superpowers/specs/2026-12-16-llamadas-fallidas-de-facturacion-design.md`**).** Toda llamada
 a un Proveedor de facturación que falla deja su `curl` (con las credenciales enmascaradas) y la respuesta en `invoicing.call_failures`
@@ -7764,16 +7773,21 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, overdue, dependsOnStoryIds[], dependencyConflict }], milestones[{ id, name, date }], allowedActions[] }`, sin `ETag` y sin dinero. `dependsOnStoryIds` (tarjeta 786) va por número de historia; `dependencyConflict` es `true` si la historia empieza antes de que termine alguna de la que depende (terminar el día X ocupa ese día; las hechas y las sin fechas no cuentan como anteriores). `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `allowedActions`: `EditSchedule` con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
+| `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, overdue, dependsOnStoryIds[], dependencyConflict, baselineStartDate?, baselineDueDate?, delayBusinessDays? }], milestones[{ id, name, date }], baseline?: { setAt, setByName, endsOn }, delayBusinessDays?, allowedActions[] }`, sin `ETag` y sin dinero. `baseline` (tarjeta 788) es la línea base: `null` sin ella, y `baseline.endsOn` es el último día de las historias al fijarla, sin los hitos de pago. `delayBusinessDays` de cada historia compara su fecha objetivo de hoy contra `baselineDueDate`, y el de la raíz, el último día de las historias de hoy contra `baseline.endsOn` (no contra el `endsOn` de la raíz), en días hábiles después de la fecha acordada: positivo es atraso, negativo adelanto y `null` si no se puede medir (falta una de las fechas, o son distintas y alguna queda a más de cinco años). Con línea base, `nonWorkingDays` cubre también sus fechas. `dependsOnStoryIds` (tarjeta 786) va por número de historia; `dependencyConflict` es `true` si la historia empieza antes de que termine alguna de la que depende (terminar el día X ocupa ese día; las hechas y las sin fechas no cuentan como anteriores). `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `allowedActions`: `EditSchedule` y `SetBaseline` (haya o no fechas) con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
 | `PUT /{id}/schedule` (tarjeta 784) | `projects.manage` | Guarda varias fechas, todo o nada, con `If-Match`. Cuerpo `{ changes: [{ storyId, startDate?, dueDate? }] }`, de 1 a 500; cada fila es el par completo: la fecha ausente o `null` se borra. Responde el cronograma completo (como el `GET`), sin `ETag`; `version` sube en 1, y no sube si nada cambia. Audita `projects.story.updated` por historia que cambió. `422 validation.failed` en `changes` (vacío, más de 500 o repetidos), `changes[i]`, `changes[i].storyId` (ausente o que no es del proyecto) o `changes[i].startDate` (posterior a la fecha objetivo); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
 | `POST /{id}/schedule/suggest` (tarjeta 784) | `projects.manage` | No escribe. Cuerpo `{ startsOn, hoursPerDay? }` (`hoursPerDay` de 1 a 24; 8 si falta). Responde `{ changes: [{ storyId, startDate, dueDate }], withoutEstimate: [storyId] }`, con `changes` en la forma del cuerpo del `PUT` (puede pasar de 500: se mandan en tandas, cada una con la `version` de la anterior). Sólo propone para historias sin ninguna fecha y no hechas, en el orden de las épicas y por número, en días hábiles; dura el estimado entre `hoursPerDay`, hacia arriba, y sin estimado (o 0) un día. Las de un responsable van una tras otra; sin responsable, una tras otra dentro de su épica. Responde también con el proyecto pausado. Cubre cinco años desde `startsOn`: lo que no cabe es `422 validation.failed` en `hoursPerDay`; `422` en `startsOn` si falta; `404 projects.project.not_found` |
 | `PUT /{id}/stories/{storyId}/dependencies` (tarjeta 786) | `projects.manage` | Reemplaza las historias de las que depende una: una historia empieza cuando otra termina. Cuerpo `{ dependsOnStoryIds: [] }`, hasta 20; `[]` las quita todas. No mueve fechas. Con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, y no sube si el conjunto no cambia. Audita `projects.story.updated` con `dependsOnStoryIds`. `422 validation.failed` en `dependsOnStoryIds` (ausente o `null`, más de 20 o repetidos) o `dependsOnStoryIds[i]` (vacío o que no es del proyecto); `422 projects.schedule.dependency_cycle`, con `errors["dependsOnStoryIds[i]"]`, si depende de sí misma o cierra un ciclo, directo o indirecto; `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` o `projects.story.not_found`. Borrar una historia borra sus dependencias en los dos sentidos |
 | `POST /{id}/schedule/preview` (tarjeta 786) | `projects.manage` | No escribe. Mismo cuerpo y mismos `422` de forma que el `PUT …/schedule`. Responde `{ changes: [{ storyId, startDate?, dueDate?, moved }], conflicts: [{ storyId, dependsOnStoryId }], endsOn?, previousEndsOn? }`: primero las filas del cuerpo, en su orden y con `moved: false`; después las que corre la cadena, por número y con `moved: true`. Sólo corre hacia adelante y sólo si hay choque con una historia tocada (una holgura no se recorta); conserva la duración en días hábiles (mínimo uno), nunca empieza en un día no laborable y no mueve las filas del cuerpo, las hechas ni las sin fechas. `conflicts` son los choques que quedan y tocan alguna historia de `changes`. `endsOn` y `previousEndsOn` cuentan los hitos por fecha, como el `GET`. `changes` se manda tal cual al `PUT` (de más de 500, en tandas, cada una con la `version` de la anterior). Responde también con el proyecto pausado. Un corrimiento que no cabe en cinco años a cada lado es `422 validation.failed` en `changes`; `404 projects.project.not_found` |
+| `POST /{id}/schedule/baseline` (tarjeta 788) | `projects.manage` | Fija la línea base: copia las fechas de hoy de todas las historias y reemplaza la anterior (hay una sola). Sin cuerpo, con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, también si las fechas no cambiaron. Audita `projects.project.baseline_set` con `baseline`, una entrada por cada vez. `422 projects.schedule.nothing_scheduled`, sin `errors`, si ninguna historia tiene las dos fechas (la anterior no se toca); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
 
 **Migración:** `Projects` `AddStoryStartDate`, aditiva: el `Up` sólo agrega la columna nula `start_date` a `project_stories`.
 
 **Migración:** `Projects` `AddStoryDependencies` (tarjeta 786), aditiva: el `Up` sólo crea `projects.project_story_dependencies` y su índice; el `Down`
 la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Migración:** `Projects` `AddScheduleBaseline` (tarjeta 788), aditiva: el `Up` sólo agrega cinco columnas nulas (`baseline_set_at`,
+`baseline_set_by_member_id` y `baseline_ends_on` en `projects`; `baseline_start_date` y `baseline_due_date` en `project_stories`); no toca ninguna
+fila y el `Down` las quita.
 
 **Cotización de proyecto:** el líder y el estimador de una cotización de proyecto tienen que ser miembros elegibles de Proyectos (`Active` con
 `projects.work` o `projects.manage`, la misma regla de `GET /projects/members`); si no, `422 quotation.project.member_invalid` con el campo
@@ -7966,8 +7980,8 @@ trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions
 (`errors.responsibleMemberId`).
 
 Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
-van al responsable nuevo; los que ya salieron no cambian. **El informe de ventas cuenta los cobros al responsable de hoy**, así que cambiarlo mueve
-también las ventas ya facturadas.
+van al responsable nuevo; los que ya salieron no cambian. En el informe de ventas, **los cobros ya facturados siguen siendo de quien era responsable
+al facturarlos** (tarjeta 817); los que se facturen después van al nuevo.
 
 ### Proyectos (cronómetro y registro de tiempo)
 
@@ -8429,11 +8443,29 @@ mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin 
 `paid` son sólo de la moneda del plan (`currency`); lo de cualquier otra (una empresa que cambió de moneda) va aparte en `totals.otherCurrencies`,
 `{ currency, charged, paid }` por código de moneda, sin convertir. La lista viaja siempre y lo normal es que esté vacía.
 
+**De quién es la venta** (tarjeta 817, spec `docs/superpowers/specs/2026-12-25-project-charge-advisor-817-design.md`). Al quedar facturado, a mano o
+por [factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677), el cobro guarda al responsable que el proyecto tenga en ese momento
+(`invoiced_responsible_member_id`, no viaja en ninguna respuesta); quitar o anular la factura lo suelta, y corregirla o pagarla no lo tocan. La
+migración `AddProjectChargeInvoicedResponsible` es aditiva: agrega la columna nula y la llena en los cobros ya `Invoiced` o `Paid` con el responsable
+que tenga el proyecto al migrar, sin tocar `version` ni `updated_at`. **Durante el despliegue** un pod de la versión anterior puede facturar sin
+escribirla: ese cobro se cuenta al responsable vigente (y se mueve si lo cambian) hasta que una migración de una release posterior, ya sin pods
+viejos, repita el relleno. Para saber si hace falta:
+
+```sql
+SELECT count(*) FROM projects.project_charges
+WHERE status IN ('Invoiced', 'Paid') AND invoiced_responsible_member_id IS NULL;
+```
+
+Esa consulta no ve otro caso, más raro: un pod viejo que quita la factura no suelta al responsable, y si otro pod viejo la vuelve a poner después de
+cambiar al responsable, la venta se le sigue contando al anterior. Repetir el relleno no lo corrige. Después de desplegar, revisa los cobros
+`Invoiced` o `Paid` con `invoice_removed_at` dentro de la ventana del despliegue; si alguno quedó mal, quitar la factura y volverla a poner lo arregla.
+
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las
-fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. Quién facturó o pagó queda en la
-auditoría, no en columnas. No toma el candado del consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de
-concurrencia de `version`, y la segunda es 412.
+fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. En `invoice_set`, facturar nombra
+`status`, `invoiceNumber`, `invoiceIssuedOn`, `invoiceSource` e `invoicedResponsibleMemberId`, y corregir la factura, sólo lo que cambió:
+`invoiceNumber`, `invoiceIssuedOn` o los dos. Quién facturó o pagó queda en la auditoría, no en columnas. No toma el candado del
+consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de concurrencia de `version`, y la segunda es 412.
 
 **Migración `AddProjectChargeInvoiceAndPayment`:** aditiva, su `Up` sólo agrega siete columnas que admiten nulo a `projects.project_charges`
 (`invoice_number`, `invoice_issued_on`, `invoice_source`, `invoice_removed_reason`, `invoice_removed_at`, `paid_on`, `payment_note`), sin valor por

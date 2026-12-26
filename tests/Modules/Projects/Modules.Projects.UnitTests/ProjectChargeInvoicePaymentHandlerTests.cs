@@ -12,6 +12,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
 {
     private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-000000000001");
     private static readonly Guid MemberId = Guid.Parse("01900000-0000-7000-8000-000000000a01");
+    private static readonly Guid Beto = Guid.Parse("01900000-0000-7000-8000-000000000a03");
     private static readonly Guid ClientId = Guid.Parse("01900000-0000-7000-8000-000000000f02");
     private static readonly Guid QuotationId = Guid.Parse("01900000-0000-7000-8000-000000000f01");
     private static readonly Guid AdvanceId = Guid.Parse("01900000-0000-7000-8000-000000000b01");
@@ -37,6 +38,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         context,
         _unitOfWork,
         _charges,
+        _projects,
         _numbers,
         new FakeTimeEntryRepository(),
         _audit,
@@ -111,11 +113,28 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         MarkHandler().HandleAsync(
             new ChargeProjectMilestoneCommand(Tenant, project.Id, milestoneId == default ? AdvanceId : milestoneId), CancellationToken.None);
 
-    private Task<ProjectChargeDto> InvoiceAsync(Project project, ProjectChargeDto charge, string number = "FV-1024") =>
+    private Task<ProjectChargeDto> InvoiceAsync(
+        Project project, ProjectChargeDto charge, string number = "FV-1024", DateOnly? issuedOn = null) =>
         InvoiceHandler().HandleAsync(
             new SetProjectChargeInvoiceCommand(
-                Tenant, project.Id, charge.Id, charge.Version, new SetProjectChargeInvoiceRequest(number, IssuedOn)),
+                Tenant, project.Id, charge.Id, charge.Version, new SetProjectChargeInvoiceRequest(number, issuedOn ?? IssuedOn)),
             CancellationToken.None);
+
+    // Tarjeta 818: la corrección audita sólo lo que cambió. La factura de partida es FV-1024 del 2026-12-20 y el número se compara normalizado.
+    [Theory]
+    [InlineData("FV-1025", 20, new[] { "invoiceNumber" })]
+    [InlineData("  FV-1024  ", 19, new[] { "invoiceIssuedOn" })]
+    [InlineData("FV-1025", 19, new[] { "invoiceNumber", "invoiceIssuedOn" })]
+    public async Task CorrectingTheInvoiceAuditsOnlyWhatChanged(string number, int day, string[] expected)
+    {
+        var project = ProjectWithPlan();
+        var invoiced = await InvoiceAsync(project, await MarkAsync(project));
+        project.Update(project.Name, Beto, Now);
+
+        await InvoiceAsync(project, invoiced, number, new DateOnly(2026, 12, day));
+
+        Assert.Equal(expected, _audit.ChangedFields[^1]);
+    }
 
     [Fact]
     public async Task InvoicingAChargeShowsItsInvoiceAndIsAudited()
@@ -133,8 +152,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.Equal(2, _audit.Entries.Count);
         Assert.Equal((Tenant, "projects.charge.invoice_set", "charge", marked.Id.ToString(), "success"), _audit.Entries[1]);
         // Nombres de campos, nunca el número ni las fechas.
-        Assert.All(_audit.ChangedFields[1], field => Assert.Matches("^[a-zA-Z]+$", field));
-        Assert.DoesNotContain("FV-1024", _audit.ChangedFields[1]);
+        Assert.Equal(["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId"], _audit.ChangedFields[1]);
     }
 
     [Fact]
@@ -152,6 +170,61 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.Equal(saves, _unitOfWork.Saves);
     }
 
+    // Tarjeta 817: lo cambian mientras la petición espera el candado; el proyecto que ya cargó el handler sigue con el anterior.
+    [Fact]
+    public async Task TheManualInvoiceTakesTheResponsibleReadAfterTheLock()
+    {
+        var project = ProjectWithPlan();
+        var marked = await MarkAsync(project);
+        _unitOfWork.OnChargeLock = _ =>
+        {
+            var changed = FakeProjectRepository.Snapshot(project);
+            changed.Update(changed.Name, Beto, Now);
+            _projects.Stored[0] = changed;
+        };
+
+        await InvoiceAsync(project, marked);
+
+        Assert.Equal(Beto, Assert.Single(_charges.Stored).InvoicedResponsibleMemberId);
+    }
+
+    [Fact]
+    public async Task InvoicingAgainTakesTheNewResponsible()
+    {
+        var project = ProjectWithPlan();
+        var invoiced = await InvoiceAsync(project, await MarkAsync(project));
+        project.Update(project.Name, Beto, Now);
+
+        var corrected = await InvoiceAsync(project, invoiced, "FV-1025");
+        Assert.Equal(MemberId, Assert.Single(_charges.Stored).InvoicedResponsibleMemberId);
+        var confirmed = await RemoveInvoiceHandler().HandleAsync(
+            new RemoveProjectChargeInvoiceCommand(
+                Tenant, project.Id, corrected.Id, corrected.Version, new RemoveProjectChargeInvoiceRequest("Número mal digitado")),
+            CancellationToken.None);
+        await InvoiceAsync(project, confirmed, "FV-1026");
+
+        Assert.Equal(Beto, Assert.Single(_charges.Stored).InvoicedResponsibleMemberId);
+    }
+
+    [Fact]
+    public async Task WritingAndRemovingTheInvoiceAuditTheResponsibleByNameOnly()
+    {
+        var project = ProjectWithPlan();
+        var invoiced = await InvoiceAsync(project, await MarkAsync(project));
+
+        await RemoveInvoiceHandler().HandleAsync(
+            new RemoveProjectChargeInvoiceCommand(
+                Tenant, project.Id, invoiced.Id, invoiced.Version, new RemoveProjectChargeInvoiceRequest("Motivo")),
+            CancellationToken.None);
+
+        Assert.All(_audit.ChangedFields.Skip(1), fields =>
+        {
+            Assert.Contains("invoicedResponsibleMemberId", fields);
+            Assert.DoesNotContain(MemberId.ToString(), fields);
+        });
+        Assert.Equal(3, _audit.ChangedFields.Count);
+    }
+
     // Tarjeta 753: la anulación que iba en curso confirma mientras el pago espera el candado; las anuladas se preguntan ya con él.
     [Fact]
     public async Task ThePaymentAsksForTheAnnulledInvoiceAfterTheLock()
@@ -159,7 +232,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         var project = ProjectWithPlan();
         var marked = await MarkAsync(project);
         var charge = _charges.Stored.Single();
-        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Now);
+        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Guid.CreateVersion7(), Now);
         var saves = _unitOfWork.Saves;
         _unitOfWork.OnChargeLock = chargeId => _electronic.Annulled[chargeId] = ["FV-1-123"];
 

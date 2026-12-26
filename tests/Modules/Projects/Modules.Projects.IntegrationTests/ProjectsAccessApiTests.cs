@@ -59,11 +59,16 @@ public sealed class ProjectsAccessApiTests
             outsider, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
         using var preview = await SendAsync(
             outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
+        // La línea base (tarjeta 788).
+        using var baseline = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
 
         Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(dependencies));
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(preview));
+        Assert.Equal(HttpStatusCode.Forbidden, baseline.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(baseline));
         Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(saveSchedule));
         Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);
@@ -106,11 +111,15 @@ public sealed class ProjectsAccessApiTests
             manager, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
         using var preview = await SendAsync(
             manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
+        using var baseline = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
 
         Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(dependencies));
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(preview));
+        Assert.Equal(HttpStatusCode.Forbidden, baseline.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(baseline));
         Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(saveSchedule));
         Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);

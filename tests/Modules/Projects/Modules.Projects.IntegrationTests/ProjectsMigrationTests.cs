@@ -90,6 +90,30 @@ public sealed class ProjectsMigrationTests
         Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>La migración <c>AddProjectChargeInvoicedResponsible</c> (spec 2026-12-25, tarjeta 817): su <c>Up</c> agrega una columna nula y
+    /// llena sólo esa columna, sólo donde sigue en <c>NULL</c>.</summary>
+    [Fact]
+    public void TheInvoicedResponsibleUpOnlyAddsTheColumnAndFillsIt()
+    {
+        var operations = new AddProjectChargeInvoicedResponsible().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var column = Assert.IsType<AddColumnOperation>(operations[0]);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("project_charges", column.Table);
+        Assert.Equal("invoiced_responsible_member_id", column.Name);
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Null(column.DefaultValueSql);
+        var sql = Assert.IsType<SqlOperation>(operations[1]).Sql;
+        Assert.StartsWith("UPDATE projects.project_charges", sql.TrimStart(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["invoiced_responsible_member_id"], SetColumns(sql));
+        Assert.Contains("invoiced_responsible_member_id IS NULL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TRUNCATE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>La migración <c>AddTimeTracking</c> (spec 2026-12-20, rebanada 7): su <c>Up</c> sólo crea las dos tablas nuevas del tiempo con
     /// sus índices, su CHECK y sus llaves. Ni toca ni borra nada de lo que ya existía.</summary>
     [Fact]
@@ -376,6 +400,33 @@ public sealed class ProjectsMigrationTests
         Assert.Equal(["story_id", "depends_on_story_id"], table.PrimaryKey.Columns);
         // CASCADE: un pod viejo borra historias, y purga empresas, sin conocer la tabla.
         Assert.Equal([ReferentialAction.Cascade, ReferentialAction.Cascade], table.ForeignKeys.Select(key => key.OnDelete));
+    }
+
+    /// <summary>La migración <c>AddScheduleBaseline</c> (tarjeta 788): su <c>Up</c> sólo agrega cinco columnas nulas.</summary>
+    [Fact]
+    public void TheScheduleBaselineUpOnlyAddsNullableColumns()
+    {
+        var operations = new AddScheduleBaseline().UpOperations;
+
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.Equal(
+            [
+                ("projects", "project_stories", "baseline_due_date", "date"),
+                ("projects", "project_stories", "baseline_start_date", "date"),
+                ("projects", "projects", "baseline_ends_on", "date"),
+                ("projects", "projects", "baseline_set_at", "timestamp with time zone"),
+                ("projects", "projects", "baseline_set_by_member_id", "uuid"),
+            ],
+            columns
+                .Select(column => (column.Schema!, column.Table, column.Name, column.ColumnType!))
+                .OrderBy(column => column.Item2, StringComparer.Ordinal)
+                .ThenBy(column => column.Item3, StringComparer.Ordinal));
+        Assert.All(columns, column =>
+        {
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
     }
 
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>

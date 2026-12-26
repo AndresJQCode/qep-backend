@@ -41,7 +41,8 @@ public sealed class PreviewInvoiceHandler(
         ArgumentNullException.ThrowIfNull(query);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
-        var target = await InvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
+        var order = await InvoiceSupport.FindOrderAsync(orders, query.TenantId, query.OrderId, cancellationToken);
+        var target = await InvoiceSupport.ResolveTargetAsync(assignments, query.TenantId, order, cancellationToken);
         if (target is not InvoiceTarget.Resolved resolved)
         {
             throw ((InvoiceTarget.Unresolved)target).Reason;

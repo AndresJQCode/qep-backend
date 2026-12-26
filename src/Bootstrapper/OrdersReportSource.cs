@@ -40,8 +40,8 @@ namespace Bootstrapper;
 /// corren contra el esquema migrado. Paginar o rankear la unión en memoria está prohibido por la
 /// misma razón por la que existe el resumen.
 ///
-/// **Desde el spec 2026-12-22 (tarjeta 666) lee además <c>projects.project_charges</c>**, unida a <c>projects.projects</c> para el responsable
-/// y el cliente: un cobro facturado o pagado es una venta con origen <c>Project</c>, por lista positiva de estados, y es la tercera rama del
+/// **Desde el spec 2026-12-22 (tarjeta 666) lee además <c>projects.project_charges</c>**, unida a <c>projects.projects</c> para el cliente
+/// y para el responsable de un cobro sin responsable congelado (<see cref="ChargeAdvisor"/>): un cobro facturado o pagado es una venta con origen <c>Project</c>, por lista positiva de estados, y es la tercera rama del
 /// mismo <c>UNION ALL</c>. Sus columnas están anotadas en <c>.claude/rules/sql-entre-modulos.md</c>; lo amarra
 /// <c>OrdersReportProjectApiTests</c>.
 /// </summary>
@@ -479,7 +479,7 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("advisor_id", NpgsqlDbType.Uuid) { Value = advisorId });
             orderFilters.Append(" AND o.advisor_id = @advisor_id");
             saleFilters.Append(" AND s.cashier_id = @advisor_id");
-            chargeFilters.Append(" AND p.responsible_member_id = @advisor_id");
+            chargeFilters.Append($" AND {ChargeAdvisor} = @advisor_id");
         }
 
         // Una venta a consumidor final no tiene customer_id: nunca coincide con un cliente.
@@ -569,13 +569,18 @@ internal sealed class OrdersReportSource(
         WHERE s.tenant_id = @tenant_id
         """;
 
+    // De quién es la venta de un cobro (tarjeta 817): el responsable que se congeló al facturarlo. El respaldo es para el que facturó un pod viejo
+    // durante el despliegue y quedó sin él: se cuenta al responsable vigente en vez de esconderse. Una sola expresión para la lista y para el
+    // filtro de asesor, que también es el alcance de quien no ve a todos.
+    private const string ChargeAdvisor = "COALESCE(c.invoiced_responsible_member_id, p.responsible_member_id)";
+
     // Un cobro facturado o pagado, con la fecha de su factura (invoice_issued_on, ya un día de la empresa) como día de la venta. Sale una
-    // fila por cobro: pagar no mueve la fecha ni agrega otra. El vendedor es el responsable del proyecto. Sin cotización (D-5): las de plan
+    // fila por cobro: pagar no mueve la fecha ni agrega otra. El vendedor es el de ChargeAdvisor. Sin cotización (D-5): las de plan
     // las esconde el informe de cotizaciones a quien no tiene projects.manage. Montos y moneda son los congelados del cobro.
-    private const string ProjectChargesBranch = """
+    private const string ProjectChargesBranch = $"""
         SELECT c.id AS id, c.number::text AS number, @project_source::text AS source,
                NULL::uuid AS quotation_id, (c.invoice_issued_on::timestamp AT TIME ZONE @time_zone) AS occurred_at,
-               c.invoice_issued_on AS occurred_on, p.responsible_member_id AS advisor_id,
+               c.invoice_issued_on AS occurred_on, {ChargeAdvisor} AS advisor_id,
                p.customer_id AS client_id, c.status::text AS status,
                (CASE WHEN c.status = @charge_paid THEN @charge_paid_payment_status ELSE @charge_pending_payment_status END)::text AS payment_status,
                c.currency::text AS currency, c.base AS subtotal, c.tax_amount AS tax_amount,

@@ -715,6 +715,9 @@ public sealed class IssueInvoiceHandlerTests
         /// <summary>Los números con que se pidió marcar el pedido.</summary>
         public List<string> Marks { get; } = [];
 
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

@@ -62,13 +62,8 @@ public sealed class InvoiceOrderHandler(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
 
         var settings = await settingsStore.GetOrderSettingsAsync(command.TenantId, cancellationToken);
-        order.EnsureCanInvoice(settings.RequireFullPaymentToInvoice);
-        // Un pedido guardado antes del tope no se factura como factura simplificada.
-        order.EnsureFinalConsumerWithinLimit();
-        await BilledPersonTypeRequired.EnsureSatisfiedAsync(
-            tenantDirectory, customerLookup, command.TenantId, order, cancellationToken);
-        await BilledCustomerFieldsRequired.EnsureSatisfiedAsync(
-            tenantDirectory, customerLookup, command.TenantId, order, cancellationToken);
+        await OrderInvoicingPreconditions.EnsureSatisfiedAsync(
+            tenantDirectory, customerLookup, command.TenantId, order, settings.RequireFullPaymentToInvoice, cancellationToken);
 
         var now = clock.UtcNow;
         order.Invoice(invoicedBy, settings.RequireFullPaymentToInvoice, now);

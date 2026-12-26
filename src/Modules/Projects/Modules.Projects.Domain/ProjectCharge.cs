@@ -19,6 +19,16 @@ public enum ProjectInvoiceSource
     Electronic,
 }
 
+/// <summary>Lo que se escribe en un cobro al facturarlo o corregir su factura (tarjeta 818), en el orden en que va a la auditoría.</summary>
+public enum ProjectInvoiceField
+{
+    Status,
+    Number,
+    IssuedOn,
+    Source,
+    InvoicedResponsible,
+}
+
 /// <summary>En qué va un cobro. Viaja por nombre. <see cref="Draft"/> es de los borradores por horas. El ciclo de un cobro cobrable es
 /// <see cref="Confirmed"/> → <see cref="Invoiced"/> → <see cref="Paid"/>, y hacia atrás de a un paso.</summary>
 public enum ProjectChargeStatus
@@ -67,6 +77,16 @@ public sealed class ProjectCharge
 
     /// <summary>El tope del nombre de la empresa congelada: el de <c>Company.NameMaxLength</c>.</summary>
     public const int BillingCompanyNameMaxLength = 160;
+
+    /// <summary>Lo que escribe facturar un cobro confirmado, a mano o con la factura electrónica.</summary>
+    public static IReadOnlyList<ProjectInvoiceField> InvoicedFields { get; } =
+    [
+        ProjectInvoiceField.Status,
+        ProjectInvoiceField.Number,
+        ProjectInvoiceField.IssuedOn,
+        ProjectInvoiceField.Source,
+        ProjectInvoiceField.InvoicedResponsible,
+    ];
 
     private readonly List<ProjectPreInvoice> _preInvoices = [];
     private List<Guid> _excludedEntryIds = [];
@@ -157,6 +177,10 @@ public sealed class ProjectCharge
 
     /// <summary>De dónde salió la factura; <c>null</c> sin factura. No viaja en el DTO: la pantalla decide con <c>allowedActions</c>.</summary>
     public ProjectInvoiceSource? InvoiceSource { get; private set; }
+
+    /// <summary>La membresía del responsable del proyecto cuando el cobro quedó facturado (tarjeta 817): a él le cuenta la venta el informe.
+    /// <c>null</c> sin factura, y en uno facturado por un pod viejo durante el despliegue.</summary>
+    public Guid? InvoicedResponsibleMemberId { get; private set; }
 
     /// <summary>El motivo de la última vez que se quitó la factura. La auditoría sólo lleva nombres de campos, así que el motivo vive acá.
     /// Queda aunque después se vuelva a facturar.</summary>
@@ -711,14 +735,17 @@ public sealed class ProjectCharge
 
     /// <summary>
     /// Escribe la factura hecha por fuera: pasa de <see cref="ProjectChargeStatus.Confirmed"/> a <see cref="ProjectChargeStatus.Invoiced"/>, con
-    /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado) y
-    /// devuelve <c>false</c> sin tocar nada si los valores son los mismos. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
+    /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado).
+    /// Devuelve lo que cambió: al facturar, <see cref="InvoicedFields"/>; al corregir, el número normalizado, la fecha o los dos; con los
+    /// mismos valores, una lista vacía y no toca nada. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
     /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, según <paramref name="gate"/>: sin prefactura aceptada es
     /// <c>pre_invoice_not_accepted</c> y después, sin orden vigente, <c>purchase_order_required</c> (tarjeta 664). Corregir una factura no mira ni
-    /// la prefactura ni la orden. Falla antes de tocar nada.
+    /// la prefactura ni la orden. Falla antes de tocar nada. <paramref name="responsibleMemberId"/> (tarjeta 817) sólo se guarda al facturar un
+    /// cobro confirmado: corregir la factura no cambia a quién se le cuenta la venta, tampoco si quedó sin responsable.
     /// </summary>
-    public bool SetInvoice(string number, DateOnly issuedOn, ProjectInvoiceGate gate, DateTimeOffset now)
+    public IReadOnlyList<ProjectInvoiceField> SetInvoice(string number, DateOnly issuedOn, Guid responsibleMemberId, ProjectInvoiceGate gate, DateTimeOffset now)
     {
+        EnsureResponsible(responsibleMemberId);
         var normalized = NormalizeInvoiceNumber(number);
         if (!CanInvoice(gate) && !CanEditInvoice)
         {
@@ -732,9 +759,15 @@ public sealed class ProjectCharge
                 new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."));
         }
 
-        if (CanEditInvoice && InvoiceNumber == normalized && InvoiceIssuedOn == issuedOn)
+        var changed = Status == ProjectChargeStatus.Confirmed ? InvoicedFields : CorrectedInvoiceFields(normalized, issuedOn);
+        if (changed.Count == 0)
         {
-            return false;
+            return changed;
+        }
+
+        if (Status == ProjectChargeStatus.Confirmed)
+        {
+            InvoicedResponsibleMemberId = responsibleMemberId;
         }
 
         Status = ProjectChargeStatus.Invoiced;
@@ -742,17 +775,35 @@ public sealed class ProjectCharge
         InvoiceIssuedOn = issuedOn;
         InvoiceSource = ProjectInvoiceSource.Manual;
         Touch(now);
-        return true;
+        return changed;
+    }
+
+    private List<ProjectInvoiceField> CorrectedInvoiceFields(string normalizedNumber, DateOnly issuedOn)
+    {
+        List<ProjectInvoiceField> changed = [];
+        if (InvoiceNumber != normalizedNumber)
+        {
+            changed.Add(ProjectInvoiceField.Number);
+        }
+
+        if (InvoiceIssuedOn != issuedOn)
+        {
+            changed.Add(ProjectInvoiceField.IssuedOn);
+        }
+
+        return changed;
     }
 
     /// <summary>
     /// Marca el cobro con la factura electrónica que ya existe en el proveedor (tarjeta 677): <see cref="ProjectChargeStatus.Confirmed"/> →
     /// <see cref="ProjectChargeStatus.Invoiced"/> con origen <see cref="ProjectInvoiceSource.Electronic"/>. No mira el gate: la factura ya
     /// existe, y negar la marca la dejaría escondida. El mismo número y origen, también ya pagado, devuelve <c>false</c> sin tocar nada. En
-    /// otro estado, los códigos de siempre (<c>not_confirmed</c>, <c>invoiced</c>, <c>paid</c>).
+    /// otro estado, los códigos de siempre (<c>not_confirmed</c>, <c>invoiced</c>, <c>paid</c>). Al marcar guarda
+    /// <paramref name="responsibleMemberId"/> (tarjeta 817).
     /// </summary>
-    public bool MarkInvoicedElectronically(string number, DateOnly issuedOn, DateTimeOffset now)
+    public bool MarkInvoicedElectronically(string number, DateOnly issuedOn, Guid responsibleMemberId, DateTimeOffset now)
     {
+        EnsureResponsible(responsibleMemberId);
         var normalized = NormalizeInvoiceNumber(number);
         if (CarriesElectronicInvoice(normalized))
         {
@@ -773,6 +824,7 @@ public sealed class ProjectCharge
         InvoiceNumber = normalized;
         InvoiceIssuedOn = issuedOn;
         InvoiceSource = ProjectInvoiceSource.Electronic;
+        InvoicedResponsibleMemberId = responsibleMemberId;
         Touch(now);
         return true;
     }
@@ -802,10 +854,20 @@ public sealed class ProjectCharge
         InvoiceNumber = null;
         InvoiceIssuedOn = null;
         InvoiceSource = null;
+        InvoicedResponsibleMemberId = null;
         InvoiceRemovedReason = $"Factura electrónica {normalized} anulada.";
         InvoiceRemovedAt = now;
         Touch(now);
         return true;
+    }
+
+    // Un id vacío es un error de programación, no un 422: quien factura siempre tiene un proyecto con responsable.
+    private static void EnsureResponsible(Guid responsibleMemberId)
+    {
+        if (responsibleMemberId == Guid.Empty)
+        {
+            throw new ArgumentException("The responsible member is required.", nameof(responsibleMemberId));
+        }
     }
 
     /// <summary>Si el cobro lleva esa factura electrónica.</summary>
@@ -838,6 +900,7 @@ public sealed class ProjectCharge
         InvoiceNumber = null;
         InvoiceIssuedOn = null;
         InvoiceSource = null;
+        InvoicedResponsibleMemberId = null;
         InvoiceRemovedReason = normalized;
         InvoiceRemovedAt = now;
         Touch(now);

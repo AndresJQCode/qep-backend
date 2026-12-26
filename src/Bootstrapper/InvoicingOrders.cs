@@ -18,6 +18,15 @@ internal sealed class InvoicingOrders(IExternalOrderInvoicing invoicing) : IInvo
         return order is null ? null : new InvoicingOrderRef(order.OrderId, order.Currency, order.CompanyId, order.Version);
     }
 
+    public async Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
+    {
+        var state = await invoicing.GetStateAsync(tenantId, orderId, cancellationToken);
+        return state is null
+            ? null
+            : new InvoicingOrderState(
+                new InvoicingOrderRef(state.OrderId, state.Currency, state.CompanyId, state.Version), state.UnmetCode);
+    }
+
     public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         invoicing.GetVersionAsync(tenantId, orderId, cancellationToken);
 
