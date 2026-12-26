@@ -60,25 +60,22 @@ public sealed class ProjectAdvanceReader(
             plan.Currency);
     }
 
-    /// <summary>Los proyectos de la lista que esperan el anticipo, con una consulta de planes, una de exigencias quitadas y una de pagos para
-    /// toda la lista, nunca una por fila. Una cotización sin plan congelado no tumba la lista: esa fila no espera nada (un proyecto en blanco
-    /// tampoco).</summary>
-    public async Task<IReadOnlySet<Guid>> ListWaitingAsync(
-        Guid tenantId, IReadOnlyList<ProjectListRow> rows, CancellationToken cancellationToken)
+    /// <summary>Los proyectos de la lista que esperan el anticipo, con los planes que la lista ya leyó en un solo lote y, para todos, una consulta
+    /// de exigencias quitadas y una de pagos, nunca una por fila. Una fila sin plan (en blanco, o con la cotización sin plan congelado) no
+    /// espera nada.</summary>
+    public Task<IReadOnlySet<Guid>> ListWaitingAsync(
+        Guid tenantId,
+        IReadOnlyList<ProjectListRow> rows,
+        IReadOnlyDictionary<Guid, ProjectsBillingPlan> plans,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        // Sólo los cotizados: un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad.
-        var quoted = rows
-            .Where(row => row.QuotationId is not null)
-            .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
+        ArgumentNullException.ThrowIfNull(plans);
+        var listed = rows
+            .Where(row => plans.ContainsKey(row.Id))
+            .Select(row => (row.Id, plans[row.Id]))
             .ToList();
-        if (quoted.Count == 0)
-        {
-            return new HashSet<Guid>();
-        }
-
-        var found = await planReader.ReadManyAsync(tenantId, quoted, cancellationToken);
-        return await WaitingAsync(tenantId, found.Select(pair => (pair.Key, pair.Value)).ToList(), cancellationToken);
+        return WaitingAsync(tenantId, listed, cancellationToken);
     }
 
     /// <summary>La única lectura del anticipo pendiente, para uno o para toda la lista (tarjeta 694): aplica la guarda (la cotización lo exige y

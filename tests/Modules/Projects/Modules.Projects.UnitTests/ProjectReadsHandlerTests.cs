@@ -32,6 +32,9 @@ public sealed class ProjectReadsHandlerTests
         _members,
         _quotations,
         TestAdvanceReader.Create(),
+        new ProjectBillingPlanReader(
+            new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+        new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)),
         _entries,
         new ListProjectsValidator(),
         _logger);
@@ -485,6 +488,71 @@ public sealed class ProjectReadsHandlerTests
         Assert.Null((await SupportBoardAsync(blank, SupportPlans(30), ProjectsPermissions.Read)).Support);
         // Los montos de soporte no dicen que haya plazo: sólo los días.
         Assert.Null((await SupportBoardAsync(withoutDays, SupportPlans(0, priced), ProjectsPermissions.Read)).Support);
+    }
+
+    private async Task<ProjectListDto> SupportListAsync(
+        FakeProjectsBillingPlanSource plans, string? status, ILogger<ProjectBillingPlanReader>? logger = null)
+    {
+        var reader = new ProjectBillingPlanReader(
+            plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository(), logger);
+        var handler = new ListProjectsHandler(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
+            new FakeTenantModules(),
+            _projects,
+            _members,
+            _quotations,
+            TestAdvanceReader.Create(plans),
+            reader,
+            new FakeTenantClock(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)),
+            _entries,
+            new ListProjectsValidator(),
+            _logger);
+        return await handler.HandleAsync(new ListProjectsQuery(Tenant, status, null, null, null), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheListCarriesTheSupportTermWithASingleReadOfThePlans()
+    {
+        var live = Stored();
+        var closed = Stored();
+        CloseOn(closed, SupportToday);
+        var cancelled = Stored();
+        cancelled.Cancel("Sin presupuesto", MemberId, DateTimeOffset.UtcNow);
+        var blank = BlankWithStory();
+        _projects.Add(blank);
+        var plans = SupportPlans(30);
+
+        var active = await SupportListAsync(plans, "Active");
+
+        Assert.Equal(
+            new ProjectSupportTermDto(30, null, "NotStarted"), Assert.Single(active.Items, item => item.Id == live.Id).Support);
+        Assert.Null(Assert.Single(active.Items, item => item.Id == blank.Id).Support);
+        Assert.Single(plans.ManyCalls);
+
+        var finished = await SupportListAsync(plans, "Finished");
+
+        Assert.Equal(
+            new ProjectSupportTermDto(30, new DateOnly(2027, 1, 25), "Active"),
+            Assert.Single(finished.Items, item => item.Id == closed.Id).Support);
+        Assert.Null(Assert.Single(finished.Items, item => item.Id == cancelled.Id).Support);
+        Assert.Equal(2, plans.ManyCalls.Count);
+    }
+
+    [Fact]
+    public async Task AProjectWithoutAReadablePlanStaysInTheListWithoutSupport()
+    {
+        var broken = Stored();
+        var healthy = Stored();
+        var plans = SupportPlans(30);
+        plans.Missing.Add(broken.QuotationId!.Value);
+        var logger = new CapturingLogger<ProjectBillingPlanReader>();
+
+        var list = await SupportListAsync(plans, null, logger);
+
+        Assert.Null(Assert.Single(list.Items, item => item.Id == broken.Id).Support);
+        Assert.Equal(
+            new ProjectSupportTermDto(30, null, "NotStarted"), Assert.Single(list.Items, item => item.Id == healthy.Id).Support);
+        Assert.Equal(LogLevel.Error, Assert.Single(logger.Entries).Level);
     }
 
     private static Project InStatus(Project project, ProjectStatus status)

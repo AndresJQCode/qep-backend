@@ -43,6 +43,8 @@ public sealed class ListProjectsHandler(
     IProjectsMemberDirectory members,
     IProjectsQuotationSource quotations,
     ProjectAdvanceReader advances,
+    ProjectBillingPlanReader planReader,
+    ITenantClock clock,
     ITimeEntryRepository timeEntries,
     IValidator<ListProjectsQuery> validator,
     ILogger<ListProjectsHandler> logger)
@@ -58,8 +60,18 @@ public sealed class ListProjectsHandler(
         var waitingFilter = ParseWaitingAdvance(query.WaitingAdvance);
 
         var listed = await projects.ListAsync(query.TenantId, statuses, query.Search, cancellationToken);
-        // El anticipo se calcula para toda la lista en un solo lote (la lista no pagina) y el filtro se aplica en memoria sobre ese resultado.
-        var waiting = await advances.ListWaitingAsync(query.TenantId, listed, cancellationToken);
+        // Los planes se leen una sola vez para toda la lista (la lista no pagina) y sirven al anticipo y al plazo de soporte. Sólo los cotizados:
+        // un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad. Uno ilegible no viene: el lector
+        // lo registra y la fila sale sin anticipo pendiente y sin soporte.
+        var plans = await planReader.ReadManyAsync(
+            query.TenantId,
+            listed.Where(row => row.QuotationId is not null)
+                .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
+                .ToList(),
+            cancellationToken);
+        // El filtro del anticipo se aplica en memoria sobre el resultado del lote.
+        var waiting = await advances.ListWaitingAsync(query.TenantId, listed, plans, cancellationToken);
+        var today = (await clock.GetAsync(query.TenantId, cancellationToken)).Today;
         // Igual con las horas (tarjeta 790): una sola suma para toda la lista y el filtro en memoria.
         var logged = await timeEntries.SumInScopeMinutesByProjectAsync(
             query.TenantId, listed.Select(row => row.Id).ToList(), cancellationToken);
@@ -91,7 +103,10 @@ public sealed class ListProjectsHandler(
                 row.ClosedOn,
                 row.ClosingNote,
                 row.CancelledAt,
-                row.CancelReason))
+                row.CancelReason,
+                plans.TryGetValue(row.Id, out var plan)
+                    ? ProjectSupportTermDto.Of(SupportTerm.Of(plan.SupportDays, row.Status, row.ClosedOn), today)
+                    : null))
             .ToList();
 
         return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)

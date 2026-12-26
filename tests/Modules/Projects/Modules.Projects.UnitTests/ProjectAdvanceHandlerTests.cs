@@ -479,6 +479,8 @@ public sealed class ProjectAdvanceHandlerTests
             _members,
             new FakeProjectsQuotationSource(),
             Advances(),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _addedMilestones),
+            new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)),
             new FakeTimeEntryRepository(),
             new ListProjectsValidator(),
             NullLogger<ListProjectsHandler>.Instance);
