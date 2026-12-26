@@ -348,6 +348,22 @@ internal static class CustomersApiHarness
             CustomersPermissions.ClassificationRead,
             CustomersPermissions.ClassificationManage);
 
+    /// <summary>Crea una etiqueta en el catálogo y devuelve su id. Pide <c>customers.tag.manage</c> o el permiso que exija la ruta.</summary>
+    public static async Task<Guid> CreateTagAsync(HttpClient client, string name, string tenantId = TenantId)
+    {
+        var response = await client.PostAsJsonAsync(
+            $"{CustomersUrl(tenantId)}/tags", new { name, color = "blue" }, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var tag = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        return tag.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Deja al cliente exactamente con esas etiquetas.</summary>
+    public static async Task AssignTagsAsync(HttpClient client, Guid customerId, Guid[] tagIds, string tenantId = TenantId) =>
+        (await client.PutAsJsonAsync(
+            $"{CustomersUrl(tenantId)}/{customerId}/tags", new { tagIds }, TestContext.Current.CancellationToken))
+        .EnsureSuccessStatusCode();
+
     public static HttpClient CreateImporter(QepApiFactory factory) =>
         CreateClient(
             factory,

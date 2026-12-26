@@ -260,7 +260,8 @@ public static class CustomerEndpoints
         int pageSize = CustomerPaging.DefaultPageSize,
         string? isComplete = null,
         string? phone = null,
-        string? contacts = null)
+        string? contacts = null,
+        Guid[]? tagIds = null)
     {
         var result = await dispatcher.QueryAsync(
             new ListCustomersQuery(
@@ -275,7 +276,7 @@ public static class CustomerEndpoints
                     CityIds: cityIds,
                     IsComplete: isComplete,
                     Contacts: contacts,
-                    TagIds: null),
+                    TagIds: tagIds),
                 page,
                 pageSize),
             cancellationToken);

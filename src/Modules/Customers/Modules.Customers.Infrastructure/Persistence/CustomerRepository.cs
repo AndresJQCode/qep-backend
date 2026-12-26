@@ -166,6 +166,15 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
             query = query.Where(customer => customer.Completeness == completeness);
         }
 
+        // Al menos una de las etiquetas, con EXISTS y no con un join para no repetir al que tiene dos. El tenant de la
+        // asignación deja sin resultados a la etiqueta de otro, y borrar una etiqueta borra sus asignaciones (CASCADE).
+        if (criteria.TagIds is { } tagIds)
+        {
+            var tags = tagIds.Select(id => new TagId(id)).ToArray();
+            query = query.Where(customer => dbContext.CustomerTagAssignments.Any(assignment =>
+                assignment.TenantId == tenantId && assignment.CustomerId == customer.Id && tags.Contains(assignment.TagId)));
+        }
+
         return query;
     }
 
