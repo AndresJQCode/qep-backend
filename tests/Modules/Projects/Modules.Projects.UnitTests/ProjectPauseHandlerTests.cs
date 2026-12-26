@@ -168,6 +168,32 @@ public sealed class ProjectPauseHandlerTests
         AssertNothingHappened();
     }
 
+    [Theory]
+    [InlineData(ProjectStatus.Closed)]
+    [InlineData(ProjectStatus.Cancelled)]
+    public async Task PausingOrResumingAFinishedProjectIs409InvalidTransition(ProjectStatus status)
+    {
+        var project = StoredProject();
+        if (status == ProjectStatus.Closed)
+        {
+            project.Close(DateOnly.FromDateTime(Now.UtcDateTime), null, null, false, DateOnly.FromDateTime(Now.UtcDateTime), Now);
+        }
+        else
+        {
+            project.Cancel("Sin presupuesto", null, Now);
+        }
+
+        var pause = await Assert.ThrowsAsync<ResourceConflictException>(() => PauseHandler(Lina)
+            .HandleAsync(new PauseProjectCommand(Tenant, project.Id, project.Version), CancellationToken.None));
+        var resume = await Assert.ThrowsAsync<ResourceConflictException>(() => ResumeHandler()
+            .HandleAsync(new ResumeProjectCommand(Tenant, project.Id, project.Version), CancellationToken.None));
+
+        Assert.Equal("projects.project.invalid_transition", pause.Code);
+        Assert.Equal("projects.project.invalid_transition", resume.Code);
+        Assert.Equal(status, project.Status);
+        AssertNothingHappened();
+    }
+
     [Fact]
     public async Task WithoutProjectsManagePauseAndResumeAreForbidden()
     {

@@ -147,7 +147,7 @@ public sealed class StopMyTimerHandler(
     }
 }
 
-/// <summary>El cuerpo que comparten arrancar (detiene el anterior) y detener (calco de <see cref="ProjectPauseFlow"/>): detiene el
+/// <summary>El cuerpo que comparten arrancar (detiene el anterior) y detener (calco de <see cref="ProjectStatusFlow"/>): detiene el
 /// cronómetro, lo quita, agrega el registro y publica las dos entradas de auditoría, para que el <c>SaveChanges</c> del llamador las guarde
 /// juntas. El cronómetro puede ser de otro proyecto, incluso de uno pausado: detener siempre se permite.</summary>
 internal static class TimerStopping
