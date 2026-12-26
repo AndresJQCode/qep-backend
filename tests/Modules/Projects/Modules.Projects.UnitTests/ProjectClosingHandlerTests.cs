@@ -12,6 +12,7 @@ public sealed class ProjectClosingHandlerTests
     private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-0000000000f1");
     private static readonly Guid Responsible = Guid.Parse("01900000-0000-7000-8000-0000000000f2");
     private static readonly Guid Walter = Guid.Parse("01900000-0000-7000-8000-0000000000f3");
+    private static readonly Guid Ada = Guid.Parse("01900000-0000-7000-8000-0000000000f5");
     private static readonly Guid ClientId = Guid.Parse("01900000-0000-7000-8000-000000000f02");
     private static readonly Guid QuotationId = Guid.Parse("01900000-0000-7000-8000-000000000f01");
     private static readonly Guid ClosingId = Guid.Parse("01900000-0000-7000-8000-000000000b03");
@@ -319,6 +320,178 @@ public sealed class ProjectClosingHandlerTests
         Assert.Equal("projects.project.invalid_transition", again.Code);
         Assert.Equal("projects.project.stories_open", stories.Code);
         AssertNothingSaved();
+    }
+
+    private CancelProjectHandler CancelHandler(IExecutionContext? context = null)
+    {
+        context ??= Manager();
+        return new(
+            context,
+            new FakeTenantModules(),
+            new FakeTenantClock(Now),
+            _projects,
+            _timers,
+            _entries,
+            _unitOfWork,
+            TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _hoursEvents),
+            _audit,
+            new ProjectsCaller(new FakeMembershipDirectory(Walter), context),
+            Composer(context),
+            new CancelProjectValidator());
+    }
+
+    private ReopenProjectHandler ReopenHandler(IExecutionContext? context = null)
+    {
+        context ??= Manager();
+        return new(
+            context,
+            new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            _unitOfWork,
+            _audit,
+            new ProjectsCaller(new FakeMembershipDirectory(Walter), context),
+            Composer(context));
+    }
+
+    private Task<ProjectBoardDto> CancelAsync(Project project) => CancelHandler().HandleAsync(
+        new CancelProjectCommand(Tenant, project.Id, project.Version, new CancelProjectRequest("El cliente no sigue")),
+        CancellationToken.None);
+
+    private Task<ProjectBoardDto> ReopenAsync(Project project) => ReopenHandler().HandleAsync(
+        new ReopenProjectCommand(Tenant, project.Id, project.Version), CancellationToken.None);
+
+    private ProjectCharge ChargedClosing(Project project)
+    {
+        var charge = ProjectCharge.Mark(
+            Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Saldo final", "COP",
+            new ProjectChargeAmounts(5000000m, 5000000m, 0m, 950000m), ClosingId, null, Now, null);
+        _charges.Add(charge);
+        return charge;
+    }
+
+    [Fact]
+    public async Task CancellingStopsEveryTimerAndKeepsTheirTime()
+    {
+        SeedClosingPlan();
+        var project = Quoted();
+        var other = Quoted();
+        var story = project.Stories[0].Id;
+        _timers.Stored.Add(project.StartTimer(story, Walter, Now.AddSeconds(-61)));
+        _timers.Stored.Add(project.StartTimer(story, Ada, Now.AddMinutes(-30)));
+        var elsewhere = other.StartTimer(other.Stories[0].Id, Responsible, Now.AddMinutes(-5));
+        _timers.Stored.Add(elsewhere);
+
+        var board = await CancelAsync(project);
+
+        Assert.Equal("Cancelled", board.Status);
+        Assert.Equal(
+            [(Walter, 2), (Ada, 30)],
+            _entries.Added.OrderBy(entry => entry.Minutes).Select(entry => (entry.MemberId, entry.Minutes)));
+        Assert.Equal([elsewhere], _timers.Stored);
+        Assert.Equal(
+            [
+                "projects.project.cancelled",
+                "projects.time_entry.created",
+                "projects.time_entry.created",
+                "projects.timer.stopped",
+                "projects.timer.stopped",
+            ],
+            _audit.Entries.Select(entry => entry.Action).Order(StringComparer.Ordinal));
+        var cancelled = _audit.Entries.FindIndex(entry => entry.Action == "projects.project.cancelled");
+        Assert.Equal(["status", "cancelledAt", "cancelReason"], _audit.ChangedFields[cancelled]);
+        Assert.Equal((1, 1), (_unitOfWork.Saves, _unitOfWork.Commits));
+    }
+
+    [Fact]
+    public async Task CancellingLeavesTheChargesAlone()
+    {
+        SeedPlan(
+            Milestone(ClosingId, "Saldo final", ProjectMilestoneTrigger.Closing),
+            Milestone(AdvanceId, "Retenido", ProjectMilestoneTrigger.Closing));
+        var project = Quoted();
+        var charge = ChargedClosing(project);
+        var version = charge.Version;
+
+        await CancelAsync(project);
+
+        Assert.Equal([charge], _charges.Stored);
+        Assert.Equal((ProjectChargeStatus.Confirmed, version), (charge.Status, charge.Version));
+        Assert.Empty(_events.MilestonesDue);
+        Assert.Equal(0, _numbers.Locks);
+    }
+
+    // El proyecto estima 120 minutos: el 75 % son 90.
+    [Fact]
+    public async Task CancellingATimerThatCrossesNotifies()
+    {
+        SeedClosingPlan();
+        var project = Quoted();
+        _timers.Stored.Add(project.StartTimer(project.Stories[0].Id, Walter, Now.AddMinutes(-90)));
+
+        await CancelAsync(project);
+
+        var published = Assert.Single(_hoursEvents.Events);
+        Assert.Equal((project.Id, HoursStatus.AtRisk, 90), (published.ProjectId, published.Status, published.LoggedMinutes));
+    }
+
+    [Fact]
+    public async Task ReopeningKeepsTheCharges()
+    {
+        SeedClosingPlan();
+        var project = Quoted();
+        await CloseAsync(project);
+        var charge = Assert.Single(_charges.Stored);
+        var version = charge.Version;
+
+        var board = await ReopenAsync(project);
+
+        Assert.Equal("Active", board.Status);
+        Assert.Equal([charge], _charges.Stored);
+        Assert.Equal((ProjectChargeStatus.Confirmed, version), (charge.Status, charge.Version));
+        Assert.Equal("projects.project.reopened", _audit.Entries[^1].Action);
+        Assert.Equal(["status", "closedOn", "closingNote", "cancelledAt", "cancelReason"], _audit.ChangedFields[^1]);
+    }
+
+    [Fact]
+    public async Task TheOtherErrorsComeInOrder()
+    {
+        var active = Quoted();
+        var cancelled = Quoted();
+        cancelled.Cancel("Sin presupuesto", Walter, Now);
+        var unknown = Guid.CreateVersion7();
+        var body = new CancelProjectRequest("Sin presupuesto");
+        var worker = new FakeExecutionContext(Tenant, ProjectsPermissions.Work);
+        Task<ProjectBoardDto> Cancel(CancelProjectCommand command, IExecutionContext? context = null) =>
+            CancelHandler(context).HandleAsync(command, CancellationToken.None);
+        Task<ProjectBoardDto> Reopen(ReopenProjectCommand command, IExecutionContext? context = null) =>
+            ReopenHandler(context).HandleAsync(command, CancellationToken.None);
+
+        var forbiddenCancel = await Assert.ThrowsAsync<RequestForbiddenException>(() => Cancel(
+            new CancelProjectCommand(Tenant, unknown, 9, new CancelProjectRequest(null)), worker));
+        var forbiddenReopen = await Assert.ThrowsAsync<RequestForbiddenException>(() => Reopen(
+            new ReopenProjectCommand(Tenant, unknown, 9), worker));
+        await Assert.ThrowsAsync<ValidationException>(() => Cancel(
+            new CancelProjectCommand(Tenant, unknown, 9, new CancelProjectRequest(null))));
+        var missingCancel = await Assert.ThrowsAsync<ResourceNotFoundException>(() => Cancel(
+            new CancelProjectCommand(Tenant, unknown, 9, body)));
+        var missingReopen = await Assert.ThrowsAsync<ResourceNotFoundException>(() => Reopen(
+            new ReopenProjectCommand(Tenant, unknown, 9)));
+        var staleCancel = await Assert.ThrowsAsync<RequestConcurrencyException>(() => Cancel(
+            new CancelProjectCommand(Tenant, cancelled.Id, 1, body)));
+        var staleReopen = await Assert.ThrowsAsync<RequestConcurrencyException>(() => Reopen(
+            new ReopenProjectCommand(Tenant, active.Id, 99)));
+        var cancelAgain = await Assert.ThrowsAsync<ResourceConflictException>(() => Cancel(
+            new CancelProjectCommand(Tenant, cancelled.Id, cancelled.Version, body)));
+        var reopenActive = await Assert.ThrowsAsync<ResourceConflictException>(() => Reopen(
+            new ReopenProjectCommand(Tenant, active.Id, active.Version)));
+
+        Assert.All([forbiddenCancel, forbiddenReopen], error => Assert.Equal("authorization.denied", error.Code));
+        Assert.All([missingCancel, missingReopen], error => Assert.Equal("projects.project.not_found", error.Code));
+        Assert.All([staleCancel, staleReopen], error => Assert.Equal("concurrency.conflict", error.Code));
+        Assert.All([cancelAgain, reopenActive], error => Assert.Equal("projects.project.invalid_transition", error.Code));
+        AssertNothingSaved();
+        Assert.Equal(0, _unitOfWork.Saves);
     }
 
     // Una escritura del tablero cualquiera: todas pasan por la misma comprobación de estado antes del agregado.

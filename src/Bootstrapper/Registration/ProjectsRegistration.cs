@@ -289,6 +289,12 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.CloseProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.CloseProjectHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CancelProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CancelProjectHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ReopenProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.ReopenProjectHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Projects.Application.RenameProjectEpicCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.RenameProjectEpicHandler>();
         // Spec 2026-12-19 (proyecto en blanco): el alta sin cotización. El validador lo recoge AddValidatorsFromAssemblyContaining.

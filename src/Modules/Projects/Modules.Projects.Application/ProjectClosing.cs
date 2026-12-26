@@ -114,3 +114,106 @@ public sealed class CloseProjectHandler(
             .ToList();
     }
 }
+
+public sealed record CancelProjectCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion, CancelProjectRequest Request)
+    : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Cancela un proyecto (tarjeta 804): detiene los cronómetros que corran, de cualquier persona, y guarda su tiempo. No lee el plan ni toca
+/// cobros. Orden: permiso de gestionar (403), cuerpo (422 <c>validation.failed</c>), proyecto 404, versión 412 y 409 <c>invalid_transition</c>.
+/// Guarda por <see cref="ProjectHoursWriter"/> porque detener cambia las horas; los relojes se listan ya con la fila del proyecto bloqueada.
+/// Devuelve el tablero.
+/// </summary>
+public sealed class CancelProjectHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    ITenantClock tenantClock,
+    IProjectRepository projects,
+    IStoryTimerRepository timers,
+    ITimeEntryRepository timeEntries,
+    IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
+    IProjectsAuditPublisher auditPublisher,
+    ProjectsCaller caller,
+    ProjectBoardComposer composer,
+    IValidator<CancelProjectRequest> validator)
+    : ICommandHandler<CancelProjectCommand, ProjectBoardDto>
+{
+    // Sólo nombres de campos, nunca sus valores: el motivo queda en el historial de estados.
+    private static readonly string[] ChangedFields = ["status", "cancelledAt", "cancelReason"];
+
+    public async Task<ProjectBoardDto> HandleAsync(CancelProjectCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectConflicts.EnsureTransition(!project.IsFinished);
+
+        var memberId = await caller.FindAsync(command.TenantId, cancellationToken);
+        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+        await hours.SaveAsync(
+            command.TenantId,
+            project.Id,
+            async token =>
+            {
+                await unitOfWork.LockStatusAsync(command.TenantId, project.Id, token);
+                foreach (var running in await timers.ListByProjectAsync(command.TenantId, project.Id, token))
+                {
+                    TimerStopping.Stop(executionContext, auditPublisher, timers, timeEntries, command.TenantId, running, calendar);
+                }
+
+                project.Cancel(command.Request.Reason!, memberId, calendar.UtcNow);
+                auditPublisher.Publish(
+                    command.TenantId,
+                    executionContext.SubjectId,
+                    ProjectsAuditActions.ProjectCancelled,
+                    ProjectsAuditActions.Resources.Project,
+                    project.Id.ToString(),
+                    "success",
+                    ChangedFields,
+                    calendar.UtcNow);
+            },
+            calendar.UtcNow,
+            cancellationToken);
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+}
+
+public sealed record ReopenProjectCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion) : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Reabre un proyecto cerrado o cancelado (tarjeta 804): vuelve a <c>Active</c>. No anula cobros ni vuelve a arrancar relojes. Orden: permiso de
+/// gestionar (403), proyecto 404, versión 412 y 409 <c>invalid_transition</c>. Sin cuerpo. Devuelve el tablero.
+/// </summary>
+public sealed class ReopenProjectHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    ProjectsCaller caller,
+    ProjectBoardComposer composer)
+    : ICommandHandler<ReopenProjectCommand, ProjectBoardDto>
+{
+    private static readonly string[] ChangedFields = ["status", "closedOn", "closingNote", "cancelledAt", "cancelReason"];
+
+    public async Task<ProjectBoardDto> HandleAsync(ReopenProjectCommand command, CancellationToken cancellationToken)
+    {
+        var project = await ProjectStatusFlow.LoadAsync(
+            executionContext, tenantModules, projects, command.TenantId, command.ProjectId, command.ExpectedVersion, cancellationToken);
+        ProjectConflicts.EnsureTransition(project.IsFinished);
+
+        var actorMemberId = await caller.FindAsync(command.TenantId, cancellationToken);
+        var now = clock.UtcNow;
+        project.Reopen(actorMemberId, now);
+        return await ProjectStatusFlow.PersistAsync(
+            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectReopened,
+            ChangedFields, now, cancellationToken);
+    }
+}
