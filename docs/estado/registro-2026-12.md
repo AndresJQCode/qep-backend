@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-26 — **Proyectos: un proyecto cerrado o cancelado deja de salir como «espera el anticipo»; al reabrirlo, el aviso vuelve. El anticipo sin pagar sigue en Cobros.**
+  Sin migración ni cambios de contrato; rama `fix/finished-project-advance-hold-835`, tarjeta https://trello.com/c/TPFO3JjM.
 - 2026-12-26 — **Proyectos: un proyecto ya se puede cerrar, cancelar y reabrir; cerrar cobra solo el hito de cierre y cancelar frena los cobros automáticos.**
   Migración aditiva `AddProjectClosing`, integración sin correr (809); rama `feat/project-close-cancel-804`, tarjeta https://trello.com/c/7Oi31XCG.
 - 2026-12-26 — **Proyectos: se registra la entrega de una fase que el cliente aceptó, y su hito de pago queda cobrado solo, con aviso a quien cobra.**
