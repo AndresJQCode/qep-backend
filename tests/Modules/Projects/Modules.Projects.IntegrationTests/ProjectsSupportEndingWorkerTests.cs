@@ -1,0 +1,323 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Infrastructure;
+using Npgsql;
+using Qep.Testing;
+using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
+using static Modules.Projects.IntegrationTests.ProjectChargesApiTests;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+using static Modules.Projects.IntegrationTests.ProjectsWorkerTestSupport;
+using QuotationBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>
+/// El barrido del plazo de soporte que vence (tarjeta 806), de punta a punta contra Postgres. El host tiene los workers apagados: la prueba arma
+/// el worker y llama a <c>RunOnceAsync</c> con el instante que quiere. Los proyectos se cierran por HTTP el 2026-01-15 con 30 días de soporte: el
+/// plazo termina el 2026-02-14, ya pasado para el reloj real, así que el cierre no avisa y el aviso queda para el barrido. La empresa sembrada
+/// está en America/Bogota (UTC-5, sin horario de verano): los siete días empiezan el 2026-02-07 a las 05:00Z.
+/// </summary>
+public sealed class ProjectsSupportEndingWorkerTests
+{
+    private const string SupportEvent = "projects.support.ending.v1";
+
+    private const string ClosedOn = "2026-01-15";
+
+    private const string EndsOn = "2026-02-14";
+
+    private static readonly DateTimeOffset WithinTheWindow = new(2026, 2, 10, 15, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static Task<int> RunAsync(QepApiFactory factory, DateTimeOffset now) =>
+        ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(factory.Services).RunOnceAsync(now, Ct);
+
+    private static Task<IReadOnlyList<JsonElement>> EventsAsync(QepApiFactory factory) => OutboxPayloadsAsync(factory, SupportEvent);
+
+    private static Task<Setup> SetUpAsync(QepApiFactory factory, int supportDays = 30) =>
+        SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed, supportDays: supportDays);
+
+    // Las historias se dan por hechas por SQL, sin mover la versión del proyecto, que es la que viaja en If-Match.
+    private static async Task CloseAsync(QepApiFactory factory, Setup setup, Guid projectId, string closedOn = ClosedOn)
+    {
+        await ExecuteSqlAsync(factory, $"UPDATE projects.project_stories SET \"column\" = 'Done' WHERE project_id = '{projectId}'");
+        var version = await BoardVersionAsync(factory, projectId);
+        using var lina = CreateManagerMemberClient(factory, setup.Members.Lead);
+        using var closed = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/close", new { closedOn, note = (string?)null },
+            ifMatch: $"\"{version}\"");
+        Assert.True(closed.StatusCode == HttpStatusCode.OK, await BodyAsync(closed));
+    }
+
+    private static async Task ReopenAsync(QepApiFactory factory, Setup setup, Guid projectId)
+    {
+        var version = await BoardVersionAsync(factory, projectId);
+        using var lina = CreateManagerMemberClient(factory, setup.Members.Lead);
+        using var reopened = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/reopen", ifMatch: $"\"{version}\"");
+        Assert.True(reopened.StatusCode == HttpStatusCode.OK, await BodyAsync(reopened));
+    }
+
+    private static async Task<long> CountMarksAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM projects.project_support_notices", connection);
+        return (long)(await count.ExecuteScalarAsync(Ct))!;
+    }
+
+    // Las dos réplicas quedan retenidas en la fila del proyecto, cada una con su página ya leída y sin marca, hasta que las dos esperan: así lo
+    // único que las separa es la marca. Sin ella saldrían dos eventos (CA-1).
+    [Fact]
+    public async Task TwoReplicasAtOnceLeaveOneNotice()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var holder = new NpgsqlConnection(connectionString);
+        await holder.OpenAsync(Ct);
+        var holding = await holder.BeginTransactionAsync(Ct);
+        await using (var hold = new NpgsqlCommand(
+            "SELECT 1 FROM projects.projects WHERE id = @project FOR NO KEY UPDATE", holder, holding))
+        {
+            hold.Parameters.AddWithValue("project", projectId);
+            await hold.ExecuteNonQueryAsync(Ct);
+        }
+
+        var replicas = new[] { new CapturingLogger<ProjectsSupportEndingWorker>(), new CapturingLogger<ProjectsSupportEndingWorker>() };
+        var runs = replicas
+            .Select(logger => Task.Run(
+                () => ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(factory.Services, logger)
+                    .RunOnceAsync(WithinTheWindow, Ct),
+                Ct))
+            .ToList();
+
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (await CountWaitingForTheProjectAsync(connectionString) < 2)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                await holding.RollbackAsync(Ct);
+                Assert.Fail("The two replicas never both waited for the project row.");
+            }
+
+            await Task.Delay(100, Ct);
+        }
+
+        await holding.CommitAsync(Ct);
+        var told = await Task.WhenAll(runs);
+
+        Assert.Equal(1, told.Sum());
+        Assert.Empty(replicas.SelectMany(logger => logger.Errors));
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, await CountMarksAsync(factory));
+    }
+
+    private static async Task<long> CountWaitingForTheProjectAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' " +
+            "AND query LIKE '%FROM projects.projects%' AND query LIKE '%FOR SHARE%'",
+            connection);
+        return (long)(await count.ExecuteScalarAsync(Ct))!;
+    }
+
+    [Fact]
+    public async Task TheNoticeGoesOutSevenDaysBeforeInTheCompanyZone()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Empty(await EventsAsync(factory));
+
+        // A las 04:59Z del 7 de febrero todavía es 6 en Bogotá: faltan ocho días.
+        Assert.Equal(0, await RunAsync(factory, new DateTimeOffset(2026, 2, 7, 4, 59, 0, TimeSpan.Zero)));
+        Assert.Empty(await EventsAsync(factory));
+
+        Assert.Equal(1, await RunAsync(factory, new DateTimeOffset(2026, 2, 7, 5, 0, 0, TimeSpan.Zero)));
+
+        var notice = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(Guid.Parse(TenantId), notice.GetProperty("tenantId").GetGuid());
+        Assert.Equal(projectId, notice.GetProperty("projectId").GetGuid());
+        Assert.Equal("Portal de pacientes", notice.GetProperty("projectName").GetString());
+        Assert.Equal(setup.Members.Worker.MembershipId, notice.GetProperty("responsibleMemberId").GetGuid());
+        Assert.Equal(EndsOn, notice.GetProperty("endsOn").GetString());
+    }
+
+    [Fact]
+    public async Task RepeatingTheRunAddsNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow));
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow.AddMinutes(15)));
+
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, await CountMarksAsync(factory));
+    }
+
+    [Fact]
+    public async Task ATermAlreadyOverIsNotNotified()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+
+        // Las 05:00Z del 15 de febrero son la medianoche siguiente al último día del plazo.
+        Assert.Equal(0, await RunAsync(factory, new DateTimeOffset(2026, 2, 15, 5, 0, 0, TimeSpan.Zero)));
+
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, await CountMarksAsync(factory));
+    }
+
+    [Fact]
+    public async Task ReopeningAndClosingAgainNotifiesAgain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow));
+
+        await ReopenAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow));
+
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow));
+
+        var notices = await EventsAsync(factory);
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(2, notices.Select(notice => notice.GetProperty("closingId").GetGuid()).Distinct().Count());
+        Assert.All(notices, notice => Assert.Equal(EndsOn, notice.GetProperty("endsOn").GetString()));
+    }
+
+    // La red del cierre: un plazo corto que se cerró sin dejar su aviso (un pod viejo) lo recoge el barrido.
+    [Fact]
+    public async Task AShortTermClosedWithoutItsNoticeIsPickedUp()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory, supportDays: 7);
+        var projectId = await CreateProjectAsync(factory, setup);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-5));
+        await CloseAsync(factory, setup, projectId, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        Assert.Single(await EventsAsync(factory));
+        await ExecuteSqlAsync(factory, $"DELETE FROM projects.project_support_notices WHERE project_id = '{projectId}'");
+        await ExecuteSqlAsync(factory, $"DELETE FROM platform.outbox_messages WHERE event_name = '{SupportEvent}'");
+
+        Assert.Equal(1, await RunAsync(factory, DateTimeOffset.UtcNow));
+
+        Assert.Equal(projectId, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+        Assert.Equal(1, await CountMarksAsync(factory));
+    }
+
+    [Theory]
+    [InlineData("Deleting")]
+    [InlineData("ModuleOff")]
+    [InlineData("Suspended")]
+    public async Task ATenantBeingDeletedOffOrSuspendedIsNotNotified(string state)
+    {
+        var (database, factory) = await OpenAsync(configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        switch (state)
+        {
+            case "Deleting":
+                await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Guid.Parse(TenantId));
+                break;
+            case "ModuleOff":
+                await ExecuteSqlAsync(
+                    factory, $"DELETE FROM tenancy.tenant_modules WHERE tenant_id = '{TenantId}' AND module_key = 'projects'");
+                break;
+            default:
+                await ChangeTenantStatusAsync(factory, suspend: true, WithinTheWindow);
+                break;
+        }
+
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, await CountMarksAsync(factory));
+
+        // La eliminación no tiene vuelta; el módulo apagado y la suspensión sí, y al volver sale el aviso pendiente.
+        if (state == "Deleting")
+        {
+            return;
+        }
+
+        if (state == "ModuleOff")
+        {
+            await SeedTenantAsync(factory, TenantId, [Modules.Tenancy.Domain.TenantModuleKeys.Projects]);
+        }
+        else
+        {
+            await ChangeTenantStatusAsync(factory, suspend: false, WithinTheWindow);
+        }
+
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow.AddMinutes(15)));
+        Assert.Single(await EventsAsync(factory));
+    }
+
+    [Fact]
+    public async Task EveryClosedProjectIsReachedAcrossPages()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectIds = new List<Guid> { await CreateProjectAsync(factory, setup) };
+        using var manager = CreateManager(factory);
+        for (var i = 0; i < 2; i++)
+        {
+            var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+            await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed, supportDays: 30);
+            using var created = await SendAsync(
+                manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+                new { quotationId = quotation.Id, name = $"Proyecto {i}", responsibleMemberId = setup.Members.Worker.MembershipId });
+            projectIds.Add((await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid());
+        }
+
+        foreach (var projectId in projectIds)
+        {
+            await CloseAsync(factory, setup, projectId);
+        }
+
+        // Una página de un solo proyecto: el recorrido tiene que pasar por tres páginas y por la vacía del final.
+        var worker = ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(factory.Services);
+        worker.PageSize = 1;
+
+        Assert.Equal(3, await worker.RunOnceAsync(WithinTheWindow, Ct));
+
+        Assert.Equal(
+            projectIds.Order(),
+            (await EventsAsync(factory)).Select(notice => notice.GetProperty("projectId").GetGuid()).Order());
+    }
+}
