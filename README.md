@@ -8577,7 +8577,9 @@ funcionan como siempre.
 **La regla se calcula al leer, no se guarda.** El proyecto espera el anticipo si la cotización lo exige, nadie quitó la exigencia en ese proyecto
 y algún hito del anticipo no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). Por eso pagar desbloquea y quitar el pago vuelve a bloquear sin
 otro paso. Un cobro anulado no es un pago. Con dos hitos al aprobar, hay que pagar los dos. Un proyecto en blanco, o de una cotización sin la
-exigencia, nunca se bloquea. La exigencia se lee de la cotización por `IProjectsBillingPlanSource` (`ProjectsBillingPlan.AdvanceRequired` y
+exigencia, nunca se bloquea. Un proyecto cerrado o cancelado tampoco lo espera (tarjeta 835): `advanceHold` sale `null` y
+`waitingAdvance` `false` aunque el anticipo siga sin pagar, se sigue viendo en Cobros; reabrirlo
+devuelve el aviso. Mientras tanto la exigencia se puede quitar por la API, pero la pantalla no lo ofrece, porque lo saca de `advanceHold.waivable`. La exigencia se lee de la cotización por `IProjectsBillingPlanSource` (`ProjectsBillingPlan.AdvanceRequired` y
 `AdvanceMilestones`, que filtra por `ProjectMilestoneTrigger.Approval`: el disparador cruza el puerto como enum y `ProjectsBillingPlanSource.TriggerOf` lo traduce por nombre) y
 no se copia al proyecto. Mover, el tablero, la lista y quitar la exigencia usan la misma lectura (`ProjectAdvanceReader`), y los pagos se buscan
 por proyecto **e** hito, nunca sólo por hito: los ids de hito salen de la foto de cada cotización y la siembra los repite.
@@ -8606,7 +8608,7 @@ para toda la lista, nunca una por fila. Una cotización sin plan congelado no tu
 **Quitar la exigencia.** Orden: permiso (403), validador (`422 validation.failed` en `reason`, obligatorio y de hasta 500 caracteres, recortado),
 proyecto (`404 projects.project.not_found`) y, si no espera el anticipo (en blanco, sin la exigencia, ya pagado o ya quitada), `422
 projects.project.advance_not_pending`, sin campo. No pide `If-Match`, no sube la versión del proyecto (cobrar no choca con quien mueve historias) y
-se puede con el proyecto pausado. **Vale para siempre en ese proyecto**: no hay ruta para volver a ponerla. El motivo se guarda en
+se puede con el proyecto pausado o terminado. **Vale para siempre en ese proyecto**: no hay ruta para volver a ponerla. El motivo se guarda en
 `projects.project_advance_waivers` y **no** viaja a la auditoría, que sólo lleva nombres de campos: `projects.project.advance_waived` (recurso
 `project`, campos `advanceRequirement` y `advanceWaivedReason`), en el mismo `SaveChanges`.
 

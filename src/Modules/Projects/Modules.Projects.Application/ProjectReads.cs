@@ -313,7 +313,8 @@ public sealed class ProjectBoardComposer(
 
         var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
         var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
-        var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
+        // En un proyecto terminado ya no se mueve ninguna historia: no espera nada y no se consulta (tarjeta 835).
+        var pending = project.IsFinished ? null : await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
         // «Hoy» en la zona de la empresa, una sola vez para todo el tablero.
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
         var hours = project.HoursOf(logged);
