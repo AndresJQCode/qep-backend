@@ -12,3 +12,92 @@ public sealed record ProjectSupportTermDto(int Days, DateOnly? EndsOn, string St
     public static ProjectSupportTermDto? Of(SupportTerm? term, DateOnly today) =>
         term is null ? null : new ProjectSupportTermDto(term.Days, term.EndsOn, term.StatusOn(today).ToString());
 }
+
+/// <summary>Un proyecto cerrado y cotizado cuyo cierre vigente todavía no se avisó: lo que el barrido del plazo de soporte necesita de él. El
+/// nombre viaja en el aviso; con la cotización se leen los días.</summary>
+public sealed record ProjectSupportProject(
+    Guid Id, string Name, Guid ResponsibleMemberId, Guid QuotationId, ProjectStatus Status, DateOnly? ClosedOn, Guid ClosingId);
+
+/// <summary>
+/// Lo que el aviso del plazo de soporte lee de los proyectos (tarjeta 806). Sin <c>tenantId</c> sólo en <see cref="ListTenantIdsAsync"/>, que
+/// devuelve ids de empresa y nada más. El <b>cierre vigente</b> es la fila <c>Closed</c> más reciente del historial de un proyecto cerrado.
+/// </summary>
+public interface IProjectSupportFeed
+{
+    /// <summary>Las empresas con al menos un proyecto cerrado y cotizado, en el orden de la base.</summary>
+    Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Cerrados, cotizados y con el cierre vigente sin avisar, por <c>Id</c>. <paramref name="afterProjectId"/> es el último <c>Id</c> de
+    /// la página anterior (<c>null</c> para la primera).</summary>
+    Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
+        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken);
+
+    /// <summary>El cierre vigente; <c>null</c> si el proyecto no está cerrado.</summary>
+    Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+}
+
+/// <summary>La marca de que un cierre ya avisó. Una por cierre, nunca por proyecto ni por fecha: reabrir y volver a cerrar es otro cierre.</summary>
+public interface IProjectSupportNoticeMarks
+{
+    /// <summary><c>true</c> sólo para quien deja la marca. Se confirma con la transacción en curso.</summary>
+    Task<bool> TryMarkAsync(Guid tenantId, Guid projectId, Guid closingId, DateTimeOffset now, CancellationToken cancellationToken);
+}
+
+public interface IProjectSupportEventPublisher
+{
+    /// <summary>Agrega <see cref="ProjectsEventNames.SupportEnding"/> al outbox; lo guarda quien llama.</summary>
+    void PublishEnding(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid responsibleMemberId,
+        Guid closingId,
+        DateOnly endsOn,
+        DateTimeOffset occurredAt);
+}
+
+/// <summary>Un cierre cuyo plazo de soporte está por vencer y que todavía no se avisó.</summary>
+internal sealed record ProjectSupportEnding(
+    Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
+
+/// <summary>
+/// El <b>único</b> que marca y publica el aviso del plazo de soporte que vence (tarjeta 806). La marca y el evento van en la misma transacción y
+/// el evento sale sólo si la marca ganó: con dos réplicas sobre el mismo cierre, la segunda inserta cero filas y no publica.
+/// </summary>
+public sealed class ProjectSupportNoticeWriter(
+    IProjectsUnitOfWork unitOfWork,
+    IProjectSupportFeed feed,
+    IProjectSupportNoticeMarks marks,
+    IProjectSupportEventPublisher events)
+{
+    /// <summary>Desde el barrido, en su propia transacción. Con la fila del proyecto retenida relee el cierre vigente: la página pudo leerse antes
+    /// de que se reabriera o se volviera a cerrar. <c>false</c> si no avisó. No sube la versión del proyecto.</summary>
+    internal async Task<bool> NotifyEndingAsync(
+        Guid tenantId, ProjectSupportEnding due, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        if (await unitOfWork.HoldStatusAsync(tenantId, due.ProjectId, cancellationToken) is null
+            || await feed.FindClosingIdAsync(tenantId, due.ProjectId, cancellationToken) != due.ClosingId
+            || !await TryPublishAsync(tenantId, due, now, cancellationToken))
+        {
+            return false;
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<bool> TryPublishAsync(
+        Guid tenantId, ProjectSupportEnding due, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!await marks.TryMarkAsync(tenantId, due.ProjectId, due.ClosingId, now, cancellationToken))
+        {
+            return false;
+        }
+
+        events.PublishEnding(
+            tenantId, due.ProjectId, due.ProjectName, due.ResponsibleMemberId, due.ClosingId, due.EndsOn, now);
+        return true;
+    }
+}

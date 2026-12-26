@@ -30,4 +30,10 @@ public static class ProjectsEventNames
     /// <c>status</c> es <c>AtRisk</c> u <c>Over</c>, <c>notice</c> cuenta los avisos del proyecto y distingue un cruce del siguiente, y
     /// <c>correlation_id</c> es el id del proyecto. Sin dinero.</summary>
     public const string HoursThresholdReached = "projects.hours.threshold-reached.v1";
+
+    /// <summary>El plazo de soporte de un proyecto cerrado está por vencer (tarjeta 806); sale una vez por cierre. Payload
+    /// <c>{ tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn, occurredAt }</c>; <c>closingId</c> es la fila <c>Closed</c>
+    /// del historial de estados, <c>endsOn</c> el último día con soporte (<c>yyyy-MM-dd</c>) y <c>correlation_id</c> el id del proyecto. Sin
+    /// dinero.</summary>
+    public const string SupportEnding = "projects.support.ending.v1";
 }

@@ -1526,3 +1526,46 @@ internal static class ShallowCopy
             .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(value, null)!;
 }
+
+/// <summary>El feed del plazo de soporte en memoria (tarjeta 806): los proyectos que se le den y el cierre vigente de cada uno.</summary>
+internal sealed class FakeProjectSupportFeed : IProjectSupportFeed
+{
+    public List<ProjectSupportProject> Projects { get; } = [];
+
+    /// <summary>El cierre vigente por proyecto; sin entrada, el proyecto no está cerrado.</summary>
+    public Dictionary<Guid, Guid> ClosingIds { get; } = [];
+
+    public Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
+
+    public Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
+        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectSupportProject>>(Projects.Take(take).ToList());
+
+    public Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(ClosingIds.TryGetValue(projectId, out var closingId) ? closingId : (Guid?)null);
+}
+
+/// <summary>La marca de los cierres avisados: como la llave primaria de la tabla, sólo la primera de cada cierre gana. Que dos réplicas a la vez
+/// dejen una sola marca lo prueba la integración con Postgres.</summary>
+internal sealed class FakeProjectSupportNoticeMarks : IProjectSupportNoticeMarks
+{
+    public HashSet<Guid> Marked { get; } = [];
+
+    public Task<bool> TryMarkAsync(
+        Guid tenantId, Guid projectId, Guid closingId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult(Marked.Add(closingId));
+}
+
+internal sealed class FakeProjectSupportEventPublisher : IProjectSupportEventPublisher
+{
+    public sealed record Ending(
+        Guid TenantId, Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
+
+    public List<Ending> Events { get; } = [];
+
+    public void PublishEnding(
+        Guid tenantId, Guid projectId, string projectName, Guid responsibleMemberId, Guid closingId, DateOnly endsOn,
+        DateTimeOffset occurredAt) =>
+        Events.Add(new Ending(tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn));
+}

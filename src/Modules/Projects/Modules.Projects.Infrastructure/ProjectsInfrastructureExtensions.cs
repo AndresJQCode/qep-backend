@@ -51,6 +51,9 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectHoursEventPublisher, ProjectHoursEventPublisher>();
         services.AddScoped<IProjectBillingCutFeed, ProjectBillingCutFeed>();
         services.AddScoped<IProjectBillingCutMarks, ProjectBillingCutMarks>();
+        services.AddScoped<IProjectSupportFeed, ProjectSupportFeed>();
+        services.AddScoped<IProjectSupportNoticeMarks, ProjectSupportNoticeMarks>();
+        services.AddScoped<IProjectSupportEventPublisher, ProjectSupportEventPublisher>();
         services.AddScoped<TimerRunningLongStore>();
         services.AddScoped<TimerRunningLongEventPublisher>();
 

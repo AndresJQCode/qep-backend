@@ -338,6 +338,8 @@ internal static class ProjectsRegistration
             Modules.Projects.Application.ListUnbilledTimeHandler>();
         // Tarjeta 790: lo comparten los caminos que cambian los minutos o el estimado; guarda y avisa bajo el candado del proyecto.
         services.AddScoped<Modules.Projects.Application.ProjectHoursWriter>();
+        // Tarjeta 806: el único que marca y publica el aviso del plazo de soporte; lo usan el cierre y el barrido.
+        services.AddScoped<Modules.Projects.Application.ProjectSupportNoticeWriter>();
         // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
