@@ -30,13 +30,10 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
 
     // Los conteos se calculan en la base con subconsultas: la lista no carga las historias ni las épicas.
     public async Task<IReadOnlyList<ProjectListRow>> ListAsync(
-        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyCollection<ProjectStatus> statuses, string? search, CancellationToken cancellationToken)
     {
-        var projects = dbContext.Projects.AsNoTracking().Where(project => project.TenantId == tenantId);
-        if (status is not null)
-        {
-            projects = projects.Where(project => project.Status == status);
-        }
+        var projects = dbContext.Projects.AsNoTracking()
+            .Where(project => project.TenantId == tenantId && statuses.Contains(project.Status));
 
         var term = search?.Trim();
         if (!string.IsNullOrEmpty(term))
@@ -61,7 +58,11 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id && story.Column == StoryColumn.Done),
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id),
                 dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id),
-                null))
+                null,
+                project.ClosedOn,
+                project.ClosingNote,
+                project.CancelledAt,
+                project.CancelReason))
             .ToListAsync(cancellationToken);
 
         // El alcance va aparte (tarjeta 812): un jsonb ilegible en la misma consulta tumbaría la lista de toda la empresa. Sólo lo tienen los

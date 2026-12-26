@@ -365,10 +365,10 @@ internal sealed class FakeProjectRepository : IProjectRepository
     public List<Project> Stored { get; } = [];
 
     public Task<IReadOnlyList<ProjectListRow>> ListAsync(
-        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyCollection<ProjectStatus> statuses, string? search, CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectListRow> rows = Stored
-            .Where(project => project.TenantId == tenantId && (status is null || project.Status == status))
+            .Where(project => project.TenantId == tenantId && statuses.Contains(project.Status))
             .Select(project => new ProjectListRow(
                 project.Id,
                 project.Name,
@@ -380,7 +380,11 @@ internal sealed class FakeProjectRepository : IProjectRepository
                 project.Stories.Count(story => story.Column == StoryColumn.Done),
                 project.Stories.Count,
                 project.Epics.Count,
-                project.QuotedScope))
+                project.QuotedScope,
+                project.ClosedOn,
+                project.ClosingNote,
+                project.CancelledAt,
+                project.CancelReason))
             .ToList();
         return Task.FromResult(rows);
     }
@@ -1100,6 +1104,21 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
 
     /// <summary>Cuántas veces se preguntó por los hitos con un cobro vivo (tarjeta 802).</summary>
     public int LiveMilestoneCalls { get; private set; }
+
+    /// <summary>Cuántas veces se pidió el último cobro de varios hitos: el tablero lo pide una vez y sólo si hay hito que mirar.</summary>
+    public int LatestOfMilestonesCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, ProjectCharge>> ListLatestOfMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        LatestOfMilestonesCalls++;
+        IReadOnlyDictionary<Guid, ProjectCharge> latest = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.MilestoneId is { } milestone && milestoneIds.Contains(milestone))
+            .GroupBy(charge => charge.MilestoneId!.Value)
+            .ToDictionary(group => group.Key, group => group.MaxBy(charge => charge.Number)!);
+        return Task.FromResult(latest);
+    }
 
     public Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
         Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)

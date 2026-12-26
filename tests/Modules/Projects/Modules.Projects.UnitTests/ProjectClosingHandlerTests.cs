@@ -175,7 +175,8 @@ public sealed class ProjectClosingHandlerTests
         Assert.Equal((ClosingId, charge.Id, "Saldo final", closedOn), Assert.Single(_events.MilestonesDue));
         Assert.Equal((1, 1), (_unitOfWork.Saves, _unitOfWork.Commits));
         Assert.Equal((ProjectStatus.Closed, (DateOnly?)closedOn, "Entregado"), (project.Status, project.ClosedOn, project.ClosingNote));
-        Assert.Equal("Closed", board.Status);
+        Assert.Equal(("Closed", (DateOnly?)closedOn, "Entregado"), (board.Status, board.ClosedOn, board.ClosingNote));
+        Assert.Equal(["Reopen"], board.AllowedActions);
     }
 
     [Theory]

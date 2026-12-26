@@ -22,7 +22,10 @@ public sealed record ProjectListDto(
     IReadOnlyList<QuotationWithoutProjectDto>? QuotationsWithoutProject);
 
 /// <summary>
-/// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>): el diccionario lo tiene el frontend. Los conteos
+/// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>, <c>Closed</c>, <c>Cancelled</c>): el diccionario lo tiene el frontend.
+/// La lista se filtra por <c>?status=Active|Paused|Closed|Cancelled|Finished</c> (<c>Finished</c> junta los dos terminados); sin filtro, sólo los
+/// vivos. <c>ClosedOn</c>, <c>ClosingNote</c>, <c>CancelledAt</c> y <c>CancelReason</c> (tarjeta 804) viajan siempre, <c>null</c> en uno vivo: la
+/// pantalla dibuja cuándo y por qué terminó sin abrir cada proyecto (BFF). Los conteos
 /// <c>StoriesDone</c>, <c>StoriesTotal</c> y <c>EpicsTotal</c> los calcula el servidor porque la lista no trae las historias, y la barra
 /// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids. <c>WaitingAdvance</c>
 /// (tarjeta 638) es si el proyecto espera el anticipo (ninguna historia entra a «En progreso» hasta que se pague o se quite la exigencia): un sí
@@ -48,7 +51,11 @@ public sealed record ProjectListItemDto(
     bool WaitingAdvance,
     int LoggedMinutes,
     int? EstimatedMinutes,
-    string? HoursStatus);
+    string? HoursStatus,
+    DateOnly? ClosedOn,
+    string? ClosingNote,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason);
 
 /// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
 /// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador
@@ -115,6 +122,11 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// épica: la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sólo cuentan las historias dentro del alcance; la raíz
 /// incluye las que no tienen épica y los ítems sueltos, así que las épicas no suman la raíz. <c>HoursStatus</c> viaja por nombre
 /// (<c>OnTrack</c>, <c>AtRisk</c>, <c>Over</c>) y es <c>null</c>, como <c>EstimatedMinutes</c>, sin estimado. No es dinero.
+/// <c>ClosedOn</c>, <c>ClosingNote</c>, <c>CancelledAt</c> y <c>CancelReason</c> (tarjeta 804) viajan siempre, <c>null</c> en un proyecto vivo: la
+/// pantalla muestra la fecha y el motivo del estado sin otra lectura. <c>ClosingMilestones</c> son los nombres de los hitos que cerrar dejaría
+/// cobrables ahora, para que el diálogo de cerrar avise sin conocer el plan ni los cobros (BFF); sin montos, porque el tablero no muestra dinero.
+/// Viaja siempre: <c>[]</c> sin <c>projects.manage</c>, con el proyecto terminado o si no hay ninguno. Cuántas historias faltan ya lo dicen
+/// <c>StoriesDone</c> y <c>StoriesTotal</c>.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c> y <c>Resume</c> (con <c>projects.manage</c>), sin
 /// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
@@ -124,7 +136,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// (después de <c>EditStory</c>, con <c>projects.work</c>) no está en el contrato: la pantalla pinta el botón del cronómetro y el de registrar
 /// por esta acción, sin replicar el permiso ni la pausa; <c>AddOptionalPhase</c>
 /// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.
-/// <c>Update</c> (tarjeta 800), con <c>projects.manage</c>, sale también con el proyecto pausado.</param>
+/// <c>Update</c> (tarjeta 800), con <c>projects.manage</c>, sale también con el proyecto pausado.
+/// <c>Close</c> y <c>Cancel</c> (tarjeta 804), con <c>projects.manage</c>, van al final con el proyecto activo o pausado; <c>Close</c> se ofrece
+/// aunque falten historias o corran relojes (la pantalla dice cuántas faltan). Terminado sólo trae <c>Reopen</c>.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,
@@ -151,7 +165,12 @@ public sealed record ProjectBoardDto(
     ProjectAdvanceHoldDto? AdvanceHold,
     int LoggedMinutes,
     int? EstimatedMinutes,
-    string? HoursStatus);
+    string? HoursStatus,
+    DateOnly? ClosedOn,
+    string? ClosingNote,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason,
+    IReadOnlyList<string> ClosingMilestones);
 
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es

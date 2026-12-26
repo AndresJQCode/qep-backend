@@ -146,7 +146,7 @@ public sealed class ProjectsFromQuotationApiTests
         Assert.Equal(0, board.GetProperty("outOfScopeCount").GetInt32());
         // El cliente que crea el proyecto gestiona pero no trabaja el tablero: sólo ve las acciones de gestionar.
         Assert.Equal(
-            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"],
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause", "Close", "Cancel"],
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
 
         // Cada historia guarda el ítem del que nació y su tipo de servicio.
@@ -229,7 +229,7 @@ public sealed class ProjectsFromQuotationApiTests
         Assert.Equal(winnerId, (await ProblemExtensionAsync(conflict, "projectId")).GetGuid());
         await using var scope = factory.Services.CreateAsyncScope();
         var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
-            .ListAsync(Guid.Parse(TenantId), null, null, TestContext.Current.CancellationToken);
+            .ListAsync(Guid.Parse(TenantId), Project.LiveStatuses, null, TestContext.Current.CancellationToken);
         Assert.Single(rows, row => row.QuotationId == setup.Quotation.Id);
     }
 
@@ -401,7 +401,7 @@ public sealed class ProjectsFromQuotationApiTests
         Assert.Equal("concurrency.conflict", (await ProblemOfAsync(response)).Code);
         await using var scope = factory.Services.CreateAsyncScope();
         var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
-            .ListAsync(tenant, null, null, TestContext.Current.CancellationToken);
+            .ListAsync(tenant, Project.LiveStatuses, null, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(rows, row => row.QuotationId == setup.Quotation.Id);
     }
 
