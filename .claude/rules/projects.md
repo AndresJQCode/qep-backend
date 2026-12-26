@@ -107,7 +107,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
   así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
   fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
-  quien registra; la lista muestra ese proyecto sin anticipo pendiente. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
+  quien registra; la lista muestra ese proyecto sin anticipo pendiente y sin plazo de soporte. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
   lee los `quoted_scope` en una consulta aparte y, ante un jsonb ilegible, relee proyecto por proyecto; el estimado que no se puede calcular lo aísla
   `ProjectEstimate.MinutesOf`. Ese proyecto sale sin estimado y registrado, y su tablero sigue fallando: no vuelvas tolerante el converter ni el dominio.
   La relectura de a una vive sólo en `ReadableRows` (`BuildingBlocks.Infrastructure`): no la copies. Las cotizaciones aprobadas sin proyecto pasan por
@@ -117,8 +117,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
   anticipo» ni lo actualices desde los handlers de pago: se desincroniza, y sube la versión del tablero con cada pago. Los pagos se buscan por
   **proyecto e hito**, nunca sólo por hito (los ids de hito salen de la foto de cada cotización y la siembra los repite). La regla de mover vive en
-  `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`, y la lista la pide en lote (una
-  consulta de planes, de exigencias quitadas y de pagos, nunca una por fila). Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
+  `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`. La lista la pide en lote (una
+  consulta de planes, de exigencias quitadas y de pagos, nunca una por fila): los planes los lee `ListProjectsHandler` una vez y los pasa a
+  `ListWaitingAsync`, porque también dan el plazo de soporte. Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
   En un proyecto terminado el tablero y la lista no lo preguntan (tarjeta 835); `FindPendingAsync` sigue respondiendo ahí porque quitar la
   exigencia es dinero: no muevas la guarda a él.
 - **Quitar la exigencia no pide `If-Match` ni sube la versión del proyecto, y vale para siempre.** Su fila vive fuera del agregado
@@ -178,8 +179,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
 - **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
-  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas y los cuatro al líder de una
-  cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
+  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas, el del plazo de soporte y los
+  cuatro al líder de una cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
   y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
   `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con
   `RegisterProjectsOwnerAsync` (ninguna nace con `projects`): con `RegisterOwnerAsync`, la que espera «ningún aviso» pasa sin probar nada.
@@ -318,3 +319,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   un hecho cobra salen de `ProjectPlanMilestones` y se crean en `ProjectChargeWriter.ChargeMilestonesAsync` (entregar y cerrar). En un cancelado
   nada nace solo (`Project.IsChargedAutomatically`) y su corte no mueve la marca; Cobros sigue mostrando su `nextCutOn` aunque ese corte no cree
   borrador. El motivo y la nota viven en `project_status_changes`, nunca en la auditoría.
+- **El plazo de soporte no se guarda y sale sólo de `SupportTerm`** (spec `2026-12-26-project-support-term-806-design.md`, tarjeta 806): no
+  repitas la cuenta ni compares `endsOn` en otro sitio. Los días vienen de `ProjectsBillingPlan.SupportDays` (`ProjectPricing`), **no** del monto
+  `plan.Support`, que es `null` sin precio. La marca (`project_support_notices`) y la clave de la campana son el **cierre**
+  (`project_status_changes.id`), nunca el proyecto ni la fecha: reabrir y cerrar el mismo día avisa otra vez. Marcar y publicar pasa sólo por
+  `ProjectSupportNoticeWriter`, en la misma transacción, y el barrido relee el cierre con la fila del proyecto retenida. Un plazo vencido no avisa
+  ni se marca.
