@@ -172,6 +172,8 @@ public sealed class ProjectClosingApiTests
         Assert.Equal(opened.ProjectId, notice.GetProperty("projectId").GetGuid());
         Assert.Equal(opened.Setup.Members.Worker.MembershipId, notice.GetProperty("responsibleMemberId").GetGuid());
         Assert.Equal(endsOn, notice.GetProperty("endsOn").GetString());
+        // El único cobro es el del hito de cierre: el soporte no se cobra solo.
+        Assert.Single(await ChargesAsync(opened));
 
         var sweep = ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(opened.Factory.Services);
         Assert.Equal(0, await sweep.RunOnceAsync(DateTimeOffset.UtcNow, Ct));

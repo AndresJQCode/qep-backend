@@ -117,8 +117,9 @@ public sealed class ProjectClosingHandlerTests
             ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null, 0);
 
     // Un plan sin hitos y con los días de soporte cotizados: cerrar no cobra nada.
+    // El soporte lleva su monto: sin él, un cierre que lo cobrara por error seguiría en verde.
     private void SeedSupportPlan(int days) => _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-        ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null, days);
+        ProjectBillingMode.Fixed, "COP", false, [], new ProjectsBillingAmounts(900m, 900m, 0m, 0m, null), [], null, null, days);
 
     private void SeedClosingPlan() => SeedPlan(Milestone(ClosingId, "Saldo final", ProjectMilestoneTrigger.Closing));
 

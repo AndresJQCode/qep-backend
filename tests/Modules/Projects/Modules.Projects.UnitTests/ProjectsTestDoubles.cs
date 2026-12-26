@@ -1527,20 +1527,17 @@ internal static class ShallowCopy
             .Invoke(value, null)!;
 }
 
-/// <summary>El feed del plazo de soporte en memoria (tarjeta 806): los proyectos que se le den y el cierre vigente de cada uno.</summary>
+/// <summary>El feed del plazo de soporte en memoria (tarjeta 806): sólo el cierre vigente de cada proyecto. Las páginas del barrido las prueba la
+/// integración.</summary>
 internal sealed class FakeProjectSupportFeed : IProjectSupportFeed
 {
-    public List<ProjectSupportProject> Projects { get; } = [];
-
     /// <summary>El cierre vigente por proyecto; sin entrada, el proyecto no está cerrado.</summary>
     public Dictionary<Guid, Guid> ClosingIds { get; } = [];
 
-    public Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<Guid>>([]);
+    public Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
-        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ProjectSupportProject>>(Projects.Take(take).ToList());
+        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         Task.FromResult(ClosingIds.TryGetValue(projectId, out var closingId) ? closingId : (Guid?)null);
