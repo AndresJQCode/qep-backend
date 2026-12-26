@@ -22,6 +22,11 @@ public static class ScopeTemplateLimits
 
     /// <summary>Horas de una estimación: mayores que cero, hasta este tope y con a lo sumo dos decimales.</summary>
     public const decimal MaxHours = 10_000m;
+
+    /// <summary>La duración de una fase, en días hábiles enteros.</summary>
+    public const int MinPhaseBusinessDays = 1;
+
+    public const int MaxPhaseBusinessDays = 1000;
 }
 
 /// <summary>Las horas de un rol en un ítem. Nunca un precio: el precio sale de la tarifa del rol al cotizar (rebanada 4).</summary>
@@ -39,15 +44,18 @@ public sealed record ScopeItem(string Text, string? Detail, IReadOnlyList<ScopeE
     public override int GetHashCode() => HashCode.Combine(Text, Detail, Estimates.Count);
 }
 
-public sealed record ScopePhase(string Name, bool Optional, IReadOnlyList<ScopeItem> Items)
+/// <summary>Una fase de la plantilla. <paramref name="DurationBusinessDays"/> es nulo si no se sabe (también en una plantilla guardada
+/// antes de que existiera).</summary>
+public sealed record ScopePhase(string Name, bool Optional, IReadOnlyList<ScopeItem> Items, int? DurationBusinessDays = null)
 {
     public bool Equals(ScopePhase? other) =>
         other is not null
         && Name == other.Name
         && Optional == other.Optional
+        && DurationBusinessDays == other.DurationBusinessDays
         && Items.SequenceEqual(other.Items);
 
-    public override int GetHashCode() => HashCode.Combine(Name, Optional, Items.Count);
+    public override int GetHashCode() => HashCode.Combine(Name, Optional, DurationBusinessDays, Items.Count);
 }
 
 /// <summary>El contenido de una plantilla: fases, ítems sueltos, supuestos y exclusiones (texto). Es una foto que viaja y se

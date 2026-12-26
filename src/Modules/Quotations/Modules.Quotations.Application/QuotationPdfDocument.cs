@@ -137,11 +137,14 @@ public sealed record QuotationPdfProjectPlan(
     IReadOnlyList<QuotationPdfPlanMilestone> Milestones,
     QuotationPdfPlanSupport Support,
     string Assumptions,
-    string Exclusions);
+    string Exclusions,
+    int? TotalBusinessDays = null);
 
-/// <summary><c>Price</c> antes de IVA y nulo cuando la vista lo oculta (salvo una fase opcional, que siempre lo trae).</summary>
+/// <summary><c>Price</c> antes de IVA y nulo cuando la vista lo oculta (salvo una fase opcional, que siempre lo trae).
+/// <c>DurationBusinessDays</c> es nulo sin duración o con la vista apagada: la plantilla no imprime nada.</summary>
 public sealed record QuotationPdfPlanPhase(
-    string Name, bool Optional, decimal? Price, decimal? Hours, IReadOnlyList<QuotationPdfPlanItem> Items);
+    string Name, bool Optional, decimal? Price, decimal? Hours, IReadOnlyList<QuotationPdfPlanItem> Items,
+    int? DurationBusinessDays = null);
 
 public sealed record QuotationPdfPlanItem(string Text, string? Detail, decimal? Hours);
 

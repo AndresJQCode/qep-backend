@@ -21,7 +21,7 @@ namespace Modules.Reporting.Application;
 /// periodo». <c>BySource</c> dice cuánto aporta cada origen, y <c>WithoutClient</c> explica lo que
 /// <c>ByClient</c> no cubre.</para>
 /// <para>**Desde la tarjeta 666 cuenta también los cobros facturados de proyectos** (<c>Source = "Project"</c>): un cobro
-/// <c>Invoiced</c> o <c>Paid</c> es una venta, una sola vez, en la fecha de su factura, y se cuenta al responsable del proyecto.
+/// <c>Invoiced</c> o <c>Paid</c> es una venta, una sola vez, en la fecha de su factura, y se cuenta a quien era responsable del proyecto al facturar.
 /// Entra en todos los agregados por la misma base del listado, así que el resumen y la tabla cuadran.</para>
 /// <para>Subtotals, TaxAmounts and Totals carry one amount per currency with orders in the
 /// window (spec, Reports). The counts stay single numbers: an order is one order in any

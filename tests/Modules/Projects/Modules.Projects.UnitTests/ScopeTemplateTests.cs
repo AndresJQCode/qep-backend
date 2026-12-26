@@ -13,7 +13,7 @@ public sealed class ScopeTemplateTests
 
     private static ScopeTemplateContent Sample() => new(
         [
-            new ScopePhase("Descubrimiento", false, [Item("Talleres"), Item("Entrevistas", "Con el equipo", new ScopeEstimate(Developer, 8m))]),
+            new ScopePhase("Descubrimiento", false, [Item("Talleres"), Item("Entrevistas", "Con el equipo", new ScopeEstimate(Developer, 8m))], 10),
             new ScopePhase("Construcción", true, [Item("Tienda", null, new ScopeEstimate(Developer, 40m), new ScopeEstimate(Designer, 12.5m)), Item("Pagos"), Item("Envíos")]),
         ],
         [Item("Soporte")],
@@ -41,6 +41,21 @@ public sealed class ScopeTemplateTests
         Assert.NotEqual(
             first,
             first with { Items = [Item("Soporte", null, new ScopeEstimate(Developer, 1m))] });
+        Assert.NotEqual(
+            first,
+            first with { Phases = [first.Phases[0] with { DurationBusinessDays = 11 }, first.Phases[1]] });
+    }
+
+    [Fact]
+    public void ATemplateSavedBeforeTheDurationReadsWithoutIt()
+    {
+        var content = JsonSerializer.Deserialize<ScopeTemplateContent>(
+            """{"phases":[{"name":"Fase","optional":false,"items":[]}],"items":[],"assumptions":"","exclusions":""}""",
+            ScopeTemplateContent.JsonOptions);
+
+        Assert.NotNull(content);
+        var phase = Assert.Single(content.Phases);
+        Assert.Equal(("Fase", (int?)null), (phase.Name, phase.DurationBusinessDays));
     }
 
     [Fact]

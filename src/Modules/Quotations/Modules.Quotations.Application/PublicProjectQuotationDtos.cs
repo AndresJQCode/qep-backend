@@ -53,8 +53,8 @@ public sealed record PublicProjectRejectRequest(string? Token, string? Reason);
 
 /// <summary>
 /// El total que quedaría al aprobar por el enlace con las fases opcionales que el cliente marcó, sin escribir nada (tarjeta 529). Nota BFF:
-/// <c>Totals</c> es el <see cref="ProjectClientTotalsDto"/> de la página (<c>base</c>, <c>tax</c>, <c>total</c>, <c>totalWithOptional</c>) y
-/// no el de la consola con IVA gravado y sugerido: la página la dibuja y reemplaza un objeto por otro de la misma forma cada vez que el
+/// <c>Totals</c> es el <see cref="ProjectClientTotalsDto"/> de la página (<c>base</c>, <c>tax</c>, <c>total</c>, <c>totalWithOptional</c> y
+/// <c>totalBusinessDays</c>, que suma las opcionales marcadas) y no el de la consola con IVA gravado y sugerido: la página la dibuja y reemplaza un objeto por otro de la misma forma cada vez que el
 /// cliente marca o desmarca una casilla, sin calcular el IVA por fase en el navegador y sin que salga a un anónimo nada interno (tarifas
 /// ni sugerido).
 /// </summary>

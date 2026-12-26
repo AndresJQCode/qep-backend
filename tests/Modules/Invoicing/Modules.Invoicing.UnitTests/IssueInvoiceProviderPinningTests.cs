@@ -139,6 +139,9 @@ public sealed class IssueInvoiceProviderPinningTests
 
     private sealed class Orders : IInvoicingOrders
     {
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<InvoicingOrderRef?>(new InvoicingOrderRef(orderId, "COP", CompanyId, 7));
 

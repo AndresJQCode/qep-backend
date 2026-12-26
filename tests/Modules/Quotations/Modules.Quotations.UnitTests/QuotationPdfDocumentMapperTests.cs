@@ -738,6 +738,27 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Equal(("Supuestos del cliente", "Fuera del alcance: hosting"), (plan.Assumptions, plan.Exclusions));
     }
 
+    // Spec 798: la duración y el total salen de la vista; apagada, llegan nulos y la plantilla no imprime nada.
+    [Fact]
+    public void APlanMapsTheDurationOfItsPhasesAndTheTotal()
+    {
+        var prices = new ProjectPricingFixtures();
+        QuotationPdfProjectPlan PlanWith(bool showSchedule) =>
+            QuotationPdfDocumentMapper.From(
+                Response(), Calendar, logo: null,
+                projectView: ProjectPricingFixtures.ClientViewOf(prices.PricedQuotation(
+                    new ProjectClientViewSettings(true, false, showSchedule),
+                    durations: ProjectPricingFixtures.PrototypeDurations))).ProjectPlan!;
+
+        var shown = PlanWith(showSchedule: true);
+        var off = PlanWith(showSchedule: false);
+
+        Assert.Equal(10, shown.Phases[0].DurationBusinessDays);
+        Assert.Equal(60, shown.TotalBusinessDays);
+        Assert.All(off.Phases, phase => Assert.Null(phase.DurationBusinessDays));
+        Assert.Null(off.TotalBusinessDays);
+    }
+
     [Fact]
     public void ADateMilestoneIsLabelledWithItsDate()
     {

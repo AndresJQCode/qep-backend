@@ -61,7 +61,7 @@ internal sealed class ProjectPricingFixtures
         [new ProjectRoleRate(DevelopmentRole, "Desarrollo", 120_000m), new ProjectRoleRate(DesignRole, "Diseño", 110_000m)];
 
     /// <summary>El alcance que arma el estimador: fases e ítems con horas y sin dinero.</summary>
-    public ProjectPlanScope UnpricedScope() => Scope(priced: false);
+    public ProjectPlanScope UnpricedScope(IReadOnlyList<int?>? durations = null) => Scope(priced: false, durations);
 
     /// <summary>Ítems con sus valores ya repartidos, como quedan guardados tras un guardado de precio.</summary>
     public ProjectPlanScope PricedScope() => Scope(priced: true);
@@ -155,14 +155,19 @@ internal sealed class ProjectPricingFixtures
 
     public static readonly string ClientRequest = "Un portal para agendar citas con cinco sedes";
 
+    /// <summary>Los días hábiles de cada fase del prototipo, en su orden (spec 798). La última es la opcional «App móvil».</summary>
+    public static readonly IReadOnlyList<int?> PrototypeDurations = [10, 30, 15, 5, 20];
+
     /// <summary>El prototipo en «Pricing», con el 40/30/30 y la vigencia, sin empresa (IVA del catálogo y moneda del tenant): lo
-    /// que el líder dejaría guardado.</summary>
-    public Quotation PricedQuotation(ProjectClientViewSettings? view = null, ProjectSupport? support = null, ProjectPricingEdit? edit = null)
+    /// que el líder dejaría guardado. <paramref name="durations"/> son los días hábiles de cada fase, en su orden.</summary>
+    public Quotation PricedQuotation(
+        ProjectClientViewSettings? view = null, ProjectSupport? support = null, ProjectPricingEdit? edit = null,
+        IReadOnlyList<int?>? durations = null)
     {
         var lead = new MemberId(Guid.CreateVersion7());
         var estimator = new MemberId(Guid.CreateVersion7());
         var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
-        var quotation = SubmittedQuotation(lead, estimator, now);
+        var quotation = SubmittedQuotation(lead, estimator, now, durations);
         quotation.ApplyProjectPricing(
             edit ?? Edit(
                 [
@@ -187,19 +192,20 @@ internal sealed class ProjectPricingFixtures
 
     /// <summary>El plan con su alcance entregado por el estimador y sin precio guardado: lo que queda antes del primer guardado de
     /// precio.</summary>
-    public Quotation UnpricedQuotation()
+    public Quotation UnpricedQuotation(IReadOnlyList<int?>? durations = null)
     {
         var lead = new MemberId(Guid.CreateVersion7());
         var estimator = new MemberId(Guid.CreateVersion7());
-        return SubmittedQuotation(lead, estimator, new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+        return SubmittedQuotation(lead, estimator, new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero), durations);
     }
 
-    private Quotation SubmittedQuotation(MemberId lead, MemberId estimator, DateTimeOffset now)
+    private Quotation SubmittedQuotation(
+        MemberId lead, MemberId estimator, DateTimeOffset now, IReadOnlyList<int?>? durations)
     {
         var quotation = Quotation.CreateProjectPlan(
             QuotationId.New(), Guid.CreateVersion7(), "COT-2026-0001", Guid.CreateVersion7(), lead,
             new ProjectPlanHeader("Portal de pacientes", ClientRequest, estimator.Value, null), "COP", false, [], lead, now);
-        quotation.ReplaceProjectPlanScope(UnpricedScope(), estimator, now);
+        quotation.ReplaceProjectPlanScope(UnpricedScope(durations), estimator, now);
         quotation.SubmitProjectScope(estimator, now);
         return quotation;
     }
@@ -217,7 +223,7 @@ internal sealed class ProjectPricingFixtures
     public static ProjectMilestone Amount(string name, decimal amount, ProjectMilestoneTrigger trigger = ProjectMilestoneTrigger.Approval, Guid? phaseId = null) =>
         new(Guid.CreateVersion7(), name, trigger, phaseId, null, ProjectMilestoneUnit.Amount, amount);
 
-    private ProjectPlanScope Scope(bool priced)
+    private ProjectPlanScope Scope(bool priced, IReadOnlyList<int?>? durations = null)
     {
         ProjectPlanItem Item(Guid id, string text, decimal value, Guid? type, decimal hours) =>
             new(
@@ -235,14 +241,14 @@ internal sealed class ProjectPricingFixtures
                 new ProjectPlanPhase(
                     Discovery, "Descubrimiento", false,
                     [Typed(Workshops, "Talleres", 4_000_000m, 20m), Item(Survey, "Levantamiento", 8_000_000m, null, 40m)],
-                    Price(12_000_000m)),
-                new ProjectPlanPhase(Build, "Construcción", false, [Item(Modules, "Módulos", 31_000_000m, null, 100m)], Price(31_000_000m)),
-                new ProjectPlanPhase(Testing, "Pruebas", false, [Item(TestPlan, "Pruebas", 16_000_000m, null, 60m)], Price(16_000_000m)),
+                    Price(12_000_000m), durations?[0]),
+                new ProjectPlanPhase(Build, "Construcción", false, [Item(Modules, "Módulos", 31_000_000m, null, 100m)], Price(31_000_000m), durations?[1]),
+                new ProjectPlanPhase(Testing, "Pruebas", false, [Item(TestPlan, "Pruebas", 16_000_000m, null, 60m)], Price(16_000_000m), durations?[2]),
                 new ProjectPlanPhase(
                     GoLive, "Salida a producción", false,
                     [Typed(Training, "Capacitación", 3_000_000m, 10m), Item(InitialSupport, "Soporte inicial", 6_000_000m, null, 20m)],
-                    Price(9_000_000m)),
-                new ProjectPlanPhase(Mobile, "App móvil", true, [Item(App, "App", 9_500_000m, null, 50m)], Price(9_500_000m))
+                    Price(9_000_000m), durations?[3]),
+                new ProjectPlanPhase(Mobile, "App móvil", true, [Item(App, "App", 9_500_000m, null, 50m)], Price(9_500_000m), durations?[4])
             ],
             [],
             "Supuestos del cliente",

@@ -39,7 +39,7 @@ public sealed class OutOfScopeChargeHandlerTests
             _settings,
             planReader,
             new ProjectChargeWriter(
-                new FakeClock(Now), context, _unitOfWork, _charges, new FakeProjectChargeNumberGenerator(), _entries, _audit,
+                new FakeClock(Now), context, _unitOfWork, _charges, _projects, new FakeProjectChargeNumberGenerator(), _entries, _audit,
                 new FakeProjectChargeEventPublisher(), new FakeProjectBillingCutMarks(),
                 new ProjectsCaller(new FakeMembershipDirectory(MemberId), context), composer,
                 TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context), TestChargeComposer.Gates(_settings),

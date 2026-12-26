@@ -91,7 +91,9 @@ La rama lee `projects.project_charges AS c` unida a `projects.projects AS p` por
 - **D-2. La fecha de la venta es `invoice_issued_on`,** que ya es un día de la empresa. `occurred_on` es esa fecha sin convertir y el período la
   compara con `From`/`To`, inclusivos, como `order_date`. La zona (`@time_zone`, la que ya usa la rama de POS) sólo se necesita para armar
   `convertedAt`, que es un instante. Pagar no mueve la fecha ni agrega otra fila: hay una fila por cobro (CA-1).
-- **D-3. El vendedor es el responsable del proyecto hoy,** leído de `projects.projects`. Es una membresía, como el `advisor_id` del pedido y el
+- **D-3. (Reemplazada por la tarjeta 817, spec `2026-12-25-project-charge-advisor-817-design.md`: el vendedor es el responsable del proyecto
+  cuando el cobro quedó facturado, congelado en `project_charges.invoiced_responsible_member_id`; sólo un cobro sin ese dato sigue al vigente. Lo que
+  sigue es la decisión original.) El vendedor es el responsable del proyecto hoy,** leído de `projects.projects`. Es una membresía, como el `advisor_id` del pedido y el
   `cashier_id` del POS, así que el filtro `advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin tocar el
   handler (CA-5). Hoy ninguna ruta cambia el responsable; si una lo hace después, las ventas pasadas se irían con el responsable nuevo.
 - **D-4. `paymentStatus` usa los valores que ya existen.** Un cobro no tiene pago parcial ni por verificar, así que con

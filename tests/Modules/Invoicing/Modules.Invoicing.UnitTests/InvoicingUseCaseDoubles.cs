@@ -145,6 +145,14 @@ internal sealed class MarkedOrders : IInvoicingOrders
     /// <summary>El pedido no es del tenant: la lectura contesta <c>null</c>.</summary>
     public bool OrderMissing { get; init; }
 
+    /// <summary>La precondición del pedido sin cumplir; <c>null</c> si las cumple.</summary>
+    public string? UnmetCode { get; init; }
+
+    public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Order is null && !OrderMissing
+            ? throw new NotSupportedException()
+            : Task.FromResult(Order is null ? null : new InvoicingOrderState(Order, UnmetCode));
+
     public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         Order is null && !OrderMissing ? throw new NotSupportedException() : Task.FromResult(Order);
 

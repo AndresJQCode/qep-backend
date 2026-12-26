@@ -68,8 +68,9 @@ public sealed record ProjectServiceTypeSnapshot(
 /// (nulo toma el tipo por defecto). No es el módulo <c>support</c>.</summary>
 public sealed record ProjectSupport(int Days, decimal? Price, Guid? ServiceTypeId);
 
-/// <summary>Qué muestra al cliente la vista que se envía: el precio de cada fase y las horas.</summary>
-public sealed record ProjectClientViewSettings(bool ShowPhasePrices, bool ShowHours)
+/// <summary>Qué muestra al cliente la vista que se envía: el precio de cada fase, las horas y la duración (apagada por defecto; una
+/// vista guardada antes de que existiera se lee apagada).</summary>
+public sealed record ProjectClientViewSettings(bool ShowPhasePrices, bool ShowHours, bool ShowSchedule = false)
 {
     public static ProjectClientViewSettings Default { get; } = new(ShowPhasePrices: true, ShowHours: false);
 }

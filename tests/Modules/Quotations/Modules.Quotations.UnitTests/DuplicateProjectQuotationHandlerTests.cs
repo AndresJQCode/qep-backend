@@ -39,7 +39,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
                             [new ProjectPlanEstimate(role ?? Development, 12.5m), new ProjectPlanEstimate(Design, 4m)],
                             Guid.CreateVersion7(), 800_000m),
                     ],
-                    5_000_000m),
+                    5_000_000m,
+                    10),
             ],
             [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)], null, 90_000m)],
             "Supuestos",
@@ -162,6 +163,18 @@ public sealed class DuplicateProjectQuotationHandlerTests
             item => Assert.Equal(((Guid?)null, (decimal?)null), (item.ServiceTypeId, item.Value)));
     }
 
+    [Fact]
+    public async Task TheCopyKeepsTheDurationOfEachPhase()
+    {
+        var harness = new Harness(Original());
+
+        var dto = await harness.DuplicateAsync(Request());
+
+        var copy = Assert.Single(harness.Repository.Added);
+        Assert.Equal(dto.Id, copy.Id.Value);
+        Assert.Equal(10, Assert.Single(copy.ProjectPlan!.Scope.Phases).DurationBusinessDays);
+    }
+
     /// <summary>Un original con precio guardado, plan de pagos, vista del cliente y aprobación, todo por el dominio.</summary>
     private static Quotation ApprovedOriginal(ProjectPricingFixtures prices)
     {
@@ -187,7 +200,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
                 ChargesVat = true,
             },
             new DateOnly(2027, 1, 20), MunicipalContext.None, prices.ServiceTypes, Lead, Now);
-        quotation.SetProjectClientView(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true), Lead, Now);
+        quotation.SetProjectClientView(
+            new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true, ShowSchedule: true), Lead, Now);
         quotation.MarkProjectReady(Lead, Now);
         quotation.ApproveProject(
             new DateOnly(2026, 12, 25), ProjectApprovalChannel.Meeting, new HashSet<Guid>(), Lead, Now);
@@ -202,6 +216,7 @@ public sealed class DuplicateProjectQuotationHandlerTests
         Assert.NotEmpty(original.ProjectPricing!.Milestones);
         Assert.NotNull(original.ProjectApproval);
         Assert.NotEmpty(original.Items);
+        Assert.True(original.ProjectPricing.ClientView.ShowSchedule);
         var harness = new Harness(original)
         {
             Catalog =
@@ -215,6 +230,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
 
         var copy = Assert.Single(harness.Repository.Added);
         Assert.Null(copy.ProjectPricing);
+        // Spec 798: «mostrar la duración» es del cliente del original; la copia nace con él apagado.
+        Assert.False(ProjectPricingFixtures.ClientViewOf(copy).Settings.ShowSchedule);
         Assert.Null(copy.ProjectApproval);
         Assert.Null(copy.ValidUntil);
         Assert.Empty(copy.Items);

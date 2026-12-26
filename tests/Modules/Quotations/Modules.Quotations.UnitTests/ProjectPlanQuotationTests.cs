@@ -484,6 +484,22 @@ public sealed class ProjectPlanQuotationTests
         typeof(Quotation).GetProperty(nameof(Quotation.Status))!.SetValue(quotation, status);
 
     [Fact]
+    public void SavingThePriceKeepsTheDurationOfEachPhase()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(
+            _prices.UnpricedScope(ProjectPricingFixtures.PrototypeDurations), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+
+        Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(20));
+
+        Assert.Equal(
+            ProjectPricingFixtures.PrototypeDurations,
+            quotation.ProjectPlan!.Scope.Phases.Select(phase => phase.DurationBusinessDays));
+    }
+
+    [Fact]
     public void ApplyingThePricingBuildsOneLinePerVariantBeforeTaxes()
     {
         var quotation = InPricing();

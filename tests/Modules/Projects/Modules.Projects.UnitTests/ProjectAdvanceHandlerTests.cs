@@ -110,7 +110,7 @@ public sealed class ProjectAdvanceHandlerTests
     private ProjectCharge PayAdvance(Project project, long number = 1)
     {
         var charge = MarkAdvance(project, number);
-        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);
         return charge;
     }

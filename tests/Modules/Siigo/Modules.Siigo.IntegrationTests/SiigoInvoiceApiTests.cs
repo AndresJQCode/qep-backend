@@ -826,9 +826,6 @@ public sealed class SiigoInvoiceApiTests
         await using var lease = await RentAsync();
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
-        // Un rechazo termina la tanda y deja el pedido sin facturar: con él facturado, availability responde el 422 de la marca.
-        world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
-            HttpStatusCode.BadRequest, """{"Errors":[{"Code":"invalid_item","Message":"x"}]}"""));
         var batch = await ReadAsync(await PostBatchAsync(world, world.Client, world.TenantId));
 
         var queued = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
@@ -837,6 +834,8 @@ public sealed class SiigoInvoiceApiTests
 
         Assert.Equal(batch.GetProperty("id").GetGuid(), queued.GetProperty("queuedBatchId").GetGuid());
         Assert.Equal(JsonValueKind.Null, settled.GetProperty("queuedBatchId").ValueKind);
+        Assert.False(settled.GetProperty("available").GetBoolean());
+        Assert.Equal("order.order.already_invoiced", settled.GetProperty("reason").GetString());
     }
 
     // Las consultas de tandas abiertas son por tenant: la de otro cliente, aunque nombre el mismo pedido, no se ve ni bloquea.

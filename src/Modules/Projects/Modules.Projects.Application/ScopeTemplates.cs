@@ -44,6 +44,10 @@ public sealed class ScopeTemplateWriteValidator : AbstractValidator<ScopeTemplat
                         .Must(name => name!.Trim().Length <= ScopeTemplateLimits.PhaseNameMaxLength)
                         .WithMessage($"El nombre de la fase admite hasta {ScopeTemplateLimits.PhaseNameMaxLength} caracteres.");
                     phase.RuleFor(item => item!.Optional).NotNull().WithMessage("Indica si la fase es opcional.");
+                    phase.RuleFor(item => item!.DurationBusinessDays)
+                        .InclusiveBetween(ScopeTemplateLimits.MinPhaseBusinessDays, ScopeTemplateLimits.MaxPhaseBusinessDays)
+                        .WithMessage(
+                            $"La duración de la fase va de {ScopeTemplateLimits.MinPhaseBusinessDays} a {ScopeTemplateLimits.MaxPhaseBusinessDays} días hábiles; déjala vacía si no la sabes.");
                     phase.RuleForEach(item => item!.Items).NotNull().ChildRules(AddItemRules);
                 });
             RuleForEach(request => request.Content!.Items).NotNull().ChildRules(AddItemRules);
@@ -295,7 +299,8 @@ internal static class ScopeTemplateMapping
 {
     public static ScopeTemplateContent ToContent(ScopeTemplateContentRequest request) => new(
         (request.Phases ?? []).Select(phase => new ScopePhase(
-            phase!.Name!.Trim(), phase.Optional!.Value, (phase.Items ?? []).Select(ToItem).ToList())).ToList(),
+            phase!.Name!.Trim(), phase.Optional!.Value, (phase.Items ?? []).Select(ToItem).ToList(),
+            phase.DurationBusinessDays)).ToList(),
         (request.Items ?? []).Select(ToItem).ToList(),
         (request.Assumptions ?? string.Empty).Trim(),
         (request.Exclusions ?? string.Empty).Trim());
@@ -304,7 +309,8 @@ internal static class ScopeTemplateMapping
         template.Id,
         template.Name,
         new ScopeTemplateContentDto(
-            template.Content.Phases.Select(phase => new ScopePhaseDto(phase.Name, phase.Optional, phase.Items.Select(ToDto).ToList())).ToList(),
+            template.Content.Phases.Select(phase => new ScopePhaseDto(
+                phase.Name, phase.Optional, phase.Items.Select(ToDto).ToList(), phase.DurationBusinessDays)).ToList(),
             template.Content.Items.Select(ToDto).ToList(),
             template.Content.Assumptions,
             template.Content.Exclusions));

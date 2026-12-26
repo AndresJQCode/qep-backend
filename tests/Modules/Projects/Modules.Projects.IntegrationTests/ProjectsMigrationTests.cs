@@ -90,6 +90,30 @@ public sealed class ProjectsMigrationTests
         Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>La migración <c>AddProjectChargeInvoicedResponsible</c> (spec 2026-12-25, tarjeta 817): su <c>Up</c> agrega una columna nula y
+    /// llena sólo esa columna, sólo donde sigue en <c>NULL</c>.</summary>
+    [Fact]
+    public void TheInvoicedResponsibleUpOnlyAddsTheColumnAndFillsIt()
+    {
+        var operations = new AddProjectChargeInvoicedResponsible().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var column = Assert.IsType<AddColumnOperation>(operations[0]);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("project_charges", column.Table);
+        Assert.Equal("invoiced_responsible_member_id", column.Name);
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Null(column.DefaultValueSql);
+        var sql = Assert.IsType<SqlOperation>(operations[1]).Sql;
+        Assert.StartsWith("UPDATE projects.project_charges", sql.TrimStart(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["invoiced_responsible_member_id"], SetColumns(sql));
+        Assert.Contains("invoiced_responsible_member_id IS NULL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TRUNCATE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>La migración <c>AddTimeTracking</c> (spec 2026-12-20, rebanada 7): su <c>Up</c> sólo crea las dos tablas nuevas del tiempo con
     /// sus índices, su CHECK y sus llaves. Ni toca ni borra nada de lo que ya existía.</summary>
     [Fact]

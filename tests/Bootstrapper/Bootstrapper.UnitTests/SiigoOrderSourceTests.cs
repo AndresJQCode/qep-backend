@@ -390,6 +390,9 @@ public sealed class SiigoOrderSourceTests
         public Task<ExternalInvoicingOrder?> GetForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<ExternalInvoicingOrder?>(order);
 
+        public Task<ExternalInvoicingOrderState?> GetStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<long?>(order.Version);
 

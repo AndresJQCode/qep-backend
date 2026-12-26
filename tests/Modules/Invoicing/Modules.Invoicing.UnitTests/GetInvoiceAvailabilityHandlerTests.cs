@@ -104,6 +104,59 @@ public sealed class GetInvoiceAvailabilityHandlerTests
         Assert.Equal(batchId, answer.QueuedBatchId);
     }
 
+    // El pedido que no se puede facturar contesta su motivo, y la pantalla sigue sabiendo con quién y qué tanda lo tiene.
+    [Fact]
+    public async Task AnUnmetOrderPreconditionIsTheReasonAndKeepsCompanyProviderAndBatch()
+    {
+        var batchId = Guid.CreateVersion7();
+        var harness = new Harness { UnmetCode = "order.order.not_paid", OpenBatchId = batchId };
+        harness.Assign("scripted");
+
+        var answer = await harness.AskAsync();
+
+        Assert.Equal(new InvoiceAvailabilityDto(false, "order.order.not_paid", batchId, "Comercial Andina", Scripted), answer);
+    }
+
+    // Lo que le falta al pedido gana sobre lo que le falta a la empresa o al proveedor.
+    [Theory]
+    [InlineData("no_company", null, null)]
+    [InlineData("no_assignment", "Comercial Andina", null)]
+    [InlineData("currency_unsupported", "Comercial Andina", "scripted")]
+    [InlineData("paused_connection", "Comercial Andina", "scripted")]
+    [InlineData("unregistered_provider", "Comercial Andina", "gone")]
+    public async Task TheOrderPreconditionWinsOverEveryOtherReason(string missing, string? companyName, string? providerKey)
+    {
+        var harness = new Harness
+        {
+            UnmetCode = "order.order.not_paid",
+            OrderCompanyId = missing == "no_company" ? null : CompanyId,
+        };
+        if (providerKey is not null)
+        {
+            harness.Assign(providerKey);
+        }
+
+        if (missing == "currency_unsupported")
+        {
+            harness.Provider.Refusal = _ => InvoicePreparationRefusal.CurrencyUnsupported;
+        }
+
+        if (missing == "paused_connection")
+        {
+            harness.Provider.Usable = () => throw new InvoicingConnectionUnavailableException("The connection is paused.");
+        }
+
+        var answer = await harness.AskAsync();
+
+        var provider = providerKey switch
+        {
+            "scripted" => Scripted,
+            "gone" => new InvoicingProviderRefDto("gone", "gone"),
+            _ => null,
+        };
+        Assert.Equal(new InvoiceAvailabilityDto(false, "order.order.not_paid", null, companyName, provider), answer);
+    }
+
     [Fact]
     public async Task AnotherTenantIsForbidden()
     {
@@ -135,6 +188,8 @@ public sealed class GetInvoiceAvailabilityHandlerTests
 
         public bool OrderMissing { get; init; }
 
+        public string? UnmetCode { get; init; }
+
         public ScriptedProvider Provider { get; } = new("scripted")
         {
             Name = "Proveedor guionado",
@@ -161,6 +216,7 @@ public sealed class GetInvoiceAvailabilityHandlerTests
                 {
                     Order = OrderMissing ? null : new InvoicingOrderRef(OrderId, "COP", OrderCompanyId, 1),
                     OrderMissing = OrderMissing,
+                    UnmetCode = UnmetCode,
                 },
                 Companies,
                 Assignments,

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
+using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.ProjectPricingSupport;
@@ -28,6 +29,54 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
             totals.GetProperty("total").GetDecimal(),
             totals.GetProperty("totalWithOptional").GetDecimal());
 
+    // Una cotización en «lista» con las duraciones del prototipo (10, 30, 15, 5 y 20 en la opcional) guardadas en el alcance y la
+    // vista del cliente mostrándolas o no (spec 798).
+    internal static async Task<ProjectQuotationDto> ReadyWithDurationsAsync(Setup setup, bool showSchedule)
+    {
+        var created = await InPricingAsync(setup, submit: false);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        var scopeBody = JsonSerializer.SerializeToNode(setup.Prototype.ScopeBody(), JsonSerializerOptions.Web)!;
+        int[] days = [10, 30, 15, 5, 20];
+        for (var index = 0; index < days.Length; index++)
+        {
+            scopeBody["phases"]![index]!["durationBusinessDays"] = days[index];
+        }
+
+        using var scope = await SendAsync(setup.Manager, HttpMethod.Put, $"{url}/scope", scopeBody, ifMatch: "1");
+        var saved = await ReadAsync(scope, HttpStatusCode.OK);
+        using var submit = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/submit-scope", ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
+        var submitted = await ReadAsync(submit, HttpStatusCode.OK);
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var priced = await SavePricingAsync(
+            setup,
+            submitted,
+            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+        using var ready = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/ready", ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
+        var quotation = await ReadAsync(ready, HttpStatusCode.OK);
+        if (!showSchedule)
+        {
+            return quotation;
+        }
+
+        using var view = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{url}/client-view",
+            new { showPhasePrices = true, showHours = false, showSchedule = true },
+            ifMatch: quotation.Version.ToString(CultureInfo.InvariantCulture));
+        var version = (await JsonOfAsync(view, HttpStatusCode.OK)).GetProperty("version").GetInt64();
+        return quotation with { Version = version };
+    }
+
+    private static async Task<Sent> SentWithScheduleAsync(Setup setup)
+    {
+        var address = (await SetClientEmailAsync(setup))!;
+        var sent = await SentAsync(setup, await ReadyWithDurationsAsync(setup, showSchedule: true));
+        return new Sent(setup, sent, TokenOf(setup.Factory.Email.SentTo(address)[^1]), await SlugOfAsync(setup.Factory, setup.TenantId), address);
+    }
+
     // CA-1, CA-2, CA-3 y CA-6: el total con la fase opcional es el de la tarjeta, no escribe nada y es el mismo que queda al aprobar.
     [Fact]
     public async Task ThePublicPreviewIsWhatTheLinkApprovalFreezes()
@@ -35,7 +84,7 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         var setup = await SetUpAsync();
         using var _ = setup.Manager;
         using var __ = setup.Estimator;
-        var sent = await SentToTheClientAsync(setup);
+        var sent = await SentWithScheduleAsync(setup);
         using var client = PublicClient(setup.Factory);
 
         using var response = await PublicPreviewAsync(
@@ -46,6 +95,8 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         Assert.Equal(["totals"], preview.EnumerateObject().Select(property => property.Name));
         var totals = preview.GetProperty("totals");
         Assert.Equal((77_500_000m, 1_330_000m, 78_830_000m), (TotalsOf(totals).Base, TotalsOf(totals).Tax, TotalsOf(totals).Total));
+        // Spec 798: 10 + 30 + 15 + 5 de las obligatorias y 20 de la opcional marcada.
+        Assert.Equal(80, totals.GetProperty("totalBusinessDays").GetInt32());
         var names = PropertyNamesDeep(preview).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Assert.All(ForbiddenKeys, key => Assert.DoesNotContain(key, names));
         Assert.DoesNotContain(sent.Token, preview.GetRawText(), StringComparison.Ordinal);

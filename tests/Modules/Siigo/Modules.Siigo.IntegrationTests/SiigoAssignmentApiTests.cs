@@ -194,13 +194,15 @@ public sealed class SiigoAssignmentApiTests
 
     // Tarjeta 520 (CA-1): las tres miran las precondiciones en el orden de la emisión (pedido, empresa, conexión y después lo que decide el
     // Proveedor de facturación), así que un mismo pedido da un mismo código. Sin la conexión, el pedido en USD dice que falta la conexión; con ella, la moneda.
+    // Tarjeta 819: el pedido sin pagar gana sobre la moneda, y la disponibilidad lo responde en un 200 con la empresa y el proveedor.
     [Theory]
     [InlineData("NoConnection", "invoicing.invoice.no_connection")]
     [InlineData("Currency", "invoicing.invoice.currency_unsupported")]
+    [InlineData("NotPaid", "order.order.not_paid")]
     public async Task AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder(string shape, string expected)
     {
         await using var lease = await RentAsync();
-        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database, currency: "USD");
+        using var world = await SiigoInvoicingHarness.ArrangeAsync(lease.Database, currency: "USD", markPaid: shape != "NotPaid");
         if (shape == "NoConnection")
         {
             await ExecuteAsync(
@@ -225,6 +227,14 @@ public sealed class SiigoAssignmentApiTests
         var body = await availability.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.False(body.GetProperty("available").GetBoolean());
         Assert.Equal(expected, body.GetProperty("reason").GetString());
+        if (shape == "NotPaid")
+        {
+            Assert.Equal("Origen Botánico SAS", body.GetProperty("companyName").GetString());
+            var provider = body.GetProperty("provider");
+            Assert.Equal("siigo", provider.GetProperty("key").GetString());
+            Assert.Equal("Siigo", provider.GetProperty("name").GetString());
+        }
+
         Assert.Equal(HttpStatusCode.UnprocessableEntity, preview.StatusCode);
         Assert.Equal(expected, await CodeAsync(preview));
         Assert.Equal("Skipped", item.GetProperty("status").GetString());

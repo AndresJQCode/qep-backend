@@ -1,3 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
+
 namespace Modules.Quotations.Application;
 
 // Spec 2026-12-15 §2. Las APIs de este repo se construyen como backend for frontend: cada forma se decide por lo que la pantalla
@@ -55,7 +59,20 @@ public sealed record SaveProjectScopeRequest(
 /// <summary>Una fase del alcance. El <c>Id</c> lo pone quien arma la pantalla (el mismo en cada guardado): por él se conserva el
 /// precio que le puso el líder.</summary>
 public sealed record ProjectPlanPhaseRequest(
-    Guid? Id, string? Name, bool? Optional, IReadOnlyList<ProjectPlanItemRequest?>? Items);
+    Guid? Id, string? Name, bool? Optional, IReadOnlyList<ProjectPlanItemRequest?>? Items)
+{
+    /// <summary>
+    /// Los días hábiles que dura la fase (tarjeta 798): de 1 a 1000; <c>null</c> la deja sin duración y <b>ausente conserva la
+    /// guardada</b> de la fase con ese mismo id, que es lo que evita que el frontend anterior, que no la manda, la borre. Por eso es
+    /// un <see cref="JsonElement"/> y propiedad, no un <c>int?</c> ni un parámetro del constructor (mismo motivo que
+    /// <c>SaveProjectPricingRequest.CutDay</c>): ausente y <c>null</c> llegarían iguales, y el exportador de OpenAPI responde 500 con
+    /// un <see cref="JsonElement"/> por defecto en el constructor. <see cref="JsonFieldTypeAttribute"/> es lo que hace que el OpenAPI
+    /// lo publique como entero.
+    /// </summary>
+    [JsonFieldType(typeof(int))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement DurationBusinessDays { get; init; }
+}
 
 /// <summary>Un ítem del alcance, con sus horas por rol. Su <c>Id</c> sigue al ítem aunque cambie de fase.</summary>
 public sealed record ProjectPlanItemRequest(
@@ -167,7 +184,10 @@ public sealed record ProjectPlanScopeDto(
     string Assumptions,
     string Exclusions);
 
-public sealed record ProjectPlanPhaseDto(Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItemDto> Items);
+/// <summary>Una fase como la pinta la pantalla. <c>DurationBusinessDays</c> la ve también quien sólo lee (no es un precio) y es
+/// <c>null</c> si no se sabe; es opcional y no sale en <c>missing[]</c>.</summary>
+public sealed record ProjectPlanPhaseDto(
+    Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItemDto> Items, int? DurationBusinessDays);
 
 public sealed record ProjectPlanItemDto(
     Guid Id, string Text, string? Detail, IReadOnlyList<ProjectPlanEstimateDto> Estimates);

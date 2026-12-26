@@ -43,7 +43,9 @@ public sealed class ProjectChargeElectronicInvoicing(
         var issuedOn = DateOnly.FromDateTime(calendar.ToLocal(issuedAt).DateTime);
         await ChangeAsync(
             key,
-            (charge, now) => charge.MarkInvoicedElectronically(number, issuedOn, now),
+            // El responsable se lee en cada intento, después de la llamada al proveedor (tarjeta 817).
+            async (charge, now) => charge.MarkInvoicedElectronically(
+                number, issuedOn, await ResponsibleAsync(key, cancellationToken), now),
             ProjectsAuditActions.ChargeInvoiceSet,
             ProjectChargeWriter.InvoiceSetFields,
             cancellationToken);
@@ -54,7 +56,7 @@ public sealed class ProjectChargeElectronicInvoicing(
         await EnsureProjectAsync(key, cancellationToken);
         await ChangeAsync(
             key,
-            (charge, now) => charge.ReleaseElectronicInvoice(number, now),
+            (charge, now) => Task.FromResult(charge.ReleaseElectronicInvoice(number, now)),
             ProjectsAuditActions.ChargeInvoiceRemoved,
             ProjectChargeWriter.InvoiceRemovedFields,
             cancellationToken);
@@ -68,6 +70,10 @@ public sealed class ProjectChargeElectronicInvoicing(
         _ = await projects.FindAsync(key.TenantId, key.ProjectId, cancellationToken) ?? throw ProjectsNotFound.Project(key.ProjectId);
     }
 
+    private async Task<Guid> ResponsibleAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
+        await projects.FindResponsibleAsync(key.TenantId, key.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(key.ProjectId);
+
     private async Task<ProjectCharge> ReadAsync(ProjectChargeKey key, CancellationToken cancellationToken)
     {
         await EnsureProjectAsync(key, cancellationToken);
@@ -77,7 +83,7 @@ public sealed class ProjectChargeElectronicInvoicing(
 
     private async Task ChangeAsync(
         ProjectChargeKey key,
-        Func<ProjectCharge, DateTimeOffset, bool> change,
+        Func<ProjectCharge, DateTimeOffset, Task<bool>> change,
         string auditAction,
         string[] auditFields,
         CancellationToken cancellationToken)
@@ -105,7 +111,7 @@ public sealed class ProjectChargeElectronicInvoicing(
 
     private async Task ChangeAndSaveAsync(
         ProjectChargeKey key,
-        Func<ProjectCharge, DateTimeOffset, bool> change,
+        Func<ProjectCharge, DateTimeOffset, Task<bool>> change,
         string auditAction,
         string[] auditFields,
         CancellationToken cancellationToken)
@@ -113,7 +119,7 @@ public sealed class ProjectChargeElectronicInvoicing(
         var charge = await charges.FindAsync(key.TenantId, key.ProjectId, key.ChargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(key.ChargeId);
         var now = clock.UtcNow;
-        if (!change(charge, now))
+        if (!await change(charge, now))
         {
             return;
         }

@@ -8,9 +8,10 @@ namespace Modules.Invoicing.Application;
 public sealed record GetInvoiceAvailabilityQuery(Guid TenantId, Guid OrderId) : IQuery<InvoiceAvailabilityDto>;
 
 /// <summary>
-/// <c>available</c> dice si se puede facturar <b>ahora</b>; si no, <c>reason</c> es el código (<c>invoicing.invoice.no_company</c>,
-/// <c>invoicing.invoice.no_connection</c>, <c>invoicing.invoice.currency_unsupported</c> o <c>invoicing.connection_unavailable</c>) y es
-/// <c>null</c> cuando sí. BFF: <c>queuedBatchId</c> es la tanda sin terminar que tiene el pedido, para que la pantalla retome el
+/// <c>available</c> dice si se puede facturar <b>ahora</b>; si no, <c>reason</c> es el código y es <c>null</c> cuando sí. El código es el de
+/// la precondición del pedido sin cumplir (<c>order.*</c>, el mismo 422 de la vista previa y la tanda) o, si el pedido las cumple,
+/// <c>invoicing.invoice.no_company</c>, <c>invoicing.invoice.no_connection</c>, <c>invoicing.invoice.currency_unsupported</c> o
+/// <c>invoicing.connection_unavailable</c>. BFF: <c>queuedBatchId</c> es la tanda sin terminar que tiene el pedido, para que la pantalla retome el
 /// seguimiento al recargar; <c>companyName</c> y <c>provider</c> van porque la pantalla dice «La empresa X no tiene proveedor» o «Facturar con
 /// Y» sin pedir la lista de empresas ni la asignación (quien factura no tiene permiso de configuración). <c>provider</c> nulo es «sin
 /// proveedor», no un error.
@@ -24,8 +25,8 @@ public sealed record InvoiceAvailabilityDto(
 
 /// <summary>
 /// Resuelve en el orden de la emisión (pedido → empresa → proveedor → lo que el proveedor rechaza → conexión), para que la pantalla y la
-/// tanda no discrepen. No escribe, no arma la factura, no toma el candado y no llama al proveedor. Lo que no es de la conexión (pedido sin
-/// pagar, datos del cliente…) sigue siendo el 422 de las precondiciones del pedido.
+/// tanda no discrepen. No escribe, no arma la factura, no toma el candado y no llama al proveedor. Una precondición del pedido (sin pagar,
+/// datos del cliente…) es el motivo y no un error: la empresa, el proveedor y la tanda viajan igual.
 /// </summary>
 public sealed class GetInvoiceAvailabilityHandler(
     IExecutionContext executionContext,
@@ -42,17 +43,19 @@ public sealed class GetInvoiceAvailabilityHandler(
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
         var queuedBatchId = await batches.FindOpenBatchIdAsync(query.TenantId, query.OrderId, cancellationToken);
-        var target = await InvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
+        var state = await InvoiceSupport.FindOrderStateAsync(orders, query.TenantId, query.OrderId, cancellationToken);
+        var target = await InvoiceSupport.ResolveTargetAsync(assignments, query.TenantId, state.Order, cancellationToken);
         var companyName = target.Order.CompanyId is { } companyId
             ? (await companies.FindAsync(query.TenantId, companyId, cancellationToken))?.Name
             : null;
         if (target is not InvoiceTarget.Resolved resolved)
         {
-            return new(false, ((InvoiceTarget.Unresolved)target).Reason.Code, queuedBatchId, companyName, null);
+            return new(false, state.UnmetCode ?? ((InvoiceTarget.Unresolved)target).Reason.Code, queuedBatchId, companyName, null);
         }
 
         var reference = InvoiceSupport.ProviderRefOf(providers, resolved.ProviderKey);
-        var reason = await ReasonAsync(
+        // Con una precondición del pedido sin cumplir no se pregunta al proveedor: no cambiaría la respuesta.
+        var reason = state.UnmetCode ?? await ReasonAsync(
             query.TenantId, resolved.ProviderKey, resolved.ConnectionId, resolved.Order.Currency, cancellationToken);
         return new(reason is null, reason, queuedBatchId, companyName, reference);
     }

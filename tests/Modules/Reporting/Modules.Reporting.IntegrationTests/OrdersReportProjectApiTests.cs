@@ -40,6 +40,22 @@ public sealed class OrdersReportProjectApiTests
             ReportingApiHarness.SeedProjectAsync(
                 Factory, TenantId, responsibleMemberId ?? Pos.OwnerMembershipId, Customer.Id, "Verde Esencial S.A.S.");
 
+        /// <summary>Un cobro <c>Confirmed</c> más de un proyecto que ya existe.</summary>
+        public async Task<SeededCharge> SeedChargeOfAsync(Guid projectId, long number, ProjectChargeAmounts amounts) =>
+            new(projectId, await ReportingApiHarness.SeedChargeAsync(Factory, TenantId, projectId, number, amounts));
+
+        /// <summary>Cambia al responsable como lo hace la edición del proyecto (tarjeta 800), por el agregado y la unidad de trabajo reales.</summary>
+        public async Task ChangeResponsibleAsync(Guid projectId, Guid responsibleMemberId)
+        {
+            await using var scope = Factory.Services.CreateAsyncScope();
+            var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+                .FindAsync(TenantId, projectId, TestContext.Current.CancellationToken);
+            Assert.NotNull(project);
+            project.Update(project.Name, responsibleMemberId, DateTimeOffset.UtcNow);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
+                .SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
         /// <summary>Un cobro <c>Confirmed</c> de un proyecto nuevo, con el número y los montos dados.</summary>
         public async Task<SeededCharge> SeedChargeAsync(
             long number, ProjectChargeAmounts amounts, Guid? responsibleMemberId = null, string currency = "COP")
@@ -57,6 +73,9 @@ public sealed class OrdersReportProjectApiTests
 
         public Task<long> RemoveInvoiceAsync(SeededCharge charge, long version) =>
             RemoveChargeInvoiceAsync(Biller, TenantId, charge.ProjectId, charge.ChargeId, version);
+
+        public Task<long> RemovePaymentAsync(SeededCharge charge, long version) =>
+            RemoveChargePaymentAsync(Biller, TenantId, charge.ProjectId, charge.ChargeId, version);
 
         public Task<long> VoidAsync(SeededCharge charge, long version) =>
             VoidChargeAsync(Biller, TenantId, charge.ProjectId, charge.ChargeId, version);
@@ -265,7 +284,7 @@ public sealed class OrdersReportProjectApiTests
                 row.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)));
     }
 
-    /// <summary>El vendedor de un cobro es el responsable de su proyecto (CA-5): el filtro por asesor lo encuentra, y quien no tiene
+    /// <summary>El vendedor de un cobro es quien era responsable de su proyecto al facturarlo (CA-5): el filtro por asesor lo encuentra, y quien no tiene
     /// <c>reporting.all_advisors.read</c> ve sólo los suyos, en el listado y en el resumen, aunque pida el asesor del dueño.</summary>
     [Fact]
     public async Task TheAdvisorFilterFindsTheChargesOfTheProjectResponsible()
@@ -295,6 +314,148 @@ public sealed class OrdersReportProjectApiTests
         Assert.NotNull(scopedSummary);
         Assert.Equal(1, scopedSummary.OrderCount);
         Assert.Equal([new MoneyAmount("COP", 4_570_000m)], scopedSummary.Totals);
+    }
+
+    // Tarjeta 817: la venta es de quien era responsable al facturar. Cambiar al responsable no mueve lo facturado (CA-1).
+    [Fact]
+    public async Task ChangingTheResponsibleKeepsWhatWasInvoicedAndMovesOnlyWhatComesAfter()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var advisor = await InviteActiveAdvisorAsync(factory, database, world.Pos.Tenant, OwnAdvisorPermissions);
+        using var advisorClient = advisor.Client;
+        var projectId = await world.SeedProjectAsync(advisor.MembershipId);
+        var a = await world.SeedChargeOfAsync(projectId, 1, AmountsOfA);
+        var b = await world.SeedChargeOfAsync(projectId, 2, AmountsOfB);
+
+        await world.InvoiceAsync(a, version: 1);
+        await world.ChangeResponsibleAsync(projectId, world.Pos.OwnerMembershipId);
+        await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+
+        var ofTheAdvisor = Assert.Single((await ListAsync(world, $"advisorId={advisor.MembershipId}")).Items);
+        Assert.Equal((a.ChargeId, advisor.MembershipId, advisor.Email), (ofTheAdvisor.OrderId, ofTheAdvisor.AdvisorId, ofTheAdvisor.AdvisorName));
+        var ofTheOwner = Assert.Single((await ListAsync(world, $"advisorId={world.Pos.OwnerMembershipId}")).Items);
+        Assert.Equal((b.ChargeId, world.Pos.OwnerMembershipId), (ofTheOwner.OrderId, ofTheOwner.AdvisorId));
+        var byAdvisor = (await SummaryAsync(world)).ByAdvisor.ToDictionary(entry => entry.Id!.Value);
+        Assert.Equal(2, byAdvisor.Count);
+        Assert.Equal(1, byAdvisor[advisor.MembershipId].Count);
+        Assert.Equal([new MoneyAmount("COP", 4_570_000m)], byAdvisor[advisor.MembershipId].Totals);
+        Assert.Equal(1, byAdvisor[world.Pos.OwnerMembershipId].Count);
+        Assert.Equal([new MoneyAmount("COP", 5_950_000m)], byAdvisor[world.Pos.OwnerMembershipId].Totals);
+    }
+
+    // Sin reporting.all_advisors.read se sigue viendo lo facturado siendo responsable, y quedar de responsable no muestra lo anterior (CA-2).
+    [Fact]
+    public async Task WhoSeesOnlyTheirOwnKeepsWhatTheyInvoicedAndGainsNothingOld()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var advisor = await InviteActiveAdvisorAsync(factory, database, world.Pos.Tenant, OwnAdvisorPermissions);
+        using var advisorClient = advisor.Client;
+        var a = await world.SeedChargeAsync(1, AmountsOfA, responsibleMemberId: advisor.MembershipId);
+        var b = await world.SeedChargeAsync(2, AmountsOfB);
+
+        await world.InvoiceAsync(a, version: 1);
+        await world.ChangeResponsibleAsync(a.ProjectId, world.Pos.OwnerMembershipId);
+        await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+        await world.ChangeResponsibleAsync(b.ProjectId, advisor.MembershipId);
+
+        var list = await advisorClient.GetFromJsonAsync<ReportPageDto<OrdersReportItem>>(
+            $"{ReportsUrl(world.TenantId)}/orders", TestContext.Current.CancellationToken);
+        var summary = await advisorClient.GetFromJsonAsync<OrdersReportSummary>(
+            $"{ReportsUrl(world.TenantId)}/orders/summary", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(list);
+        Assert.Equal(a.ChargeId, Assert.Single(list.Items).OrderId);
+        Assert.NotNull(summary);
+        Assert.Equal(1, summary.OrderCount);
+        Assert.Equal([new MoneyAmount("COP", 4_570_000m)], summary.Totals);
+    }
+
+    // Corregir el número o la fecha de la factura, pagar y quitar el pago no cambian de quién es la venta (CA-3 y CA-4).
+    [Fact]
+    public async Task PayingOrCorrectingTheInvoiceKeepsWhoseSaleItIs()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var advisor = await InviteActiveAdvisorAsync(factory, database, world.Pos.Tenant, OwnAdvisorPermissions);
+        using var advisorClient = advisor.Client;
+        var a = await world.SeedChargeAsync(1, AmountsOfA, responsibleMemberId: advisor.MembershipId);
+        var version = await world.InvoiceAsync(a, version: 1);
+        await world.ChangeResponsibleAsync(a.ProjectId, world.Pos.OwnerMembershipId);
+
+        async Task AssertStillOfTheAdvisorAsync(string step)
+        {
+            var row = Assert.Single((await ListAsync(world)).Items);
+            Assert.True(advisor.MembershipId == row.AdvisorId, $"{step}: the sale moved to another advisor.");
+        }
+
+        version = await world.InvoiceAsync(a, version, number: "FV-2000");
+        await AssertStillOfTheAdvisorAsync("correcting the number");
+        version = await world.InvoiceAsync(a, version, issuedOn: "2026-12-14", number: "FV-2000");
+        await AssertStillOfTheAdvisorAsync("correcting the date");
+        version = await world.PayAsync(a, version);
+        await AssertStillOfTheAdvisorAsync("paying");
+        await world.RemovePaymentAsync(a, version);
+        await AssertStillOfTheAdvisorAsync("removing the payment");
+    }
+
+    // Sin factura se suelta: facturar otra vez le cuenta la venta al responsable de ese momento, una sola vez.
+    [Fact]
+    public async Task InvoicingAgainCountsForTheResponsibleOfThatMoment()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var advisor = await InviteActiveAdvisorAsync(factory, database, world.Pos.Tenant, OwnAdvisorPermissions);
+        using var advisorClient = advisor.Client;
+        var a = await world.SeedChargeAsync(1, AmountsOfA, responsibleMemberId: advisor.MembershipId);
+        var version = await world.InvoiceAsync(a, version: 1);
+        await world.ChangeResponsibleAsync(a.ProjectId, world.Pos.OwnerMembershipId);
+
+        version = await world.RemoveInvoiceAsync(a, version);
+        Assert.Empty((await ListAsync(world)).Items);
+        await world.InvoiceAsync(a, version, number: "FV-2000");
+
+        var row = Assert.Single((await ListAsync(world)).Items);
+        Assert.Equal((a.ChargeId, world.Pos.OwnerMembershipId), (row.OrderId, row.AdvisorId));
+    }
+
+    // Un pod viejo puede facturar durante el despliegue sin escribir la columna: esa venta no se esconde, sigue al responsable vigente (CA-5).
+    [Fact]
+    public async Task AnInvoicedChargeWithoutAFrozenResponsibleFollowsTheProject()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var advisor = await InviteActiveAdvisorAsync(factory, database, world.Pos.Tenant, OwnAdvisorPermissions);
+        using var advisorClient = advisor.Client;
+        var a = await world.SeedChargeAsync(1, AmountsOfA, responsibleMemberId: advisor.MembershipId);
+        var version = await world.InvoiceAsync(a, version: 1);
+        await using (var connection = new Npgsql.NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = new Npgsql.NpgsqlCommand(
+                "UPDATE projects.project_charges SET invoiced_responsible_member_id = NULL WHERE id = @id", connection);
+            command.Parameters.AddWithValue("id", a.ChargeId);
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        async Task AssertSaleOfAsync(Guid advisorId)
+        {
+            Assert.Equal(advisorId, Assert.Single((await ListAsync(world)).Items).AdvisorId);
+            Assert.Equal(a.ChargeId, Assert.Single((await ListAsync(world, $"advisorId={advisorId}")).Items).OrderId);
+            Assert.Equal(advisorId, Assert.Single((await SummaryAsync(world)).ByAdvisor).Id);
+        }
+
+        await AssertSaleOfAsync(advisor.MembershipId);
+        await world.InvoiceAsync(a, version, number: "FV-2000");
+        await AssertSaleOfAsync(advisor.MembershipId);
+        await world.ChangeResponsibleAsync(a.ProjectId, world.Pos.OwnerMembershipId);
+        await AssertSaleOfAsync(world.Pos.OwnerMembershipId);
     }
 
     private static async Task<OrdersReportSummary> SummaryAsync(ProjectWorld world, string query = "")
@@ -505,8 +666,8 @@ public sealed class OrdersReportProjectApiTests
             Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
         }
 
-        Assert.True(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, DateTimeOffset.UtcNow)));
-        Assert.False(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, DateTimeOffset.UtcNow)));
+        Assert.True(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, Guid.CreateVersion7(), DateTimeOffset.UtcNow)));
+        Assert.False(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, Guid.CreateVersion7(), DateTimeOffset.UtcNow)));
         await AssertOneSaleAsync("Invoiced");
 
         await ChangeAsync(value => value.SetPayment(new DateOnly(2026, 12, 31), null, new DateOnly(2026, 12, 31), DateTimeOffset.UtcNow));

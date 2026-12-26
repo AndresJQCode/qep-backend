@@ -150,6 +150,48 @@ public sealed class ProjectQuotationValidatorsTests
             "Supuestos",
             "Exclusiones");
 
+    private static SaveProjectScopeRequest ScopeLasting(string? duration)
+    {
+        var scope = ValidScope();
+        var phase = scope.Phases![0]!;
+        return scope with
+        {
+            Phases =
+            [
+                duration is null
+                    ? phase
+                    : phase with { DurationBusinessDays = System.Text.Json.JsonDocument.Parse(duration).RootElement.Clone() }
+            ]
+        };
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1001")]
+    [InlineData("2.5")]
+    [InlineData("\"5\"")]
+    [InlineData("true")]
+    public async Task ADurationOutOfShapeIsAValidationErrorOnItsPhase(string duration)
+    {
+        var result = await new ProjectPlanScopeValidator()
+            .ValidateAsync(ScopeLasting(duration), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Phases[0].DurationBusinessDays", Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("1")]
+    [InlineData("1000")]
+    public async Task AnAbsentNullOrValidDurationIsAccepted(string? duration)
+    {
+        var result = await new ProjectPlanScopeValidator()
+            .ValidateAsync(ScopeLasting(duration), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
     public static TheoryData<string, string> ScopeOutOfShape => new()
     {
         { "thirtyOnePhases", "Phases" },

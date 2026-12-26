@@ -30,14 +30,14 @@ public sealed class ProjectChargePurchaseOrderTests
         {
             var version = charge.Version;
             Assert.False(charge.CanInvoice(gate));
-            Assert.Equal("projects.charge.purchase_order_required", CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, gate, Now)));
+            Assert.Equal("projects.charge.purchase_order_required", CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), gate, Now)));
             Assert.Equal((ProjectChargeStatus.Confirmed, version), (charge.Status, charge.Version));
             Assert.Null(charge.InvoiceNumber);
         }
 
         withoutOrder.SetPurchaseOrder(Order, currentInForce: false, Now);
         Assert.True(withoutOrder.CanInvoice(gate));
-        Assert.True(withoutOrder.SetInvoice("FV-1024", IssuedOn, gate, Now));
+        Assert.NotEmpty(withoutOrder.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), gate, Now));
         Assert.Equal(ProjectChargeStatus.Invoiced, withoutOrder.Status);
     }
 
@@ -50,7 +50,7 @@ public sealed class ProjectChargePurchaseOrderTests
 
         foreach (var charge in new[] { withoutOrder, withVoided })
         {
-            Assert.True(charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(), Now));
+            Assert.NotEmpty(charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now));
         }
     }
 
@@ -60,21 +60,21 @@ public sealed class ProjectChargePurchaseOrderTests
         var charge = Confirmed();
         var gate = InvoiceGates.Of(preInvoice: true, purchaseOrder: true);
 
-        Assert.Equal("projects.charge.pre_invoice_not_accepted", CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, gate, Now)));
+        Assert.Equal("projects.charge.pre_invoice_not_accepted", CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), gate, Now)));
 
         charge.GeneratePreInvoice(1, new ProjectBillingPayee(Guid.CreateVersion7(), null), preInvoiceRequired: true, Now);
         charge.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
 
-        Assert.Equal("projects.charge.purchase_order_required", CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, gate, Now)));
+        Assert.Equal("projects.charge.purchase_order_required", CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), gate, Now)));
     }
 
     [Fact]
     public void AnAlreadyInvoicedChargeIsCorrectedWithTheRequirementOn()
     {
         var charge = Confirmed();
-        charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(), Now);
+        charge.SetInvoice("FV-1024", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
 
-        Assert.True(charge.SetInvoice("FV-1025", IssuedOn, InvoiceGates.Of(purchaseOrder: true), Now));
+        Assert.NotEmpty(charge.SetInvoice("FV-1025", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(purchaseOrder: true), Now));
     }
 
     [Theory]
@@ -123,7 +123,7 @@ public sealed class ProjectChargePurchaseOrderTests
 
         if (status is ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)
         {
-            charge.SetInvoice("FV-1", IssuedOn, InvoiceGates.Of(), Now);
+            charge.SetInvoice("FV-1", IssuedOn, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
         }
 
         if (status == ProjectChargeStatus.Paid)

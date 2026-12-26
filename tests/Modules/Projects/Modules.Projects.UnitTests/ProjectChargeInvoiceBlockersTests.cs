@@ -76,7 +76,7 @@ public sealed class ProjectChargeInvoiceBlockersTests
         var gate = InvoiceGates.Of() with { LiveElectronicInvoices = new HashSet<Guid> { charge.Id } };
 
         var voiding = Assert.Throws<ProjectsDomainException>(() => charge.Void("Error", gate, Now));
-        var writing = Assert.Throws<ProjectsDomainException>(() => charge.SetInvoice("FV-1", Today, gate, Now));
+        var writing = Assert.Throws<ProjectsDomainException>(() => charge.SetInvoice("FV-1", Today, Guid.CreateVersion7(), gate, Now));
 
         Assert.False(charge.CanVoid(gate));
         Assert.Equal("projects.charge.invoice_electronic", voiding.Code);
@@ -166,7 +166,7 @@ public sealed class ProjectChargeInvoiceBlockersTests
             return charge;
         }
 
-        charge.SetInvoice("FV-1", Today, InvoiceGates.Of(), Now);
+        charge.SetInvoice("FV-1", Today, Guid.CreateVersion7(), InvoiceGates.Of(), Now);
         if (status == ProjectChargeStatus.Paid)
         {
             charge.SetPayment(Today, null, Today, Now);

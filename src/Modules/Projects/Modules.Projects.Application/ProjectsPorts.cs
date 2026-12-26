@@ -80,6 +80,11 @@ public interface IProjectRepository
     /// tenant, y también si su alcance guardado no se puede leer (tarjeta 812): se registra y las horas se guardan sin aviso.</summary>
     Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento, sólo la columna (tarjeta 817): el responsable confirmado en la base, para congelarlo al facturar un cobro. No
+    /// sirve <see cref="FindAsync"/>: rastrea el proyecto, y una segunda lectura en la misma petición devuelve la instancia vieja, también si
+    /// lo cambiaron mientras respondía el proveedor o se esperaba el candado. <c>null</c> si no existe en el tenant.</summary>
+    Task<Guid?> FindResponsibleAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     /// <summary>El id del proyecto de esa cotización en el tenant, o null si no tiene. Sin seguimiento.</summary>
     Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 

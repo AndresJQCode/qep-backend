@@ -146,7 +146,7 @@ cuerpo de la factura, sus errores y su API. Sus rutas son sólo las de configura
   departamento y la ciudad, o un `SiigoUnlinkedCity` con el faltante `customer_city_unlinked` (sin `reference` ni `label`: el texto es
   del cliente y no se imprime). Anotar en la bandeja del operador es `ISiigoForeignCityInbox`, en otra clase, y lo llaman **sólo**
   `SiigoInvoicingOperations` al preparar, para emitir o para la vista previa (a través de `SiigoForeignCityAnnotation`). Por eso
-  la vista previa **ya no es de sólo lectura**: escribe en Geography. `SiigoInvoiceAvailabilityHandler` no recibe el puerto: si se lo
+  la vista previa **ya no es de sólo lectura**: escribe en Geography. `GetInvoiceAvailabilityHandler` no recibe el puerto: si se lo
   das, mirar la pantalla del pedido llena la bandeja con cada pedido visto. Un fallo al anotar deja un warning con **el tipo** de la
   excepción (nunca el texto de la ciudad) y la facturación sigue; la anotación usa el `DbContext` de Geography, así que no entra en la
   transacción de la emisión. Reanudar una factura no carga el pedido ni anota. Un país que no está en el catálogo se factura como

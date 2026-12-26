@@ -167,7 +167,7 @@ public sealed class ProjectQuotationComposer(
     private static ProjectPlanScopeDto ToDto(ProjectPlanScope scope) =>
         new(
             [.. scope.Phases.Select(phase => new ProjectPlanPhaseDto(
-                phase.Id, phase.Name, phase.Optional, [.. phase.Items.Select(ToDto)]))],
+                phase.Id, phase.Name, phase.Optional, [.. phase.Items.Select(ToDto)], phase.DurationBusinessDays))],
             [.. scope.Items.Select(ToDto)],
             scope.Assumptions,
             scope.Exclusions);

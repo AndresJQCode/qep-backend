@@ -43,7 +43,16 @@ internal static class InvoiceSupport
     public static async Task<InvoicingOrderRef> FindOrderAsync(
         IInvoicingOrders orders, Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         await orders.FindForInvoicingAsync(tenantId, orderId, cancellationToken)
-        ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{orderId}' was not found.");
+        ?? throw OrderNotFound(orderId);
+
+    /// <summary>El pedido con la precondición que le falte, sin lanzarla, o el mismo 404 de <see cref="FindOrderAsync"/>.</summary>
+    public static async Task<InvoicingOrderState> FindOrderStateAsync(
+        IInvoicingOrders orders, Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        await orders.FindStateAsync(tenantId, orderId, cancellationToken)
+        ?? throw OrderNotFound(orderId);
+
+    private static ResourceNotFoundException OrderNotFound(Guid orderId) =>
+        new("order.order.not_found", $"Order '{orderId}' was not found.");
 
     /// <summary>Con qué proveedor y conexión factura hoy la empresa, o <c>null</c> si no tiene.</summary>
     public static async Task<(string ProviderKey, Guid ConnectionId)?> FindAssignedAsync(
@@ -55,13 +64,11 @@ internal static class InvoiceSupport
     /// <summary>Con qué se facturaría el pedido, sin candado: lo comparten la vista previa y la disponibilidad, en el orden de la emisión
     /// (pedido → empresa → asignación). Lo que falta vuelve como motivo y no se lanza, porque la disponibilidad lo responde.</summary>
     public static async Task<InvoiceTarget> ResolveTargetAsync(
-        IInvoicingOrders orders,
         ICompanyInvoicingProviderRepository assignments,
         Guid tenantId,
-        Guid orderId,
+        InvoicingOrderRef order,
         CancellationToken cancellationToken)
     {
-        var order = await FindOrderAsync(orders, tenantId, orderId, cancellationToken);
         if (order.CompanyId is not { } companyId)
         {
             return new InvoiceTarget.Unresolved(order, NoCompany());
