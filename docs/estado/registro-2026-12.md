@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-26 — **Proyectos: se registra la entrega de una fase que el cliente aceptó, y su hito de pago queda cobrado solo, con aviso a quien cobra.**
+  Migración aditiva `AddEpicDelivery`, integración sin correr (809); rama `feat/project-phase-delivery-802`, tarjeta https://trello.com/c/WhKbWaQE.
 - 2026-12-25 — **Cotizaciones de proyecto: cada fase guarda cuántos días hábiles tarda, y el líder decide si el cliente lo ve en la página y el PDF, con el total.**
   Sin migración, integración sin correr (809); rama `feat/project-quotation-phase-duration-798`, tarjeta https://trello.com/c/wf9mlyM7.
 - 2026-12-25 — **Facturación electrónica: consultar un pedido que aún no se puede facturar responde 200 con el motivo, no 422; la vista previa y la emisión siguen rechazándolo.**
