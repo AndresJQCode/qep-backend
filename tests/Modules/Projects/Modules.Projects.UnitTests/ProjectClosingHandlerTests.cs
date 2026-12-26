@@ -405,6 +405,22 @@ public sealed class ProjectClosingHandlerTests
     }
 
     [Fact]
+    public async Task CancellingStopsATimerStartedWhileItWaitedForTheProject()
+    {
+        SeedClosingPlan();
+        var project = Quoted();
+        // El arranque que iba en vuelo confirma mientras el cancelar espera la fila del proyecto.
+        _unitOfWork.OnStatusLock = _ => _timers.Stored.Add(project.StartTimer(project.Stories[0].Id, Walter, Now.AddMinutes(-10)));
+
+        await CancelAsync(project);
+
+        Assert.Equal([project.Id], _unitOfWork.LockedStatuses);
+        Assert.Empty(_timers.Stored);
+        var entry = Assert.Single(_entries.Added);
+        Assert.Equal((Walter, 10), (entry.MemberId, entry.Minutes));
+    }
+
+    [Fact]
     public async Task CancellingLeavesTheChargesAlone()
     {
         SeedPlan(
