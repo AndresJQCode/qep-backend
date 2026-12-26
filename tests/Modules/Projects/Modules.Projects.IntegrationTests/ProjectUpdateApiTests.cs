@@ -139,7 +139,7 @@ public sealed class ProjectUpdateApiTests
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
         using var paused = await SendAsync(lina, HttpMethod.Post, $"{opened.BoardUrl}/pause", ifMatch: "\"1\"");
-        Assert.Equal(["Update", "Resume"], ActionsOf(await JsonOfAsync(paused)));
+        Assert.Equal(["Update", "Resume", "Close", "Cancel"], ActionsOf(await JsonOfAsync(paused)));
 
         using var response = await UpdateAsync(lina, opened, Body(NewName, opened.Setup.Members.Lead.MembershipId), 2);
 

@@ -105,6 +105,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectScheduleDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -131,6 +132,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectScheduleDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -141,6 +143,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectScheduleDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -467,6 +470,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectStoryDetailDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -476,6 +480,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectBoardDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -486,6 +491,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -507,6 +513,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectBoardDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -538,6 +545,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectBoardDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -547,6 +555,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectBoardDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -556,8 +565,41 @@ public static class ProjectsEndpoints
             .Produces<ProjectBoardDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Tarjeta 804: los finales del proyecto y la vuelta. Como pausar: If-Match con la versión del tablero, que vuelve entero.
+        group.MapPost("/{id:guid}/close", CloseAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CloseProjectRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/cancel", CancelAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CancelProjectRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/reopen", ReopenAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
@@ -572,6 +614,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectStoryDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -582,6 +625,7 @@ public static class ProjectsEndpoints
             .Produces<ProjectStoryDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -591,6 +635,7 @@ public static class ProjectsEndpoints
             .Produces<RunningTimerDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
@@ -606,6 +651,7 @@ public static class ProjectsEndpoints
             .Produces<TimeEntryListDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
@@ -616,6 +662,7 @@ public static class ProjectsEndpoints
             .Produces<TimeEntryListDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
@@ -624,6 +671,7 @@ public static class ProjectsEndpoints
             .Produces<TimeEntryListDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
@@ -1345,6 +1393,34 @@ public static class ProjectsEndpoints
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             new ResumeProjectCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
+
+    /// <summary>Cierra el proyecto y devuelve el tablero entero con 200, como pausarlo: la pantalla que cierra es el tablero.</summary>
+    private static async Task<IResult> CloseAsync(
+        Guid tenantId,
+        Guid id,
+        CloseProjectRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CloseProjectCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
+
+    /// <summary>Cancela el proyecto y devuelve el tablero entero con 200.</summary>
+    private static async Task<IResult> CancelAsync(
+        Guid tenantId,
+        Guid id,
+        CancelProjectRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CancelProjectCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
+
+    /// <summary>Reabre el proyecto terminado (sin cuerpo) y devuelve el tablero entero con 200.</summary>
+    private static async Task<IResult> ReopenAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ReopenProjectCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
 
     /// <summary>Renombra una épica y devuelve el tablero entero, por la misma razón que crearla.</summary>
     private static async Task<IResult> RenameEpicAsync(

@@ -3,8 +3,8 @@ using Modules.Projects.Domain;
 
 namespace Modules.Projects.UnitTests;
 
-/// <summary>Spec 2026-12-25 (tarjeta 802): qué hitos del plan cobra la entrega de una fase.</summary>
-public sealed class ProjectPhaseMilestonesTests
+/// <summary>Qué hitos del plan cobra un hecho: la entrega de una fase (tarjeta 802) o el cierre (tarjeta 804).</summary>
+public sealed class ProjectPlanMilestonesTests
 {
     private static readonly Guid PhaseA = Guid.Parse("01900000-0000-7000-8000-000000000c01");
     private static readonly Guid PhaseB = Guid.Parse("01900000-0000-7000-8000-000000000c02");
@@ -17,7 +17,7 @@ public sealed class ProjectPhaseMilestonesTests
         new(ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null);
 
     private static List<string> NamesOf(ProjectsBillingPlan plan, Guid phaseId) =>
-        ProjectPhaseMilestones.Of(plan, phaseId).Select(milestone => milestone.Name).ToList();
+        ProjectPlanMilestones.OfPhase(plan, phaseId).Select(milestone => milestone.Name).ToList();
 
     [Fact]
     public void OnlyTheDeliveryMilestonesOfThePhaseAreTaken()
@@ -48,6 +48,22 @@ public sealed class ProjectPhaseMilestonesTests
     }
 
     [Fact]
+    public void OnlyTheClosingMilestonesAreTaken()
+    {
+        var repeated = Guid.CreateVersion7();
+        var plan = Plan(
+            Milestone("Anticipo", ProjectMilestoneTrigger.Approval, id: repeated),
+            Milestone("Saldo", ProjectMilestoneTrigger.Closing),
+            Milestone("Corte", ProjectMilestoneTrigger.Date),
+            Milestone("Entrega", ProjectMilestoneTrigger.PhaseDelivery, PhaseA),
+            Milestone("Retenido", ProjectMilestoneTrigger.Closing),
+            // Comparte id con el anticipo: marcar a mano toma el primero del plan, así que éste no es de cierre.
+            Milestone("Del líder", ProjectMilestoneTrigger.Closing, id: repeated));
+
+        Assert.Equal(["Saldo", "Retenido"], ProjectPlanMilestones.OfClosing(plan).Select(milestone => milestone.Name));
+    }
+
+    [Fact]
     public void AnAddedOptionalPhaseBringsItsMilestone()
     {
         var added = ProjectAddedMilestone.Create(
@@ -56,7 +72,7 @@ public sealed class ProjectPhaseMilestonesTests
         var plan = ProjectAddedMilestonePlan.Merge(
             Plan(Milestone("Entrega 1", ProjectMilestoneTrigger.PhaseDelivery, PhaseA)), [added]);
 
-        var milestone = Assert.Single(ProjectPhaseMilestones.Of(plan, PhaseB));
+        var milestone = Assert.Single(ProjectPlanMilestones.OfPhase(plan, PhaseB));
 
         Assert.Equal(added.Id, milestone.Id);
         Assert.Equal("Capacitación", milestone.Name);

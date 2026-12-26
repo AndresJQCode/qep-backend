@@ -31,6 +31,18 @@ public static class ProjectsErrorCodes
 
     public const string NotPaused = "projects.project.not_paused";
 
+    /// <summary>409 (lo da Application) al escribir trabajo sobre un proyecto cerrado o cancelado; el agregado lo repite como red.</summary>
+    public const string ProjectFinished = "projects.project.finished";
+
+    /// <summary>409: cerrar, cancelar, reabrir, pausar o reanudar desde un estado que no lo admite.</summary>
+    public const string InvalidTransition = "projects.project.invalid_transition";
+
+    /// <summary>422: cerrar con historias sin hacer.</summary>
+    public const string StoriesOpen = "projects.project.stories_open";
+
+    /// <summary>422: cerrar con un cronómetro corriendo.</summary>
+    public const string TimerRunning = "projects.project.timer_running";
+
     public const string CustomerRequired = "projects.project.customer_required";
 
     /// <summary>Lo usan Application (la consulta previa del cliente) e Infrastructure (la carrera con el borrado del cliente).</summary>

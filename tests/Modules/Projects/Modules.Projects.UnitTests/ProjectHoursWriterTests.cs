@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Application;
 using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
@@ -153,6 +154,54 @@ public sealed class ProjectHoursWriterTests
         Assert.Contains(project.Id.ToString(), error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Proyecto roto", error.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(ProjectStatus.Closed, "projects.project.finished")]
+    [InlineData(ProjectStatus.Cancelled, "projects.project.finished")]
+    [InlineData(ProjectStatus.Paused, "projects.project.paused")]
+    [InlineData(null, "projects.project.not_found")]
+    public async Task TimeIsNotSavedOnAProjectThatFinishedMeanwhile(ProjectStatus? underLock, string code)
+    {
+        var project = QuotedProject();
+        _unitOfWork.StatusUnderLock = underLock;
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => SaveTimeAsync(project));
+
+        Assert.Equal(
+            code,
+            error switch
+            {
+                ResourceConflictException conflict => conflict.Code,
+                ProjectsDomainException domain => domain.Code,
+                ResourceNotFoundException missing => missing.Code,
+                _ => error.GetType().Name,
+            });
+        Assert.Equal(
+            underLock switch
+            {
+                ProjectStatus.Paused => typeof(ProjectsDomainException),
+                null => typeof(ResourceNotFoundException),
+                _ => typeof(ResourceConflictException),
+            },
+            error.GetType());
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Equal(0, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task TimeOfAnActiveProjectIsSavedOnce()
+    {
+        var project = QuotedProject();
+
+        await SaveTimeAsync(project);
+
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(1, _unitOfWork.Commits);
+    }
+
+    private Task SaveTimeAsync(Project project) =>
+        TestHoursWriter.Create(_unitOfWork, _projects, _entries, _notices, _events, _logger)
+            .SaveTimeAsync(Tenant, project.Id, project.Id, Now, CancellationToken.None);
 
     [Fact]
     public async Task TheMinutesAreSummedUnderTheLock()

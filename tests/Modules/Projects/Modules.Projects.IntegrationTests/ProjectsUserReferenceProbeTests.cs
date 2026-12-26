@@ -175,6 +175,28 @@ public sealed class ProjectsUserReferenceProbeTests
     }
 
     [Fact]
+    public async Task WhoFinishedAProjectIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var actor = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, actor.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_status_changes (id, tenant_id, project_id, status, actor_member_id, occurred_at)
+            VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{project}', 'Cancelled', '{actor.MembershipId}', now())
+            """);
+
+        Assert.True(await RetainsAsync(factory, actor.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
     public async Task TheOwnerOfARunningTimerIsRetained()
     {
         var (database, factory) = await OpenAsync();

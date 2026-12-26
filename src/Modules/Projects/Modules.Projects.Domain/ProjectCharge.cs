@@ -376,9 +376,13 @@ public sealed class ProjectCharge
     /// cobrado.</summary>
     public bool WasBornVoided => VoidedAt == CreatedAt;
 
-    /// <summary>Entregar la fase vuelve a cobrar un hito cuyo cobro se marcó y después se anuló (tarjeta 802), pero no uno que
-    /// <see cref="WasBornVoided"/>: alguien decidió no cobrarlo.</summary>
-    public bool CanChargeOnDelivery => CanChargeAgain && !WasBornVoided;
+    /// <summary>Un hecho (entregar la fase o cerrar el proyecto) vuelve a cobrar un hito cuyo cobro se marcó y después se anuló (tarjetas 802 y
+    /// 804), pero no uno que <see cref="WasBornVoided"/>: alguien decidió no cobrarlo.</summary>
+    public bool CanChargeOnEvent => CanChargeAgain && !WasBornVoided;
+
+    /// <summary>Si un hecho cobra un hito cuyo último cobro es <paramref name="latest"/>: sin cobro, o con uno que
+    /// <see cref="CanChargeOnEvent"/>.</summary>
+    public static bool IsChargedOnEvent(ProjectCharge? latest) => latest is null || latest.CanChargeOnEvent;
 
     /// <summary>El cobro de un hito o del soporte que se marca: nace <see cref="ProjectChargeStatus.Confirmed"/>, con los montos que le
     /// dan y sin motivo.</summary>

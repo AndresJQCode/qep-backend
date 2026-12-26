@@ -401,6 +401,39 @@ public sealed class ProjectsMigrationTests
             columns.Select(column => (column.Name, column.ColumnType!, column.MaxLength)).OrderBy(column => column.Name, StringComparer.Ordinal));
     }
 
+    /// <summary>La migración <c>AddProjectClosing</c> (tarjeta 804): su <c>Up</c> sólo agrega cuatro columnas nulas y crea la tabla de los pasos de
+    /// estado con su índice. Ninguna fila cambia de estado.</summary>
+    [Fact]
+    public void TheProjectClosingUpOnlyAdds()
+    {
+        var operations = new AddProjectClosing().UpOperations;
+
+        Assert.Equal(6, operations.Count);
+        var columns = operations.OfType<AddColumnOperation>().ToList();
+        Assert.All(columns, column =>
+        {
+            Assert.Equal(("projects", "projects"), (column.Schema, column.Table));
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
+        Assert.Equal(
+            [
+                ("cancel_reason", "character varying(2000)", 2000),
+                ("cancelled_at", "timestamp with time zone", null),
+                ("closed_on", "date", null),
+                ("closing_note", "character varying(2000)", 2000),
+            ],
+            columns.Select(column => (column.Name, column.ColumnType!, column.MaxLength)).OrderBy(column => column.Name, StringComparer.Ordinal));
+        var table = Assert.Single(operations.OfType<CreateTableOperation>());
+        Assert.Equal(("projects", "project_status_changes"), (table.Schema, table.Name));
+        // CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+        Assert.Equal(ReferentialAction.Cascade, Assert.Single(table.ForeignKeys).OnDelete);
+        var index = Assert.Single(operations.OfType<CreateIndexOperation>());
+        Assert.Equal(("projects", "project_status_changes"), (index.Schema, index.Table));
+        Assert.Equal(["project_id", "occurred_at"], index.Columns);
+    }
+
     /// <summary>La migración <c>AddProjectHoursNotices</c> (tarjeta 790): su <c>Up</c> sólo crea la tabla del aviso de horas.</summary>
     [Fact]
     public void TheHoursNoticesUpOnlyCreatesItsTable()

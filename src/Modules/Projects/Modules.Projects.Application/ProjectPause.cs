@@ -9,8 +9,8 @@ public sealed record PauseProjectCommand(Guid TenantId, Guid ProjectId, long Exp
 public sealed record ResumeProjectCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion) : ICommand<ProjectBoardDto>;
 
 /// <summary>
-/// Pausa un proyecto (spec 2026-12-20, rebanada 6): congela el tablero hasta reanudarlo. Orden: permiso de gestionar, proyecto 404, versión 412
-/// y el agregado (422 <c>already_paused</c>). No usa <see cref="ProjectBoardWriteGate"/>: pausar no es una escritura del tablero. Quien pausa
+/// Pausa un proyecto (spec 2026-12-20, rebanada 6): congela el tablero hasta reanudarlo. Orden: permiso de gestionar, proyecto 404, versión 412,
+/// que no esté terminado (409 <c>invalid_transition</c>) y el agregado (422 <c>already_paused</c>). No usa <see cref="ProjectBoardWriteGate"/>: pausar no es una escritura del tablero. Quien pausa
 /// sin membresía activa sigue pudiendo y la pausa queda sin autor (<c>PausedByMemberId</c> nulo); por eso no usa <c>RequireAsync</c>. Esperar
 /// el anticipo (tarjeta 638) no pausa el proyecto: no hay pausa automática. Se audita por <see cref="IProjectsAuditPublisher"/>, no por <c>IAuditRecorder</c>: su
 /// entrada se acumula en el <c>DbContext</c> del módulo y se perdería sin error. Sin validador: no hay cuerpo ni texto libre. Devuelve el
@@ -30,14 +30,16 @@ public sealed class PauseProjectHandler(
 {
     public async Task<ProjectBoardDto> HandleAsync(PauseProjectCommand command, CancellationToken cancellationToken)
     {
-        var project = await ProjectPauseFlow.LoadAsync(
+        var project = await ProjectStatusFlow.LoadAsync(
             executionContext, tenantModules, projects, command.TenantId, command.ProjectId, command.ExpectedVersion, cancellationToken);
+
+        ProjectConflicts.EnsureTransition(!project.IsFinished);
 
         var actorMemberId = await caller.FindAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         project.Pause(actorMemberId, now);
-        return await ProjectPauseFlow.PersistAsync(
-            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectPaused, now, cancellationToken);
+        return await ProjectStatusFlow.PersistAsync(
+            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectPaused, ProjectStatusFlow.PauseFields, now, cancellationToken);
     }
 }
 
@@ -59,21 +61,24 @@ public sealed class ResumeProjectHandler(
 {
     public async Task<ProjectBoardDto> HandleAsync(ResumeProjectCommand command, CancellationToken cancellationToken)
     {
-        var project = await ProjectPauseFlow.LoadAsync(
+        var project = await ProjectStatusFlow.LoadAsync(
             executionContext, tenantModules, projects, command.TenantId, command.ProjectId, command.ExpectedVersion, cancellationToken);
+
+        ProjectConflicts.EnsureTransition(!project.IsFinished);
 
         var now = clock.UtcNow;
         project.Resume(now);
-        return await ProjectPauseFlow.PersistAsync(
-            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectResumed, now, cancellationToken);
+        return await ProjectStatusFlow.PersistAsync(
+            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectResumed, ProjectStatusFlow.PauseFields, now, cancellationToken);
     }
 }
 
-/// <summary>El cuerpo que comparten pausar y reanudar, en el orden de errores del spec: permiso (403), proyecto (404), versión (412) y, tras el
-/// agregado, auditoría y guardado en el mismo <c>SaveChanges</c> y el tablero entero. Las dos acciones cambian los mismos tres campos.</summary>
-internal static class ProjectPauseFlow
+/// <summary>El cuerpo que comparten los pasos de estado, en el orden de errores del spec: permiso (403), proyecto (404), versión (412) y, tras el
+/// agregado, auditoría y guardado en el mismo <c>SaveChanges</c> y el tablero entero.</summary>
+internal static class ProjectStatusFlow
 {
-    private static readonly string[] ChangedFields = ["status", "pausedAt", "pausedByMemberId"];
+    /// <summary>Pausar y reanudar cambian los mismos tres campos.</summary>
+    public static readonly string[] PauseFields = ["status", "pausedAt", "pausedByMemberId"];
 
     public static async Task<Project> LoadAsync(
         IExecutionContext executionContext,
@@ -101,6 +106,7 @@ internal static class ProjectPauseFlow
         Guid tenantId,
         Project project,
         string auditAction,
+        IReadOnlyCollection<string> changedFields,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -111,7 +117,7 @@ internal static class ProjectPauseFlow
             ProjectsAuditActions.Resources.Project,
             project.Id.ToString(),
             "success",
-            ChangedFields,
+            changedFields,
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

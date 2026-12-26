@@ -30,13 +30,10 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
 
     // Los conteos se calculan en la base con subconsultas: la lista no carga las historias ni las épicas.
     public async Task<IReadOnlyList<ProjectListRow>> ListAsync(
-        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyCollection<ProjectStatus> statuses, string? search, CancellationToken cancellationToken)
     {
-        var projects = dbContext.Projects.AsNoTracking().Where(project => project.TenantId == tenantId);
-        if (status is not null)
-        {
-            projects = projects.Where(project => project.Status == status);
-        }
+        var projects = dbContext.Projects.AsNoTracking()
+            .Where(project => project.TenantId == tenantId && statuses.Contains(project.Status));
 
         var term = search?.Trim();
         if (!string.IsNullOrEmpty(term))
@@ -61,7 +58,11 @@ internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILo
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id && story.Column == StoryColumn.Done),
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id),
                 dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id),
-                null))
+                null,
+                project.ClosedOn,
+                project.ClosingNote,
+                project.CancelledAt,
+                project.CancelReason))
             .ToListAsync(cancellationToken);
 
         // El alcance va aparte (tarjeta 812): un jsonb ilegible en la misma consulta tumbaría la lista de toda la empresa. Sólo lo tienen los
@@ -478,6 +479,14 @@ internal sealed class StoryTimerRepository(ProjectsDbContext dbContext) : IStory
          where timer.TenantId == tenantId && timer.MemberId == memberId
          select new RunningTimerRow(project.Id, project.Name, story.Id, story.Number, story.Title, timer.StartedAt))
         .FirstOrDefaultAsync(cancellationToken);
+
+    // Con seguimiento: cancelar el proyecto los detiene y los quita.
+    public async Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.StoryTimers
+            .Where(timer => timer.TenantId == tenantId && timer.ProjectId == projectId)
+            .OrderBy(timer => timer.StartedAt)
+            .ThenBy(timer => timer.Id)
+            .ToListAsync(cancellationToken);
 
     public void Add(StoryTimer timer) => dbContext.StoryTimers.Add(timer);
 

@@ -15,6 +15,16 @@ namespace Modules.Projects.Application;
 public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance, string? HoursStatus)
     : IQuery<ProjectListDto>;
 
+/// <summary>El filtro <c>status</c> de la lista: los cuatro estados y <c>Finished</c>, que junta los dos terminados y sólo existe acá.</summary>
+public enum ProjectStatusFilter
+{
+    Active,
+    Paused,
+    Closed,
+    Cancelled,
+    Finished,
+}
+
 /// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
 public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
 {
@@ -43,11 +53,11 @@ public sealed class ListProjectsHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
-        var status = ParseByName<ProjectStatus>(query.Status, "status");
+        var statuses = StatusesOf(ParseByName<ProjectStatusFilter>(query.Status, "status"));
         var hoursFilter = ParseByName<HoursStatus>(query.HoursStatus, "hoursStatus");
         var waitingFilter = ParseWaitingAdvance(query.WaitingAdvance);
 
-        var listed = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
+        var listed = await projects.ListAsync(query.TenantId, statuses, query.Search, cancellationToken);
         // El anticipo se calcula para toda la lista en un solo lote (la lista no pagina) y el filtro se aplica en memoria sobre ese resultado.
         var waiting = await advances.ListWaitingAsync(query.TenantId, listed, cancellationToken);
         // Igual con las horas (tarjeta 790): una sola suma para toda la lista y el filtro en memoria.
@@ -77,7 +87,11 @@ public sealed class ListProjectsHandler(
                 waiting.Contains(row.Id),
                 hours[row.Id].LoggedMinutes,
                 hours[row.Id].EstimatedMinutes,
-                hours[row.Id].Status?.ToString()))
+                hours[row.Id].Status?.ToString(),
+                row.ClosedOn,
+                row.ClosingNote,
+                row.CancelledAt,
+                row.CancelReason))
             .ToList();
 
         return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
@@ -96,6 +110,18 @@ public sealed class ListProjectsHandler(
                 quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? ProjectBoardComposer.NoName))
             .ToList();
     }
+
+    // Sin filtro, los vivos: los terminados se piden por su nombre o con Finished.
+    private static IReadOnlyCollection<ProjectStatus> StatusesOf(ProjectStatusFilter? filter) => filter switch
+    {
+        null => Project.LiveStatuses,
+        ProjectStatusFilter.Active => [ProjectStatus.Active],
+        ProjectStatusFilter.Paused => [ProjectStatus.Paused],
+        ProjectStatusFilter.Closed => [ProjectStatus.Closed],
+        ProjectStatusFilter.Cancelled => [ProjectStatus.Cancelled],
+        ProjectStatusFilter.Finished => Project.FinishedStatuses,
+        _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "The filter has no statuses."),
+    };
 
     // true o false sin distinguir mayúsculas; vacío es «sin filtro». Otro valor es un 422 con el campo en `errors`, como el estado (con bool? el
     // binder respondería 400). Calco de ParseVisibleInStore de Catalog.
@@ -277,6 +303,7 @@ public sealed class ProjectBoardComposer(
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
         var hours = project.HoursOf(logged);
         var charged = await ChargedEpicsAsync(tenantId, project, plan, cancellationToken);
+        var closingMilestones = await ClosingMilestonesAsync(tenantId, project, plan, cancellationToken);
 
         return new ProjectBoardDto(
             project.Id,
@@ -317,7 +344,36 @@ public sealed class ProjectBoardComposer(
             HoldOf(pending),
             hours.LoggedMinutes,
             hours.EstimatedMinutes,
-            hours.Status?.ToString());
+            hours.Status?.ToString(),
+            project.ClosedOn,
+            project.ClosingNote,
+            project.CancelledAt,
+            project.CancelReason,
+            closingMilestones);
+    }
+
+    // Lo que cerrar dejaría cobrable ahora, con la misma regla que cerrar: una consulta, y sólo cuando cambia la respuesta (quien puede
+    // cerrar, un proyecto vivo y un plan con hito de cierre). Sólo nombres: el tablero no muestra dinero.
+    private async Task<IReadOnlyList<string>> ClosingMilestonesAsync(
+        Guid tenantId, Project project, ProjectsBillingPlan plan, CancellationToken cancellationToken)
+    {
+        if (project.IsFinished || !executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            return [];
+        }
+
+        var milestones = ProjectPlanMilestones.OfClosing(plan);
+        if (milestones.Count == 0)
+        {
+            return [];
+        }
+
+        var latest = await charges.ListLatestOfMilestonesAsync(
+            tenantId, project.Id, milestones.Select(milestone => milestone.Id).ToList(), cancellationToken);
+        return milestones
+            .Where(milestone => ProjectCharge.IsChargedOnEvent(latest.GetValueOrDefault(milestone.Id)))
+            .Select(milestone => milestone.Name)
+            .ToList();
     }
 
     private ProjectEpicDto EpicOf(
@@ -354,7 +410,7 @@ public sealed class ProjectBoardComposer(
 
         var milestonesByEpic = project.Epics
             .Where(epic => epic.IsDelivered && epic.SourcePhaseId is not null)
-            .Select(epic => (epic.Id, Milestones: ProjectPhaseMilestones.Of(plan, epic.SourcePhaseId!.Value)))
+            .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
             .Where(epic => epic.Milestones.Count > 0)
             .ToList();
         if (milestonesByEpic.Count == 0)

@@ -153,7 +153,7 @@ public sealed class ProjectHoursPersistenceTests
 
         await using var scope = factory.Services.CreateAsyncScope();
         var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
-            .ListAsync(Tenant, null, null, TestContext.Current.CancellationToken);
+            .ListAsync(Tenant, Project.LiveStatuses, null, TestContext.Current.CancellationToken);
 
         Assert.Equal([newest.Id, broken.Id, oldest.Id], rows.Select(row => row.Id));
         Assert.Equal(ProjectPersistenceTests.SampleScope(), rows[0].QuotedScope);
@@ -183,7 +183,7 @@ public sealed class ProjectHoursPersistenceTests
         await using var scope = factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IProjectRepository>();
         interceptor.Reads = 0;
-        var rows = await repository.ListAsync(Tenant, null, null, TestContext.Current.CancellationToken);
+        var rows = await repository.ListAsync(Tenant, Project.LiveStatuses, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(projects, rows.Count);
         Assert.All(rows, row => Assert.Equal(ProjectPersistenceTests.SampleScope(), row.QuotedScope));

@@ -138,6 +138,28 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
+    /// <summary>El estado que la base tiene al releerlo con la fila retenida (tarjeta 804), y los proyectos cuya fila se retuvo o se
+    /// bloqueó.</summary>
+    public ProjectStatus? StatusUnderLock { get; set; } = ProjectStatus.Active;
+
+    public List<Guid> LockedStatuses { get; } = [];
+
+    /// <summary>Lo que pasa en la base justo después de bloquear la fila del proyecto: quien arrancaba un cronómetro confirma ahí.</summary>
+    public Action<Guid>? OnStatusLock { get; set; }
+
+    public Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedStatuses.Add(projectId);
+        return Task.FromResult(StatusUnderLock);
+    }
+
+    public Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedStatuses.Add(projectId);
+        OnStatusLock?.Invoke(projectId);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
@@ -343,10 +365,10 @@ internal sealed class FakeProjectRepository : IProjectRepository
     public List<Project> Stored { get; } = [];
 
     public Task<IReadOnlyList<ProjectListRow>> ListAsync(
-        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyCollection<ProjectStatus> statuses, string? search, CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectListRow> rows = Stored
-            .Where(project => project.TenantId == tenantId && (status is null || project.Status == status))
+            .Where(project => project.TenantId == tenantId && statuses.Contains(project.Status))
             .Select(project => new ProjectListRow(
                 project.Id,
                 project.Name,
@@ -358,7 +380,11 @@ internal sealed class FakeProjectRepository : IProjectRepository
                 project.Stories.Count(story => story.Column == StoryColumn.Done),
                 project.Stories.Count,
                 project.Epics.Count,
-                project.QuotedScope))
+                project.QuotedScope,
+                project.ClosedOn,
+                project.ClosingNote,
+                project.CancelledAt,
+                project.CancelReason))
             .ToList();
         return Task.FromResult(rows);
     }
@@ -723,6 +749,16 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
         return Task.FromResult(row);
     }
 
+    public Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoryTimer> rows = Stored
+            .Where(timer => timer.TenantId == tenantId && timer.ProjectId == projectId)
+            .OrderBy(timer => timer.StartedAt)
+            .ThenBy(timer => timer.Id)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public void Add(StoryTimer timer)
     {
         Added.Add(timer);
@@ -1069,6 +1105,21 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
     /// <summary>Cuántas veces se preguntó por los hitos con un cobro vivo (tarjeta 802).</summary>
     public int LiveMilestoneCalls { get; private set; }
 
+    /// <summary>Cuántas veces se pidió el último cobro de varios hitos: el tablero lo pide una vez y sólo si hay hito que mirar.</summary>
+    public int LatestOfMilestonesCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, ProjectCharge>> ListLatestOfMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        LatestOfMilestonesCalls++;
+        IReadOnlyDictionary<Guid, ProjectCharge> latest = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.MilestoneId is { } milestone && milestoneIds.Contains(milestone))
+            .GroupBy(charge => charge.MilestoneId!.Value)
+            .ToDictionary(group => group.Key, group => group.MaxBy(charge => charge.Number)!);
+        return Task.FromResult(latest);
+    }
+
     public Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
         Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
     {
@@ -1124,8 +1175,15 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
         return Task.FromResult(_last[tenantId]);
     }
 
+    /// <summary>Cuántas veces se tomó el candado del consecutivo sin gastar número.</summary>
+    public int Locks { get; private set; }
+
     // El candado sin gastar número es SQL (ClientPurchaseOrderPersistenceTests).
-    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Locks++;
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Las órdenes de compra del cliente, en memoria (tarjeta 664).</summary>

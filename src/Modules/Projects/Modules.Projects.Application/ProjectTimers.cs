@@ -43,11 +43,12 @@ public sealed class GetMyTimerHandler(
 /// <summary>
 /// Arranca el cronómetro de quien llama en una historia (spec 2026-12-20, rebanada 7). Un cronómetro por persona: si tenía otro corriendo en
 /// otra historia, lo detiene primero y guarda su registro, todo en el mismo <c>SaveChanges</c>. Orden: permiso de trabajar (403), membresía
-/// (403; el registro se atribuye a una membresía), proyecto 404, historia 404, y el agregado (422 <c>paused</c>), que va <b>antes</b> de tocar
-/// el cronómetro anterior: arrancar en un proyecto pausado no detiene el que corre. Arrancar en la historia que ya corre devuelve el
-/// cronómetro actual sin detenerlo, sin crear un registro y sin auditar: un doble clic no deja un registro de un minuto. No pide
-/// <c>If-Match</c> ni sube la versión del proyecto: el tiempo no es parte del tablero que protege la versión. La carrera de dos arranques de
-/// la misma persona la cierra el índice único (412 en <c>ProjectsUnitOfWork</c>).
+/// (403; el registro se atribuye a una membresía), proyecto 404, historia 404, y el estado (409 <c>finished</c> o 422 <c>paused</c>), que va
+/// <b>antes</b> de tocar el cronómetro anterior: arrancar en un proyecto que no admite trabajo no detiene el que corre. Al guardar se relee el
+/// estado con la fila retenida (<see cref="ProjectHoursWriter"/>). Arrancar en la historia que ya corre devuelve el cronómetro actual sin
+/// detenerlo, sin crear un registro y sin auditar: un doble clic no deja un registro de un minuto. No pide <c>If-Match</c> ni sube la versión del
+/// proyecto: el tiempo no es parte del tablero que protege la versión. La carrera de dos arranques de la misma persona la cierra el índice único
+/// (412 en <c>ProjectsUnitOfWork</c>).
 /// </summary>
 public sealed class StartStoryTimerHandler(
     IExecutionContext executionContext,
@@ -56,7 +57,6 @@ public sealed class StartStoryTimerHandler(
     IProjectRepository projects,
     IStoryTimerRepository timers,
     ITimeEntryRepository timeEntries,
-    IProjectsUnitOfWork unitOfWork,
     ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller)
@@ -70,6 +70,7 @@ public sealed class StartStoryTimerHandler(
 
         var (project, story) = await ProjectStoryLoader.LoadAsync(
             projects, command.TenantId, command.ProjectId, command.StoryId, cancellationToken);
+        ProjectConflicts.EnsureWritable(project.Status);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
 
         var started = project.StartTimer(story.Id, memberId, calendar.UtcNow);
@@ -95,14 +96,7 @@ public sealed class StartStoryTimerHandler(
             ["storyId", "startedAt"],
             calendar.UtcNow);
         // Las horas son del proyecto del cronómetro que se detuvo, que puede no ser éste.
-        if (stopped is null)
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        else
-        {
-            await hours.SaveAsync(command.TenantId, stopped.ProjectId, calendar.UtcNow, cancellationToken);
-        }
+        await hours.SaveTimeAsync(command.TenantId, project.Id, stopped?.ProjectId, calendar.UtcNow, cancellationToken);
 
         return ToDto(project, story, started.StartedAt);
     }
@@ -153,7 +147,7 @@ public sealed class StopMyTimerHandler(
     }
 }
 
-/// <summary>El cuerpo que comparten arrancar (detiene el anterior) y detener (calco de <see cref="ProjectPauseFlow"/>): detiene el
+/// <summary>El cuerpo que comparten arrancar (detiene el anterior) y detener (calco de <see cref="ProjectStatusFlow"/>): detiene el
 /// cronómetro, lo quita, agrega el registro y publica las dos entradas de auditoría, para que el <c>SaveChanges</c> del llamador las guarde
 /// juntas. El cronómetro puede ser de otro proyecto, incluso de uno pausado: detener siempre se permite.</summary>
 internal static class TimerStopping

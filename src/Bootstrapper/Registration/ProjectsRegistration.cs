@@ -284,6 +284,16 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.ResumeProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.ResumeProjectHandler>();
+        // Tarjeta 804: cerrar, cancelar y reabrir. Los validadores los recoge AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CloseProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CloseProjectHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CancelProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CancelProjectHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ReopenProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.ReopenProjectHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.RenameProjectEpicCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.RenameProjectEpicHandler>();

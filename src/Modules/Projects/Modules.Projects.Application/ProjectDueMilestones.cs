@@ -5,7 +5,7 @@ namespace Modules.Projects.Application;
 
 /// <summary>Un proyecto nacido de una cotización, lo único que el proceso de los hitos por fecha necesita de él: con la cotización se lee su plan
 /// congelado, y el nombre viaja en el aviso.</summary>
-public sealed record ProjectDueMilestoneProject(Guid Id, Guid QuotationId, string Name);
+public sealed record ProjectDueMilestoneProject(Guid Id, Guid QuotationId, string Name, ProjectStatus Status);
 
 /// <summary>
 /// Lo que el proceso de los hitos por fecha lee de los proyectos (spec 2026-12-22, tarjeta 640). Calco de <c>ISupportAutoCloseFeed</c>: sin
@@ -17,8 +17,8 @@ public interface IProjectDueMilestoneFeed
     /// <summary>Las empresas con al menos un proyecto nacido de una cotización, en el orden de la base.</summary>
     Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Los proyectos de la empresa nacidos de una cotización, de cualquier estado (uno pausado también se cobra), ordenados por
-    /// <c>Id</c>. <paramref name="afterProjectId"/> es el último <c>Id</c> de la página anterior (<c>null</c> para la primera): así se recorren
+    /// <summary>Los proyectos de la empresa nacidos de una cotización, de cualquier estado (quien lee decide cuáles se cobran solos), ordenados
+    /// por <c>Id</c>. <paramref name="afterProjectId"/> es el último <c>Id</c> de la página anterior (<c>null</c> para la primera): así se recorren
     /// todas las páginas sin repetir ni saltar un proyecto.</summary>
     Task<IReadOnlyList<ProjectDueMilestoneProject>> ListProjectsAsync(
         Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken);
@@ -32,7 +32,8 @@ internal sealed record ProjectDueMilestone(Guid ProjectId, string ProjectName, P
 /// De una página de proyectos, los hitos por fecha vencidos que nadie ha tocado (spec 2026-12-22, tarjeta 640). Una lectura de planes en lote
 /// (<see cref="ProjectBillingPlanReader.ReadManyAsync"/>) y una de hitos tocados para toda la página, nunca una por proyecto. «Hoy» es el de la
 /// zona de la empresa (<see cref="ITenantClock"/>) evaluado en el instante que pasa quien llama, así la fecha y el resto de lo que se escribe
-/// salen del mismo instante. Un hito con <b>cualquier</b> cobro, también anulado, no sale: lo que una persona marcó o anuló no se deshace solo.
+/// salen del mismo instante. Un proyecto que no se cobra solo (<see cref="Project.IsChargedAutomatically"/>, el cancelado) se quita antes de leer
+/// planes (tarjeta 804). Un hito con <b>cualquier</b> cobro, también anulado, no sale: lo que una persona marcó o anuló no se deshace solo.
 /// Es sólo lectura: no decide ni escribe nada.
 /// </summary>
 public sealed class ProjectDueMilestoneReader(
@@ -47,6 +48,7 @@ public sealed class ProjectDueMilestoneReader(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        page = page.Where(project => Project.IsChargedAutomatically(project.Status)).ToList();
         if (page.Count == 0)
         {
             return [];

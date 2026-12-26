@@ -64,6 +64,22 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .OrderByDescending(charge => charge.Number)
             .FirstOrDefaultAsync(cancellationToken);
 
+    // Una consulta: los cobros de esos hitos, y en memoria el de número mayor de cada uno (son pocos por proyecto).
+    public async Task<IReadOnlyDictionary<Guid, ProjectCharge>> ListLatestOfMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        var charges = await dbContext.Charges
+            .AsNoTracking()
+            .Where(charge => charge.TenantId == tenantId
+                && charge.ProjectId == projectId
+                && charge.MilestoneId != null
+                && milestoneIds.Contains(charge.MilestoneId.Value))
+            .ToListAsync(cancellationToken);
+        return charges
+            .GroupBy(charge => charge.MilestoneId!.Value)
+            .ToDictionary(group => group.Key, group => group.MaxBy(charge => charge.Number)!);
+    }
+
     public Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         dbContext.Charges
             .AsNoTracking()

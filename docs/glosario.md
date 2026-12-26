@@ -13,8 +13,14 @@ _Evitar:_ abono, cuota inicial.
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
+**Cancelado** (`Cancelled`):
+Estado final de un **Proyecto** que no se va a terminar; conserva sus cobros y su tiempo.
+
 **Catálogo de bancos** (`BankCatalog`):
 Lista de bancos con su código de compensación.
+
+**Cerrado** (`Closed`):
+Estado final de un **Proyecto** cuyo trabajo se terminó; deja cobrable su **Hito** de cierre.
 
 **Cobro** (`ProjectCharge`):
 Lo que se le cobra al cliente de un **Proyecto** en un momento dado, antes y después de facturarlo.

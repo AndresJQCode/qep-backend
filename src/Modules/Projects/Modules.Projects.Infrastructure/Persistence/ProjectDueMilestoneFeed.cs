@@ -23,6 +23,6 @@ internal sealed class ProjectDueMilestoneFeed(ProjectsDbContext dbContext) : IPr
         await dbContext.Projects.AsNoTracking()
             .Where(project => project.TenantId == tenantId && project.QuotationId != null)
             .PageAfter(afterProjectId, take)
-            .Select(project => new ProjectDueMilestoneProject(project.Id, project.QuotationId!.Value, project.Name))
+            .Select(project => new ProjectDueMilestoneProject(project.Id, project.QuotationId!.Value, project.Name, project.Status))
             .ToListAsync(cancellationToken);
 }

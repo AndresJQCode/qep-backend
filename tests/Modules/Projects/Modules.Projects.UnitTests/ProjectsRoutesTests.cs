@@ -67,7 +67,7 @@ public sealed class ProjectsRoutesTests
             ["projects.manage"],
             route.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(data => data.Policy));
         Assert.Equal(
-            [200, 403, 404, 412, 422, 428],
+            [200, 403, 404, 409, 412, 422, 428],
             route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
 
@@ -86,7 +86,7 @@ public sealed class ProjectsRoutesTests
 
         Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
         Assert.Equal(
-            [200, 403, 404, 412, 422, 428],
+            [200, 403, 404, 409, 412, 422, 428],
             route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
 
@@ -105,7 +105,7 @@ public sealed class ProjectsRoutesTests
         Assert.Equal(HttpMethods.Post, Assert.Single(route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
         Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
         Assert.Equal(
-            [200, 403, 404, 412, 422, 428],
+            [200, 403, 404, 409, 412, 422, 428],
             route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
 
@@ -124,7 +124,7 @@ public sealed class ProjectsRoutesTests
         Assert.Equal(HttpMethods.Put, Assert.Single(route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
         Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
         Assert.Equal(
-            [200, 403, 404, 412, 422, 428],
+            [200, 403, 404, 409, 412, 422, 428],
             route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
     }
 
@@ -188,5 +188,71 @@ public sealed class ProjectsRoutesTests
                 [200, 403, 404, 409, 412, 422, 428],
                 route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
         });
+    }
+
+    [Fact]
+    public void TheEndingRoutesDeclareTheirPolicyAndTheirAnswers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToList();
+
+        Assert.All(
+            new (string Route, int[] Statuses)[]
+            {
+                ("/{id:guid}/close", [200, 403, 404, 409, 412, 422, 428]),
+                ("/{id:guid}/cancel", [200, 403, 404, 409, 412, 422, 428]),
+                ("/{id:guid}/reopen", [200, 403, 404, 409, 412, 428]),
+            },
+            expected =>
+            {
+                var route = Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == Base + expected.Route);
+                Assert.Equal(HttpMethods.Post, Assert.Single(route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
+                Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+                Assert.Equal(
+                    expected.Statuses,
+                    route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
+            });
+    }
+
+    // Tarjeta 804: toda escritura del trabajo de un proyecto puede responder 409 projects.project.finished, y pausar y reanudar,
+    // invalid_transition.
+    [Fact]
+    public void EveryWriteOfTheProjectDeclaresThe409OfAFinishedOne()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var declaring = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>()
+                .Any(metadata => metadata.StatusCode == StatusCodes.Status409Conflict))
+            .Select(endpoint => $"{endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single()} {endpoint.RoutePattern.RawText![Base.Length..]}")
+            .ToHashSet(StringComparer.Ordinal);
+
+        string[] writes =
+        [
+            "POST /{id:guid}/stories",
+            "PUT /{id:guid}/stories/{storyId:guid}",
+            "DELETE /{id:guid}/stories/{storyId:guid}",
+            "POST /{id:guid}/stories/{storyId:guid}/move",
+            "PUT /{id:guid}/stories/{storyId:guid}/dependencies",
+            "POST /{id:guid}/epics",
+            "PUT /{id:guid}/epics/{epicId:guid}",
+            "PUT /{id:guid}/schedule",
+            "POST /{id:guid}/schedule/baseline",
+            "PUT /{id:guid}",
+            "POST /{id:guid}/pause",
+            "POST /{id:guid}/resume",
+            "POST /{id:guid}/stories/{storyId:guid}/timer/start",
+            "POST /{id:guid}/stories/{storyId:guid}/time-entries",
+            "PUT /{id:guid}/stories/{storyId:guid}/time-entries/{entryId:guid}",
+            "DELETE /{id:guid}/stories/{storyId:guid}/time-entries/{entryId:guid}",
+        ];
+        Assert.Equal([], writes.Where(write => !declaring.Contains(write)));
     }
 }

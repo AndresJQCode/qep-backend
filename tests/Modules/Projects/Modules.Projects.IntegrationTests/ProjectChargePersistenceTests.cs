@@ -177,6 +177,36 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal(readVersion, read.Version);
     }
 
+    // Tarjeta 804: con lo que el tablero dice qué hitos dejaría cobrables cerrar: el cobro de número mayor de cada hito, anulado o no.
+    [Fact]
+    public async Task TheLatestChargeOfEachMilestoneIsListed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Tienda en línea");
+        var voided = Charge(project.Id, 1, AdvanceMilestone);
+        await SaveChargeAsync(factory, voided);
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"UPDATE projects.project_charges SET status = 'Voided' WHERE id = '{voided.Id}'");
+        await SaveChargeAsync(factory, Charge(project.Id, 2, AdvanceMilestone));
+        await SaveChargeAsync(factory, Charge(project.Id, 3, DeliveryMilestone));
+        var elsewhere = Guid.CreateVersion7();
+        await SaveChargeAsync(factory, Charge(other.Id, 4, elsewhere));
+        Guid[] asked = [AdvanceMilestone, DeliveryMilestone, elsewhere, Guid.CreateVersion7()];
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var latest = await repository.ListLatestOfMilestonesAsync(Tenant, project.Id, asked, ct);
+
+        Assert.Equal(2, latest.Count);
+        Assert.Equal(2L, latest[AdvanceMilestone].Number);
+        Assert.Equal(3L, latest[DeliveryMilestone].Number);
+        Assert.Empty(await repository.ListLatestOfMilestonesAsync(Guid.Parse(OtherTenantId), project.Id, asked, ct));
+    }
+
     // Tarjeta 739: la foto se lee antes de la llamada al proveedor; si dejara el cobro rastreado, marcar recibiría los valores viejos.
     [Fact]
     public async Task TheInvoicingSnapshotDoesNotLeaveTheChargeInTheContext()

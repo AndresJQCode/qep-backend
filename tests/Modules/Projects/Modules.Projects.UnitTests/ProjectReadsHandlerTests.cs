@@ -141,7 +141,7 @@ public sealed class ProjectReadsHandlerTests
         Assert.Null(board.PausedAt);
         Assert.Null(board.PausedByName);
         Assert.Equal(
-            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"],
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause", "Close", "Cancel"],
             board.AllowedActions);
     }
 
@@ -218,7 +218,7 @@ public sealed class ProjectReadsHandlerTests
 
         Assert.Equal(pausedAt, manager.PausedAt);
         Assert.Equal("Lina Líder", manager.PausedByName);
-        Assert.Equal(["Update", "Resume"], manager.AllowedActions);
+        Assert.Equal(["Update", "Resume", "Close", "Cancel"], manager.AllowedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(reader.AllowedActions);
     }
@@ -246,9 +246,9 @@ public sealed class ProjectReadsHandlerTests
         var reader = await BoardAsync(project, ProjectsPermissions.Read);
 
         Assert.Equal(["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], manager.PausedActions);
-        Assert.Equal(["Update", "Resume"], manager.AllowedActions);
+        Assert.Equal(["Update", "Resume", "Close", "Cancel"], manager.AllowedActions);
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], onlyManage.PausedActions);
-        Assert.Equal(["Update", "Resume"], onlyManage.AllowedActions);
+        Assert.Equal(["Update", "Resume", "Close", "Cancel"], onlyManage.AllowedActions);
         Assert.Equal(["MoveStory", "EditStory", "LogTime"], worker.PausedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(reader.PausedActions);
@@ -387,6 +387,170 @@ public sealed class ProjectReadsHandlerTests
     private Task<ProjectListDto> ListByAsync(string? status, string? hoursStatus) =>
         ListHandler(ProjectsPermissions.Read)
             .HandleAsync(new ListProjectsQuery(Tenant, status, null, null, hoursStatus), CancellationToken.None);
+
+    // Tarjeta 804: el estado manda sobre el permiso también al cerrar, cancelar y reabrir.
+    [Theory]
+    [InlineData(ProjectStatus.Active,
+        "CreateStory CreateEpic RenameEpic AddOptionalPhase Update Pause Close Cancel", "")]
+    [InlineData(ProjectStatus.Paused, "Update Resume Close Cancel", "CreateStory CreateEpic RenameEpic AddOptionalPhase")]
+    [InlineData(ProjectStatus.Closed, "Reopen", "")]
+    [InlineData(ProjectStatus.Cancelled, "Reopen", "")]
+    public async Task TheActionsFollowTheStatus(ProjectStatus status, string allowed, string paused)
+    {
+        var project = InStatus(Stored(), status);
+
+        var manager = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+        var worker = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work);
+
+        Assert.Equal(allowed.Split(' ', StringSplitOptions.RemoveEmptyEntries), manager.AllowedActions);
+        Assert.Equal(paused.Split(' ', StringSplitOptions.RemoveEmptyEntries), manager.PausedActions);
+        var work = new[] { "MoveStory", "EditStory", "LogTime" };
+        Assert.Equal(status == ProjectStatus.Active ? work : [], worker.AllowedActions);
+        Assert.Equal(status == ProjectStatus.Paused ? work : [], worker.PausedActions);
+    }
+
+    private static Project InStatus(Project project, ProjectStatus status)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (status == ProjectStatus.Paused)
+        {
+            project.Pause(MemberId, DateTimeOffset.UtcNow);
+        }
+        else if (status == ProjectStatus.Closed)
+        {
+            project.Close(today, "Entregado", MemberId, false, today, DateTimeOffset.UtcNow);
+        }
+        else if (status == ProjectStatus.Cancelled)
+        {
+            project.Cancel("Sin presupuesto", MemberId, DateTimeOffset.UtcNow);
+        }
+
+        return project;
+    }
+
+    // El contador protege un número constante de consultas en el tablero: una para todos los hitos si hay alguno que mirar, ninguna si no.
+    [Theory]
+    [InlineData("Uncharged", "Saldo final", 1)]
+    [InlineData("Confirmed", "", 1)]
+    [InlineData("VoidedAfterMarked", "Saldo final", 1)]
+    [InlineData("VoidedWithoutCharging", "", 1)]
+    [InlineData("Cancelled", "", 0)]
+    [InlineData("WithoutManage", "", 0)]
+    [InlineData("WithoutAClosingMilestone", "", 0)]
+    public async Task TheBoardNamesWhatClosingWouldCharge(string state, string expected, int calls)
+    {
+        var project = Stored();
+        var milestone = Guid.CreateVersion7();
+        var trigger = state == "WithoutAClosingMilestone" ? ProjectMilestoneTrigger.Approval : ProjectMilestoneTrigger.Closing;
+        var plans = new FakeProjectsBillingPlanSource
+        {
+            DefaultPlan = new ProjectsBillingPlan(
+                ProjectBillingMode.Fixed, "COP", false,
+                [new ProjectsBillingMilestone(
+                    milestone, "Saldo final", trigger, null, null, null, new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null))],
+                null, [], null, null),
+        };
+        var charges = new FakeProjectChargeRepository();
+        var amounts = new ProjectChargeAmounts(100m, 100m, 0m, 19m);
+        var at = DateTimeOffset.UtcNow;
+        if (state is "Confirmed" or "VoidedAfterMarked")
+        {
+            var charge = ProjectCharge.Mark(
+                Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Saldo final", "COP", amounts, milestone, null, at, null);
+            if (state == "VoidedAfterMarked")
+            {
+                charge.Void("Se marcó por error", InvoiceGates.Of(), at.AddMinutes(1));
+            }
+
+            charges.Add(charge);
+        }
+        else if (state == "VoidedWithoutCharging")
+        {
+            charges.Add(ProjectCharge.BornVoided(
+                Tenant, project.Id, 1, "Saldo final", "COP", amounts, milestone, null, "No se cobra", at));
+        }
+        else if (state == "Cancelled")
+        {
+            InStatus(project, ProjectStatus.Cancelled);
+        }
+
+        var permission = state == "WithoutManage" ? ProjectsPermissions.Work : ProjectsPermissions.Manage;
+
+        var board = await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, permission);
+
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), board.ClosingMilestones);
+        Assert.Equal(calls, charges.LatestOfMilestonesCalls);
+    }
+
+    private Project Listed(string name, ProjectStatus status)
+    {
+        var project = Project.CreateBlank(Tenant, name, MemberId, ClientId, "Verde Esencial S.A.S.", DateTimeOffset.UtcNow);
+        _projects.Add(InStatus(project, status));
+        return project;
+    }
+
+    private void ListOneOfEachStatus()
+    {
+        foreach (var status in new[] { ProjectStatus.Active, ProjectStatus.Paused, ProjectStatus.Closed, ProjectStatus.Cancelled })
+        {
+            Listed(status.ToString(), status);
+        }
+    }
+
+    [Fact]
+    public async Task TheListWithoutStatusBringsOnlyTheLiveOnes()
+    {
+        ListOneOfEachStatus();
+
+        var list = await ListByAsync(null, null);
+
+        Assert.Equal(["Active", "Paused"], list.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Active", "Active")]
+    [InlineData("Paused", "Paused")]
+    [InlineData("Closed", "Closed")]
+    [InlineData("Cancelled", "Cancelled")]
+    [InlineData("Finished", "Cancelled Closed")]
+    [InlineData("finished", "Cancelled Closed")]
+    public async Task TheListFiltersByEachStatus(string filter, string expected)
+    {
+        ListOneOfEachStatus();
+
+        var list = await ListByAsync(filter, null);
+
+        Assert.Equal(expected.Split(' '), list.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Archived")]
+    [InlineData("1")]
+    public async Task AnUnknownStatusIsRejectedOnItsField(string filter)
+    {
+        var failure = await Assert.ThrowsAsync<ValidationException>(() => ListByAsync(filter, null));
+
+        Assert.Equal(["status"], failure.Errors.Select(error => error.PropertyName));
+    }
+
+    [Fact]
+    public async Task AFinishedRowCarriesItsEnding()
+    {
+        var closed = Listed("Closed", ProjectStatus.Closed);
+        var cancelled = Listed("Cancelled", ProjectStatus.Cancelled);
+        Listed("Active", ProjectStatus.Active);
+
+        var finished = await ListByAsync("Finished", null);
+        var live = await ListByAsync(null, null);
+
+        var first = finished.Items.Single(item => item.Id == closed.Id);
+        Assert.Equal((DateOnly.FromDateTime(DateTime.UtcNow), "Entregado", null, null), (first.ClosedOn, first.ClosingNote, first.CancelledAt, first.CancelReason));
+        var second = finished.Items.Single(item => item.Id == cancelled.Id);
+        Assert.Equal(cancelled.CancelledAt, second.CancelledAt);
+        Assert.Equal((null, null, "Sin presupuesto"), (second.ClosedOn, second.ClosingNote, second.CancelReason));
+        var alive = Assert.Single(live.Items);
+        Assert.Equal((null, null, null, null), (alive.ClosedOn, alive.ClosingNote, alive.CancelledAt, alive.CancelReason));
+    }
 
     // Tarjeta 790: cada fila de la lista trae su consumo; sin cotización no hay estimado ni estado.
     [Fact]
@@ -652,6 +816,7 @@ public sealed class ProjectReadsHandlerTests
     [InlineData("DeliveredWithConfirmedCharge", "")]
     [InlineData("DeliveredWithVoidedCharge", "RevertDelivery")]
     [InlineData("DeliveredAndPaused", "")]
+    [InlineData("DeliveredAndCancelled", "")]
     public async Task TheEpicActionsFollowTheirState(string state, string expected)
     {
         var project = WithDonePhases("Descubrimiento");
@@ -682,6 +847,10 @@ public sealed class ProjectReadsHandlerTests
         {
             project.Pause(MemberId, DeliveredAt);
         }
+        else if (state == "DeliveredAndCancelled")
+        {
+            project.Cancel("Sin presupuesto", MemberId, DeliveredAt);
+        }
 
         var board = await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 
@@ -708,6 +877,7 @@ public sealed class ProjectReadsHandlerTests
     [InlineData("NoneDelivered", 0)]
     [InlineData("WithoutManage", 0)]
     [InlineData("Paused", 0)]
+    [InlineData("Cancelled", 0)]
     public async Task TheLiveMilestonesAreAskedOnceAndOnlyWhenNeeded(string state, int calls)
     {
         var project = WithDonePhases("Uno", "Dos", "Tres");
@@ -722,6 +892,10 @@ public sealed class ProjectReadsHandlerTests
         if (state == "Paused")
         {
             project.Pause(MemberId, DeliveredAt);
+        }
+        else if (state == "Cancelled")
+        {
+            project.Cancel("Sin presupuesto", MemberId, DeliveredAt);
         }
 
         var charges = new FakeProjectChargeRepository();

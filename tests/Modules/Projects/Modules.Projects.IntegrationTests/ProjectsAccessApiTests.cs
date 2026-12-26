@@ -27,6 +27,12 @@ public sealed class ProjectsAccessApiTests
 
     private static string DeliveryUrl() => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/epics/{Guid.CreateVersion7()}/delivery";
 
+    private static string EndingUrl(string step) => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/{step}";
+
+    private static object OneClosing() => new { closedOn = "2026-01-15" };
+
+    private static object OneCancel() => new { reason = "El cliente no sigue" };
+
     private static string DependenciesUrl() => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/stories/{Guid.CreateVersion7()}/dependencies";
 
     private static object OneStart() => new { startsOn = "2026-12-24" };
@@ -69,6 +75,16 @@ public sealed class ProjectsAccessApiTests
         // La línea base (tarjeta 788).
         using var baseline = await SendAsync(
             outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
+        // Cerrar, cancelar y reabrir (tarjeta 804).
+        using var close = await SendAsync(outsider, HttpMethod.Post, EndingUrl("close"), OneClosing(), ifMatch: "\"1\"");
+        using var cancel = await SendAsync(outsider, HttpMethod.Post, EndingUrl("cancel"), OneCancel(), ifMatch: "\"1\"");
+        using var reopen = await SendAsync(outsider, HttpMethod.Post, EndingUrl("reopen"), ifMatch: "\"1\"");
+
+        foreach (var ending in new[] { close, cancel, reopen })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, ending.StatusCode);
+            Assert.Equal("authorization.denied", await CodeOfAsync(ending));
+        }
 
         Assert.Equal(HttpStatusCode.Forbidden, delivery.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(delivery));
@@ -126,6 +142,15 @@ public sealed class ProjectsAccessApiTests
         using var revertDelivery = await SendAsync(manager, HttpMethod.Delete, DeliveryUrl(), ifMatch: "\"1\"");
         using var baseline = await SendAsync(
             manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
+        using var close = await SendAsync(manager, HttpMethod.Post, EndingUrl("close"), OneClosing(), ifMatch: "\"1\"");
+        using var cancel = await SendAsync(manager, HttpMethod.Post, EndingUrl("cancel"), OneCancel(), ifMatch: "\"1\"");
+        using var reopen = await SendAsync(manager, HttpMethod.Post, EndingUrl("reopen"), ifMatch: "\"1\"");
+
+        foreach (var ending in new[] { close, cancel, reopen })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, ending.StatusCode);
+            Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(ending));
+        }
 
         Assert.Equal(HttpStatusCode.Forbidden, delivery.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(delivery));

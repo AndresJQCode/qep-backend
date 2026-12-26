@@ -25,9 +25,9 @@ public sealed class ProjectDueCutReaderTests
                 new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()), _settings, new FakeTenantClock(now))
             .ListDueAsync(Tenant, now, page, Ct);
 
-    private static ProjectBillingCutProject Blank(Guid id, DateTimeOffset createdAt) => new(id, "Mantenimiento", null, createdAt, null);
+    private static ProjectBillingCutProject Blank(Guid id, DateTimeOffset createdAt) => new(id, "Mantenimiento", null, createdAt, null, ProjectStatus.Active);
 
-    private static ProjectBillingCutProject Quoted(Guid id) => new(id, "Portal de pacientes", Quotation, February1, null);
+    private static ProjectBillingCutProject Quoted(Guid id) => new(id, "Portal de pacientes", Quotation, February1, null, ProjectStatus.Active);
 
     private void ChooseCompany(Guid projectId)
     {
@@ -104,6 +104,20 @@ public sealed class ProjectDueCutReaderTests
         var due = await ReadAsync(April1, Blank(FirstProject, February1) with { HandledThrough = new DateOnly(2027, 3, 31) });
 
         Assert.Empty(due);
+    }
+
+    [Fact]
+    public async Task ACancelledProjectHasNoCut()
+    {
+        ChooseCompany(FirstProject);
+        ChooseCompany(SecondProject);
+
+        var due = await ReadAsync(
+            April1,
+            Blank(FirstProject, February1) with { Status = ProjectStatus.Cancelled },
+            Blank(SecondProject, February1) with { Status = ProjectStatus.Closed });
+
+        Assert.Equal(SecondProject, Assert.Single(due).ProjectId);
     }
 
     [Fact]

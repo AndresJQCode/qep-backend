@@ -66,7 +66,7 @@ public sealed class ProjectTimerHandlerTests
     {
         var (context, caller) = Caller(memberId ?? Walter, permissions);
         return new StartStoryTimerHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(now), _projects, _timers, _entries, _unitOfWork, Hours(), _audit, caller);
+            context, new FakeTenantModules(), new FakeTenantClock(now), _projects, _timers, _entries, Hours(), _audit, caller);
     }
 
     private StopMyTimerHandler StopHandler(DateTimeOffset now, Guid? memberId = null, params string[] permissions)
@@ -168,12 +168,61 @@ public sealed class ProjectTimerHandlerTests
     }
 
     [Fact]
+    public async Task StartingOnAFinishedProjectIs409AndLeavesThePreviousRunning()
+    {
+        var other = StoredProject();
+        var finished = StoredProject();
+        finished.Cancel("Sin presupuesto", null, Now);
+        var previous = other.StartTimer(other.Stories[0].Id, Walter, Now.AddMinutes(-10));
+        _timers.Stored.Add(previous);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => StartHandler(Now).HandleAsync(Start(finished, 0), CancellationToken.None));
+
+        Assert.Equal("projects.project.finished", error.Code);
+        Assert.Equal([previous], _timers.Stored);
+        Assert.Empty(_timers.Removed);
+        Assert.Empty(_entries.Added);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task StartingWhileTheProjectClosesIs409()
+    {
+        var project = StoredProject();
+        // Se cargó activo, pero el cierre confirmó antes de que éste retuviera la fila.
+        _unitOfWork.StatusUnderLock = ProjectStatus.Closed;
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => StartHandler(Now).HandleAsync(Start(project, 0), CancellationToken.None));
+
+        Assert.Equal("projects.project.finished", error.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Equal(0, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task StoppingWorksOnAFinishedProject()
+    {
+        var project = StoredProject();
+        _timers.Stored.Add(project.StartTimer(project.Stories[0].Id, Walter, Now));
+        project.Cancel("Sin presupuesto", null, Now);
+        _unitOfWork.StatusUnderLock = ProjectStatus.Cancelled;
+
+        var dto = await StopHandler(Now.AddMinutes(30)).HandleAsync(new StopMyTimerCommand(Tenant), CancellationToken.None);
+
+        Assert.Equal(30, dto?.Minutes);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
     public async Task StartingWithoutMembershipIs403AndUnknownStoryIs404()
     {
         var project = StoredProject();
         var (context, caller) = Caller(null);
         var withoutMembership = new StartStoryTimerHandler(
-            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _timers, _entries, _unitOfWork, Hours(), _audit, caller);
+            context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _timers, _entries, Hours(), _audit, caller);
 
         var denied = await Assert.ThrowsAsync<RequestForbiddenException>(
             () => withoutMembership.HandleAsync(Start(project, 0), CancellationToken.None));
