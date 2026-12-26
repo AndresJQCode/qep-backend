@@ -1671,6 +1671,31 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_pre_invoice_number_counters", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeMark", b =>
+                {
+                    b.Property<Guid>("ClosingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closing_id");
+
+                    b.Property<DateTimeOffset>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notified_at");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ClosingId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("project_support_notices", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectsOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1948,6 +1973,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectBillingCutMark", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeMark", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
                         .WithMany()
