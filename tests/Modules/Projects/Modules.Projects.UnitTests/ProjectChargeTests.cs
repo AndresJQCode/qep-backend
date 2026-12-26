@@ -85,7 +85,7 @@ public sealed class ProjectChargeTests
     [InlineData("Paid", false)]
     [InlineData("Voided", true)]
     [InlineData("BornVoided", false)]
-    public void OnlyAChargeVoidedAfterBeingMarkedIsChargedOnDelivery(string state, bool charged)
+    public void OnlyAChargeVoidedAfterBeingMarkedIsChargedAgainOnAnEvent(string state, bool charged)
     {
         var charge = state == "BornVoided"
             ? ProjectCharge.BornVoided(TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "No se cobra", Now)
@@ -105,7 +105,7 @@ public sealed class ProjectChargeTests
             charge.Void("Cobro duplicado", InvoiceGates.Of(), Later);
         }
 
-        Assert.Equal(charged, charge.CanChargeOnDelivery);
+        Assert.Equal(charged, charge.CanChargeOnEvent);
     }
 
     // Tarjeta 804: un hecho (entregar una fase o cerrar) cobra el hito que no tiene un cobro vivo, con la regla de la entrega.

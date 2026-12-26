@@ -572,7 +572,7 @@ public sealed class ProjectChargeWriter(
     /// Guarda la entrega de una fase y, en la misma transacción, deja cobrables sus hitos (spec 2026-12-25, tarjeta 802). Sin hitos sólo
     /// guarda. Con hitos, el mismo orden que marcar a mano: transacción, <b>candado del consecutivo</b> (sin gastar número) y sólo entonces la
     /// lectura del cobro de cada hito. Se cobra el que no tiene cobro o cuyo cobro se marcó y después se anuló
-    /// (<see cref="ProjectCharge.CanChargeOnDelivery"/>), todos o ninguno, con un solo guardado. El aviso sale con la fecha de aceptación como
+    /// (<see cref="ProjectCharge.CanChargeOnEvent"/>), todos o ninguno, con un solo guardado. El aviso sale con la fecha de aceptación como
     /// <c>dueOn</c>, porque quien entrega puede no ser quien cobra.
     /// </summary>
     internal async Task SaveDeliveryAsync(
