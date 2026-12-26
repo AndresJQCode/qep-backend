@@ -161,6 +161,41 @@ public sealed class ProjectTimeEntriesHandlerTests
         Assert.Equal(1, project.Version);
     }
 
+    // El proyecto se cargó activo y otra persona lo cerró antes de guardar: el estado que manda es el releído con la fila retenida.
+    [Theory]
+    [InlineData("Log")]
+    [InlineData("EditMinutes")]
+    [InlineData("EditNoteOnly")]
+    [InlineData("Delete")]
+    public async Task AProjectClosedMeanwhileRejectsTheTimeWriteAndSavesNothing(string write)
+    {
+        var project = StoredProject();
+        var story = project.Stories[0].Id;
+        var entry = write == "Log" ? null : StoredEntry(project, Walter);
+        _unitOfWork.StatusUnderLock = ProjectStatus.Closed;
+        Task Write() => write switch
+        {
+            "Log" => LogHandler(Now, Walter, Work).HandleAsync(
+                new LogTimeEntryCommand(Tenant, project.Id, story, new TimeEntryWriteRequest(Yesterday, 90, "Taller")),
+                CancellationToken.None),
+            "Delete" => DeleteHandler(Walter, Work).HandleAsync(
+                new DeleteTimeEntryCommand(Tenant, project.Id, story, entry!.Id), CancellationToken.None),
+            _ => UpdateHandler(Walter, Work).HandleAsync(
+                new UpdateTimeEntryCommand(
+                    Tenant, project.Id, story, entry!.Id,
+                    write == "EditMinutes"
+                        ? new TimeEntryWriteRequest(Yesterday, 120, "Taller")
+                        : new TimeEntryWriteRequest(Yesterday, 90, "Otra nota")),
+                CancellationToken.None),
+        };
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(Write);
+
+        Assert.Equal("projects.project.finished", error.Code);
+        Assert.Equal([project.Id], _unitOfWork.LockedStatuses);
+        Assert.Equal((0, 0), (_unitOfWork.Saves, _unitOfWork.Commits));
+    }
+
     [Fact]
     public async Task LoggingWithoutANoteAuditsWithoutTheNoteField()
     {
