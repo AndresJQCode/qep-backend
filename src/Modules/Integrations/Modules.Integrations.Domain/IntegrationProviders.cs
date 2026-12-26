@@ -396,14 +396,14 @@ public static class IntegrationProviders
         onboarding: ProviderOnboarding.Form,
         requiresTenantEnablement: false);
 
-    /// <summary>Spec 2026-11-18 (integración Siigo): la cuenta de Siigo Nube del tenant, que consume el módulo <c>siigo</c> para emitir la
+    /// <summary>Spec 2026-11-18 (integración Siigo): la cuenta de Siigo Nube del tenant, que consume el módulo <c>invoicing</c> para emitir la
     /// factura electrónica de un pedido. Sin habilitación por tenant: tener el módulo alcanza. El patrón de la clave sólo exige texto
     /// imprimible sin espacios: el formato es de Siigo y lo juzga el probador. La pantalla ve los últimos 4 caracteres.</summary>
     public static readonly IntegrationProvider Siigo = new(
         "siigo",
         "Siigo",
         IntegrationCategory.Accounting,
-        [TenantModuleKeys.Siigo],
+        [TenantModuleKeys.Invoicing],
         [
             new FieldDefinition(
                 SiigoFieldKeys.Username, "Usuario API", FieldKind.Text,

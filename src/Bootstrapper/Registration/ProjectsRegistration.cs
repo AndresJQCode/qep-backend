@@ -78,6 +78,32 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectQuotedScopeQuery, Modules.Projects.Application.QuotedScopeDto>,
             Modules.Projects.Application.GetProjectQuotedScopeHandler>();
+        // Spec 2026-12-25 (tarjeta 782): la lectura del cronograma.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.GetProjectScheduleHandler>();
+        // El cronograma lo arma el mismo compositor al leerlo y al guardarlo (tarjeta 784).
+        services.AddScoped<Modules.Projects.Application.ProjectScheduleComposer>();
+        // Tarjeta 784: varias fechas del cronograma en un solo guardado.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SaveProjectScheduleCommand, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.SaveProjectScheduleHandler>();
+        // Tarjeta 784: proponer las fechas de las historias sin fechas.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.SuggestProjectScheduleQuery, Modules.Projects.Application.ProjectScheduleSuggestionDto>,
+            Modules.Projects.Application.SuggestProjectScheduleHandler>();
+        // Tarjeta 788: fijar la línea base del cronograma.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetScheduleBaselineCommand, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.SetScheduleBaselineHandler>();
+        // Tarjeta 786: la vista previa del corrimiento. Reutiliza el validador del PUT del cronograma.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.PreviewProjectScheduleQuery, Modules.Projects.Application.ProjectSchedulePreviewDto>,
+            Modules.Projects.Application.PreviewProjectScheduleHandler>();
+        // Tarjeta 786: las dependencias de una historia. El validador lo recoge AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetStoryDependenciesCommand, Modules.Projects.Application.ProjectScheduleDto>,
+            Modules.Projects.Application.SetStoryDependenciesHandler>();
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
@@ -187,8 +213,10 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
         services.AddScoped<Modules.Projects.Application.ProjectInvoiceGateReader>();
+        services.AddScoped<Modules.Projects.Application.IProjectChargeElectronicInvoices, ProjectChargeElectronicInvoices>();
         // Tarjeta 676: el cobro visto por un facturador (lo lee el adaptador de Facturación electrónica).
         services.AddScoped<Modules.Projects.Application.IProjectChargeInvoicing, Modules.Projects.Application.ProjectChargeInvoicing>();
+        services.AddScoped<Modules.Projects.Application.IProjectChargeElectronicInvoicing, Modules.Projects.Application.ProjectChargeElectronicInvoicing>();
         services.AddScoped<Modules.Projects.Application.ClientPurchaseOrderWriter>();
         services.AddScoped<Modules.Projects.Application.IClientPurchaseOrderFiles, ClientPurchaseOrderFiles>();
         // Spec 2026-12-23 (tarjeta 660): el PDF de la prefactura.
@@ -242,6 +270,9 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.AddProjectOptionalPhaseCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.AddProjectOptionalPhaseHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.UpdateProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.UpdateProjectHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Projects.Application.PauseProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.PauseProjectHandler>();
         services.AddScoped<
@@ -289,6 +320,8 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListUnbilledTimeQuery, Modules.Projects.Application.UnbilledTimeDto>,
             Modules.Projects.Application.ListUnbilledTimeHandler>();
+        // Tarjeta 790: lo comparten los caminos que cambian los minutos o el estimado; guarda y avisa bajo el candado del proyecto.
+        services.AddScoped<Modules.Projects.Application.ProjectHoursWriter>();
         // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
@@ -327,6 +360,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
         services.AddScoped<Modules.Projects.Application.IProjectsPublicLogo, ProjectsPublicLogo>();
+        // Spec 2026-12-25 (tarjeta 782): los días no laborables del cronograma salen del calendario de Soporte, por un puerto propio.
+        services.AddScoped<Modules.Projects.Application.IProjectsWorkCalendar, ProjectsWorkCalendar>();
         return services;
     }
 

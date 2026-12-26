@@ -17,15 +17,13 @@ internal abstract record InvoiceTarget(InvoicingOrderRef Order)
 /// lectura de las filas de un pedido.</summary>
 internal static class InvoiceSupport
 {
-    /// <summary>Tenant de la ruta, permiso <c>invoicing.invoice.issue</c> (o su alias) y módulo <c>invoicing</c> (o su alias): 403, nunca
-    /// 404.</summary>
+    /// <summary>Tenant de la ruta, permiso <c>invoicing.invoice.issue</c> y módulo <c>invoicing</c>: 403, nunca 404.</summary>
     public static Task AuthorizeAsync(
         IExecutionContext executionContext,
         ITenantModules tenantModules,
-        InvoicingAccess access,
         Guid tenantId,
         CancellationToken cancellationToken) =>
-        InvoicingAuthorization.EnsureAsync(executionContext, tenantModules, access, tenantId, InvoicingPermissions.InvoiceIssue, cancellationToken);
+        InvoicingAuthorization.EnsureAsync(executionContext, tenantModules, tenantId, InvoicingPermissions.InvoiceIssue, cancellationToken);
 
     /// <summary>
     /// El proveedor con que se pidió esa fila (<see cref="Invoice.ProviderKey"/>): todo lo que vuelve a hablar con el proveedor sobre una fila
@@ -45,7 +43,16 @@ internal static class InvoiceSupport
     public static async Task<InvoicingOrderRef> FindOrderAsync(
         IInvoicingOrders orders, Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         await orders.FindForInvoicingAsync(tenantId, orderId, cancellationToken)
-        ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{orderId}' was not found.");
+        ?? throw OrderNotFound(orderId);
+
+    /// <summary>El pedido con la precondición que le falte, sin lanzarla, o el mismo 404 de <see cref="FindOrderAsync"/>.</summary>
+    public static async Task<InvoicingOrderState> FindOrderStateAsync(
+        IInvoicingOrders orders, Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        await orders.FindStateAsync(tenantId, orderId, cancellationToken)
+        ?? throw OrderNotFound(orderId);
+
+    private static ResourceNotFoundException OrderNotFound(Guid orderId) =>
+        new("order.order.not_found", $"Order '{orderId}' was not found.");
 
     /// <summary>Con qué proveedor y conexión factura hoy la empresa, o <c>null</c> si no tiene.</summary>
     public static async Task<(string ProviderKey, Guid ConnectionId)?> FindAssignedAsync(
@@ -57,13 +64,11 @@ internal static class InvoiceSupport
     /// <summary>Con qué se facturaría el pedido, sin candado: lo comparten la vista previa y la disponibilidad, en el orden de la emisión
     /// (pedido → empresa → asignación). Lo que falta vuelve como motivo y no se lanza, porque la disponibilidad lo responde.</summary>
     public static async Task<InvoiceTarget> ResolveTargetAsync(
-        IInvoicingOrders orders,
         ICompanyInvoicingProviderRepository assignments,
         Guid tenantId,
-        Guid orderId,
+        InvoicingOrderRef order,
         CancellationToken cancellationToken)
     {
-        var order = await FindOrderAsync(orders, tenantId, orderId, cancellationToken);
         if (order.CompanyId is not { } companyId)
         {
             return new InvoiceTarget.Unresolved(order, NoCompany());
@@ -75,6 +80,16 @@ internal static class InvoiceSupport
     }
 
     // Los 422 de «no hay con qué facturar», los mismos al generar y en la vista previa.
+    /// <summary>La preparación que sirve para emitir; lo demás es el 422 o 409 de cada caso, el mismo para un pedido y para un Cobro.</summary>
+    public static InvoicePreparation.Ready ReadyOf(InvoicePreparation preparation) => preparation switch
+    {
+        InvoicePreparation.Ready built => built,
+        InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
+        InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
+        InvoicePreparation.Refused refused => throw RefusedBy(refused.Reason),
+        _ => throw new InvalidOperationException("Unknown preparation."),
+    };
+
     public static InvoicingDomainException NoCompany() =>
         new(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
 
@@ -111,6 +126,15 @@ internal static class InvoiceSupport
     public static async Task<ReadOnlyMemory<byte>> LoadPdfAsync(
         IEnumerable<IInvoicingProvider> providers, Invoice row, CancellationToken cancellationToken) =>
         (await ProviderOf(providers, row.ProviderKey).GetPdfAsync(RefOf(row), cancellationToken)).Content;
+
+    /// <summary>El nombre con que se baja el PDF. El número es del proveedor (FV-1-123): se limpia lo que un nombre de archivo no admite, por si
+    /// trae otra cosa. Sin número, <c>factura.pdf</c>.</summary>
+    public static string PdfFileNameOf(Invoice row)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var name = new string([.. (row.Number ?? string.Empty).Where(character => !invalid.Contains(character))]).Trim();
+        return $"{(name.Length > 0 ? name : "factura")}.pdf";
+    }
 
     public static InvoiceKind ParseKind(string? kind) =>
         string.IsNullOrWhiteSpace(kind) ? InvoiceKind.Order : Enum.Parse<InvoiceKind>(kind, ignoreCase: true);

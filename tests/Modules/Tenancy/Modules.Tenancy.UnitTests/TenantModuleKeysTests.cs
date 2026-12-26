@@ -10,7 +10,7 @@ public sealed class TenantModuleKeysTests
     public void AllKeepsTheContractOrder()
     {
         Assert.Equal(
-            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora", "invoicing"],
+            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora", "invoicing"],
             TenantModuleKeys.All.Select(key => key.Value));
     }
 
@@ -155,13 +155,28 @@ public sealed class TenantModuleKeysTests
         Assert.DoesNotContain(TenantModuleKeys.Wholesale, TenantModuleKeys.DefaultForNewTenants);
     }
 
-    // Spec 2026-11-18 (integración Siigo): se factura un pedido, así que depende de orders; se prende por tenant.
+    // Tarjeta 511: siigo salió del catálogo. Sus filas y su historial siguen escritos, así que la clave sólo se lee.
     [Fact]
-    public void SiigoIsAKnownKeyOutsideTheDefaults()
+    public void SiigoIsOnlyReadFromTheRetiredKeys()
     {
-        Assert.Same(TenantModuleKeys.Siigo, TenantModuleKey.Parse("siigo"));
-        Assert.DoesNotContain(TenantModuleKeys.Siigo, TenantModuleKeys.DefaultForNewTenants);
-        Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Siigo));
+        Assert.DoesNotContain(TenantModuleKeys.All, key => key.Value == "siigo");
+        var retired = Assert.Single(TenantModuleKeys.Retired);
+        Assert.Equal("siigo", retired.Value);
+        Assert.Same(retired, TenantModuleKey.Parse("siigo"));
+        Assert.Throws<ArgumentException>(() => TenantModuleKey.Parse("inventada"));
+    }
+
+    [Fact]
+    public void NoKeyIsBothOfferedAndRetired() =>
+        Assert.Empty(TenantModuleKeys.All.Select(key => key.Value).Intersect(TenantModuleKeys.Retired.Select(key => key.Value)));
+
+    [Fact]
+    public void AStoredRetiredKeyIsNeitherStoredNorEffective()
+    {
+        var set = TenantModuleSet.FromStored([TenantModuleKey.Parse("siigo"), TenantModuleKeys.Catalog]);
+
+        Assert.Equal([TenantModuleKeys.Catalog], set.Stored);
+        Assert.Equal([TenantModuleKeys.Catalog], set.Effective);
     }
 
     // Spec 2026-11-20 (RRHH fase 1): la empresa empleadora es una empresa de Companies; se prende por tenant. Ya no es la última:
@@ -190,7 +205,7 @@ public sealed class TenantModuleKeysTests
     {
         Assert.Same(TenantModuleKeys.Invoicing, TenantModuleKey.Parse("invoicing"));
         Assert.Equal("invoicing", TenantModuleKeys.All[^1].Value);
-        Assert.Equal(29, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Invoicing, TenantModuleKeys.DefaultForNewTenants);
         Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Invoicing));
     }
@@ -204,7 +219,7 @@ public sealed class TenantModuleKeysTests
     public void PayrollIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Payroll, TenantModuleKey.Parse("payroll"));
-        Assert.Equal(29, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Payroll, TenantModuleKeys.DefaultForNewTenants);
     }
 
@@ -217,7 +232,7 @@ public sealed class TenantModuleKeysTests
     public void SchedulingIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Scheduling, TenantModuleKey.Parse("scheduling"));
-        Assert.Equal(29, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Scheduling, TenantModuleKeys.DefaultForNewTenants);
     }
 

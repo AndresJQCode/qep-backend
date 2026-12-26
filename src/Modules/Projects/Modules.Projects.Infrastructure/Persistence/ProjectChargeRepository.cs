@@ -14,6 +14,13 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .FirstOrDefaultAsync(
                 charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId, cancellationToken);
 
+    public Task<ProjectCharge?> FindUntrackedAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        dbContext.Charges
+            .AsNoTracking()
+            .Include(charge => charge.PreInvoices)
+            .FirstOrDefaultAsync(
+                charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId, cancellationToken);
+
     public Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken) =>
         dbContext.Charges
             .Include(charge => charge.PreInvoices)

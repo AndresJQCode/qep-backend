@@ -58,18 +58,18 @@ public sealed class OutOfScopeChargeTests
         changesRequested.RespondPreInvoice(ProjectPreInvoiceAnswer.ChangesRequested, "Otra", ProjectPreInvoiceResponder.Member, Now);
         var voided = Confirmed();
         voided.GeneratePreInvoice(3, Payee, preInvoiceRequired: false, Now);
-        voided.VoidPreInvoice("Error", Now);
+        voided.VoidPreInvoice("Error", InvoiceGates.Of(), Now);
 
         foreach (var charge in new[] { without, generated, changesRequested, voided })
         {
             Assert.False(charge.CanInvoice(InvoiceGates.Of()));
             Assert.Equal(
                 "projects.charge.pre_invoice_not_accepted",
-                CodeOf(() => charge.SetInvoice("FV-1", Today, InvoiceGates.Of(), Now)));
+                CodeOf(() => charge.SetInvoice("FV-1", Today, Guid.CreateVersion7(), InvoiceGates.Of(), Now)));
         }
 
         generated.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
-        Assert.True(generated.SetInvoice("FV-1", Today, InvoiceGates.Of(), Now));
+        Assert.NotEmpty(generated.SetInvoice("FV-1", Today, Guid.CreateVersion7(), InvoiceGates.Of(), Now));
         Assert.Equal(ProjectChargeStatus.Invoiced, generated.Status);
     }
 

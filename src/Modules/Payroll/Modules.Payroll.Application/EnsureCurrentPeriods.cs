@@ -89,6 +89,7 @@ public sealed record EnsureCurrentPeriodsCommand(Guid TenantId, Guid CompanyId) 
 /// Abre las quincenas que faltan de una empresa y responde la lista. Idempotente: dos solicitudes a la vez abren lo mismo, y la que
 /// pierde la carrera (índice único <c>IX_periods_tenant_company_start</c>) relee y responde lo que quedó. Exige <c>PeriodRead</c>
 /// <b>y</b> <c>PeriodManage</c>: abrir es de quien administra (I-6); quien sólo lee usa <c>GET periods</c>, que no crea nada.
+/// Si la respuesta no se puede armar (422 sin valores legales), no queda nada guardado.
 /// </summary>
 public sealed class EnsureCurrentPeriodsHandler(
     IExecutionContext executionContext,
@@ -96,10 +97,7 @@ public sealed class EnsureCurrentPeriodsHandler(
     ITenantClock tenantClock,
     PayrollCompanies companies,
     IPayrollPeriodRepository periods,
-    IPayrollUnitOfWork unitOfWork,
-    IPayrollAuditPublisher auditPublisher,
-    PeriodActors actors,
-    PeriodComposer composer)
+    PeriodOpener opener)
     : ICommandHandler<EnsureCurrentPeriodsCommand, PayrollPeriodListDto>
 {
     public async Task<PayrollPeriodListDto> HandleAsync(EnsureCurrentPeriodsCommand command, CancellationToken cancellationToken)
@@ -115,10 +113,7 @@ public sealed class EnsureCurrentPeriodsHandler(
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var existing = await periods.ListAsync(command.TenantId, command.CompanyId, cancellationToken);
         var missing = PeriodPlan.Missing(existing, calendar.Today);
-        existing = await PeriodOpener.OpenAsync(missing, existing, command.TenantId, command.CompanyId, calendar.UtcNow, executionContext, periods, unitOfWork, auditPublisher, actors, cancellationToken);
-
-        return await ListComposer.ComposeAsync(
-            composer, actors, command.TenantId, existing, company, calendar.Today, cancellationToken);
+        return await opener.OpenAndComposeAsync(missing, existing, command.TenantId, company, calendar, cancellationToken);
     }
 }
 
@@ -132,71 +127,42 @@ internal static class ListComposer
         IReadOnlyList<PayrollPeriod> periods,
         PayrollCompanyRef company,
         DateOnly today,
+        CancellationToken cancellationToken) =>
+        Compose(await ComposeHeadersAsync(composer, actors, tenantId, periods, cancellationToken), periods, company, today);
+
+    /// <summary>Los encabezados de esas quincenas, de la más reciente a la más antigua.</summary>
+    public static async Task<IReadOnlyList<PayrollPeriodDto>> ComposeHeadersAsync(
+        PeriodComposer composer,
+        PeriodActors actors,
+        Guid tenantId,
+        IEnumerable<PayrollPeriod> periods,
         CancellationToken cancellationToken)
     {
         var caller = await actors.CurrentAsync(tenantId, cancellationToken);
         var permissions = actors.CallerPermissions();
-        var items = new List<PayrollPeriodDto>(periods.Count);
+        var items = new List<PayrollPeriodDto>();
         foreach (var period in periods.OrderByDescending(period => period.StartDate))
         {
             items.Add(await composer.ComposeHeaderAsync(period, caller, permissions, cancellationToken));
         }
 
-        return new PayrollPeriodListDto(PayrollCompanies.ToDto(company), items, PeriodPlan.FirstPeriodStartsOn(periods, today),
+        return items;
+    }
+
+    /// <summary>La respuesta con encabezados ya compuestos; <paramref name="periods"/> son todas las quincenas de la empresa.</summary>
+    public static PayrollPeriodListDto Compose(
+        IReadOnlyList<PayrollPeriodDto> items, IReadOnlyList<PayrollPeriod> periods, PayrollCompanyRef company, DateOnly today) =>
+        new(PayrollCompanies.ToDto(company), items, PeriodPlan.FirstPeriodStartsOn(periods, today),
             PeriodPlan.NextPeriodStartsOn(periods, today),
             PeriodPlan.CurrentPeriodId(periods, today));
-    }
-}
-
-/// <summary>Abre las quincenas dadas, con su auditoría, y relee lo que quedó (misma carrera que <c>ensure-current</c>).</summary>
-internal static class PeriodOpener
-{
-    public static async Task<IReadOnlyList<PayrollPeriod>> OpenAsync(
-        IReadOnlyList<(DateOnly Start, DateOnly End, PayrollHalf Half)> missing,
-        IReadOnlyList<PayrollPeriod> existing,
-        Guid tenantId,
-        Guid companyId,
-        DateTimeOffset utcNow,
-        IExecutionContext executionContext,
-        IPayrollPeriodRepository periods,
-        IPayrollUnitOfWork unitOfWork,
-        IPayrollAuditPublisher auditPublisher,
-        PeriodActors actors,
-        CancellationToken cancellationToken)
-    {
-        if (missing.Count == 0)
-        {
-            return existing;
-        }
-
-        var actor = await actors.CurrentAsync(tenantId, cancellationToken);
-        foreach (var quincena in missing)
-        {
-            var period = PayrollPeriod.Open(PayrollPeriodId.New(), tenantId, companyId, quincena, actor, utcNow);
-            periods.Add(period);
-            PayrollSupport.PublishAudit(
-                auditPublisher, executionContext, tenantId, PayrollAuditActions.PeriodCreated,
-                PayrollAuditActions.Resources.Period, period.Id.ToString(), ["startDate", "endDate", "half"], utcNow);
-        }
-
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (ResourceConflictException exception) when (exception.Code == PayrollErrorCodes.PeriodAlreadyExists)
-        {
-            // Otra solicitud abrió alguna a la vez: lo que quedó es lo que se responde (nada de esto sale por HTTP).
-        }
-
-        return await periods.ListAsync(tenantId, companyId, cancellationToken);
-    }
 }
 
 public sealed record OpenNextPeriodCommand(Guid TenantId, Guid CompanyId) : ICommand<PayrollPeriodListDto>;
 
 /// <summary>
 /// Abre una quincena más por delante (y las que falten hasta ella) para liquidar por adelantado, hasta la segunda quincena del mes
-/// siguiente. Mismas reglas que <c>ensure-current</c>; en el tope no abre nada y responde la lista.
+/// siguiente. Mismas reglas que <c>ensure-current</c> (tampoco guarda nada si responde 422); en el tope no abre nada y responde la
+/// lista.
 /// </summary>
 public sealed class OpenNextPeriodHandler(
     IExecutionContext executionContext,
@@ -204,10 +170,7 @@ public sealed class OpenNextPeriodHandler(
     ITenantClock tenantClock,
     PayrollCompanies companies,
     IPayrollPeriodRepository periods,
-    IPayrollUnitOfWork unitOfWork,
-    IPayrollAuditPublisher auditPublisher,
-    PeriodActors actors,
-    PeriodComposer composer)
+    PeriodOpener opener)
     : ICommandHandler<OpenNextPeriodCommand, PayrollPeriodListDto>
 {
     public async Task<PayrollPeriodListDto> HandleAsync(OpenNextPeriodCommand command, CancellationToken cancellationToken)
@@ -222,11 +185,6 @@ public sealed class OpenNextPeriodHandler(
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var existing = await periods.ListAsync(command.TenantId, command.CompanyId, cancellationToken);
         var missing = PeriodPlan.MissingThroughNext(existing, calendar.Today);
-        existing = await PeriodOpener.OpenAsync(
-            missing, existing, command.TenantId, command.CompanyId, calendar.UtcNow, executionContext, periods, unitOfWork,
-            auditPublisher, actors, cancellationToken);
-
-        return await ListComposer.ComposeAsync(
-            composer, actors, command.TenantId, existing, company, calendar.Today, cancellationToken);
+        return await opener.OpenAndComposeAsync(missing, existing, command.TenantId, company, calendar, cancellationToken);
     }
 }

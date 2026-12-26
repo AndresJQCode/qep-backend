@@ -91,6 +91,10 @@ public sealed record ExternalInvoicingOrder(
     string? ShippingAddress = null,
     string? ShippingCity = null);
 
+/// <summary>Lo que se sabe de un pedido sin armar su foto (tarjeta 819): moneda, empresa de la cuenta de cobro, versión y el código de la
+/// primera precondición de facturación sin cumplir (<c>null</c> si las cumple todas).</summary>
+public sealed record ExternalInvoicingOrderState(Guid OrderId, string Currency, Guid? CompanyId, long Version, string? UnmetCode);
+
 /// <summary>Cómo se nombra un pedido en una lista del facturador: el número y el cliente que muestra <c>/orders</c>
 /// (<paramref name="CustomerName"/> es <c>null</c> si la ficha ya no resuelve).</summary>
 public sealed record ExternalInvoicingOrderLabel(string OrderNumber, string? CustomerName);
@@ -107,6 +111,10 @@ public interface IExternalOrderInvoicing
     /// campos del cliente facturado. Cada una es el mismo 422 de dominio de <c>InvoiceOrderHandler</c>.
     /// </summary>
     Task<ExternalInvoicingOrder?> GetForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>El pedido sin exigir las precondiciones de <see cref="GetForInvoicingAsync"/>, o <c>null</c> si no es del tenant: la que
+    /// falte viene en <see cref="ExternalInvoicingOrderState.UnmetCode"/>.</summary>
+    Task<ExternalInvoicingOrderState?> GetStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 
     /// <summary>La versión actual del pedido, o <c>null</c> si no es del tenant. Sin las precondiciones de <see cref="GetForInvoicingAsync"/>:
     /// el facturador la compara con la que armó, después de crear la factura, para avisar que el pedido cambió.</summary>

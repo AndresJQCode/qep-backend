@@ -48,7 +48,7 @@ public sealed class MarkQuotationSentHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         // Las mismas precondiciones que el envío por WhatsApp, y antes de pagar el PDF: una cotización anulada,
         // vencida o convertida no se marca enviada. `Send` vuelve a comprobarlo al final.

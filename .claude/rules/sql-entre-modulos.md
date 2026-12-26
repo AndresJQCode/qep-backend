@@ -173,8 +173,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`OrdersReportSource` lee `quotations.orders`, `pos.sales` y, desde la tarjeta 666, `projects.project_charges` unida a
   `projects.projects` por nombre** (spec 2026-10-23). Es SQL crudo en Bootstrapper, un `UNION ALL` de las tres ramas
   (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une. De Proyectos lee `project_charges` (`id`, `tenant_id`,
-  `project_id`, `number`, `status`, `currency`, `base`, `tax_amount`, `invoice_issued_on`) y `projects` (`id`, `tenant_id`,
-  `responsible_member_id`, `customer_id`). Un cobro es venta sólo con `status` en la lista **positiva** `Invoiced`/`Paid`
+  `project_id`, `number`, `status`, `currency`, `base`, `tax_amount`, `invoice_issued_on`, `invoiced_responsible_member_id`) y `projects` (`id`,
+  `tenant_id`, `responsible_member_id`, `customer_id`). El asesor de un cobro es `COALESCE(invoiced_responsible_member_id, responsible_member_id)`
+  (tarjeta 817, constante `ChargeAdvisor`): la columna congelada queda nula en lo que facture un pod viejo, y sin el respaldo esa venta se escondería
+  del filtro y del ranking (y la fila no admite asesor nulo). La lista y el filtro de asesor, que es también el alcance, usan la misma constante. Un cobro es venta sólo con `status` en la lista **positiva** `Invoiced`/`Paid`
   (nombres sacados de `ProjectChargeStatus`): un estado nuevo de ese enum que sea venta se agrega a mano a la lista, y uno que
   no lo es no puede sumar por una lista negativa. La fecha de la venta es `invoice_issued_on`, nunca `paid_on`.
   Renombrar una columna de cualquiera de las tablas compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
@@ -260,7 +262,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tarjeta 487). Es SQL crudo en Bootstrapper sobre la conexión del `SiigoDbContext` (los `DbSet` de Siigo son internos y Projects no ve
   Siigo), con `DISTINCT ON (variant_id) ... ORDER BY variant_id, linked_at DESC`: un tenant puede tener varias conexiones de Siigo y
   gana el vínculo más reciente. Renombrar una de esas columnas compila y deja `GET /projects/service-types` en 500 (`42703`) en todo
-  tenant con el módulo `siigo` prendido; lo amarra `ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn`,
+  tenant con el módulo `invoicing` prendido; lo amarra `ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheInvoicingModuleOn`,
   que inserta dos conexiones y dos vínculos contra el esquema migrado.
 - **`InvoicingOpenInvoiceCheck` lee `invoicing.invoices (tenant_id, order_id, status)` por nombre** (spec 2026-12-15 facturas y
   tandas). Es SQL crudo en Bootstrapper sobre la conexión del `InvoicingDbContext`; renombrar una de esas columnas compila y deja en

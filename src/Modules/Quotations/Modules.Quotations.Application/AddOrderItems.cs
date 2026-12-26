@@ -24,7 +24,7 @@ public sealed class AddOrderItemsValidator : AbstractValidator<AddOrderItemsComm
         RuleForEach(command => command.ToAdd).ChildRules(item =>
         {
             item.RuleFor(addition => addition.VariantId).NotEmpty();
-            item.RuleFor(addition => addition.Quantity).GreaterThan(0m);
+            item.RuleFor(addition => addition.Quantity).IsLineQuantity();
         });
         RuleFor(command => command.ToAdd)
             .Must(toAdd => toAdd.Count > 0)
@@ -68,9 +68,6 @@ public sealed class AddOrderItemsHandler(
                 ExternalOrderErrors.NotEditable,
                 "Products can only be added while the order is editable.");
         }
-
-        // Antes de leer el catálogo (spec 2026-11-26 §6.6).
-        ProjectOrderLines.EnsureAcceptsNewItems(order);
 
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);

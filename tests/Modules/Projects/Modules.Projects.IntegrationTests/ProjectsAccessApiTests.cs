@@ -19,6 +19,14 @@ public sealed class ProjectsAccessApiTests
 
     private static object OneRole() => new { roles = new[] { new { id = Guid.CreateVersion7(), name = "Intruso", hourlyRate = 1m, archived = false } } };
 
+    private static object OneChange() => new { changes = new[] { new { storyId = Guid.CreateVersion7() } } };
+
+    private static object NoDependencies() => new { dependsOnStoryIds = Array.Empty<Guid>() };
+
+    private static string DependenciesUrl() => $"{ProjectsUrl()}/{Guid.CreateVersion7()}/stories/{Guid.CreateVersion7()}/dependencies";
+
+    private static object OneStart() => new { startsOn = "2026-12-24" };
+
     private static object OneCost() => new { hourlyCost = 1m, effectiveFrom = "2026-01-01" };
 
     [Fact]
@@ -40,7 +48,33 @@ public sealed class ProjectsAccessApiTests
         using var cost = await SendAsync(costOutsider, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
         using var profitability = await SendAsync(costOutsider, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/profitability");
+        using var schedule = await SendAsync(outsider, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule");
+        // Guardar y proponer fechas (tarjeta 784).
+        using var saveSchedule = await SendAsync(
+            outsider, HttpMethod.Put, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule", OneChange(), ifMatch: "\"1\"");
+        using var suggestion = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/suggest", OneStart());
+        // Las dependencias y la vista previa (tarjeta 786).
+        using var dependencies = await SendAsync(
+            outsider, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
+        using var preview = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
+        // La línea base (tarjeta 788).
+        using var baseline = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
 
+        Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(dependencies));
+        Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(preview));
+        Assert.Equal(HttpStatusCode.Forbidden, baseline.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(baseline));
+        Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(saveSchedule));
+        Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(suggestion));
+        Assert.Equal(HttpStatusCode.Forbidden, schedule.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(schedule));
         Assert.Equal(HttpStatusCode.Forbidden, profitability.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(profitability));
         Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
@@ -68,7 +102,30 @@ public sealed class ProjectsAccessApiTests
         using var cost = await SendAsync(biller, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
         using var profitability = await SendAsync(biller, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/profitability");
+        using var schedule = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule");
+        using var saveSchedule = await SendAsync(
+            manager, HttpMethod.Put, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule", OneChange(), ifMatch: "\"1\"");
+        using var suggestion = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/suggest", OneStart());
+        using var dependencies = await SendAsync(
+            manager, HttpMethod.Put, DependenciesUrl(), NoDependencies(), ifMatch: "\"1\"");
+        using var preview = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/preview", OneChange());
+        using var baseline = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/schedule/baseline", ifMatch: "\"1\"");
 
+        Assert.Equal(HttpStatusCode.Forbidden, dependencies.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(dependencies));
+        Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(preview));
+        Assert.Equal(HttpStatusCode.Forbidden, baseline.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(baseline));
+        Assert.Equal(HttpStatusCode.Forbidden, saveSchedule.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(saveSchedule));
+        Assert.Equal(HttpStatusCode.Forbidden, suggestion.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(suggestion));
+        Assert.Equal(HttpStatusCode.Forbidden, schedule.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(schedule));
         Assert.Equal(HttpStatusCode.Forbidden, profitability.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(profitability));
         Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);

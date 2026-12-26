@@ -76,15 +76,10 @@ public sealed class SaveOrderEditsHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, OrdersPermissions.OrderManage);
-        // Un pedido de proyecto se edita sin líneas y con cualquier envío (spec 2026-11-26 §12-C): en esos dos casos hay
-        // que saber el tipo antes de validar.
-        var orderId = new OrderId(command.OrderId);
-        var order = OrderEditsValidation.NeedsTheOrder(command)
-            ? await orderRepository.FindByIdAsync(command.TenantId, orderId, cancellationToken)
-            : null;
-        await OrderEditsValidation.ValidateAsync(validator, command, order, cancellationToken);
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
 
-        order ??= await orderRepository.FindByIdAsync(command.TenantId, orderId, cancellationToken)
+        var order = await orderRepository.FindByIdAsync(
+            command.TenantId, new OrderId(command.OrderId), cancellationToken)
             ?? throw OrderNotFound.ById(command.OrderId);
         // Con entrega en el cuerpo, el motivo exacto (facturado o preparado) gana a la guarda general de abajo.
         if (command.Delivery is not null)
@@ -118,10 +113,6 @@ public sealed class SaveOrderEditsHandler(
                 "concurrency.conflict",
                 "The order changed after it was loaded.");
         }
-
-        // Un pedido de proyecto no cambia de líneas ni de regalos, e ignora detal, piso de escala y envío del cuerpo (spec
-        // 2026-11-26 §12-C). Antes de publicar nada.
-        var keepsProjectLine = ProjectOrderLines.KeepsTheLine(order, command.Items, command.Gifts);
 
         // El neto de antes de tocar nada: el recálculo del pago compara contra él (spec 2026-11-10 §3.2).
         var previousNetTotal = order.NetTotal;
@@ -164,24 +155,20 @@ public sealed class SaveOrderEditsHandler(
         var copies = new PaymentProofCopies(paymentProofPublisher);
         try
         {
-            IReadOnlyList<OrderItemEdit> itemEdits = [];
-            if (!keepsProjectLine)
+            var paidItemEdits = await OrderItemEdits.ApplyAsync(
+                order, command.Items, pricingLookup, costLookup, wholesalePricing, command.TenantId, updatedBy, now,
+                command.IsRetail, cancellationToken);
+            // Spec 2026-11-23: los regalos van después de las pagadas y sólo si el cuerpo los trae (null no toca nada).
+            // Sus ediciones se suman a las de las líneas: «nada cambió», el historial y las fotos de producto las ven
+            // igual.
+            var giftEdits = await OrderGiftEdits.ApplyAsync(
+                order, command.Gifts, pricingLookup, costLookup, command.TenantId, updatedBy, now, cancellationToken);
+            IReadOnlyList<OrderItemEdit> itemEdits = [.. paidItemEdits, .. giftEdits];
+            // Justo después de las líneas: el WMS reemplaza su reserva con las que quedaron. Un guardado que no toca
+            // líneas (notas, envío, comprobantes) no publica nada.
+            if (itemEdits.Count > 0)
             {
-                var paidItemEdits = await OrderItemEdits.ApplyAsync(
-                    order, command.Items, pricingLookup, costLookup, wholesalePricing, command.TenantId, updatedBy, now,
-                    command.IsRetail, cancellationToken);
-                // Spec 2026-11-23: los regalos van después de las pagadas y sólo si el cuerpo los trae (null no toca nada).
-                // Sus ediciones se suman a las de las líneas: «nada cambió», el historial y las fotos de producto las ven
-                // igual.
-                var giftEdits = await OrderGiftEdits.ApplyAsync(
-                    order, command.Gifts, pricingLookup, costLookup, command.TenantId, updatedBy, now, cancellationToken);
-                itemEdits = [.. paidItemEdits, .. giftEdits];
-                // Justo después de las líneas: el WMS reemplaza su reserva con las que quedaron. Un guardado que no toca
-                // líneas (notas, envío, comprobantes) no publica nada.
-                if (itemEdits.Count > 0)
-                {
-                    lifecycleEvents.PublishOrderEdited(order, now);
-                }
+                lifecycleEvents.PublishOrderEdited(order, now);
             }
 
             foreach (var proofId in removedProofIds)
@@ -219,13 +206,13 @@ public sealed class SaveOrderEditsHandler(
             var orderDateChanged = command.OrderDate is { } orderDate
                 && order.ChangeOrderDate(
                     orderDate, (await tenantClock.GetAsync(command.TenantId, cancellationToken)).Today, now);
-            var retailChanged = !keepsProjectLine && order.IsRetail != command.IsRetail;
+            var retailChanged = order.IsRetail != command.IsRetail;
             if (retailChanged)
             {
                 order.SetIsRetail(command.IsRetail, updatedBy, now);
             }
 
-            var floorChanged = !keepsProjectLine && order.GlobalScaleFloor != command.GlobalScaleFloor;
+            var floorChanged = order.GlobalScaleFloor != command.GlobalScaleFloor;
             if (floorChanged)
             {
                 order.SetGlobalScaleFloor(command.GlobalScaleFloor, updatedBy, now);
@@ -282,15 +269,11 @@ public sealed class SaveOrderEditsHandler(
             var paymentBefore = clearedByPickup ? paymentBeforeDelivery : order.PaymentMode;
             // El medio de pago (spec 2026-12-05) se elige antes del envío: el resolver comprueba que la transportadora
             // recaude si se prende la contraentrega, y el agregado lo fija después.
-            var payment = keepsProjectLine
-                ? PaymentModeChoice.Keep
-                : PaymentModeChoice.Resolve(command.PaymentMode, order.PaymentMode, order.IsStorePickup);
-            var shipping = keepsProjectLine
-                ? null
-                : await shippingResolver.ResolveAsync(
-                    command.TenantId, command.Shipping, order.ShippingDetails, payment, order.PaymentMode,
-                    order.IsStorePickup, order.Currency, order.BillingAccount?.Country, order.ChargesVat, "order.order",
-                    cancellationToken);
+            var payment = PaymentModeChoice.Resolve(command.PaymentMode, order.PaymentMode, order.IsStorePickup);
+            var shipping = await shippingResolver.ResolveAsync(
+                command.TenantId, command.Shipping, order.ShippingDetails, payment, order.PaymentMode,
+                order.IsStorePickup, order.Currency, order.BillingAccount?.Country, order.ChargesVat, "order.order",
+                cancellationToken);
             var shippingResolved = shipping is not null && shipping != order.ShippingDetails;
             if (shippingResolved)
             {

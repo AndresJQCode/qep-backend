@@ -1,6 +1,4 @@
 using BuildingBlocks.Domain.Taxes;
-using FluentValidation;
-using FluentValidation.Results;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
 
@@ -57,20 +55,6 @@ internal static class QuotationEditsApplication
         CancellationToken cancellationToken,
         MunicipalContext? municipal = null)
     {
-        // Spec 2026-11-26 §6.5: en un proyecto se edita el bloque `project` y la línea sale de ahí; no hay escalas,
-        // piso, detal ni flete. Las dos contradicciones del cuerpo se rechazan antes de tocar nada.
-        var isProject = quotation.Kind == QuotationKind.Project;
-        if (isProject && edits.Items.Count > 0)
-        {
-            throw ProjectScopeApplication.ManualLinesRejected();
-        }
-
-        if (!isProject && edits.Project is not null)
-        {
-            throw new ValidationException(
-                [new ValidationFailure("Project", "El bloque de proyecto sólo va en una cotización de tipo Project.")]);
-        }
-
         // Una empresa sin cuenta (spec 2026-11-17, R3) sale en la moneda de la propia cotización: elegir sólo la empresa
         // nunca reprecia las líneas.
         var billingAccount = await QuotationBillingAccountResolver.ResolveAsync(
@@ -95,7 +79,7 @@ internal static class QuotationEditsApplication
         // completo en vez de dejar la cotización con dos monedas adentro.
         var currency = quotation.CurrencyFor(billingAccount);
         var changesCurrency = currency != quotation.Currency;
-        var repricing = !changesCurrency || isProject
+        var repricing = !changesCurrency
             ? null
             : await QuotationProductPricingResolver.ResolveManyAsync(
                 pricingLookup,
@@ -145,20 +129,12 @@ internal static class QuotationEditsApplication
             parties,
             billingAccount,
             repricing,
-            !isProject && edits.IsRetail,
-            isProject ? null : edits.GlobalScaleFloor,
+            edits.IsRetail,
+            edits.GlobalScaleFloor,
             municipal,
             updatedBy,
             now,
             freightTaxPercentageWithVat);
-        // Después del encabezado, que es el que fija la moneda en la que quedan los precios del alcance.
-        if (isProject)
-        {
-            await ProjectScopeApplication.ApplyAsync(
-                quotation, edits.Project, changesCurrency, pricingLookup, priceRounding, tenantId, updatedBy, now,
-                cancellationToken);
-        }
-
         // Los selectores después del encabezado: se validan contra el país de la cuenta que acaba de quedar (spec
         // impuestos por tipo §7.5), y antes de la foto de después, para que el historial cuente el cambio.
         var selection = await ApplyBillingWithholdingsAsync(
@@ -172,22 +148,27 @@ internal static class QuotationEditsApplication
         //
         // D-F15 (R15): si el guardado cambia la moneda, el formulario igual reenvía el `shipping` que tenía en
         // pantalla, con el valor en la moneda vieja. Aplicarlo deshacería la limpieza de ApplyBillingAccount
-        // (15.000 COP pasarían a ser 15.000 USD). Se descartan el modo y el valor del cuerpo; la transportadora
-        // y la contraentrega no dependen de la moneda y sí se aplican.
+        // (15.000 COP pasarían a ser 15.000 USD). Del cuerpo se descartan el valor y el modo que no sobreviva al
+        // cambio (FreightChargeModeAfterCurrencyChange); la transportadora y la contraentrega sí se aplican.
+        // Salvo que el cuerpo diga en `freightCurrency` que el valor se escribió para la moneda nueva (tarjeta 741):
+        // entonces el envío del cuerpo se aplica entero. El cambio de moneda ya quitó `Charged` y `Free`, así que mandarlos de
+        // nuevo es elegirlos: si el tenant los apagó, es freight_charge_mode_disabled. `OnDelivery` se conserva y no cuenta.
         var shippingRequest = changesCurrency && edits.Shipping is { } requested
-            ? requested with { FreightChargeMode = null, FreightAmount = 0m }
+            && !requested.IsFreightWrittenIn(quotation.Currency)
+            ? requested with
+            {
+                FreightChargeMode = Quotation.FreightChargeModeAfterCurrencyChange(
+                    QuotationMapping.ToFreightChargeMode(requested.FreightChargeMode, "quotation.quotation"))?.ToString(),
+                FreightAmount = 0m,
+            }
             : edits.Shipping;
         // El medio de pago (spec 2026-12-05) sale del cuerpo original: la contraentrega no depende de la moneda (D-F15).
         // Se elige antes del envío porque el resolver comprueba que la transportadora recaude, y se fija después.
-        var payment = isProject
-            ? PaymentModeChoice.Keep
-            : PaymentModeChoice.Resolve(edits.PaymentMode, quotation.PaymentMode, quotation.IsStorePickup);
-        var shipping = isProject
-            ? null
-            : await shippingResolver.ResolveAsync(
-                tenantId, shippingRequest, quotation.ShippingDetails, payment, quotation.PaymentMode,
-                quotation.IsStorePickup, quotation.Currency, quotation.BillingAccount?.Country, quotation.ChargesVat,
-                "quotation.quotation", cancellationToken);
+        var payment = PaymentModeChoice.Resolve(edits.PaymentMode, quotation.PaymentMode, quotation.IsStorePickup);
+        var shipping = await shippingResolver.ResolveAsync(
+            tenantId, shippingRequest, quotation.ShippingDetails, payment, quotation.PaymentMode,
+            quotation.IsStorePickup, quotation.Currency, quotation.BillingAccount?.Country, quotation.ChargesVat,
+            "quotation.quotation", cancellationToken);
         if (shipping is not null)
         {
             quotation.SetShipping(shipping, updatedBy, now);
@@ -200,16 +181,13 @@ internal static class QuotationEditsApplication
 
         var after = QuotationHeaderSnapshot.Of(quotation);
 
-        // La lista vacía de un proyecto no es «sin productos»: su línea no se compara con ella.
-        IReadOnlyList<QuotationItemEdit> itemEdits = isProject
-            ? []
-            : await QuotationItemEdits.ApplyAsync(
-                quotation, edits.Items, pricingLookup, tenantId, updatedBy, now, edits.IsRetail, cancellationToken);
+        IReadOnlyList<QuotationItemEdit> itemEdits = await QuotationItemEdits.ApplyAsync(
+            quotation, edits.Items, pricingLookup, tenantId, updatedBy, now, edits.IsRetail, cancellationToken);
 
         // Una sola pasada al final: el descuento por escala depende de la cotización entera, así
         // que resolverlo en medio del diff lo calcularía contra un estado a medio aplicar. Y el
         // mínimo de compra se mide sobre el total resultante.
-        await QuotationPricingRecalculation.ApplyAsync(
+        await QuotationPricingRecalculation.RecalculateAsync(
             pricingLookup, settingsStore, priceRounding, tenantId, quotation, now, cancellationToken);
 
         var percentageChanges = ApplyPercentages(quotation, edits, reResolution.Triggered, updatedBy, now);
@@ -217,6 +195,10 @@ internal static class QuotationEditsApplication
         // Spec retenciones por UVT §5.4: al final, sobre las filas que dejaron los selectores y la re-resolución, con la
         // fecha del documento. Recalcula por su cuenta y no deja historial: el guardado y la vista previa ven lo mismo.
         await TaxUnitRefresh.RefreshAsync(quotation, withholdings.Lookup, withholdings.DocumentDate, cancellationToken);
+
+        // Con las retenciones ya puestas (tarjeta 753): un porcentaje editado en este mismo cuerpo puede hacer que no quepa, o
+        // que quepa lo que con el porcentaje guardado no cabía.
+        quotation.EnsureAmountsFit();
 
         return new QuotationEditsOutcome(before, after, itemEdits)
         {

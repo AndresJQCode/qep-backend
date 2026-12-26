@@ -1,11 +1,14 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Infrastructure.Persistence;
 
-internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuotationRepository
+internal sealed partial class QuotationRepository(QuotationsDbContext dbContext, ILogger<QuotationRepository> logger)
+    : IQuotationRepository
 {
     // Tarjeta 604 (spec 2026-12-22 §2.5): las cotizaciones eliminadas (borrado lógico) no existen para ningún lector del
     // repositorio. Toda consulta parte de aquí, salvo FindByExternalKeyAsync (la idempotencia de un agente de IA tiene que
@@ -60,7 +63,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
-            .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
+            .Select(quotation => new QuotationHeader(quotation.Kind))
             .SingleOrDefaultAsync(cancellationToken);
 
     private const string LikeEscapeCharacter = "\\";
@@ -87,13 +90,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken)
     {
         var query = FilteredQuery(
-            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
 
         var total = await query.CountAsync(cancellationToken);
         var items = await query
@@ -105,16 +107,31 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         return (items, total);
     }
 
+    // Spec 814: el tope por miembro. IX_quotations_tenant_created_at_number acota la consulta a lo creado por la empresa en la ventana.
+    public async Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        await Live
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId
+                && quotation.CreatedAt > since
+                && quotation.CreatedBy == createdBy
+                && quotation.ProjectStage != null)
+            .OrderByDescending(quotation => quotation.CreatedAt)
+            .Select(quotation => quotation.CreatedAt)
+            .ToListAsync(cancellationToken);
+
     // Spec 2026-12-15 §2: la lista de cotizaciones con plan. El discriminador es el espejo project_stage; la búsqueda, ILIKE escapado
     // sobre el número y el nombre del proyecto (el mismo LikePattern de arriba, para que un % o un _ buscado no sea comodín); el líder
-    // es el asesor. Sin Include: la fila no pinta líneas ni partes, y el alcance viaja en el jsonb. El desempate por número hace el
-    // orden total, para que dos páginas seguidas no repitan ni salten filas.
+    // es el asesor. Sin Include: la fila no pinta líneas ni partes, y el alcance viaja en el jsonb. Cada orden es total (spec 777),
+    // para que dos páginas seguidas no repitan ni salten filas.
     public async Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
         CancellationToken cancellationToken)
@@ -126,9 +143,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         var pattern = LikePattern(search);
         if (pattern is not null)
         {
+            // El nombre del cliente lo resolvió el handler a ids por el puerto de Customers: aquí no se lee su tabla.
+            var clientIds = searchClientIds ?? [];
             query = query.Where(quotation =>
                 EF.Functions.ILike(quotation.QuotationNumber, pattern, LikeEscapeCharacter)
-                || EF.Functions.ILike(quotation.ProjectName!, pattern, LikeEscapeCharacter));
+                || EF.Functions.ILike(quotation.ProjectName!, pattern, LikeEscapeCharacter)
+                || clientIds.Contains(quotation.ClientId));
         }
 
         if (stage is { } projectStage)
@@ -147,15 +167,32 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         }
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(quotation => quotation.CreatedAt)
-            .ThenByDescending(quotation => quotation.QuotationNumber)
+        var items = await Ordered(query, sort)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
         return (items, total);
     }
+
+    // Sin fecha al final y, entre empatadas, por id. La fecha prometida es la columna que calcula la base desde el jsonb; en
+    // Created desempata el número, que es único por tenant y lo sirve el índice (tenant, created_at, number).
+    private static IOrderedQueryable<Quotation> Ordered(IQueryable<Quotation> query, ProjectQuotationSort sort) =>
+        sort switch
+        {
+            ProjectQuotationSort.Promised => query
+                .OrderBy(quotation =>
+                    EF.Property<string?>(quotation, QuotationsDbContext.QuotationProjectPromisedOn) == null)
+                .ThenBy(quotation => EF.Property<string?>(quotation, QuotationsDbContext.QuotationProjectPromisedOn))
+                .ThenBy(quotation => quotation.Id),
+            ProjectQuotationSort.ValidUntil => query
+                .OrderBy(quotation => quotation.ValidUntil == null)
+                .ThenBy(quotation => quotation.ValidUntil)
+                .ThenBy(quotation => quotation.Id),
+            _ => query
+                .OrderByDescending(quotation => quotation.CreatedAt)
+                .ThenByDescending(quotation => quotation.QuotationNumber),
+        };
 
     // Spec 2026-12-15 §2 (D-17): cuántas cotizaciones con plan, no anuladas, usan cada rol. Es SQL sobre la propia tabla del módulo: las
     // estimaciones viven en el jsonb project_plan (forma camelCase que serializa el DbContext, sin tabla propia, a propósito), así que
@@ -184,16 +221,33 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         return rows.ToDictionary(row => row.RoleId, row => row.Count);
     }
 
-    public async Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        await Live
+    // Los ids van en orden en una consulta y las entidades en otra (tarjeta 812): un jsonb ilegible deja fuera sólo a su cotización, registrada,
+    // en vez de tumbar la lista de proyectos de la empresa. Las dos consultas filtran por tenant.
+    public async Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var approved = Live
             .AsNoTracking()
             .Where(quotation =>
                 quotation.TenantId == tenantId
                 && quotation.ProjectStage != null
-                && quotation.Status == QuotationStatus.Approved)
+                && quotation.Status == QuotationStatus.Approved);
+        var ids = await approved
             .OrderByDescending(quotation => quotation.CreatedAt)
             .ThenByDescending(quotation => quotation.QuotationNumber)
-            .ToListAsync(cancellationToken);
+            .Select(quotation => quotation.Id)
+            .ToArrayAsync(cancellationToken);
+        var rows = await ReadableRows.ReadAsync(
+            ids,
+            (batch, token) => approved.Where(quotation => batch.Contains(quotation.Id)).ToListAsync(token),
+            (id, exceptionType) => LogUnreadableApprovedPlan(logger, id.Value, exceptionType),
+            cancellationToken);
+        var read = rows.ToDictionary(quotation => quotation.Id);
+        return ids.Where(read.ContainsKey).Select(id => read[id]).ToList();
+    }
+
+    // Sin el nombre, el contenido ni el mensaje de la excepción, que puede traer el dato.
+    [LoggerMessage(Level = LogLevel.Error, Message = "The approved quotation {QuotationId} cannot be read ({ExceptionType}); it is left out.")]
+    private static partial void LogUnreadableApprovedPlan(ILogger logger, Guid quotationId, string exceptionType);
 
     private sealed class RoleCountRow
     {
@@ -218,13 +272,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
     {
         var query = FilteredQuery(
-            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
 
         if (after is not null)
         {
@@ -253,10 +306,9 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken) =>
         FilteredQuery(
-                tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind)
+                tenantId, clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber)
             .AnyAsync(cancellationToken);
 
     // Los filtros del listado y de su Excel salen de aca y de ningun otro lado: si cada camino
@@ -274,20 +326,15 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         QuotationStatus? status,
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
-        string? quotationNumber,
-        QuotationKindFilter kind)
+        string? quotationNumber)
     {
         // Spec 2026-12-15 §2: una cotización con plan no está en la lista, ni en el histórico del cliente, ni en el Excel: los tres
-        // salen de este filtro. Las ve la lista de Proyectos.
+        // salen de este filtro. Las ve la lista de Proyectos. Y sólo salen las estándar (spec 2026-12-24, 756): una fila
+        // histórica del modelo de noviembre tampoco se lista.
         var query = Live
             .AsNoTracking()
-            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null);
-
-        if (kind != QuotationKindFilter.All)
-        {
-            var documentKind = kind == QuotationKindFilter.Project ? QuotationKind.Project : QuotationKind.Standard;
-            query = query.Where(quotation => quotation.Kind == documentKind);
-        }
+            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null
+                && quotation.Kind == QuotationKind.Standard);
 
         if (clientId is { } client)
         {

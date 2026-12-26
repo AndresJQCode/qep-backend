@@ -46,6 +46,9 @@ public sealed class ProjectPreInvoicePersistenceTests
         await SaveAsync(scope);
     }
 
+    /// <summary>La compuerta de un cobro sin factura electrónica ni exigencias.</summary>
+    private static ProjectInvoiceGate NoInvoices => new(false, false, new HashSet<Guid>(), new HashSet<Guid>());
+
     private static async Task<ProjectCharge> ReadChargeAsync(QepApiFactory factory, Guid projectId, Guid chargeId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -66,7 +69,7 @@ public sealed class ProjectPreInvoicePersistenceTests
             ProjectPreInvoiceAnswer.ChangesRequested, "Falta la orden de compra", ProjectPreInvoiceResponder.Member, Now.AddMinutes(1)));
         await ChangeChargeAsync(factory, project.Id, charge.Id, stored =>
             stored.GeneratePreInvoice(2, new ProjectBillingPayee(Company, null), true, Now.AddMinutes(2)));
-        await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.VoidPreInvoice("Cambió la cuenta", Now.AddMinutes(3)));
+        await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.VoidPreInvoice("Cambió la cuenta", NoInvoices, Now.AddMinutes(3)));
 
         var found = await ReadChargeAsync(factory, project.Id, charge.Id);
         await using var scope = factory.Services.CreateAsyncScope();
@@ -171,7 +174,7 @@ public sealed class ProjectPreInvoicePersistenceTests
         await using var voiding = factory.Services.CreateAsyncScope();
         (await FindAsync(accepting, project.Id, charge.Id)).RespondPreInvoice(
             ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now.AddMinutes(1));
-        (await FindAsync(voiding, project.Id, charge.Id)).VoidPreInvoice("Cambió la cuenta", Now.AddMinutes(1));
+        (await FindAsync(voiding, project.Id, charge.Id)).VoidPreInvoice("Cambió la cuenta", NoInvoices, Now.AddMinutes(1));
 
         var (first, second) = acceptFirst ? (accepting, voiding) : (voiding, accepting);
         await SaveAsync(first);

@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
@@ -148,17 +149,30 @@ internal static class SiigoApiHarness
         return new RegisteredTenant(registered.TenantId, registered.OwnerUserId, email);
     }
 
-    /// <summary><c>siigo</c> no está en <c>DefaultForNewTenants</c>: se prende por SQL, como <c>pos</c>. También lo vuelve a prender
-    /// después de apagarlo.</summary>
-    public static Task EnableSiigoAsync(string connectionString, Guid tenantId) =>
+    /// <summary>Prende <c>invoicing</c>, que no está en <c>DefaultForNewTenants</c>: se prende por SQL, como <c>pos</c>. También lo vuelve
+    /// a prender después de apagarlo.</summary>
+    public static Task EnableInvoicingAsync(string connectionString, Guid tenantId) =>
         ExecuteAsync(
             connectionString,
             """
             INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-            VALUES (@tenantId, 'siigo', now(), 'manual')
+            VALUES (@tenantId, 'invoicing', now(), 'manual')
             ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
             """,
             ("tenantId", tenantId));
+
+    /// <summary>Que la empresa facture con esa conexión, por la ruta de Facturación electrónica. <paramref name="version"/> es la de la
+    /// asignación de la empresa: 0 mientras no tenga fila.</summary>
+    public static async Task<HttpResponseMessage> AssignConnectionAsync(
+        HttpClient client, Guid tenantId, Guid companyId, Guid connectionId, long version = 0)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/tenants/{tenantId}/invoicing/companies/{companyId}/provider")
+        {
+            Content = JsonContent.Create(new { connectionId }),
+        };
+        request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{version}\""));
+        return await client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
 
     /// <summary>
     /// Una conexión de Siigo creada por los servicios de Integrations (repositorio, cifrado y unidad de trabajo), sin pasar por el

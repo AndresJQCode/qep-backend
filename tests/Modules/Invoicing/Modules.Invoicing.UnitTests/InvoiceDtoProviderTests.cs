@@ -61,7 +61,6 @@ public sealed class InvoiceDtoProviderTests
         var handler = new GetInvoicesHandler(
             new IssuerContext(TenantId),
             new NoModuleRegistry(),
-            InvoicingDoubles.Access(),
             invoices,
             new FakeUnitOfWork(new EventLog()),
             new FakeClock(Now),

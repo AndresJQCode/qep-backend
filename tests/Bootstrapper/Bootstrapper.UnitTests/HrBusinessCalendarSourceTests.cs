@@ -1,10 +1,7 @@
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
-
 namespace Bootstrapper.UnitTests;
 
 /// <summary>
-/// Spec 2026-11-23 (medical exams) Â§5.5: the exit exam is due on the 5th business day strictly after the termination. Monday to
+/// Spec 2026-11-23 (medical exams) §5.5: the exit exam is due on the 5th business day strictly after the termination. Monday to
 /// Friday, minus the national holidays when the tenant country is Colombia (same rule as <c>SupportBusinessCalendar</c>).
 /// </summary>
 public sealed class HrBusinessCalendarSourceTests
@@ -16,8 +13,8 @@ public sealed class HrBusinessCalendarSourceTests
     public async Task AddBusinessDaysSkipsWeekendsAndColombianHolidays()
     {
         var tenant = Guid.CreateVersion7();
-        var colombia = new HrBusinessCalendarSource(new Directory("CO"));
-        var unitedStates = new HrBusinessCalendarSource(new Directory("US"));
+        var colombia = new HrBusinessCalendarSource(new RegionalTenantDirectory("CO"));
+        var unitedStates = new HrBusinessCalendarSource(new RegionalTenantDirectory("US"));
 
         Assert.Equal(new DateOnly(2026, 11, 17), await colombia.AddBusinessDaysAsync(tenant, Friday, 1, CancellationToken.None));
         Assert.Equal(new DateOnly(2026, 11, 16), await unitedStates.AddBusinessDaysAsync(tenant, Friday, 1, CancellationToken.None));
@@ -26,7 +23,7 @@ public sealed class HrBusinessCalendarSourceTests
     [Fact]
     public async Task AddBusinessDaysFiveDaysCountsStrictlyAfterTheStart()
     {
-        var calendar = new HrBusinessCalendarSource(new Directory("US"));
+        var calendar = new HrBusinessCalendarSource(new RegionalTenantDirectory("US"));
 
         Assert.Equal(
             new DateOnly(2026, 11, 20),
@@ -37,8 +34,8 @@ public sealed class HrBusinessCalendarSourceTests
     public async Task CountBusinessDaysCountsAfterTheStartUpToAndIncludingTheEnd()
     {
         var tenant = Guid.CreateVersion7();
-        var colombia = new HrBusinessCalendarSource(new Directory("CO"));
-        var unitedStates = new HrBusinessCalendarSource(new Directory("US"));
+        var colombia = new HrBusinessCalendarSource(new RegionalTenantDirectory("CO"));
+        var unitedStates = new HrBusinessCalendarSource(new RegionalTenantDirectory("US"));
         var monday = new DateOnly(2026, 11, 23);
 
         // Friday 11-13 to Tuesday 11-17: Monday 11-16 is a Colombian holiday, so Colombia counts only the Tuesday.
@@ -56,7 +53,7 @@ public sealed class HrBusinessCalendarSourceTests
     [Fact]
     public async Task CounterResolvesTheCalendarOnceAndCountsLikeCountBusinessDays()
     {
-        var directory = new Directory("CO");
+        var directory = new RegionalTenantDirectory("CO");
         var source = new HrBusinessCalendarSource(directory);
         var tenant = Guid.CreateVersion7();
 
@@ -72,34 +69,9 @@ public sealed class HrBusinessCalendarSourceTests
     [Fact]
     public async Task AddBusinessDaysFailsForATenantWithoutRegionalSettings()
     {
-        var calendar = new HrBusinessCalendarSource(new Directory(null));
+        var calendar = new HrBusinessCalendarSource(new RegionalTenantDirectory(null));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             calendar.AddBusinessDaysAsync(Guid.CreateVersion7(), Friday, 5, CancellationToken.None));
-    }
-
-    private sealed class Directory(string? country) : ITenantDirectory
-    {
-        public int Lookups { get; private set; }
-
-        public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken)
-        {
-            Lookups++;
-            return Task.FromResult<TenantRegionalSettings?>(country is null
-                ? null
-                : new TenantRegionalSettings("America/Bogota", "dd/MM/yyyy", "COP", "es-CO", country));
-        }
-
-        public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

@@ -38,5 +38,5 @@ public sealed record ProjectChargeInvoicingFacts(
 /// </summary>
 public interface IProjectChargeInvoicing
 {
-    Task<ProjectChargeInvoicingFacts> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+    Task<ProjectChargeInvoicingFacts> GetAsync(ProjectChargeKey key, CancellationToken cancellationToken);
 }

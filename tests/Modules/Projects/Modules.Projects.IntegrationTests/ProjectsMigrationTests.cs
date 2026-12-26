@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Modules.Projects.Infrastructure.Persistence.Migrations;
 
@@ -84,6 +85,30 @@ public sealed class ProjectsMigrationTests
         var sql = Assert.IsType<SqlOperation>(operations[1]).Sql;
         Assert.StartsWith("UPDATE projects.projects", sql.TrimStart(), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(["last_story_number"], SetColumns(sql));
+        Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TRUNCATE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>La migración <c>AddProjectChargeInvoicedResponsible</c> (spec 2026-12-25, tarjeta 817): su <c>Up</c> agrega una columna nula y
+    /// llena sólo esa columna, sólo donde sigue en <c>NULL</c>.</summary>
+    [Fact]
+    public void TheInvoicedResponsibleUpOnlyAddsTheColumnAndFillsIt()
+    {
+        var operations = new AddProjectChargeInvoicedResponsible().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var column = Assert.IsType<AddColumnOperation>(operations[0]);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("project_charges", column.Table);
+        Assert.Equal("invoiced_responsible_member_id", column.Name);
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Null(column.DefaultValueSql);
+        var sql = Assert.IsType<SqlOperation>(operations[1]).Sql;
+        Assert.StartsWith("UPDATE projects.project_charges", sql.TrimStart(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["invoiced_responsible_member_id"], SetColumns(sql));
+        Assert.Contains("invoiced_responsible_member_id IS NULL", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("TRUNCATE", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
@@ -335,6 +360,73 @@ public sealed class ProjectsMigrationTests
         Assert.True(column.IsNullable);
         Assert.Null(column.DefaultValue);
         Assert.Equal(500, column.MaxLength);
+    }
+
+    /// <summary>La migración <c>AddStoryStartDate</c> (tarjeta 782): su <c>Up</c> sólo agrega la columna nula <c>start_date</c> a
+    /// <c>project_stories</c>.</summary>
+    [Fact]
+    public void TheStoryStartDateUpOnlyAddsANullableColumn()
+    {
+        var column = Assert.IsType<AddColumnOperation>(Assert.Single(new AddStoryStartDate().UpOperations));
+        Assert.Equal(("projects", "project_stories", "start_date"), (column.Schema, column.Table, column.Name));
+        Assert.Equal("date", column.ColumnType);
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Null(column.DefaultValueSql);
+    }
+
+    /// <summary>La migración <c>AddProjectHoursNotices</c> (tarjeta 790): su <c>Up</c> sólo crea la tabla del aviso de horas.</summary>
+    [Fact]
+    public void TheHoursNoticesUpOnlyCreatesItsTable()
+    {
+        var table = Assert.IsType<CreateTableOperation>(Assert.Single(new AddProjectHoursNotices().UpOperations));
+        Assert.Equal(("projects", "project_hours_notices"), (table.Schema, table.Name));
+        // CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+        Assert.Equal(ReferentialAction.Cascade, Assert.Single(table.ForeignKeys).OnDelete);
+    }
+
+    /// <summary>La migración <c>AddStoryDependencies</c> (tarjeta 786): su <c>Up</c> sólo crea la tabla de dependencias y su índice.</summary>
+    [Fact]
+    public void TheStoryDependenciesUpOnlyCreatesItsTable()
+    {
+        var operations = new AddStoryDependencies().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var table = Assert.Single(operations.OfType<CreateTableOperation>());
+        var index = Assert.Single(operations.OfType<CreateIndexOperation>());
+        Assert.Equal(("projects", "project_story_dependencies"), (table.Schema, table.Name));
+        Assert.Equal(("projects", "project_story_dependencies"), (index.Schema, index.Table));
+        Assert.NotNull(table.PrimaryKey);
+        Assert.Equal(["story_id", "depends_on_story_id"], table.PrimaryKey.Columns);
+        // CASCADE: un pod viejo borra historias, y purga empresas, sin conocer la tabla.
+        Assert.Equal([ReferentialAction.Cascade, ReferentialAction.Cascade], table.ForeignKeys.Select(key => key.OnDelete));
+    }
+
+    /// <summary>La migración <c>AddScheduleBaseline</c> (tarjeta 788): su <c>Up</c> sólo agrega cinco columnas nulas.</summary>
+    [Fact]
+    public void TheScheduleBaselineUpOnlyAddsNullableColumns()
+    {
+        var operations = new AddScheduleBaseline().UpOperations;
+
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.Equal(
+            [
+                ("projects", "project_stories", "baseline_due_date", "date"),
+                ("projects", "project_stories", "baseline_start_date", "date"),
+                ("projects", "projects", "baseline_ends_on", "date"),
+                ("projects", "projects", "baseline_set_at", "timestamp with time zone"),
+                ("projects", "projects", "baseline_set_by_member_id", "uuid"),
+            ],
+            columns
+                .Select(column => (column.Schema!, column.Table, column.Name, column.ColumnType!))
+                .OrderBy(column => column.Item2, StringComparer.Ordinal)
+                .ThenBy(column => column.Item3, StringComparer.Ordinal));
+        Assert.All(columns, column =>
+        {
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
     }
 
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>

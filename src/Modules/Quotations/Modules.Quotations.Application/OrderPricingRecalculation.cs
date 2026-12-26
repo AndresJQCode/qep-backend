@@ -20,14 +20,23 @@ internal static class OrderPricingRecalculation
         DateTimeOffset occurredAt,
         CancellationToken cancellationToken)
     {
-        // Antes que la regla de redondeo (spec 2026-11-26 §5, P4): un pedido de proyecto no cambia de precio, tampoco si el
-        // tenant cambió la regla después de convertirlo.
-        if (order.Kind == QuotationKind.Project)
-        {
-            return;
-        }
+        await RecalculateAsync(lookup, settingsStore, priceRounding, tenantId, order, occurredAt, cancellationToken);
 
-        // Primer paso de un pedido estándar, antes de cualquier otra salida temprana (spec 2026-10-27 §4). Un pedido de
+        // Con el resultado ya completo y para todas las salidas del recálculo (tarjeta 753): es lo que comparten el
+        // guardado y su vista previa.
+        order.EnsureAmountsFit();
+    }
+
+    private static async Task RecalculateAsync(
+        IQuotationProductPricingLookup lookup,
+        IQuotationSettingsStore settingsStore,
+        ITenantPriceRounding priceRounding,
+        Guid tenantId,
+        Order order,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        // Primer paso, antes de cualquier otra salida temprana (spec 2026-10-27 §4). Un pedido de
         // una integración (Shopify y las que vengan) se precia siempre con el valor por defecto de su moneda, aun editado:
         // decisión del owner. El manual, el que nació de una cotización y el de la tienda pública (decisión del owner,
         // 2026-11-03) toman la regla vigente del tenant.

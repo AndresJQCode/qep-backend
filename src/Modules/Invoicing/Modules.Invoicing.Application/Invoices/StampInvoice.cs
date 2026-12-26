@@ -29,7 +29,6 @@ public sealed class StampInvoiceValidator : AbstractValidator<StampInvoiceComman
 public sealed class StampInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices,
     IInvoicingUnitOfWork unitOfWork,
@@ -43,7 +42,7 @@ public sealed class StampInvoiceHandler(
     public async Task<InvoiceDto> HandleAsync(StampInvoiceCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var kind = InvoiceSupport.ParseKind(command.Kind);
 
@@ -57,27 +56,8 @@ public sealed class StampInvoiceHandler(
                 .OrderByDescending(value => value.CreatedAt)
                 .FirstOrDefault()
                 ?? throw new ResourceNotFoundException(InvoicingErrorCodes.InvoiceNotFound, "The order has no current invoice of that kind.");
-            if (!row.CanStamp)
-            {
-                throw new InvoicingDomainException(
-                    InvoicingErrorCodes.InvoiceStateInvalid, "Only an invoice created at the provider and not yet sent to the DIAN can be stamped.");
-            }
-
-            var provider = InvoiceSupport.ProviderOf(providers, row.ProviderKey);
             now = clock.UtcNow;
-            switch (await provider.SendToTaxAuthorityAsync(InvoiceSupport.RefOf(row), cancellationToken))
-            {
-                case InvoiceStampResult.Stamped stamped:
-                    row.MarkStamped(stamped.TaxAuthorityId, now);
-                    break;
-                case InvoiceStampResult.Rejected rejected:
-                    row.MarkStampRejected(rejected.ErrorCode ?? InvoicingErrorCodes.InvoiceStampRejected, rejected.ErrorDetail, now);
-                    break;
-                default:
-                    // Sin respuesta (un servicio del proveedor caído no es un rechazo de la DIAN): la factura sigue Created y se reintenta.
-                    throw new ServiceUnavailableException(
-                        InvoicingErrorCodes.ProviderUnavailable, "The invoicing provider did not answer; try sending the invoice to the DIAN again.");
-            }
+            await InvoiceTaxSubmission.SubmitAsync(providers, row, now, cancellationToken);
 
             // La DIAN ya contestó y no se deshace: guardar su respuesta no depende de que el llamador siga ahí. Un None sólo en esto; las
             // llamadas al proveedor y la espera del candado siguen cancelables.

@@ -96,6 +96,25 @@ public interface IQuotationLifecycleEventPublisher
     /// pedido: no hay <c>converted</c> ni <c>order.created</c>.
     /// </summary>
     void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.ClientResponded"/> (spec 792): el cliente pidió cambios o rechazó desde el enlace. Lo consume
+    /// la campanita del líder. Se llama justo después de registrar la respuesta, que da la versión con que se deduplica el aviso. No lleva
+    /// el texto del cliente.
+    /// </summary>
+    void PublishProjectClientResponded(Quotation quotation, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.AwaitingReply"/> (spec 796): el cliente no ha respondido en el plazo. Lo consume la
+    /// campanita del líder. Se publica en la transacción que marca el aviso en el enlace <paramref name="linkId"/>.
+    /// </summary>
+    void PublishProjectAwaitingReply(Quotation quotation, Guid linkId, DateTimeOffset sentAt, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.Expiring"/> (spec 796): la cotización enviada está por vencer. Exige vigencia. Se
+    /// publica en la transacción que marca el aviso en el enlace <paramref name="linkId"/>.
+    /// </summary>
+    void PublishProjectExpiring(Quotation quotation, Guid linkId, DateTimeOffset occurredAt);
 }
 
 /// <summary>Quién originó el <c>prepared</c>: la consola (<c>Manual</c>) o el empaque con la app del WMS (<c>WmsPacking</c>, T7).</summary>

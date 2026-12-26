@@ -1,3 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
+
 namespace Modules.Quotations.Application;
 
 // Spec 2026-12-15 §2. Las APIs de este repo se construyen como backend for frontend: cada forma se decide por lo que la pantalla
@@ -20,6 +24,11 @@ public sealed record UpdateProjectQuotationRequest(
     Guid? LeadMemberId,
     Guid? EstimatorMemberId,
     DateOnly? PromisedOn) : IProjectQuotationHeaderRequest;
+
+/// <summary>Duplicar una cotización (spec 794). Notas BFF: la pantalla sólo pregunta el nombre y el cliente, ya llenos con los del
+/// original, así que los dos son opcionales y sin ellos quedan los del original; todo lo demás lo copia el servidor. El
+/// <c>clientRequestId</c> lo genera la pantalla al abrir el diálogo, para que un doble clic no cree dos copias.</summary>
+public sealed record DuplicateProjectQuotationRequest(Guid? ClientRequestId, string? Name, Guid? CustomerId);
 
 /// <summary>La cabecera que comparten crear y editar, para que las dos validen lo mismo.</summary>
 public interface IProjectQuotationHeaderRequest
@@ -50,7 +59,20 @@ public sealed record SaveProjectScopeRequest(
 /// <summary>Una fase del alcance. El <c>Id</c> lo pone quien arma la pantalla (el mismo en cada guardado): por él se conserva el
 /// precio que le puso el líder.</summary>
 public sealed record ProjectPlanPhaseRequest(
-    Guid? Id, string? Name, bool? Optional, IReadOnlyList<ProjectPlanItemRequest?>? Items);
+    Guid? Id, string? Name, bool? Optional, IReadOnlyList<ProjectPlanItemRequest?>? Items)
+{
+    /// <summary>
+    /// Los días hábiles que dura la fase (tarjeta 798): de 1 a 1000; <c>null</c> la deja sin duración y <b>ausente conserva la
+    /// guardada</b> de la fase con ese mismo id, que es lo que evita que el frontend anterior, que no la manda, la borre. Por eso es
+    /// un <see cref="JsonElement"/> y propiedad, no un <c>int?</c> ni un parámetro del constructor (mismo motivo que
+    /// <c>SaveProjectPricingRequest.CutDay</c>): ausente y <c>null</c> llegarían iguales, y el exportador de OpenAPI responde 500 con
+    /// un <see cref="JsonElement"/> por defecto en el constructor. <see cref="JsonFieldTypeAttribute"/> es lo que hace que el OpenAPI
+    /// lo publique como entero.
+    /// </summary>
+    [JsonFieldType(typeof(int))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement DurationBusinessDays { get; init; }
+}
 
 /// <summary>Un ítem del alcance, con sus horas por rol. Su <c>Id</c> sigue al ítem aunque cambie de fase.</summary>
 public sealed record ProjectPlanItemRequest(
@@ -106,6 +128,15 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// <c>ClientName</c>.</item>
 /// <item><c>ProjectId</c> es el proyecto que nació de la cotización, o <c>null</c> si todavía no tiene; nunca omitido. Viaja a todo
 /// lector del detalle para que la pantalla elija entre «Crear proyecto» y «Ver proyecto» sin pedir la lista de proyectos.</item>
+/// <item><c>ClientResponse</c> es lo que contestó el cliente desde el enlace sin aprobar (spec 792), o <c>null</c> si no hay una
+/// respuesta vigente (nunca respondió, ya aprobó, o la cotización se editó o se reenvió); nunca omitido. Viaja a todo lector, como
+/// <c>Approval</c>: la pantalla avisa que pidió cambios o rechazó sin leer el historial. <c>AllowedActions</c> no cambia con ella.</item>
+/// <item><c>FirstViewedAt</c> y <c>LastViewedAt</c> (spec 796) son cuándo abrió el cliente la página del último envío, o <c>null</c> si
+/// nadie la abrió o no hay envío; nunca omitidos. Vuelven a <c>null</c> al reenviar, se conservan al editar, aprobar, anular o vencer
+/// (como <c>ClientResponse</c>) y <c>LastViewedAt</c> tiene precisión de un minuto. Viajan a todo lector. Son una señal, no una prueba:
+/// un correo que precarga enlaces puede marcarlos. Si al reenviar el proveedor rechaza el correo, la cotización sigue <c>Sent</c> con su
+/// <c>SentAt</c> anterior pero sin ningún enlace abierto: las dos viajan <c>null</c> y no salen avisos de seguimiento hasta que se
+/// reenvíe.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -135,7 +166,10 @@ public sealed record ProjectQuotationDto(
     ProjectQuotationApprovalDto? Approval = null,
     DateTimeOffset? SentAt = null,
     string? CustomerEmail = null,
-    Guid? ProjectId = null);
+    Guid? ProjectId = null,
+    ProjectClientResponseDto? ClientResponse = null,
+    DateTimeOffset? FirstViewedAt = null,
+    DateTimeOffset? LastViewedAt = null);
 
 /// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró (id y nombre)
 /// y las fases opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>
@@ -150,7 +184,10 @@ public sealed record ProjectPlanScopeDto(
     string Assumptions,
     string Exclusions);
 
-public sealed record ProjectPlanPhaseDto(Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItemDto> Items);
+/// <summary>Una fase como la pinta la pantalla. <c>DurationBusinessDays</c> la ve también quien sólo lee (no es un precio) y es
+/// <c>null</c> si no se sabe; es opcional y no sale en <c>missing[]</c>.</summary>
+public sealed record ProjectPlanPhaseDto(
+    Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItemDto> Items, int? DurationBusinessDays);
 
 public sealed record ProjectPlanItemDto(
     Guid Id, string Text, string? Detail, IReadOnlyList<ProjectPlanEstimateDto> Estimates);
@@ -266,6 +303,11 @@ public sealed record ProjectPricingTotalsDto(
 /// Una fila de la lista de cotizaciones de proyecto (mesa 1 del prototipo): lo que la tabla dibuja, con los nombres ya resueltos y
 /// el avance de cada fila calculado acá, para que la pantalla no pida un detalle por fila. <c>Pricing</c> es <c>null</c> sin
 /// <c>projects.manage</c> (CA-2) y con él trae sólo el sugerido total: el detalle tiene el resto.
+/// Notas BFF (spec 777): <c>Total</c> es el total del detalle y es <c>null</c> sin <c>projects.manage</c> o sin un precio guardado.
+/// <c>SentAt</c> es el último envío. <c>Overdue</c> y <c>Expired</c> viajan resueltos porque la pantalla no conoce la zona horaria de la
+/// empresa ni sabe si el barrido de vencimiento ya corrió. <c>ClientResponse</c> (spec 792) es la respuesta vigente del cliente, o
+/// <c>null</c>: la tabla marca la fila que espera al líder sin pedir un detalle por fila. <c>FirstViewedAt</c> y <c>LastViewedAt</c>
+/// (spec 796) son los del detalle, para que la tabla diga quién abrió sin abrir cada una.
 /// </summary>
 public sealed record ProjectQuotationListItemDto(
     Guid Id,
@@ -281,7 +323,18 @@ public sealed record ProjectQuotationListItemDto(
     DateTimeOffset CreatedAt,
     ProjectPlanProgressDto Progress,
     ProjectQuotationListPricingDto? Pricing,
-    long Version);
+    long Version,
+    ProjectQuotationAmountDto? Total,
+    DateTimeOffset? SentAt,
+    DateOnly? ValidUntil,
+    bool Overdue,
+    bool Expired,
+    ProjectClientResponseDto? ClientResponse,
+    DateTimeOffset? FirstViewedAt = null,
+    DateTimeOffset? LastViewedAt = null);
+
+/// <summary>Un monto con su moneda (la de la cotización).</summary>
+public sealed record ProjectQuotationAmountDto(decimal Amount, string Currency);
 
 /// <summary><c>RateMissing</c> es <c>true</c> si algún rol con horas no tiene tarifa en la moneda de la cotización: <c>SuggestedTotal</c> es entonces
 /// parcial (ese rol suma 0) y la lista tiene que decirlo sin abrir la cotización.</summary>
@@ -325,3 +378,12 @@ public sealed record ProjectCommentAttachmentStatusDto(string Status);
 
 /// <summary>La URL firmada de 5 minutos para bajar un archivo de un comentario.</summary>
 public sealed record ProjectCommentDownloadDto(string Url);
+
+/// <summary>La respuesta del cliente desde el enlace de aprobación (spec 792). Nota BFF: <c>Answer</c> viaja por nombre
+/// (<c>ChangesRequested</c> o <c>Rejected</c>), el texto es plano y completo (quien lo dibuja lo escapa) y el enlace por el que
+/// llegó no sale.</summary>
+public sealed record ProjectClientResponseDto(string Answer, string? Comment, DateTimeOffset At)
+{
+    public static ProjectClientResponseDto? From(Domain.ProjectClientResponse? response) =>
+        response is null ? null : new ProjectClientResponseDto(response.Answer.ToString(), response.Comment, response.At);
+}

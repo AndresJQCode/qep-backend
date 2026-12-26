@@ -32,7 +32,7 @@ internal static class SiigoSettingsSupport
         return keys.Distinct().Count() == keys.Count;
     }
 
-    /// <summary>Tenant de la ruta, permiso <c>siigo.settings.manage</c> y módulo <c>siigo</c> (403, nunca 404).</summary>
+    /// <summary>Tenant de la ruta, permiso <c>invoicing.settings.manage</c> y módulo <c>invoicing</c> (403, nunca 404).</summary>
     public static Task AuthorizeAsync(
         IExecutionContext executionContext, ITenantModules tenantModules, Guid tenantId, CancellationToken cancellationToken) =>
         SiigoAuthorization.EnsureAsync(executionContext, tenantModules, tenantId, SiigoPermissions.SettingsManage, cancellationToken);

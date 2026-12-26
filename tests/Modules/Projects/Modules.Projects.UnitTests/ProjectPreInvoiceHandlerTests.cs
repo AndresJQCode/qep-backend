@@ -24,6 +24,7 @@ public sealed class ProjectPreInvoiceHandlerTests
         context,
         _unitOfWork,
         _charges,
+        _projects,
         new FakeProjectChargeNumberGenerator(),
         new FakeTimeEntryRepository(),
         _audit,

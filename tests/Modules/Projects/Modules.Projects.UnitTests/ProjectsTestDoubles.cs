@@ -112,6 +112,32 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
     /// un 409), nunca el handler.</summary>
     public Action? OnSave { get; set; }
 
+    /// <summary>Los cobros cuyo candado de facturación se tomó, y lo que pasa en la base justo después de tomarlo (tarjeta 677): la emisión que
+    /// esperaba confirma ahí su fila.</summary>
+    public List<Guid> LockedCharges { get; } = [];
+
+    public Action<Guid>? OnChargeLock { get; set; }
+
+    public Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        LockedCharges.Add(chargeId);
+        OnChargeLock?.Invoke(chargeId);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Los proyectos cuyo candado de horas se tomó, y lo que pasa en la base justo después de tomarlo (tarjeta 790): quien escribía en
+    /// paralelo confirma ahí.</summary>
+    public List<Guid> LockedHours { get; } = [];
+
+    public Action<Guid>? OnHoursLock { get; set; }
+
+    public Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedHours.Add(projectId);
+        OnHoursLock?.Invoke(projectId);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
@@ -119,10 +145,10 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
-    /// <summary>Los dobles no rastrean nada: soltar lo pendiente no tiene qué soltar.</summary>
-    public void DiscardPendingChanges()
-    {
-    }
+    /// <summary>Los dobles no rastrean nada: la prueba que simula una versión que choca dice aquí qué se pierde al soltar.</summary>
+    public Action? OnDiscard { get; set; }
+
+    public void DiscardPendingChanges() => OnDiscard?.Invoke();
 
     public Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
@@ -236,6 +262,12 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
     /// <summary>Los campos que cada entrada declaró, en el mismo orden que <see cref="Entries"/>.</summary>
     public List<string[]> ChangedFields { get; } = [];
 
+    /// <summary>Quién hizo cada entrada, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<Guid> Actors { get; } = [];
+
+    /// <summary>Cuándo pasó cada entrada, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<DateTimeOffset> OccurredAt { get; } = [];
+
     public void Publish(
         Guid tenantId,
         Guid actorId,
@@ -248,6 +280,8 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
     {
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
         ChangedFields.Add(changedFields.ToArray());
+        Actors.Add(actorId);
+        OccurredAt.Add(occurredAt);
     }
 
     /// <summary>Las entradas sin una persona detrás (tarjeta 640): ninguna prueba unitaria las lee; la auditoría del proceso se afirma contra
@@ -322,10 +356,26 @@ internal sealed class FakeProjectRepository : IProjectRepository
                 project.Status,
                 project.Stories.Count(story => story.Column == StoryColumn.Done),
                 project.Stories.Count,
-                project.Epics.Count))
+                project.Epics.Count,
+                project.QuotedScope))
             .ToList();
         return Task.FromResult(rows);
     }
+
+    public Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(project => project.TenantId == tenantId && project.Id == projectId)
+            .Select(project => new ProjectHoursFacts(project.Name, project.ResponsibleMemberId, project.QuotedScope))
+            .FirstOrDefault());
+
+    public Task<Guid?> FindResponsibleAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(project => project.TenantId == tenantId && project.Id == projectId)
+            .Select(project => (Guid?)project.ResponsibleMemberId)
+            .FirstOrDefault());
+
+    /// <summary>Una copia del proyecto, para simular lo que otra petición guardó sin tocar la instancia que ya se cargó.</summary>
+    internal static Project Snapshot(Project project) => ShallowCopy.Of(project);
 
     public int FindCalls { get; private set; }
 
@@ -466,8 +516,26 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(rows);
     }
 
+    /// <summary>Cuántas veces se pidió la suma por proyecto de la lista (tarjeta 790): una sola para cualquier tamaño.</summary>
+    public int InScopeSumCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, int>> SumInScopeMinutesByProjectAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        InScopeSumCalls++;
+        IReadOnlyDictionary<Guid, int> sums = Stored
+            .Where(entry => entry.TenantId == tenantId && projectIds.Contains(entry.ProjectId) && !OutOfScopeStories.Contains(entry.StoryId))
+            .GroupBy(entry => entry.ProjectId)
+            .ToDictionary(group => group.Key, group => group.Sum(entry => entry.Minutes));
+        return Task.FromResult(sums);
+    }
+
+    /// <summary>Cuántas veces se pidió la suma por historia: el tablero la pide una sola vez.</summary>
+    public int SumCalls { get; private set; }
+
     public Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
+        SumCalls++;
         IReadOnlyDictionary<Guid, int> sums = Stored
             .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
             .GroupBy(entry => entry.StoryId)
@@ -634,8 +702,14 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
 
     public List<StoryTimer> Removed { get; } = [];
 
-    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+    /// <summary>Cuántas veces se preguntó por el cronómetro corriendo.</summary>
+    public int FindCalls { get; private set; }
+
+    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+    }
 
     public Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
     {
@@ -664,8 +738,13 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
 /// <summary>El reloj del tenant fijo: el instante de «ahora» y su zona (Bogotá por defecto, UTC−5 sin horario de verano).</summary>
 internal sealed class FakeTenantClock(DateTimeOffset utcNow, string timeZone = "America/Bogota") : ITenantClock
 {
-    public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult(new TenantCalendar(utcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone)));
+    public int Calls { get; private set; }
+
+    public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(new TenantCalendar(utcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone)));
+    }
 }
 
 /// <summary>Los clientes que Projects lee por su puerto: es el borde hacia Customers (el adaptador real se prueba contra Postgres). No
@@ -748,7 +827,8 @@ internal static class TestBoardComposer
         IProjectsMemberDirectory members,
         ITimeEntryRepository? entries = null,
         IStoryTimerRepository? timers = null,
-        Guid? memberId = null) =>
+        Guid? memberId = null,
+        ITenantClock? clock = null) =>
         new(
             context,
             members,
@@ -756,7 +836,8 @@ internal static class TestBoardComposer
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
             new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
-            TestAdvanceReader.Create(NoAdvancePlans));
+            TestAdvanceReader.Create(NoAdvancePlans),
+            clock ?? new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
@@ -881,6 +962,11 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
 
+    // Como la consulta de verdad (AsNoTracking): lo que se escriba después no cambia lo ya leído.
+    public async Task<ProjectCharge?> FindUntrackedAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        await FindAsync(tenantId, projectId, chargeId, cancellationToken) is { } found ? Snapshot(found) : null;
+
     public Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.PreInvoices.Any(preInvoice => preInvoice.Id == preInvoiceId)));
@@ -930,10 +1016,7 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
     /// <summary>Lo que otra petición alcanza a escribir justo después de la siguiente lectura de la lista.</summary>
     public Action? AfterList { get; set; }
 
-    private static ProjectCharge Snapshot(ProjectCharge charge) =>
-        (ProjectCharge)typeof(object)
-            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(charge, null)!;
+    internal static ProjectCharge Snapshot(ProjectCharge charge) => ShallowCopy.Of(charge);
 
     public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
         Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>
@@ -1169,12 +1252,18 @@ internal static class TestChargeComposer
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
         IProjectBillingSettingsRepository? settings = null,
-        IClientPurchaseOrderRepository? orders = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings, orders));
+        IClientPurchaseOrderRepository? orders = null,
+        IProjectChargeElectronicInvoices? electronic = null) =>
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings, orders, electronic));
 
     public static ProjectInvoiceGateReader Gates(
-        IProjectBillingSettingsRepository? settings = null, IClientPurchaseOrderRepository? orders = null) =>
-        new(settings ?? new FakeProjectBillingSettingsRepository(), orders ?? new FakeClientPurchaseOrderRepository());
+        IProjectBillingSettingsRepository? settings = null,
+        IClientPurchaseOrderRepository? orders = null,
+        IProjectChargeElectronicInvoices? electronic = null) =>
+        new(
+            settings ?? new FakeProjectBillingSettingsRepository(),
+            orders ?? new FakeClientPurchaseOrderRepository(),
+            electronic ?? new FakeProjectChargeElectronicInvoices());
 
     public static ClientPurchaseOrderWriter PurchaseOrders(
         IProjectChargeRepository charges, IExecutionContext context, IProjectsAuditPublisher? audit = null) =>
@@ -1211,6 +1300,22 @@ internal static class TestChargeComposer
             new FakeCatalogLookup(),
             new FakeProjectRepository(),
             charges ?? new FakeProjectChargeRepository());
+}
+
+/// <summary>El calendario laboral que Projects lee por su puerto (el adaptador real se prueba en Bootstrapper): anota lo que se le pidió y
+/// devuelve lo que la prueba le puso.</summary>
+internal sealed class FakeProjectsWorkCalendar : IProjectsWorkCalendar
+{
+    public List<(Guid TenantId, DateOnly From, DateOnly Through)> Calls { get; } = [];
+
+    public IReadOnlyList<DateOnly> Days { get; init; } = [];
+
+    public Task<IReadOnlyList<DateOnly>> ListNonWorkingDaysAsync(
+        Guid tenantId, DateOnly from, DateOnly through, CancellationToken cancellationToken)
+    {
+        Calls.Add((tenantId, from, through));
+        return Task.FromResult(Days);
+    }
 }
 
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
@@ -1266,9 +1371,80 @@ internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
         Task.FromResult<ProjectsPdfLogo?>(null);
 }
 
+/// <summary>Las facturas electrónicas vigentes vistas desde Proyectos: es el borde hacia Facturación electrónica.</summary>
+internal sealed class FakeProjectChargeElectronicInvoices : IProjectChargeElectronicInvoices
+{
+    public HashSet<Guid> Live { get; } = [];
+
+    /// <summary>Los números de las facturas anuladas de cada cobro.</summary>
+    public Dictionary<Guid, HashSet<string>> Annulled { get; } = [];
+
+    public Task<IReadOnlySet<string>> ListAnnulledNumbersAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<string>>(Annulled.GetValueOrDefault(chargeId) ?? []);
+
+    public Task<IReadOnlySet<Guid>> ListLiveAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(Live.Intersect(chargeIds).ToHashSet());
+}
+
 /// <summary>Lo que un proyecto exige para facturar, armado para las pruebas del dominio (tarjeta 664).</summary>
 internal static class InvoiceGates
 {
     public static ProjectInvoiceGate Of(bool preInvoice = false, bool purchaseOrder = false, params Guid[] inForce) =>
-        new(preInvoice, purchaseOrder, inForce.ToHashSet());
+        new(preInvoice, purchaseOrder, inForce.ToHashSet(), new HashSet<Guid>());
+}
+
+internal sealed class FakeProjectHoursNoticeRepository : IProjectHoursNoticeRepository
+{
+    public List<ProjectHoursNotice> Stored { get; } = [];
+
+    public Task<ProjectHoursNotice?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(notice => notice.TenantId == tenantId && notice.ProjectId == projectId));
+
+    public void Add(ProjectHoursNotice notice) => Stored.Add(notice);
+}
+
+/// <summary>El outbox es el borde: la prueba mira lo que se publicó.</summary>
+internal sealed class FakeProjectHoursEventPublisher : IProjectHoursEventPublisher
+{
+    public sealed record Published(
+        Guid TenantId, Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, HoursStatus Status, int LoggedMinutes,
+        int EstimatedMinutes, int Notice);
+
+    public List<Published> Events { get; } = [];
+
+    public void PublishThresholdReached(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid responsibleMemberId,
+        HoursConsumption consumption,
+        int notice,
+        DateTimeOffset occurredAt) =>
+        Events.Add(new Published(
+            tenantId, projectId, projectName, responsibleMemberId, consumption.Status!.Value, consumption.LoggedMinutes,
+            consumption.EstimatedMinutes!.Value, notice));
+}
+
+/// <summary>El <see cref="ProjectHoursWriter"/> de verdad sobre los dobles de sus puertos.</summary>
+internal static class TestHoursWriter
+{
+    public static ProjectHoursWriter Create(
+        FakeProjectsUnitOfWork unitOfWork,
+        FakeProjectRepository projects,
+        FakeTimeEntryRepository entries,
+        FakeProjectHoursNoticeRepository? notices = null,
+        FakeProjectHoursEventPublisher? events = null,
+        CapturingLogger<ProjectHoursWriter>? logger = null) =>
+        new(unitOfWork, projects, entries, notices ?? new(), events ?? new(), logger ?? new());
+}
+
+/// <summary>Una copia superficial de un agregado, que no expone constructor ni copia propia.</summary>
+internal static class ShallowCopy
+{
+    public static T Of<T>(T value)
+        where T : class =>
+        (T)typeof(object)
+            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(value, null)!;
 }

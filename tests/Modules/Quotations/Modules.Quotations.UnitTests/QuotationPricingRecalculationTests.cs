@@ -82,6 +82,48 @@ public sealed class QuotationPricingRecalculationTests
     private static decimal DiscountOf(Quotation quotation, QuotationItemId itemId) =>
         quotation.Items.Single(item => item.Id == itemId).DiscountPercentage;
 
+    // Tarjeta 753: la cotización detal sale antes de leer el catálogo, y aun así se comprueba.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATotalThatDoesNotFitStopsTheRecalculation(bool isRetail)
+    {
+        var productId = Guid.CreateVersion7();
+        var quotation = NewQuotation();
+        quotation.SetIsRetail(isRetail, AdvisorId, Now);
+        AddItem(quotation, productId, 99_999_999m, 100_000m);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => Recalculate(
+            quotation, Product(productId, 100_000m, null, FlatTier())));
+
+        Assert.Equal("quotation.quotation.total_too_large", error.Code);
+    }
+
+    // Sin descuento son 1.100.000.000.000 y no cabe; con el 10 % de la escala, 990.000.000.000.
+    [Fact]
+    public async Task TheLimitIsMeasuredAfterTheDiscounts()
+    {
+        var productId = Guid.CreateVersion7();
+        var quotation = NewQuotation();
+        AddItem(quotation, productId, 10_000_000m, 110_000m);
+        QuotationPriceScaleRef[] tenPercent =
+            [new(1, 100_000_000, 10m, QuotationPriceScaleRestriction.Multiple, 1, [], false)];
+
+        await Recalculate(quotation, Product(productId, 110_000m, null, tenPercent));
+
+        Assert.Equal(990_000_000_000m, quotation.Total);
+    }
+
+    private static Task Recalculate(Quotation quotation, QuotationVariantPricingRef product) =>
+        QuotationPricingRecalculation.ApplyAsync(
+            new StubPricingLookup(product),
+            new FixedQuotationSettingsStore(),
+            new FixedTenantPriceRounding(),
+            TenantId,
+            quotation,
+            Now,
+            TestContext.Current.CancellationToken);
+
     // El caso que motivó todo: dos productos con 3 unidades cada uno, ninguno llega al tramo 6-48
     // solo, y juntos sí. Y con 6 unidades la compuerta pasa por la rama de cantidad, así que el
     // descuento sobrevive.
@@ -503,85 +545,6 @@ public sealed class QuotationPricingRecalculationTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal((10m, 0m), (DiscountOf(quotation, goneLine), DiscountOf(quotation, keptLine)));
-    }
-
-    // Spec 2026-11-26 §5: en un proyecto el precio lo escribe el asesor, así que no corren las escalas, el piso, el
-    // grupo ni la compra mínima. La pasada sale después de bajar la regla de redondeo, sin leer catálogo ni ajustes.
-    [Fact]
-    public async Task AProjectSkipsScalesFloorAndMinimumPurchase()
-    {
-        var service = Guid.CreateVersion7();
-        var quotation = Quotation.Create(
-            QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, AdvisorId, new DateOnly(2026, 10, 31), null, null,
-            QuotationParties.Empty, null, "COP", customerVatSurplus: false, customerWithholdings: [],
-            MunicipalContext.None, AdvisorId, Now, QuotationKind.Project);
-        quotation.ReplaceProjectScope(
-            ProjectScope.Create(service, ProjectPricingMode.Global, 100_000.4m, [], []),
-            new ProjectServiceLine(service, Guid.CreateVersion7(), 19, ProductKind.Service, SalesUnit.Hour),
-            AdvisorId,
-            Now);
-
-        await QuotationPricingRecalculation.ApplyAsync(
-            new UnreachablePricingLookup(),
-            new FixedQuotationSettingsStore(),
-            new FixedTenantPriceRounding(("COP", new PriceRounding(0, PriceRoundingMode.Up))),
-            TenantId,
-            quotation,
-            Now,
-            TestContext.Current.CancellationToken);
-
-        var line = Assert.Single(quotation.Items);
-        Assert.Equal((100_000m, 0m, 100_000m), (line.UnitPrice, line.DiscountPercentage, quotation.Total));
-        Assert.Equal(new PriceRounding(0, PriceRoundingMode.Up), quotation.PriceRounding);
-    }
-
-    // Un precio que cabía con la regla guardada puede pasar del tope de la columna con la que el tenant puso después, y el
-    // guardado sin bloque `project` no vuelve a pasar por sus validaciones: es el mismo 422 de campo, no un desborde en la
-    // base.
-    [Theory]
-    [InlineData(ProjectPricingMode.Global, "Project.GlobalPrice")]
-    [InlineData(ProjectPricingMode.PerPhase, "Project.Phases[0].Price")]
-    public async Task ACoarserRuleCannotPushAProjectPricePastTheColumn(ProjectPricingMode mode, string field)
-    {
-        const decimal price = 999_999_999_999.40m;
-        var cents = new PriceRounding(2, PriceRoundingMode.Nearest);
-        var service = Guid.CreateVersion7();
-        var quotation = Quotation.Create(
-            QuotationId.New(), TenantId, "QUO-2026-0003", ClientId, AdvisorId, new DateOnly(2026, 10, 31), null, null,
-            QuotationParties.Empty, null, "USD", customerVatSurplus: false, customerWithholdings: [],
-            MunicipalContext.None, AdvisorId, Now, QuotationKind.Project);
-        Assert.Equal(cents, quotation.PriceRounding);
-        quotation.ReplaceProjectScope(
-            mode == ProjectPricingMode.Global
-                ? ProjectScope.Create(service, mode, price, [], [])
-                : ProjectScope.Create(
-                    service, mode, null, [new ProjectPhase(Guid.CreateVersion7(), "Entrega", price, [])], []),
-            new ProjectServiceLine(service, Guid.CreateVersion7(), 19, ProductKind.Service, SalesUnit.Hour),
-            AdvisorId,
-            Now);
-
-        var error = await Assert.ThrowsAsync<ValidationException>(() => QuotationPricingRecalculation.ApplyAsync(
-            new UnreachablePricingLookup(),
-            new FixedQuotationSettingsStore(),
-            new FixedTenantPriceRounding(("USD", new PriceRounding(0, PriceRoundingMode.Up))),
-            TenantId,
-            quotation,
-            Now,
-            TestContext.Current.CancellationToken));
-
-        Assert.Equal(field, Assert.Single(error.Errors).PropertyName);
-        Assert.Equal((cents, price), (quotation.PriceRounding, Assert.Single(quotation.Items).UnitPrice));
-    }
-
-    private sealed class UnreachablePricingLookup : IQuotationProductPricingLookup
-    {
-        public Task<QuotationVariantPricingRef?> FindVariantAsync(
-            Guid tenantId, Guid variantId, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("A project never reads the catalog to recalculate.");
-
-        public Task<IReadOnlyDictionary<Guid, QuotationVariantPricingRef>> FindManyAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("A project never reads the catalog to recalculate.");
     }
 
     private static void ChangeBillingCurrency(Quotation quotation, Guid variantId, string currency, decimal unitPrice) =>

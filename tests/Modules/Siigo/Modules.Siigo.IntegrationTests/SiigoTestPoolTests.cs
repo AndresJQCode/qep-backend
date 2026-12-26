@@ -77,7 +77,7 @@ public sealed class SiigoTestPoolTests
         {
             used = lease.ConnectionString;
             var tenant = await RegisterTenantAsync(lease.Factory);
-            await EnableSiigoAsync(lease.Database.GetConnectionString(), tenant.TenantId);
+            await EnableInvoicingAsync(lease.Database.GetConnectionString(), tenant.TenantId);
             await LinkSiigoConnectionAsync(lease.Factory, tenant.TenantId, "Siigo principal");
 
             Assert.Equal(1L, await CountAsync(lease.ConnectionString, "SELECT count(*) FROM integrations.connections"));

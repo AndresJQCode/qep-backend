@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Hr.Application;
 using Modules.Payroll.Application;
+using Modules.Payroll.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -35,6 +36,11 @@ public class PayrollApiFixture : IAsyncLifetime
     /// <summary>El tenant que hace de operador de la plataforma en esta base; nulo = ninguno. Lo fija una subclase.</summary>
     protected virtual Guid? OperatorTenant => null;
 
+    /// <summary>Servicios que una subclase agrega al host, después de los de este fixture.</summary>
+    protected virtual void ConfigureExtraServices(IServiceCollection services)
+    {
+    }
+
     /// <summary>El empleado al que el directorio le quita los cargos; nulo = ninguno.</summary>
     internal Guid? StripAssignmentsOf { get; set; }
 
@@ -59,6 +65,7 @@ public class PayrollApiFixture : IAsyncLifetime
             services.AddScoped<IPayrollHrDirectory>(provider => new StrippingHrDirectory(
                 (IPayrollHrDirectory)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!),
                 () => StripAssignmentsOf));
+            ConfigureExtraServices(services);
         }, OperatorTenant);
     }
 
@@ -359,22 +366,111 @@ internal static class PayrollApiSeeds
     /// Los dos porcentajes de incapacidad que el operador carga por la consola: ninguna migración los siembra (R-1 del spec
     /// 2026-12-03). La tabla es global a la base de la clase; repetirlo no hace nada.
     /// </summary>
-    public static async Task SeedIllnessRatesAsync(PayrollApiFixture fixture)
+    public static Task SeedIllnessRatesAsync(PayrollApiFixture fixture) => ChangeLegalValuesAsync(
+        fixture,
+        """
+        INSERT INTO hr.legal_parameters (key, effective_from, value)
+        VALUES ('GeneralIllnessFirst90DaysRate', '2025-01-01', 0.6667), ('GeneralIllnessAfter90DaysRate', '2025-01-01', 0.5)
+        ON CONFLICT DO NOTHING
+        """);
+
+    /// <summary>Una conexión abierta a la base del host, para sembrar o leer lo que la API no expone.</summary>
+    public static async Task<NpgsqlConnection> OpenConnectionAsync(PayrollApiFixture fixture)
     {
         var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
+        var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(
+        return connection;
+    }
+
+    // The 2027 values are a copy of the ones in force from 2026-01-01. Whoever loads them removes them in finally.
+    public static Task LoadValuesOf2027Async(PayrollApiFixture fixture) => ChangeLegalValuesAsync(
+        fixture,
+        """
+        INSERT INTO hr.legal_parameters (key, effective_from, value)
+        SELECT key, DATE '2027-01-01', value FROM hr.legal_parameters WHERE effective_from = DATE '2026-01-01';
+        INSERT INTO hr.legal_parameter_brackets (key, effective_from, lower_bound, upper_bound, rate)
+        SELECT key, DATE '2027-01-01', lower_bound, upper_bound, rate
+        FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2026-01-01';
+        """);
+
+    public static Task RemoveValuesOf2027Async(PayrollApiFixture fixture) => ChangeLegalValuesAsync(
+        fixture,
+        """
+        DELETE FROM hr.legal_parameters WHERE effective_from = DATE '2027-01-01';
+        DELETE FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2027-01-01';
+        """);
+
+    /// <summary>
+    /// What another request has in flight: a period sent to the open transaction of <paramref name="provider"/>'s unit of work, not
+    /// committed yet. Returns its id.
+    /// </summary>
+    public static async Task<Guid> FlushPeriodAsync(
+        IServiceProvider provider, Guid tenantId, Guid companyId, (DateOnly Start, DateOnly End, PayrollHalf Half) quincena)
+    {
+        var period = PayrollPeriod.Open(
+            PayrollPeriodId.New(), tenantId, companyId, quincena,
+            new PayrollActor(Guid.Parse(SubjectId), "Ana Gómez"), PayrollApiFixture.DefaultNow);
+        provider.GetRequiredService<IPayrollPeriodRepository>().Add(period);
+        await provider.GetRequiredService<IPayrollUnitOfWork>().FlushAsync(Ct);
+        return period.Id.Value;
+    }
+
+    /// <summary>The request's INSERT waits on the unique index for the other transaction; if it finishes first, there was no race to test.</summary>
+    public static Task WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(PayrollApiFixture fixture, Task pending) =>
+        WaitUntilBlockedAsync(
+            fixture, pending, "The request", "the other transaction",
             """
-            INSERT INTO hr.legal_parameters (key, effective_from, value)
-            VALUES ('GeneralIllnessFirst90DaysRate', '2025-01-01', 0.6667), ('GeneralIllnessAfter90DaysRate', '2025-01-01', 0.5)
-            ON CONFLICT DO NOTHING
-            """,
-            connection);
+            SELECT count(*) FROM pg_locks l
+            JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'transactionid' AND NOT l.granted
+                AND a.datname = current_database() AND a.query LIKE '%INSERT INTO payroll.periods (%'
+            """);
+
+    /// <summary>
+    /// Changes legal values by hand (the legal tables, or a period's legal photo). The legal tables are global to the class's
+    /// database, so whoever changes them for one test removes the change in <c>finally</c>.
+    /// </summary>
+    public static async Task ChangeLegalValuesAsync(PayrollApiFixture fixture, string sql)
+    {
+        await using var connection = await OpenConnectionAsync(fixture);
+        await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(Ct);
 
-        // The pod's cache (area off, 60 s) does not see rows written by hand.
+        // The pod's cache (area off, 60 s) does not see rows written by hand: without this a test can pass without seeing them.
         await fixture.Factory.Services.GetRequiredService<ILegalParameterCacheVersion>().BumpAsync(Ct);
+    }
+
+    /// <summary>
+    /// Waits until some backend is blocked, as <paramref name="probeSql"/> counts it. If <paramref name="pending"/> finishes first it
+    /// never waited, and the test fails saying so.
+    /// </summary>
+    /// <param name="request">Who is expected to wait, for the failure messages.</param>
+    /// <param name="awaited">What it is expected to wait on, for the failure messages.</param>
+    public static async Task WaitUntilBlockedAsync(
+        PayrollApiFixture fixture, Task pending, string request, string awaited, string probeSql,
+        params (string Name, object Value)[] parameters)
+    {
+        await using var probe = await OpenConnectionAsync(fixture);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            Assert.False(pending.IsCompleted, $"{request} finished without waiting for {awaited}.");
+            await using var command = new NpgsqlCommand(probeSql, probe);
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.Fail($"{request} never waited on {awaited}.");
     }
 
     public static Guid EmployeeIdOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("id").GetGuid();

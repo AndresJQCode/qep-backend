@@ -42,6 +42,7 @@ internal static class PayrollRegistration
         // Períodos: el compositor y los actores los comparten todos los casos de uso del período.
         services.AddScoped<Modules.Payroll.Application.PeriodActors>();
         services.AddScoped<Modules.Payroll.Application.PeriodComposer>();
+        services.AddScoped<Modules.Payroll.Application.PeriodOpener>();
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.EnsureCurrentPeriodsCommand, Modules.Payroll.Application.PayrollPeriodListDto>,
             Modules.Payroll.Application.EnsureCurrentPeriodsHandler>();

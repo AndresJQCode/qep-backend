@@ -3,7 +3,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Settings;
 
-/// <summary><c>GET …/siigo/connections/{connectionId}/settings</c> (<c>siigo.settings.manage</c>).</summary>
+/// <summary><c>GET …/siigo/connections/{connectionId}/settings</c> (<c>invoicing.settings.manage</c>).</summary>
 public sealed record GetSiigoSettingsQuery(Guid TenantId, Guid ConnectionId) : IQuery<SiigoSettingsDto>;
 
 /// <summary>

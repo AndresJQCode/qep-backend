@@ -987,9 +987,37 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_at");
 
+                    b.Property<DateTimeOffset?>("AwaitingReplyNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("awaiting_reply_notified_at");
+
+                    b.Property<int>("ChangeRequestCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("change_request_count");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("ExpiringNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expiring_notified_at");
+
+                    b.Property<DateTimeOffset?>("FirstViewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_viewed_at");
+
+                    b.Property<bool>("FollowUp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("follow_up");
+
+                    b.Property<DateTimeOffset?>("LastViewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_viewed_at");
 
                     b.Property<Guid>("QuotationId")
                         .HasColumnType("uuid")
@@ -1020,6 +1048,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.HasIndex("TokenHash")
                         .IsUnique()
                         .HasDatabaseName("IX_project_approval_links_token_hash");
+
+                    b.HasIndex("TenantId", "Id")
+                        .HasDatabaseName("IX_project_approval_links_follow_up")
+                        .HasFilter("follow_up AND revoked_at IS NULL AND approved_at IS NULL");
 
                     b.HasIndex("TenantId", "QuotationId")
                         .HasDatabaseName("IX_project_approval_links_tenant_quotation");
@@ -1264,6 +1296,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("project_approval");
 
+                    b.Property<string>("ProjectClientResponse")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_client_response");
+
                     b.Property<Guid?>("ProjectEstimationTaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_estimation_task_id");
@@ -1288,6 +1324,12 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProjectPricingMode")
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");
+
+                    b.Property<string>("ProjectPromisedOn")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("project_promised_on")
+                        .HasComputedColumnSql("project_plan ->> 'promisedOn'", true);
 
                     b.Property<string>("ProjectScope")
                         .HasColumnType("jsonb")
@@ -1435,8 +1477,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("Details")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2100)
+                        .HasColumnType("character varying(2100)")
                         .HasColumnName("details");
 
                     b.Property<DateTimeOffset>("EventAt")

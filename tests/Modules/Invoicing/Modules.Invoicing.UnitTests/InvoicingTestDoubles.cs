@@ -116,9 +116,8 @@ internal sealed class FakeCallFailureRepository : IInvoicingCallFailureRepositor
         return Task.FromResult<(IReadOnlyList<InvoicingCallFailure>, int)>(([.. Rows], Rows.Count));
     }
 
-    public Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken) =>
-        Task.FromResult(Rows.Find(row =>
-            row.TenantId == tenantId && row.Id == id && (providerKey is null || row.ProviderKey == providerKey)));
+    public Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.Find(row => row.TenantId == tenantId && row.Id == id));
 }
 
 internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
@@ -148,6 +147,19 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
         Transactions++;
         log.Events.Add("begin");
         return Task.FromResult<IInvoicingTransaction>(new Transaction(log));
+    }
+
+    public List<Guid> LockedCharges { get; } = [];
+
+    /// <summary>Lo que otro alcanzó a dejar guardado cuando se concede el candado del Cobro.</summary>
+    public Action? OnChargeLock { get; set; }
+
+    public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        LockedCharges.Add(chargeId);
+        log.Events.Add("lock");
+        OnChargeLock?.Invoke();
+        return Task.CompletedTask;
     }
 
     /// <summary>Lo que pasó mientras el módulo esperaba el candado de la asignación: una emisión que confirmó su factura, por ejemplo.</summary>
@@ -232,6 +244,26 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
             [.. Rows.Where(row => row.TenantId == tenantId && row.ConnectionId == connectionId && row.IsOpen)
                 .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)]);
 
+    public Task<IReadOnlyList<string>> ListAnnulledProjectChargeNumbersAsync(
+        Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.ProjectChargeId == chargeId
+                    && row.Status == InvoiceStatus.Annulled && row.Number != null)
+                .Select(row => row.Number!)]);
+
+    public Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.IsLive && row.ProjectChargeId.HasValue
+                    && chargeIds.Contains(row.ProjectChargeId.Value))
+                .Select(row => row.ProjectChargeId!.Value).Distinct()]);
+
+    public Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
+        Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.ProjectChargeId == projectChargeId)
+                .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)]);
+
     public void Add(Invoice invoice) => Rows.Add(invoice);
 }
 
@@ -239,6 +271,9 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
 internal sealed class FakeInvoicingOrders : IInvoicingOrders
 {
     public Dictionary<Guid, InvoicingOrderLabel> Labels { get; } = [];
+
+    public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
@@ -262,6 +297,17 @@ internal sealed class FakeInvoicingOrders : IInvoicingOrders
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, InvoicingOrderLabel>>(
             orderIds.Where(Labels.ContainsKey).ToDictionary(id => id, id => Labels[id]));
+}
+
+/// <summary>Los proyectos vistos desde Facturación electrónica: a qué proyecto pertenece cada cobro.</summary>
+internal sealed class FakeInvoicingProjectChargeLabels : IInvoicingProjectChargeLabels
+{
+    public Dictionary<Guid, InvoicingProjectChargeLabel> Labels { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, InvoicingProjectChargeLabel>> ListAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, InvoicingProjectChargeLabel>>(
+            chargeIds.Where(Labels.ContainsKey).ToDictionary(id => id, id => Labels[id]));
 }
 
 /// <summary>Un proveedor de facturación de mentira: sus conexiones y los pasos que le faltan.</summary>

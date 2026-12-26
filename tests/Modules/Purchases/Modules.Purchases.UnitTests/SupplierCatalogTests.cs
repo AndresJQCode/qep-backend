@@ -194,6 +194,20 @@ public sealed class SupplierCatalogTests
         Assert.Equal((1, 200), (page.Page, page.PageSize));
     }
 
+    // Tarjeta 808: la página acotada es la que llega al mayorista, no la pedida.
+    [Fact]
+    public async Task AHugePageIsCapped()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 2147483647, 500), Ct);
+
+        Assert.Equal((10737418, 200), (page.Page, page.PageSize));
+        var search = Assert.Single(_wholesale.Searches);
+        Assert.Equal((10737418, 200), (search.Page, search.PageSize));
+    }
+
     // Spec 2026-11-19: con la lista oculta del mayorista, el BFF no manda montos pero sí lo que identifica al producto.
     [Fact]
     public async Task ACatalogOfAHiddenPriceListHasNoAmounts()

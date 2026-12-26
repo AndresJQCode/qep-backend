@@ -80,6 +80,33 @@ internal sealed class InMemoryMembershipRepository(params Membership[] membershi
     public void Remove(Membership membership) => throw new NotSupportedException();
 }
 
+/// <summary>Una empresa con el país que diga la prueba; <c>null</c> es una empresa sin ajustes regionales. Cuenta las lecturas de
+/// los ajustes. Es el doble de los adaptadores de calendario, que sólo leen el país.</summary>
+internal sealed class RegionalTenantDirectory(string? country) : ITenantDirectory
+{
+    public int Lookups { get; private set; }
+
+    public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        Lookups++;
+        return Task.FromResult<TenantRegionalSettings?>(country is null
+            ? null
+            : new TenantRegionalSettings("America/Bogota", "dd/MM/yyyy", "COP", "es-CO", country));
+    }
+
+    public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
 /// <summary>Los correos que siembra la prueba. Cuenta las lecturas de a uno y las de lote por separado, para que una prueba
 /// afirme que un adaptador de lista resuelve los correos en un solo viaje.</summary>
 internal sealed class StubUserDirectory(IReadOnlyDictionary<Guid, string> emails) : IUserDirectory

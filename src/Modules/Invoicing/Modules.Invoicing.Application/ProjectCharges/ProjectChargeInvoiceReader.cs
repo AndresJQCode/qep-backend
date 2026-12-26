@@ -5,7 +5,7 @@ namespace Modules.Invoicing.Application;
 /// <summary>Lo que se sabe de la factura de un cobro: el cobro, todo lo que falta, con quién se factura y, si el proveedor la armó, la factura.
 /// </summary>
 public sealed record ProjectChargeInvoiceReading(
-    InvoicingProjectChargeRef Charge,
+    InvoicingProjectCharge Charge,
     IReadOnlyList<InvoiceMissing> Missing,
     string? CompanyName,
     InvoicingProviderRefDto? Provider,
@@ -24,10 +24,17 @@ public sealed class ProjectChargeInvoiceReader(
     ICompanyInvoicingProviderRepository assignments,
     IEnumerable<IInvoicingProvider> providers)
 {
-    public async Task<ProjectChargeInvoiceReading> ReadAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    public async Task<ProjectChargeInvoiceReading> ReadAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken)
     {
-        var charge = await charges.GetAsync(tenantId, projectId, chargeId, cancellationToken);
+        ArgumentNullException.ThrowIfNull(key);
+        return await ReadAsync(key.TenantId, await charges.GetAsync(key, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>Lo mismo sobre una foto ya leída: no vuelve a leer el cobro (tarjeta 731).</summary>
+    public async Task<ProjectChargeInvoiceReading> ReadAsync(
+        Guid tenantId, InvoicingProjectCharge charge, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(charge);
         var missing = new List<InvoiceMissing>(charge.Missing);
         var companyName = charge.CompanyId is { } id ? (await companies.FindAsync(tenantId, id, cancellationToken))?.Name : null;
         var assigned = charge.CompanyId is { } companyId
@@ -52,7 +59,7 @@ public sealed class ProjectChargeInvoiceReader(
             else if (charge.CanBePrepared)
             {
                 (draft, mismatch) = await PrepareAsync(
-                    tenantId, projectId, charge, assignment.ProviderKey, assignment.ConnectionId, missing, cancellationToken);
+                    tenantId, charge, assignment.ProviderKey, assignment.ConnectionId, missing, cancellationToken);
             }
         }
 
@@ -65,10 +72,17 @@ public sealed class ProjectChargeInvoiceReader(
             mismatch);
     }
 
+    /// <summary>El cuadre de la factura armada contra el total del Cobro, sin tolerancia; <c>null</c> si cuadra. El mismo al mostrarla y al
+    /// emitirla.</summary>
+    internal static InvoiceTotalsMismatchDto? MismatchOf(PreparedInvoice draft, InvoicingProjectCharge charge)
+    {
+        var computed = draft.Detail.Lines.Sum(line => line.Base + line.TaxAmount);
+        return computed == charge.Total ? null : new InvoiceTotalsMismatchDto(charge.Total, computed);
+    }
+
     private async Task<(PreparedInvoice? Draft, InvoiceTotalsMismatchDto? Mismatch)> PrepareAsync(
         Guid tenantId,
-        Guid projectId,
-        InvoicingProjectChargeRef charge,
+        InvoicingProjectCharge charge,
         string providerKey,
         Guid connectionId,
         List<InvoiceMissing> missing,
@@ -89,13 +103,12 @@ public sealed class ProjectChargeInvoiceReader(
         else
         {
             var preparation = await provider.PrepareProjectChargeAsync(
-                new ProjectChargePreparationRequest(tenantId, connectionId, projectId, charge.ChargeId), cancellationToken);
+                new ProjectChargePreparationRequest(tenantId, connectionId, charge, InvoicePreparationMode.Preview), cancellationToken);
             switch (preparation)
             {
                 case InvoicePreparation.Ready ready:
                     draft = ready.Drafts.Single();
-                    var computed = draft.Detail.Lines.Sum(line => line.Base + line.TaxAmount);
-                    mismatch = computed == charge.Total ? null : new InvoiceTotalsMismatchDto(charge.Total, computed);
+                    mismatch = MismatchOf(draft, charge);
                     break;
                 case InvoicePreparation.NotReady notReady:
                     missing.AddRange(notReady.Missing);

@@ -1782,6 +1782,27 @@ public sealed class OrdersExportProcessorTests
             NewProcessor(new StubOrderListRepository()).ProcessAsync(NewJob(), TestContext.Current.CancellationToken));
     }
 
+    // Spec 2026-12-24 (756): el filtro `kind` se retiró; un trabajo encolado antes, con cualquier valor guardado, sale igual.
+    [Theory]
+    [InlineData("All")]
+    [InlineData("Project")]
+    [InlineData("Other")]
+    public async Task AnOldJobWithAStoredKindStillRuns(string kind)
+    {
+        var job = ExportJob.Enqueue(
+            Guid.CreateVersion7(),
+            TenantId,
+            Guid.CreateVersion7(),
+            ExportJobKind.Orders,
+            $$"""{"ConvertedFrom":"{{From:yyyy-MM-dd}}","ConvertedTo":"{{To:yyyy-MM-dd}}","Kind":"{{kind}}"}""",
+            Now);
+
+        var result = await NewProcessor(new StubOrderListRepository(NewRow("PED-2026-0001")))
+            .ProcessAsync(job, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.RowCount);
+    }
+
     [Fact]
     public async Task AStoredPaymentStatusThatNoLongerExistsIsDefinitive()
     {

@@ -54,7 +54,7 @@ public sealed class IntegrationCatalogTests
         Assert.Equal("siigo", provider.Key);
         Assert.Equal("Siigo", provider.DisplayName);
         Assert.Equal(IntegrationCategory.Accounting, provider.Category);
-        Assert.Equal([TenantModuleKeys.Siigo], provider.ConsumingModules);
+        Assert.Equal([TenantModuleKeys.Invoicing], provider.ConsumingModules);
         Assert.Equal(IntegrationProviders.DefaultMaxConnections, provider.MaxConnections);
         Assert.Equal(ProviderOnboarding.Form, provider.Onboarding);
         Assert.False(provider.RequiresTenantEnablement);
@@ -417,6 +417,13 @@ public sealed class IntegrationCatalogTests
         Assert.Null(IntegrationProviders.Find(null));
         Assert.Throws<ArgumentException>(() => IntegrationProviders.Parse("whatsapp"));
     }
+
+    // Tarjeta 511 (CA-4): la conexión de Siigo sigue visible con Facturación electrónica, que sólo pide pedidos y lo que ellos piden.
+    [Fact]
+    public void SiigoIsOfferedWithOrdersAndInvoicing() =>
+        Assert.True(IntegrationProviders.Siigo.IsVisibleFor(TenantModuleSet.FromStored(
+            [TenantModuleKeys.Catalog, TenantModuleKeys.Customers, TenantModuleKeys.Companies, TenantModuleKeys.Orders,
+                TenantModuleKeys.Invoicing])));
 
     [Fact]
     public void AProviderIsVisibleWhenOneOfItsModulesIsEnabled() =>

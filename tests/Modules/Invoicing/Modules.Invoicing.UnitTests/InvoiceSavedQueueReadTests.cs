@@ -194,7 +194,6 @@ public sealed class InvoiceSavedQueueReadTests
             new StampInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 [new ScriptedProvider { Stamp = _ => new InvoiceStampResult.Stamped("cufe") }],
                 Repository(row),
                 UnitOfWork,
@@ -209,7 +208,6 @@ public sealed class InvoiceSavedQueueReadTests
             new ResolveInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
                 Repository(row),
@@ -281,6 +279,9 @@ public sealed class InvoiceSavedQueueReadTests
             Guid tenantId, Guid orderId, string provider, string number, Guid memberId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
@@ -312,6 +313,9 @@ public sealed class InvoiceSavedQueueReadTests
 
         public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IInvoicingTransaction>(new Transaction(this));
+
+        public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 

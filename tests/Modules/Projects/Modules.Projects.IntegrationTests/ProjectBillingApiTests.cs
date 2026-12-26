@@ -3,8 +3,10 @@ using System.Text.Json;
 using BuildingBlocks.Domain.Catalog;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using ProjectTaxedBase = Modules.Projects.Domain.ProjectTaxedBase;
 using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsMoneyAssertions;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
 namespace Modules.Projects.IntegrationTests;
@@ -142,6 +144,7 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(0m, totals.GetProperty("charged").GetDecimal());
         Assert.Equal(0m, totals.GetProperty("paid").GetDecimal());
         Assert.Equal(12500000m, totals.GetProperty("pending").GetDecimal());
+        Assert.Equal(0, totals.GetProperty("otherCurrencies").GetArrayLength());
         // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633).
         Assert.Equal(
             ["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"],
@@ -151,6 +154,25 @@ public sealed class ProjectBillingApiTests
         var text = await BodyAsync(response);
         Assert.DoesNotContain("Hito trampa", text, StringComparison.Ordinal);
         Assert.DoesNotContain(TrapMilestoneAmount.ToString(System.Globalization.CultureInfo.InvariantCulture), text, StringComparison.Ordinal);
+    }
+
+    // Tarjeta 731: lo que se congeló al aprobar llega al cobro. No viaja en ningún DTO: se lee de donde lo leerá la factura.
+    [Fact]
+    public async Task TheApprovedBreakdownReachesTheCharge()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = ProjectChargesApiTests.CreateBiller(factory, setup);
+
+        var charged = await ProjectChargesApiTests.ChargeAsync(biller, projectId, DiscoveryDeliveryMilestone);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().FindAsync(
+            Guid.Parse(TenantId), projectId, charged.GetProperty("id").GetGuid(), TestContext.Current.CancellationToken);
+        Assert.Equal([new ProjectTaxedBase(19, 5000000m)], stored!.TaxedBases);
     }
 
     private static IEnumerable<decimal> Decimals(IEnumerable<JsonElement> items, string property) =>
@@ -248,17 +270,12 @@ public sealed class ProjectBillingApiTests
             rates: [new ProjectRoleRate(DevelopmentRole, "Desarrollo", TrapRate)]);
         var projectId = await CreateProjectAsync(factory, setup);
         using var manager = CreateManager(factory);
-        decimal[] amounts =
-        [
-            4000000m, 3000000m, 1000000m, 570000m, 4570000m, 5000000m, 950000m, 5950000m, 2000000m, 380000m, 2380000m, 500000m, 95000m,
-            595000m, 12500000m, TrapMilestoneAmount, TrapRate,
-        ];
 
         foreach (var url in new[] { ProjectsUrl(), $"{ProjectsUrl()}/{projectId}", $"{ProjectsUrl()}/{projectId}/quoted-scope" })
         {
             using var response = await SendAsync(manager, HttpMethod.Get, url);
             var body = await JsonOfAsync(response, HttpStatusCode.OK);
-            AssertNoMoney(body, amounts, url);
+            AssertNoMoney(body, MoneyProperties, url);
         }
 
         // El aviso viene (el proyecto espera el anticipo) y su porcentaje y su monto no.
@@ -271,42 +288,7 @@ public sealed class ProjectBillingApiTests
         Assert.False(hold.GetProperty("waivable").GetBoolean());
     }
 
-    // Una tarifa por hora que nada más trae: si el tablero la copiara de la cotización, esta prueba la vería.
-    private const decimal TrapRate = 8765432m;
-
     private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];
-
-    // La moneda del anticipo (tarjeta 702) viaja sólo dentro de advanceHold y, sin projects.billing.manage, en null: en cualquier otro sitio
-    // sigue prohibida.
-    private static void AssertNoMoney(JsonElement element, decimal[] amounts, string where, bool insideHold = false)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                foreach (var property in element.EnumerateObject())
-                {
-                    var nullHoldCurrency = insideHold && property.Name == "currency" && property.Value.ValueKind == JsonValueKind.Null;
-                    if (!nullHoldCurrency)
-                    {
-                        Assert.DoesNotContain(property.Name, MoneyProperties);
-                    }
-
-                    AssertNoMoney(property.Value, amounts, where, property.Name == "advanceHold");
-                }
-
-                break;
-            case JsonValueKind.Array:
-                foreach (var item in element.EnumerateArray())
-                {
-                    AssertNoMoney(item, amounts, where, insideHold);
-                }
-
-                break;
-            case JsonValueKind.Number:
-                Assert.True(!amounts.Contains(element.GetDecimal()), $"{where} trae el monto {element.GetRawText()}.");
-                break;
-        }
-    }
 
     [Fact]
     public async Task ABlankProjectIsExecutedWithoutMilestones()
@@ -339,6 +321,30 @@ public sealed class ProjectBillingApiTests
             ["EditBillingSettings", "ChooseBillingCompany", "CreateChargeDraft"],
             body.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         AssertLastDayOfAMonth(body.GetProperty("nextCutOn"));
+    }
+
+    // Tarjeta 739: cada cobro lleva su moneda, también cuando no es la del plan.
+    [Fact]
+    public async Task EveryChargeOfThePlanSaysItsOwnCurrency()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        await SeedChargeAsync(factory, projectId, 1, Modules.Projects.Domain.ProjectChargeStatus.Confirmed, "USD");
+        await SeedChargeAsync(factory, projectId, 2, Modules.Projects.Domain.ProjectChargeStatus.Confirmed, "COP");
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId));
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("COP", body.GetProperty("currency").GetString());
+        Assert.Equal(
+            [(1L, "USD"), (2L, "COP")],
+            body.GetProperty("charges").EnumerateArray()
+                .Select(charge => (charge.GetProperty("number").GetInt64(), charge.GetProperty("currency").GetString()!))
+                .OrderBy(charge => charge.Item1));
     }
 
     [Fact]

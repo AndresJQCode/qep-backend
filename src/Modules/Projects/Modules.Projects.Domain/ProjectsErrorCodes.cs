@@ -160,5 +160,11 @@ public static class ProjectsErrorCodes
 
     public const string PurchaseOrderNotFound = "projects.purchase_order.not_found";
 
+    /// <summary>422: las dependencias pedidas cierran un ciclo (tarjeta 786). Marca cada <c>DependsOnStoryIds[i]</c> culpable.</summary>
+    public const string ScheduleDependencyCycle = "projects.schedule.dependency_cycle";
+
+    /// <summary>422: fijar la línea base sin ninguna historia con fecha de inicio y fecha objetivo (tarjeta 788).</summary>
+    public const string ScheduleNothingScheduled = "projects.schedule.nothing_scheduled";
+
     public const string ValidationFailed = "validation.failed";
 }

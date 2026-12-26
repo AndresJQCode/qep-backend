@@ -79,7 +79,7 @@ public sealed class TenantModuleGuardTests
     {
         var modules = new FixedTenantModules(
             TenantModuleSet.FromStored(TenantModuleKeys.All.Except([TenantModuleKeys.Orders, TenantModuleKeys.Shopify,
-                TenantModuleKeys.Store, TenantModuleKeys.Wholesale, TenantModuleKeys.Siigo])));
+                TenantModuleKeys.Store, TenantModuleKeys.Wholesale])));
 
         await TenantModuleGuard.EnsureAnyEnabledAsync(
             modules, TenantId, QuotationsOrOrders, TestContext.Current.CancellationToken);
@@ -93,7 +93,7 @@ public sealed class TenantModuleGuardTests
         var modules = new FixedTenantModules(
             TenantModuleSet.FromStored(TenantModuleKeys.All.Except(
                 [TenantModuleKeys.Quotations, TenantModuleKeys.Orders, TenantModuleKeys.Shopify,
-                    TenantModuleKeys.Store, TenantModuleKeys.Wholesale, TenantModuleKeys.Siigo])));
+                    TenantModuleKeys.Store, TenantModuleKeys.Wholesale])));
 
         var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
             TenantModuleGuard.EnsureAnyEnabledAsync(

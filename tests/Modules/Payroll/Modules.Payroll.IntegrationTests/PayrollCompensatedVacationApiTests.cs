@@ -535,29 +535,11 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
     }
 
     // La aprobación está en vuelo cuando algún backend espera ese candado; si termina antes, no lo pidió y la prueba lo dice.
-    private async Task WaitUntilApprovalWaitsOnTheEmployeeLockAsync(Task pending)
-    {
-        var connectionString =
-            _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var probe = new NpgsqlConnection(connectionString);
-        await probe.OpenAsync(Ct);
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline)
-        {
-            Assert.False(pending.IsCompleted, "The approval finished without waiting for the employee lock.");
-            await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = @namespace", probe);
-            command.Parameters.AddWithValue("namespace", (long)AdvisoryLockNamespaces.PayrollCompensationRequest);
-            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(50, Ct);
-        }
-
-        Assert.Fail("The approval never waited on the employee lock.");
-    }
+    private Task WaitUntilApprovalWaitsOnTheEmployeeLockAsync(Task pending) =>
+        WaitUntilBlockedAsync(
+            _fixture, pending, "The approval", "the employee lock",
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = @namespace",
+            ("namespace", (long)AdvisoryLockNamespaces.PayrollCompensationRequest));
 
     [Fact]
     public async Task ApprovingACompensationWaitsForTheEmployeeLock()

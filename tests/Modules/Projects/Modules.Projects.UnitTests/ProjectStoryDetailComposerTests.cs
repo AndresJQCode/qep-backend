@@ -56,7 +56,7 @@ public sealed class ProjectStoryDetailComposerTests
         var story = project.Stories.Single(candidate => candidate.Title == "Capacitación");
         var support = _types.Seed(Tenant, "Soporte");
         project.EditStory(
-            story.Id, null, new StoryEdit(story.Title, null, story.EpicId, null, [], support.Id), Lina, Now.AddMinutes(1));
+            story.Id, null, new StoryEdit(story.Title, null, story.EpicId, null, null, [], support.Id), Lina, Now.AddMinutes(1));
 
         var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
 
@@ -115,7 +115,7 @@ public sealed class ProjectStoryDetailComposerTests
         project.EditStory(
             story.Id,
             Walter,
-            new StoryEdit("Capacitación del equipo", null, null, null, []),
+            new StoryEdit("Capacitación del equipo", null, null, null, null, []),
             Lina,
             Now.AddMinutes(2));
         _projects.Add(project);

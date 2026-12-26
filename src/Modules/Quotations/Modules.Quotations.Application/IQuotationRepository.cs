@@ -2,17 +2,8 @@ using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Application;
 
-/// <summary>Qué tipos de documento trae el listado y su Excel (spec 2026-11-26 §6.5). Llega ya resuelto contra el
-/// módulo <c>projects</c>: el repositorio sólo filtra.</summary>
-public enum QuotationKindFilter
-{
-    Standard,
-    Project,
-    All
-}
-
-/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo y si es de las que tienen plan (<c>project_stage IS NOT NULL</c>).</summary>
-public sealed record QuotationHeader(QuotationKind Kind, bool HasProjectPlan);
+/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo.</summary>
+public sealed record QuotationHeader(QuotationKind Kind);
 
 // Todo metodo recibe tenantId primero: el filtro de tenant es parte de la consulta, nunca un
 // argumento opcional que el llamador se pueda olvidar. Mismo criterio que ICustomerRepository.
@@ -27,8 +18,8 @@ public sealed record QuotationHeader(QuotationKind Kind, bool HasProjectPlan);
 // ya cargada).
 public interface IQuotationRepository
 {
-    /// <summary>El tipo de la cotización y si tiene plan, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
-    /// para la guarda de módulo (spec 2026-11-26 §7) y la de plan (spec 2026-12-15 §2).</summary>
+    /// <summary>El tipo de la cotización, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
+    /// para la guarda de módulo (spec 2026-11-26 §7) y la de proyecto (spec 2026-12-15 §2).</summary>
     Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 
@@ -67,7 +58,6 @@ public interface IQuotationRepository
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken);
@@ -91,7 +81,6 @@ public interface IQuotationRepository
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken);
@@ -108,7 +97,6 @@ public interface IQuotationRepository
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -132,11 +120,17 @@ public interface IQuotationRepository
         IReadOnlyCollection<QuotationId> quotationIds,
         CancellationToken cancellationToken);
 
-    /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), sin rastreo, o <c>null</c>.
+    /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), o la copia que dejó una petición de
+    /// duplicar (spec 794), sin rastreo, o <c>null</c>.
     /// Sólo ve el tenant pedido. <b>Devuelve también las eliminadas</b> (<c>DeletedAt != null</c>; spec 604 §2.5): la idempotencia de
     /// la IA tiene que ver la eliminada, o su reintento chocaría con <c>IX_quotations_tenant_external_key</c> y saldría un 500.</summary>
     Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken);
+
+    /// <summary>Los instantes en que el miembro creó o copió cotizaciones de proyecto después de <paramref name="since"/>,
+    /// del más nuevo al más viejo (spec 814). Las anuladas cuentan: ya gastaron su consecutivo.</summary>
+    Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken);
 
     /// <summary>El número de cada cotización, por id, en una sola consulta: lo que la lista de pedidos
     /// muestra como enlace a la cotización de origen (spec 2026-10-15 §6.1).</summary>
@@ -146,17 +140,21 @@ public interface IQuotationRepository
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Una página de las cotizaciones con plan (spec 2026-12-15 §2), de la más nueva a la más vieja, y el total que la acompaña.
+    /// Una página de las cotizaciones con plan (spec 2026-12-15 §2), en el orden de <paramref name="sort"/>, y el total que la
+    /// acompaña.
     /// Sólo las que tienen etapa (<c>project_stage IS NOT NULL</c>): las de noviembre no están. <paramref name="search"/> busca en
-    /// el número y en el nombre del proyecto, sin comodines. Cada filtro es opcional y se combinan con AND. Sin las líneas ni las
+    /// el número y en el nombre del proyecto, sin comodines, y también encuentra las de los clientes de
+    /// <paramref name="searchClientIds"/> (los que coinciden por nombre; <c>null</c> sin búsqueda). Cada filtro es opcional y se combinan con AND. Sin las líneas ni las
     /// partes: la fila no las pinta.
     /// </summary>
     Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
         CancellationToken cancellationToken);
@@ -174,7 +172,8 @@ public interface IQuotationRepository
     /// Las cotizaciones con plan (<c>project_stage IS NOT NULL</c>) en <c>Approved</c> del tenant, sin rastreo y sin líneas ni partes, de
     /// la más nueva a la más vieja (spec 2026-12-19). Las pide Projects por el puerto <c>IProjectsQuotationSource</c> para el bloque
     /// «cotizaciones sin proyecto» de su lista; como <see cref="CountProjectPlansByRoleAsync"/>, existe para Projects. No pagina: un método
-    /// propio es lo correcto, no un bucle de páginas de <see cref="SearchProjectPlansAsync"/> para esquivar <c>MaxPageSize</c>.
+    /// propio es lo correcto, no un bucle de páginas de <see cref="SearchProjectPlansAsync"/> para esquivar <c>MaxPageSize</c>. Una cotización que
+    /// no se puede leer (un jsonb que no corresponde a su tipo) se omite y se registra con su id (tarjeta 812): no tumba la lista.
     /// </summary>
     Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken);
 

@@ -3,6 +3,7 @@ using Modules.Invoicing.Application;
 using Modules.Invoicing.Infrastructure.Persistence;
 using Modules.Quotations.Application;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
@@ -12,17 +13,17 @@ namespace Bootstrapper;
 /// <c>invoicing.invoices</c> por nombre (Quotations no referencia a Invoicing): renombrar <c>status</c>, <c>order_id</c> o
 /// <c>tenant_id</c> compila y deja la marca manual del pedido en 500 (<c>42703</c>); lo amarra
 /// <c>SiigoInvoiceApiTests.TheRealStatusAdapterSeesOpenInvoices</c>. Una <c>Pending</c> de más de 24 horas sin leerse también cuenta: la
-/// transición a <c>Unknown</c> es perezosa. La factura de un Cobro de proyecto no tiene <c>order_id</c>: no bloquea ningún pedido. <b>Con el módulo <c>invoicing</c> y todo módulo alias apagados no bloquea nada</b>: sin módulo
+/// transición a <c>Unknown</c> es perezosa. La factura de un Cobro de proyecto no tiene <c>order_id</c>: no bloquea ningún pedido. <b>Con el módulo <c>invoicing</c> apagado no bloquea nada</b>: sin módulo
 /// no hay pantalla para resolver una factura <c>Pending</c> o <c>Unknown</c>, así que seguiría bloqueando la marca manual y la anulación
 /// para siempre. Un tenant que nunca facturó no tiene filas y sigue igual.
 /// </summary>
 internal sealed class InvoicingOpenInvoiceCheck(
-    InvoicingDbContext dbContext, ITenantModules tenantModules, InvoicingAccess access) : IExternalInvoiceStatus
+    InvoicingDbContext dbContext, ITenantModules tenantModules) : IExternalInvoiceStatus
 {
     public async Task<bool> HasOpenInvoiceAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
-        if (modules is not null && !access.AcceptedModules.Any(modules.IsEnabled))
+        if (modules is not null && !modules.IsEnabled(TenantModuleKeys.Invoicing))
         {
             return false;
         }

@@ -52,8 +52,9 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     // pedido que ganó. La prueba es ExternalOrderServiceTests.CreateAsyncConcurrentSameExternalKeyCreatesOneOrder.
     private const string OrderExternalKeyIndex = "IX_orders_tenant_external_key";
 
-    // Lo mismo para el borrador de cotización de un agente IA (spec 2026-10-29 §8.3, D-A16): ExternalQuotationService busca
-    // antes de crear, y este índice cierra la carrera de un trabajo retomado; el servicio devuelve la cotización que ganó.
+    // Lo mismo para las cotizaciones con clave: el borrador de un agente IA (spec 2026-10-29 §8.3, D-A16) y la copia al
+    // duplicar una de proyecto (spec 794). Los dos buscan antes de crear, y este índice cierra la carrera de un reintento;
+    // devuelven la cotización que ganó.
     private const string QuotationExternalKeyIndex = "IX_quotations_tenant_external_key";
 
     // El nombre de una transportadora, o cualquiera de sus alias, ya es de otra del mismo tenant
@@ -140,8 +141,34 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
             ],
             cancellationToken);
 
+    // La red de la tarjeta 753: el recálculo ya lo comprueba, pero hay caminos que escriben sin pasar por él
+    // (integraciones, conversión, el enlace público). La regla es del dominio; aquí sólo se garantiza que nadie la salte,
+    // antes de que Postgres responda 22003.
+    private void EnsureDocumentAmountsFit()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+            {
+                continue;
+            }
+
+            switch (entry.Entity)
+            {
+                case Quotation quotation:
+                    quotation.EnsureAmountsFit();
+                    break;
+                case Order order:
+                    order.EnsureAmountsFit();
+                    break;
+            }
+        }
+    }
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
+        EnsureDocumentAmountsFit();
+
         try
         {
             return await SaveHoldingReferencesAsync(cancellationToken);

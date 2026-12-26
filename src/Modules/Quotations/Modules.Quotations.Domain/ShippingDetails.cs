@@ -27,6 +27,9 @@ public sealed record ShippingDetails(
     // y admite céntimos (spec 2026-12-07 §2.4).
     private const string WholeAmountCurrency = "COP";
 
+    /// <summary>El tope del valor del envío: la columna es numeric(14,2).</summary>
+    public const decimal MaxFreightAmount = DocumentAmountLimits.MaxAmount;
+
     /// <summary>
     /// Las reglas de coherencia de spec §5.2, las mismas en los dos agregados; <paramref name="errorPrefix"/>
     /// es <c>quotation.quotation</c> o <c>order.order</c>. Devuelve el envío como se guarda: si el documento no
@@ -41,11 +44,12 @@ public sealed record ShippingDetails(
                 "A store pickup cannot carry a carrier or a freight.");
         }
 
-        if (FreightAmount < 0 || (currency == WholeAmountCurrency && FreightAmount != decimal.Truncate(FreightAmount)))
+        if (FreightAmount < 0 || FreightAmount > MaxFreightAmount
+            || (currency == WholeAmountCurrency && FreightAmount != decimal.Truncate(FreightAmount)))
         {
             throw new QuotationsDomainException(
                 $"{errorPrefix}.freight_amount_invalid",
-                "The freight amount cannot be negative, and in COP it must be whole pesos.");
+                "The freight amount cannot be negative nor larger than 999,999,999,999.99, and in COP it must be whole pesos.");
         }
 
         if (ChargeMode == FreightChargeMode.Charged && FreightAmount == 0)

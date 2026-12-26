@@ -161,6 +161,7 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.AppliedBy(Deletion, "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationProcessor"),
             GuardAnswer.NotNeeded(
                 "Vencer es un hecho de la fecha, no un aviso: congelarlo dejaría vigentes cotizaciones vencidas, que otros módulos leen.")),
+        new("Modules.Quotations.Infrastructure.FollowUp.ProjectQuotationFollowUpWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Quotations.Infrastructure.Retention.OrderBrowserIpPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupProcessor"),

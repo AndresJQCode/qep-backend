@@ -1,3 +1,4 @@
+using System.Reflection;
 using BuildingBlocks.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -703,20 +704,153 @@ public sealed class OrderExternalInvoicingTests
             (invoicing.BilledParty.Country, invoicing.BilledParty.CityName, invoicing.BilledParty.CountryPending));
     }
 
+    private static QuotationCustomerRef DocumentedCustomer => CustomerRef("CO", "Bogotá", Guid.CreateVersion7(), Guid.CreateVersion7());
+
+    // Un caso por precondición: el pedido, los ajustes, el tenant y la ficha que la dejan sin cumplir.
+    private static (Order Order, ExternalOrderInvoicingService Service) UnmetScenario(string shape)
+    {
+        var noPaymentRule = new OrderSettings(false, false, false);
+        switch (shape)
+        {
+            case "cancelled":
+                var cancelled = NewOrder();
+                cancelled.Cancel(Advisor, "Duplicado", Now);
+                return (cancelled, NewService(cancelled, DocumentedCustomer, NoCities));
+            case "invoiced":
+                var invoiced = NewOrder();
+                invoiced.InvoiceExternally("siigo", "FV-1-123", "a1b2c3", Biller, Now);
+                return (invoiced, NewService(invoiced, DocumentedCustomer, NoCities));
+            case "unpaid":
+                var unpaid = NewOrder(proofs: []);
+                return (unpaid, NewService(unpaid, DocumentedCustomer, NoCities, OrderSettings.Default));
+            case "final_consumer_over_limit":
+                var overTheLimit = OrderBuilders.SpanishFinalConsumerOverTheLimit(TenantId, Advisor, Now);
+                return (overTheLimit, NewService(overTheLimit, DocumentedCustomer, NoCities, noPaymentRule));
+            case "person_type":
+                var untyped = NewOrder();
+                var directory = new StubTenantDirectory
+                {
+                    Regional = new("America/Bogota", "dd/MM/yyyy", "COP", TenantNumberFormats.CommaDecimal,
+                        PersonTypeRequirement: PersonTypeRequirement.OnOrderApproval),
+                };
+                return (untyped, NewService(
+                    untyped, DocumentedCustomer with { PersonType = null }, NoCities, directory: directory));
+            case "document":
+                var undocumented = NewOrder();
+                return (undocumented, NewService(
+                    undocumented, DocumentedCustomer with { IdentificationNumber = null }, NoCities));
+            case "shipping_city":
+                var shipped = NewOrder(shipping: new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0));
+                return (shipped, NewService(shipped, DocumentedCustomer with { CityId = null }, NoCities));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(shape), shape, null);
+        }
+    }
+
+    // La disponibilidad informa el mismo código con que la lectura para facturar lanza: el literal es el contrato.
+    [Theory]
+    [InlineData("cancelled", "order.order.already_cancelled")]
+    [InlineData("invoiced", "order.order.already_invoiced")]
+    [InlineData("unpaid", "order.order.not_paid")]
+    [InlineData("final_consumer_over_limit", "order.billing.final_consumer_over_limit")]
+    [InlineData("person_type", "order.order.billed_person_type_required")]
+    [InlineData("document", "order.order.billed_document_required")]
+    [InlineData("shipping_city", "order.order.shipping_city_required")]
+    public async Task TheStateNamesTheUnmetPreconditionThatTheInvoicingReadThrows(string shape, string code)
+    {
+        var (order, service) = UnmetScenario(shape);
+
+        var state = await service.GetStateAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken);
+        var thrown = await Assert.ThrowsAnyAsync<BuildingBlocks.Domain.DomainException>(
+            () => service.GetForInvoicingAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken));
+
+        Assert.Equal(
+            new ExternalInvoicingOrderState(order.Id.Value, order.Currency, order.BillingAccount!.CompanyId, order.Version, code),
+            state);
+        Assert.Equal(code, thrown.Code);
+    }
+
+    [Fact]
+    public async Task TheStateOfAnInvoiceableOrderHasNoUnmetPrecondition()
+    {
+        var order = NewOrder();
+        order.MarkPaid(Advisor, requirePaymentProof: false, order.WithoutCosts(), Now);
+        var service = NewService(order, DocumentedCustomer, NoCities, OrderSettings.Default);
+
+        var state = await service.GetStateAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            new ExternalInvoicingOrderState(order.Id.Value, "COP", order.BillingAccount!.CompanyId, order.Version, null), state);
+    }
+
+    [Fact]
+    public async Task TheStateOfAnOrderOfAnotherTenantIsNull()
+    {
+        var order = NewOrder(tenantId: Guid.CreateVersion7());
+        var service = NewService(order, DocumentedCustomer, NoCities, repository: TenantScopedOrders.Holding(order));
+
+        var state = await service.GetStateAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken);
+
+        Assert.Null(state);
+    }
+
+    // Una falla de base o un error de dominio de otro módulo no es un motivo para mostrar: sigue de largo.
+    [Theory]
+    [InlineData(typeof(TimeoutException))]
+    [InlineData(typeof(TenantDomainException))]
+    public async Task TheStateNeverTurnsAnotherFailureIntoAReason(Type failureType)
+    {
+        Exception failure = failureType == typeof(TimeoutException)
+            ? new TimeoutException("The database did not answer.")
+            : new TenantDomainException("tenancy.tenant.invalid", "Another module failed.");
+        var order = NewOrder();
+        var service = NewService(order, DocumentedCustomer, NoCities, directory: new StubTenantDirectory { RegionalFailure = failure });
+
+        var thrown = await Record.ExceptionAsync(
+            () => service.GetStateAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken));
+
+        Assert.Same(failure, thrown);
+    }
+
+    private static IReadOnlyDictionary<Guid, string> NoCities => new Dictionary<Guid, string>();
+
     private static ExternalOrderInvoicingService NewService(
-        Order order, QuotationCustomerRef customer, IReadOnlyDictionary<Guid, string> cityNames) =>
+        Order order,
+        QuotationCustomerRef customer,
+        IReadOnlyDictionary<Guid, string> cityNames,
+        OrderSettings? settings = null,
+        StubTenantDirectory? directory = null,
+        IOrderRepository? repository = null) =>
         new(
-            new StubOrderListRepository(order),
+            repository ?? new StubOrderListRepository(order),
             new NoOpQuotationsUnitOfWork(),
             new RecordingQuotationAuditPublisher(),
             new SubjectExecutionContext(Guid.CreateVersion7(), TenantId),
             new FixedClock(Now),
             new FixedTenantClock(Now),
-            new FixedQuotationSettingsStore { OrderSettings = new OrderSettings(false, false, false) },
-            new StubTenantDirectory(),
+            new FixedQuotationSettingsStore { OrderSettings = settings ?? new OrderSettings(false, false, false) },
+            directory ?? new StubTenantDirectory(),
             new StubQuotationCustomerLookup(customer),
             new StubQuotationAdvisorLookup(),
             new StubQuotationGeographyLookup(cityNames));
+
+    // El doble compartido no mira el tenant al buscar por id; éste sí, como el repositorio real. Sólo responde esa lectura.
+    public class TenantScopedOrders : DispatchProxy
+    {
+        private Order _row = null!;
+
+        public static IOrderRepository Holding(Order row)
+        {
+            var repository = Create<IOrderRepository, TenantScopedOrders>();
+            ((TenantScopedOrders)repository)._row = row;
+            return repository;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == nameof(IOrderRepository.FindUntrackedByIdAsync)
+                ? Task.FromResult(_row.TenantId == (Guid)args![0]! && _row.Id == (OrderId)args[1]! ? _row : null)
+                : throw new NotSupportedException();
+    }
 
     // Pierde la carrera las primeras <paramref name="conflicts"/> veces que guarda; después guarda.
     private sealed class ConflictingUnitOfWork(int conflicts) : IQuotationsUnitOfWork

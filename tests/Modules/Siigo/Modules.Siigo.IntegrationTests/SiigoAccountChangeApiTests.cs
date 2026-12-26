@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using BuildingBlocks.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Integrations.Application;
-using Modules.Siigo.Application;
+using Modules.Invoicing.Application;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
@@ -36,7 +36,7 @@ public sealed class SiigoAccountChangeApiTests
             factory,
             tenant.OwnerUserId,
             tenant.TenantId,
-            [SiigoPermissions.SettingsManage, IntegrationsPermissions.ConnectionManage, IntegrationsPermissions.ConnectionRead, .. SeedPermissions]);
+            [InvoicingPermissions.SettingsManage, IntegrationsPermissions.ConnectionManage, IntegrationsPermissions.ConnectionRead, .. SeedPermissions]);
 
     private static async Task<HttpResponseMessage> PutAsync(HttpClient client, string route, object body, string ifMatch)
     {
@@ -88,7 +88,7 @@ public sealed class SiigoAccountChangeApiTests
         var connectionString = database.GetConnectionString();
         var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
-        await EnableSiigoAsync(connectionString, tenant.TenantId);
+        await EnableInvoicingAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
         var client = Manager(factory, tenant);
         (await client.GetAsync(SettingsRoute(tenant.TenantId, connectionId), Ct)).EnsureSuccessStatusCode();

@@ -42,7 +42,8 @@ public sealed class ProjectQuotationHandlerTests
         ITenantModules? modules = null,
         IQuotationAdvisorLookup? advisors = null,
         IQuotationProjectLookup? projects = null,
-        ProjectRoleFacts[]? roles = null) =>
+        ProjectRoleFacts[]? roles = null,
+        IProjectApprovalLinkRepository? links = null) =>
         new(
             Customer(),
             advisors ?? new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
@@ -51,7 +52,8 @@ public sealed class ProjectQuotationHandlerTests
             new StubMembershipDirectory(Lead.Value),
             context,
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
-            projects ?? new StubQuotationProjectLookup());
+            projects ?? new StubQuotationProjectLookup(),
+            links ?? new StubProjectApprovalLinks());
 
     [Fact]
     public async Task TheDetailCarriesTheProjectIdOfItsProjectOrNull()
@@ -80,19 +82,11 @@ public sealed class ProjectQuotationHandlerTests
         var audit = new RecordingQuotationAuditPublisher();
         var context = new StubExecutionContext(SubjectId, TenantId);
         var handler = new CreateProjectQuotationHandler(
-            new StubQuotationRepository(NewPlan()),
-            unitOfWork,
-            audit,
-            Customer(),
-            new FixedTenantDefaultCurrency(),
-            new StubQuotationWithholdingLookup(),
-            new SequentialQuotationNumberGenerator(),
-            new DefaultNumberingFormats(),
+            NewOpening(context, new StubQuotationRepository(NewPlan()), unitOfWork, audit, Customer()),
             // El líder está activo; el estimador no aparece (suspendido, de otro tenant o inexistente).
             new StubQuotationProjectMembers(Lead.Value),
             new StubMembershipDirectory(Lead.Value),
             context,
-            new FixedTenantClock(Now),
             FixedTenantModules.Simulated,
             new CreateProjectQuotationValidator(),
             NewComposer(context));
@@ -115,12 +109,8 @@ public sealed class ProjectQuotationHandlerTests
     {
         var unitOfWork = new TokenAwareQuotationsUnitOfWork();
         var context = new StubExecutionContext(SubjectId, TenantId);
-        var handler = new CreateProjectQuotationHandler(
-            new StubQuotationRepository(NewPlan()), unitOfWork, new RecordingQuotationAuditPublisher(), Customer(),
-            new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(), new SequentialQuotationNumberGenerator(),
-            new DefaultNumberingFormats(), new StubQuotationProjectMembers(Lead.Value, Estimator.Value),
-            new StubMembershipDirectory(Lead.Value), context, new FixedTenantClock(Now), FixedTenantModules.Simulated,
-            new CreateProjectQuotationValidator(), NewComposer(context));
+        var handler = NewCreateHandler(
+            context, new StubQuotationRepository(NewPlan()), unitOfWork, new RecordingQuotationAuditPublisher(), Customer());
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
             new CreateProjectQuotationCommand(
@@ -129,6 +119,168 @@ public sealed class ProjectQuotationHandlerTests
 
         Assert.Equal("Name", Assert.Single(error.Errors).PropertyName);
         Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    private static CreateProjectQuotationHandler NewCreateHandler(
+        IExecutionContext context,
+        StubQuotationRepository repository,
+        IQuotationsUnitOfWork unitOfWork,
+        IQuotationAuditPublisher audit,
+        IQuotationCustomerLookup customers) =>
+        new(
+            NewOpening(context, repository, unitOfWork, audit, customers),
+            new StubQuotationProjectMembers(Lead.Value, Estimator.Value), new StubMembershipDirectory(Lead.Value), context,
+            FixedTenantModules.Simulated, new CreateProjectQuotationValidator(), NewComposer(context));
+
+    private static CreateProjectQuotationCommand CreateCommand() =>
+        new(
+            TenantId,
+            new CreateProjectQuotationRequest(ClientId, "Portal de pacientes", "Un portal", Lead.Value, Estimator.Value, null));
+
+    [Fact]
+    public async Task CreatingLeavesOneQuotationWithItsHistoryAndAudit()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), repository, unitOfWork, audit, Customer());
+
+        var created = await handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, unitOfWork.Saves);
+        var quotation = Assert.Single(repository.Added);
+        Assert.Equal(created.Id, quotation.Id.Value);
+        Assert.Equal(1, quotation.Version);
+        Assert.Null(quotation.ExternalKey);
+        var entry = Assert.Single(repository.HistoryEntries);
+        Assert.Equal(
+            (QuotationHistoryEventType.Created, "Cotización creada para Ferretería El Tornillo, en COP."),
+            (entry.EventType, entry.Details));
+        Assert.Equal(["quotation.project.created"], audit.Actions);
+    }
+
+    [Fact]
+    public async Task CreatingPastTheHourlyLimitIsRejectedWithoutSaving()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        repository.StoreProjectPlans(TenantId, Lead, Now.AddMinutes(-45), 30);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), repository, unitOfWork,
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        await Assert.ThrowsAsync<ProjectQuotationCreationLimitException>(
+            () => handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task TheLimitOnlyCountsWhatTheMemberCreatedInTheLastHour()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        repository.StoreProjectPlans(TenantId, Estimator, Now.AddMinutes(-5), 30);
+        repository.StoreProjectPlans(TenantId, Lead, Now.AddMinutes(-61), 30);
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), repository, new TokenAwareQuotationsUnitOfWork(),
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        await handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken);
+
+        Assert.Single(repository.Added);
+    }
+
+    [Fact]
+    public async Task AnInactiveClientOnCreateHasNoFieldErrors()
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var inactive = new StubQuotationCustomerLookup(new QuotationCustomerRef(
+            ClientId, TenantId, "CUC-1", false, "Ferretería El Tornillo", null, null, false, false));
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
+            new RecordingQuotationAuditPublisher(), inactive);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(
+            () => handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.quotation.client_inactive", error.Code);
+        Assert.Empty(error.FieldErrors);
+        Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AClientThatDisappearsWhileSavingACreateHasNoFieldErrors()
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(new QuotationsDomainException(
+            "quotation.quotation.client_not_found", "Client 'x' was not found in this tenant."));
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(
+            () => handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.quotation.client_not_found", error.Code);
+        Assert.Empty(error.FieldErrors);
+    }
+
+    private static ProjectQuotationOpening NewOpening(
+        IExecutionContext context,
+        StubQuotationRepository repository,
+        IQuotationsUnitOfWork unitOfWork,
+        IQuotationAuditPublisher audit,
+        IQuotationCustomerLookup customers) =>
+        new(
+            repository, unitOfWork, audit, customers, new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(),
+            new SequentialQuotationNumberGenerator(), new DefaultNumberingFormats(), new FixedTenantClock(Now), context);
+
+    private static readonly ProjectQuotationSource Source = new("QUO-2026-0001", "project-duplicate:clave");
+
+    private static ProjectQuotationOpeningInput FromASource() =>
+        new(
+            TenantId, ClientId, Lead,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal", Estimator.Value, null),
+            ProjectPlanScope.Create(
+                [],
+                [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)])],
+                "Supuestos",
+                string.Empty),
+            Lead);
+
+    [Fact]
+    public async Task OpeningFromASourceKeepsItsKeyAndScopeAndSaysDuplicated()
+    {
+        var repository = new StubQuotationRepository(NewPlan());
+        var audit = new RecordingQuotationAuditPublisher();
+        var opening = NewOpening(
+            new StubExecutionContext(SubjectId, TenantId), repository, new TokenAwareQuotationsUnitOfWork(), audit,
+            Customer());
+        var input = FromASource();
+
+        var quotation = await opening.OpenCopyAsync(input, Source, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(quotation);
+        Assert.Same(quotation, Assert.Single(repository.Added));
+        Assert.Equal("project-duplicate:clave", quotation.ExternalKey);
+        Assert.Equal(input.Scope, quotation.ProjectPlan!.Scope);
+        Assert.Equal(
+            "Cotización creada duplicando QUO-2026-0001, para Ferretería El Tornillo, en COP.",
+            Assert.Single(repository.HistoryEntries).Details);
+        Assert.Equal(["quotation.project.duplicated"], audit.Actions);
+    }
+
+    [Fact]
+    public async Task OpeningFromASourceThatLosesTheKeyRaceReturnsNull()
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(
+            new QuotationsDomainException(ExternalQuotationErrors.ExternalKeyTaken, "Otra petición guardó primero."));
+        var opening = NewOpening(
+            new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        Assert.Null(await opening.OpenCopyAsync(FromASource(), Source, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -227,7 +379,8 @@ public sealed class ProjectQuotationHandlerTests
                 new StubMembershipDirectory(callerMembershipId),
                 context,
                 new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
-                new StubQuotationProjectLookup()));
+                new StubQuotationProjectLookup(),
+                new StubProjectApprovalLinks()));
 
     [Fact]
     public async Task AnotherReaderCannotEditTheScope()
@@ -300,6 +453,68 @@ public sealed class ProjectQuotationHandlerTests
                 TestContext.Current.CancellationToken);
 
         Assert.Equal(3L, kept.Version);
+    }
+
+    // --- Duración de las fases (tarjeta 798) ---
+
+    private static readonly Guid TimedPhase = Guid.CreateVersion7();
+
+    private static SaveProjectScopeRequest ScopeOfPhases(params (Guid Id, string Name, string? Duration)[] phases) =>
+        new(
+            [
+                .. phases.Select(phase =>
+                {
+                    var request = new ProjectPlanPhaseRequest(phase.Id, phase.Name, false, []);
+                    return phase.Duration is null ? request : request with { DurationBusinessDays = Json(phase.Duration) };
+                })
+            ],
+            [],
+            string.Empty,
+            string.Empty);
+
+    private static async Task<ProjectQuotationDto> SaveScopeOfAsync(
+        Quotation quotation, SaveProjectScopeRequest request) =>
+        await NewSaveScopeHandler(
+            quotation, new StubExecutionContext(SubjectId, TenantId), Lead.Value, new TokenAwareQuotationsUnitOfWork(),
+            new RecordingQuotationAuditPublisher(), Roles).HandleAsync(
+            new SaveProjectScopeCommand(TenantId, quotation.Id.Value, quotation.Version, request),
+            TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task AnAbsentDurationKeepsTheSavedOneOfThatPhase()
+    {
+        var quotation = NewPlan();
+        var added = Guid.CreateVersion7();
+        await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "10")));
+
+        // La fase nueva va primero: la duración sigue al id, no a la posición.
+        var saved = await SaveScopeOfAsync(
+            quotation, ScopeOfPhases((added, "Nueva", null), (TimedPhase, "Diseño final", null)));
+
+        Assert.Null(saved.Scope.Phases[0].DurationBusinessDays);
+        Assert.Equal(10, saved.Scope.Phases[1].DurationBusinessDays);
+    }
+
+    [Fact]
+    public async Task ANullDurationClearsIt()
+    {
+        var quotation = NewPlan();
+        await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "10")));
+
+        var saved = await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "null")));
+
+        Assert.Null(Assert.Single(saved.Scope.Phases).DurationBusinessDays);
+    }
+
+    [Fact]
+    public async Task ANewDurationReplacesTheSavedOne()
+    {
+        var quotation = NewPlan();
+        await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "10")));
+
+        var saved = await SaveScopeOfAsync(quotation, ScopeOfPhases((TimedPhase, "Diseño", "12")));
+
+        Assert.Equal(12, Assert.Single(saved.Scope.Phases).DurationBusinessDays);
     }
 
     private static readonly Guid TaskAssignee = Guid.CreateVersion7();
@@ -1172,6 +1387,228 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal("concurrency.conflict", error.Code);
         Assert.Equal((0, QuotationStatus.Draft), (unitOfWork.Saves, quotation.Status));
         Assert.Empty(audit.Actions);
+    }
+
+    // --- La fila de la lista (spec 777) ---
+
+    private static async Task<IReadOnlyList<ProjectQuotationListItemDto>> ListRowsAsync(
+        IExecutionContext context, ITenantClock clock, params Quotation[] quotations) =>
+        (await new ListProjectQuotationsHandler(
+                new StubQuotationListRepository(quotations), Customer(), context, FixedTenantModules.Simulated, clock,
+                NewComposer(context))
+            .HandleAsync(
+                new ListProjectQuotationsQuery(TenantId, null, null, null, null, null, 1, 20),
+                TestContext.Current.CancellationToken))
+        .Items;
+
+    [Fact]
+    public async Task TheRowCarriesTheTotalOnlyForWhoManagesAndWithAPrice()
+    {
+        var prices = new ProjectPricingFixtures();
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+        var reader = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+        var clock = new FixedTenantClock(Now);
+
+        var priced = Assert.Single(await ListRowsAsync(manager, clock, prices.PricedQuotation()));
+        var withoutManage = Assert.Single(await ListRowsAsync(reader, clock, prices.PricedQuotation()));
+        var unpriced = Assert.Single(await ListRowsAsync(manager, clock, prices.UnpricedQuotation()));
+
+        Assert.Equal(new ProjectQuotationAmountDto(69_330_000m, "COP"), priced.Total);
+        Assert.Null(withoutManage.Total);
+        Assert.Null(unpriced.Total);
+    }
+
+    // Spec 792: la respuesta vigente viaja en el detalle y en la fila, a todo lector, sin cambiar las acciones.
+    [Fact]
+    public async Task TheDetailAndTheRowCarryTheActiveClientResponse()
+    {
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+        var reader = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+        var clock = new FixedTenantClock(Now);
+        var answeredAt = new DateTimeOffset(2026, 12, 15, 14, 0, 0, TimeSpan.Zero);
+        var sent = ProjectClientResponseTests.Sent();
+        var rejected = ProjectClientResponseTests.Sent();
+        rejected.RecordProjectClientResponse(ProjectClientAnswer.Rejected, "Muy costosa", Guid.CreateVersion7(), answeredAt);
+        var approved = ProjectClientResponseTests.Sent();
+        approved.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, "Quitar la app móvil", Guid.CreateVersion7(), answeredAt);
+        approved.ApproveProject(
+            new DateOnly(2026, 12, 15), ProjectApprovalChannel.Phone, new HashSet<Guid>(), Lead, answeredAt.AddMinutes(1));
+        var expected = new ProjectClientResponseDto("Rejected", "Muy costosa", answeredAt);
+
+        foreach (var context in new IExecutionContext[] { manager, reader })
+        {
+            Assert.Equal(expected, (await GetAsync(rejected, context)).ClientResponse);
+            Assert.Equal(expected, Assert.Single(await ListRowsAsync(context, clock, rejected)).ClientResponse);
+            foreach (var without in new[] { sent, approved })
+            {
+                Assert.Null((await GetAsync(without, context)).ClientResponse);
+                Assert.Null(Assert.Single(await ListRowsAsync(context, clock, without)).ClientResponse);
+            }
+        }
+
+        var actionsOfSent = (await GetAsync(sent, manager)).AllowedActions;
+        Assert.NotEmpty(actionsOfSent);
+        Assert.Equal(actionsOfSent, (await GetAsync(rejected, manager)).AllowedActions);
+    }
+
+    // Spec 796 (R1): las aperturas del último envío viajan en el detalle y en la fila, a todo lector.
+    [Fact]
+    public async Task TheDetailAndTheRowSayWhenTheClientOpenedIt()
+    {
+        var quotation = NewPlan();
+        var views = new ProjectQuotationViews(Now.AddHours(1), Now.AddHours(2));
+        var links = new StubProjectApprovalLinks((quotation.Id.Value, views));
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+        var reader = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+
+        foreach (var context in new IExecutionContext[] { manager, reader })
+        {
+            var detail = await new GetProjectQuotationHandler(
+                    new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated,
+                    NewComposer(context, links: links))
+                .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+            var row = Assert.Single((await ListViewsPageAsync(context, links, quotation)).Items);
+
+            Assert.Equal((views.FirstViewedAt, views.LastViewedAt), (detail.FirstViewedAt, detail.LastViewedAt));
+            Assert.Equal((views.FirstViewedAt, views.LastViewedAt), (row.FirstViewedAt, row.LastViewedAt));
+        }
+    }
+
+    [Fact]
+    public async Task WithoutViewsBothFieldsAreNull()
+    {
+        var first = NewPlan();
+        var second = NewPlan();
+        var links = new StubProjectApprovalLinks();
+
+        var page = await ListViewsPageAsync(new StubExecutionContext(SubjectId, TenantId), links, first, second);
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.All(page.Items, row => Assert.Equal((null, null), (row.FirstViewedAt, row.LastViewedAt)));
+        // Una sola consulta a la base para toda la página, con los dos ids.
+        Assert.Equal(
+            new[] { first.Id.Value, second.Id.Value }.Order(), Assert.Single(links.ViewQueries).Order());
+        var detail = await GetAsync(first, new StubExecutionContext(SubjectId, TenantId));
+        Assert.Equal((null, null), (detail.FirstViewedAt, detail.LastViewedAt));
+    }
+
+    private static Task<ProjectQuotationPage> ListViewsPageAsync(
+        IExecutionContext context, StubProjectApprovalLinks links, params Quotation[] quotations) =>
+        new ListProjectQuotationsHandler(
+                new StubQuotationListRepository(quotations), Customer(), context, FixedTenantModules.Simulated,
+                new FixedTenantClock(Now), NewComposer(context, links: links))
+            .HandleAsync(
+                new ListProjectQuotationsQuery(TenantId, null, null, null, null, null, 1, 20),
+                TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData("norte", 1)]
+    [InlineData("   ", 0)]
+    [InlineData(null, 0)]
+    public async Task TheClientsFoundByNameReachTheRepository(string? search, int searches)
+    {
+        var found = Guid.CreateVersion7();
+        var customers = Customer();
+        customers.IdsByName.Add(found);
+        var repository = new StubQuotationListRepository();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new ListProjectQuotationsHandler(
+            repository, customers, context, FixedTenantModules.Simulated, new FixedTenantClock(Now), NewComposer(context));
+
+        await handler.HandleAsync(
+            new ListProjectQuotationsQuery(TenantId, search, null, null, null, null, 1, 20), TestContext.Current.CancellationToken);
+
+        Assert.Equal(searches, customers.SearchByNameCalls);
+        Assert.Equal(searches == 0 ? null : new[] { found }, repository.LastSearchClientIds);
+    }
+
+    // Sin precio de fase ni global: 5.000.000 de soporte gravado al 19 %, y 4.000.000 gravados más 8.000.000 exentos en dos ítems.
+    [Theory]
+    [InlineData(true, 5_950_000)]
+    [InlineData(false, 12_760_000)]
+    public async Task TheRowCarriesTheTotalOfASupportPriceOrItemValuesAlone(bool support, int total)
+    {
+        var prices = new ProjectPricingFixtures();
+        var blank = prices.BlankEdit();
+        var edit = support
+            ? blank with { Support = new ProjectSupport(30, 5_000_000m, prices.ImplantationType) }
+            : blank with
+            {
+                Items =
+                [
+                    .. blank.Items.Select(item =>
+                        item.Id == prices.Workshops ? item with { Value = 4_000_000m }
+                        : item.Id == prices.Survey ? item with { Value = 8_000_000m }
+                        : item)
+                ]
+            };
+
+        var row = Assert.Single(await ListRowsAsync(
+            new StubExecutionContext(SubjectId, TenantId), new FixedTenantClock(Now), prices.PricedQuotation(edit: edit)));
+
+        Assert.Equal(new ProjectQuotationAmountDto(total, "COP"), row.Total);
+    }
+
+    // El mismo instante es el 1 de febrero en Bogotá y el 2 en Tokio: la fecha prometida y la vigencia son el 1.
+    [Theory]
+    [InlineData("America/Bogota", false)]
+    [InlineData("Asia/Tokyo", true)]
+    public async Task OverdueAndExpiredFollowTheCalendarOfTheTenant(string timeZone, bool past)
+    {
+        var due = new DateOnly(2027, 2, 1);
+        var clock = new FixedTenantClock(new DateTimeOffset(2027, 2, 2, 3, 0, 0, TimeSpan.Zero), timeZone);
+        var prices = new ProjectPricingFixtures();
+        var draft = Promised(prices.PricedQuotation(), due);
+        var sent = Promised(prices.PricedQuotation(), new DateOnly(2027, 1, 1));
+        var sentAt = new DateTimeOffset(2027, 1, 10, 15, 0, 0, TimeSpan.Zero);
+        Seed(sent, nameof(Quotation.Status), QuotationStatus.Sent);
+        Seed(sent, nameof(Quotation.SentAt), sentAt);
+        Seed(sent, nameof(Quotation.ValidUntil), due);
+
+        var rows = await ListRowsAsync(new StubExecutionContext(SubjectId, TenantId), clock, draft, sent);
+
+        Assert.Equal((past, false), (rows[0].Overdue, rows[0].Expired));
+        Assert.Null(rows[0].SentAt);
+        // La enviada nunca está atrasada, aunque su fecha prometida ya pasó (CA-1).
+        Assert.Equal((false, past), (rows[1].Overdue, rows[1].Expired));
+        Assert.Equal((sentAt, due), (rows[1].SentAt, rows[1].ValidUntil));
+    }
+
+    private static void Seed(Quotation quotation, string property, object value) =>
+        typeof(Quotation).GetProperty(property)!.SetValue(quotation, value);
+
+    private static Quotation Promised(Quotation quotation, DateOnly promisedOn)
+    {
+        Seed(quotation, nameof(Quotation.ProjectPlan), quotation.ProjectPlan! with { PromisedOn = promisedOn });
+        return quotation;
+    }
+
+    [Theory]
+    [InlineData("Other", false)]
+    [InlineData("1", false)]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("created", true)]
+    [InlineData("VALIDUNTIL", true)]
+    public async Task AnUnknownSortIsRejectedInItsField(string? sort, bool accepted)
+    {
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new ListProjectQuotationsHandler(
+            new StubQuotationListRepository(), Customer(), context, FixedTenantModules.Simulated, new FixedTenantClock(Now),
+            NewComposer(context));
+
+        Task<ProjectQuotationPage> ListAsync() => handler.HandleAsync(
+            new ListProjectQuotationsQuery(TenantId, null, null, null, null, sort, 1, 20), TestContext.Current.CancellationToken);
+
+        if (accepted)
+        {
+            Assert.Empty((await ListAsync()).Items);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ValidationException>(ListAsync);
+            Assert.Equal("sort", Assert.Single(error.Errors).PropertyName);
+        }
     }
 
     private static async Task<ProjectQuotationDto> GetAsync(

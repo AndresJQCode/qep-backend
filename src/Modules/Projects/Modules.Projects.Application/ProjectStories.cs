@@ -41,8 +41,11 @@ public enum ProjectBoardAction
     RenameEpic,
     DeleteStory,
     AddOptionalPhase,
+    Update,
     Pause,
     Resume,
+    EditSchedule,
+    SetBaseline,
 }
 
 /// <summary>Las dos listas de acciones que viajan juntas: <c>allowedActions</c> (lo que se puede hacer ahora) y <c>pausedActions</c> (lo que se
@@ -52,10 +55,10 @@ public sealed record ProjectActionLists(IReadOnlyList<string> Allowed, IReadOnly
 /// <summary>Una sola fuente de <c>allowedActions</c> y <c>pausedActions</c> para el tablero y el detalle de una historia (calco de
 /// <c>ProjectQuotationActions</c>): ambos ofrecen mover, editar y registrar tiempo (<c>LogTime</c>: arrancar el cronómetro y registrar a mano,
 /// que tienen el mismo permiso y la misma regla de estado) con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas,
-/// agregar una fase opcional y pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada.
-/// El estado manda sobre el permiso y se decide sólo en <see cref="ByStatus"/>: con el proyecto pausado no se ofrece ninguna escritura (el tablero
-/// sólo ofrece <c>Resume</c>, con <c>projects.manage</c>) y lo que se ofrecería al reanudar va en <c>pausedActions</c>, sin <c>Pause</c>, para que
-/// la pantalla dibuje esos controles apagados con su motivo. La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
+/// agregar una fase opcional, editar el proyecto (<c>Update</c>) y pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada.
+/// El estado manda sobre el permiso y se decide sólo en <see cref="ByStatus"/>: con el proyecto pausado no se ofrece ninguna escritura del tablero
+/// (sólo <c>Update</c> y <c>Resume</c>, con <c>projects.manage</c>) y lo que se ofrecería al reanudar va en <c>pausedActions</c>, sin <c>Pause</c> ni
+/// lo que ya está permitido, para que la pantalla dibuje esos controles apagados con su motivo. La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
     public static ProjectActionLists ForBoard(IExecutionContext executionContext, ProjectStatus status)
@@ -69,7 +72,9 @@ public static class ProjectBoardActions
             active.Add(nameof(ProjectBoardAction.CreateEpic));
             active.Add(nameof(ProjectBoardAction.RenameEpic));
             active.Add(nameof(ProjectBoardAction.AddOptionalPhase));
+            active.Add(nameof(ProjectBoardAction.Update));
             active.Add(nameof(ProjectBoardAction.Pause));
+            resume.Add(nameof(ProjectBoardAction.Update));
             resume.Add(nameof(ProjectBoardAction.Resume));
         }
 
@@ -92,9 +97,25 @@ public static class ProjectBoardActions
         return ByStatus(status, active, []);
     }
 
+    /// <summary>Las acciones del cronograma, con <c>projects.manage</c> y el proyecto en ejecución: <c>EditSchedule</c> (tarjeta 782) habilita
+    /// <c>PUT …/schedule</c> (tarjeta 784) y <c>SetBaseline</c> (tarjeta 788, haya o no fechas) habilita <c>POST …/schedule/baseline</c>; las dos
+    /// rutas piden <c>projects.manage</c>. El tablero y el detalle no las ofrecen. El <c>PUT</c> de una historia sigue con <c>projects.work</c> y su
+    /// acción es <c>EditStory</c>.</summary>
+    public static ProjectActionLists ForSchedule(IExecutionContext executionContext, ProjectStatus status)
+    {
+        List<string> active = [];
+        if (executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            active.Add(nameof(ProjectBoardAction.EditSchedule));
+            active.Add(nameof(ProjectBoardAction.SetBaseline));
+        }
+
+        return ByStatus(status, active, []);
+    }
+
     private static ProjectActionLists ByStatus(ProjectStatus status, List<string> active, List<string> whilePaused) =>
         status == ProjectStatus.Paused
-            ? new(whilePaused, [.. active.Where(action => action != nameof(ProjectBoardAction.Pause))])
+            ? new(whilePaused, [.. active.Where(action => action != nameof(ProjectBoardAction.Pause) && !whilePaused.Contains(action))])
             : new(active, []);
 
     private static void AddWork(IExecutionContext executionContext, List<string> actions)
@@ -180,6 +201,7 @@ public sealed class ProjectStoryDetailComposer(
             story.EpicId,
             story.AssigneeMemberId,
             story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
+            story.StartDate,
             story.DueDate,
             story.OutOfScope,
             ownServiceTypeId,
@@ -290,11 +312,13 @@ public sealed class UpdateProjectStoryHandler(
             await ProjectStoryServiceTypes.EnsureUsableAsync(serviceTypes, command.TenantId, serviceTypeId, cancellationToken);
         }
 
-        // El validador ya garantizó que título, lista y textos de criterio no son nulos.
+        // El validador ya garantizó que título, lista y textos de criterio no son nulos, y que startDate se lee.
+        var startDate = ProjectStoryStartDateChoice.Read(request.StartDate);
         var edit = new StoryEdit(
             request.Title!,
             request.Description,
             request.EpicId,
+            startDate.Keeps ? story.StartDate : startDate.Date,
             request.DueDate,
             request.Criteria!.Select(criterion => new AcceptanceCriterionInput(criterion!.Id, criterion.Text!, criterion.Done)).ToList(),
             request.ServiceTypeId);
@@ -393,6 +417,7 @@ internal static class ProjectStoryEditFields
             StoryEditField.Description => "description",
             StoryEditField.Assignee => "assigneeMemberId",
             StoryEditField.Epic => "epicId",
+            StoryEditField.StartDate => "startDate",
             StoryEditField.DueDate => "dueDate",
             StoryEditField.Criteria => "criteria",
             StoryEditField.ServiceType => "serviceTypeId",
@@ -448,6 +473,13 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
         RuleFor(request => request.ServiceTypeId)
             .NotEqual(Guid.Empty)
             .When(request => request.ServiceTypeId is not null);
+        // Contra el dueDate de la petición; contra el inicio ya guardado lo comprueba el agregado, con el mismo texto.
+        RuleFor(request => request.StartDate)
+            .Cascade(CascadeMode.Stop)
+            .Must(value => ProjectStoryStartDateChoice.TryRead(value, out _))
+            .WithMessage("Escribe la fecha de inicio como AAAA-MM-DD.")
+            .Must((request, value) => !ProjectStory.StartsAfterDue(ProjectStoryStartDateChoice.Read(value).Date, request.DueDate))
+            .WithMessage(ProjectStory.StartAfterDueMessage);
         RuleFor(request => request.Criteria)
             .Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Envía la lista de criterios, aunque esté vacía.")

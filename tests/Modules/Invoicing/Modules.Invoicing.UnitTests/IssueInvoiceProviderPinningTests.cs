@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using BuildingBlocks.Application;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
@@ -31,7 +32,6 @@ public sealed class IssueInvoiceProviderPinningTests
         new IssueInvoiceHandler(
             new IssuerContext(TenantId),
             new NoModuleRegistry(),
-            InvoicingDoubles.Access(),
             new Membership(),
             new Orders(),
             _assignments,
@@ -41,7 +41,8 @@ public sealed class IssueInvoiceProviderPinningTests
             new FakeAuditPublisher(new EventLog()),
             new FakeClock(Now),
             new IssueInvoiceValidator(),
-            new InvoiceDtoReader(providers, new InvoicingStoredCodes([])))
+            new InvoiceDtoReader(providers, new InvoicingStoredCodes([])),
+            NullLogger<IssueInvoiceHandler>.Instance)
             .HandleAsync(new IssueInvoiceCommand(TenantId, OrderId, null), TestContext.Current.CancellationToken);
 
     [Fact]
@@ -138,6 +139,9 @@ public sealed class IssueInvoiceProviderPinningTests
 
     private sealed class Orders : IInvoicingOrders
     {
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<InvoicingOrderRef?>(new InvoicingOrderRef(orderId, "COP", CompanyId, 7));
 

@@ -35,7 +35,7 @@ internal sealed class OrderPaymentProofRequestValidator : AbstractValidator<Orde
     public OrderPaymentProofRequestValidator()
     {
         RuleFor(proof => proof.FileId).NotEmpty();
-        RuleFor(proof => proof.Amount).GreaterThan(0m);
+        RuleFor(proof => proof.Amount).IsPaymentProofAmount();
     }
 }
 
@@ -74,7 +74,7 @@ public sealed class ConvertQuotationToOrderHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         // US-18 rest: revalidar CUC/activo al aprobar, por si el estado del cliente cambió
         // después de enviar la cotización.

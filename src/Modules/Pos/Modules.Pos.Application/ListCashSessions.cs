@@ -11,10 +11,16 @@ public sealed record ListCashSessionsQuery(
 
 public sealed class ListCashSessionsValidator : AbstractValidator<ListCashSessionsQuery>
 {
+    public const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     public ListCashSessionsValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
-        RuleFor(query => query.PageSize).InclusiveBetween(1, 100);
+        RuleFor(query => query.Page).InclusiveBetween(1, MaxPage);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize);
         RuleFor(query => query.Status)
             .Must(status => status is null || Enum.GetNames<CashSessionStatus>().Contains(status, StringComparer.Ordinal))
             .WithMessage("The status must be Open or Closed.");

@@ -90,7 +90,7 @@ public sealed class ProjectApprovalApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal(
             (68_000_000m, 7_000_000m, 1_330_000m, 69_330_000m, 77_500_000m),
             (approved.Pricing.Totals.Base, approved.Pricing.Totals.TaxableBase, approved.Pricing.Totals.Tax, approved.Pricing.Totals.Total, approved.Pricing.Totals.TotalWithOptional));
-        Assert.Equal(["Comment", "ExportPdf"], approved.AllowedActions);
+        Assert.Equal(["Comment", "ExportPdf", "Duplicate"], approved.AllowedActions);
         Assert.Equal(["Created", "ScopeSubmitted", "MarkedReady", "Approved"], await HistoryOfAsync(setup.Factory, ready.Id));
         Assert.Contains("quotation.project.approved", await AuditActionsOfAsync(setup.Factory, ready.Id));
         var published = Assert.Single(await EventsOfAsync(setup.Factory, ApprovedEvent, ready.Id));

@@ -16,18 +16,13 @@ internal sealed class NoModuleRegistry : ITenantModules
 }
 
 /// <summary>El contexto de quien opera las facturas.</summary>
-internal sealed class IssuerContext(Guid tenantId) : IExecutionContext
+internal sealed class IssuerContext(Guid tenantId, bool canIssue = true) : IExecutionContext
 {
     public Guid SubjectId { get; } = Guid.CreateVersion7();
 
     public TenantId TenantId { get; } = new(tenantId);
 
-    public bool HasPermission(string permission) => permission == InvoicingPermissions.InvoiceIssue;
-}
-
-internal static class InvoicingDoubles
-{
-    public static InvoicingAccess Access() => new([], []);
+    public bool HasPermission(string permission) => canIssue && permission == InvoicingPermissions.InvoiceIssue;
 }
 
 /// <summary>Un proveedor de facturación que sólo programa lo que la prueba pide: lo demás no se llama.</summary>
@@ -54,6 +49,12 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Func<ProjectChargePreparationRequest, InvoicePreparation>? ProjectPreparation { get; set; }
 
     public List<InvoiceProviderRef> Calls { get; } = [];
+
+    public Func<InvoiceSendRequest, InvoiceSendResult>? Send { get; set; }
+
+    public List<InvoiceSendRequest> Sent { get; } = [];
+
+    public Func<InvoiceProviderRef, InvoiceLookupResult>? Lookup { get; set; }
 
     public Task<InvoicePreparation> PrepareProjectChargeAsync(
         ProjectChargePreparationRequest request, CancellationToken cancellationToken) => Task.FromResult(ProjectPreparation!(request));
@@ -92,11 +93,27 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(Preparation!(request));
 
-    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
+    {
+        if (Send is null)
+        {
+            throw new NotSupportedException();
+        }
 
-    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Sent.Add(request);
+        return Task.FromResult(Send(request));
+    }
+
+    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
+    {
+        if (Lookup is null)
+        {
+            throw new NotSupportedException();
+        }
+
+        Calls.Add(invoice);
+        return Task.FromResult(Lookup(invoice));
+    }
 }
 
 /// <summary>Las tandas: ninguna tiene el pedido, salvo que la prueba diga otra cosa.</summary>
@@ -125,8 +142,19 @@ internal sealed class MarkedOrders : IInvoicingOrders
 
     public InvoicingOrderRef? Order { get; init; }
 
+    /// <summary>El pedido no es del tenant: la lectura contesta <c>null</c>.</summary>
+    public bool OrderMissing { get; init; }
+
+    /// <summary>La precondición del pedido sin cumplir; <c>null</c> si las cumple.</summary>
+    public string? UnmetCode { get; init; }
+
+    public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Order is null && !OrderMissing
+            ? throw new NotSupportedException()
+            : Task.FromResult(Order is null ? null : new InvoicingOrderState(Order, UnmetCode));
+
     public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
-        Order is null ? throw new NotSupportedException() : Task.FromResult<InvoicingOrderRef?>(Order);
+        Order is null && !OrderMissing ? throw new NotSupportedException() : Task.FromResult(Order);
 
     public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
 

@@ -158,12 +158,14 @@ public sealed class QuotationShippingTests
     }
 
     // Review Focus 3 (D-F15): el envío no tiene de dónde re-preciarse en la moneda nueva.
-    [Fact]
-    public void ChangingCurrencyClearsTheFreightAmountAndMode()
+    [Theory]
+    [InlineData(FreightChargeMode.Charged, 15_000, 19)]
+    [InlineData(FreightChargeMode.Free, 0, 0)]
+    public void ChangingCurrencyClearsTheFreightAmountAndMode(FreightChargeMode mode, int amount, int taxPercentage)
     {
         var quotation = NewQuotation();
         quotation.SetShipping(
-            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19),
+            new ShippingDetails(CarrierId, "Coordinadora", mode, amount, taxPercentage),
             Advisor, Now);
         quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
 
@@ -177,6 +179,27 @@ public sealed class QuotationShippingTests
         Assert.Equal(0, quotation.FreightTaxPercentage);
         Assert.Equal((0m, 0m), (quotation.FreightSubtotal, quotation.FreightTaxAmount));
         Assert.Equal((CarrierId, "Coordinadora", true), (quotation.CarrierId, quotation.CarrierName, quotation.PaymentMode == PaymentMode.CashOnDelivery));
+    }
+
+    // Tarjeta 735: quién paga al recibir no depende de la moneda; el valor sí.
+    [Fact]
+    public void ChangingCurrencyKeepsOnDeliveryAndClearsItsAmount()
+    {
+        var quotation = NewQuotation();
+        quotation.SetShipping(
+            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.OnDelivery, 15_000m, 0),
+            Advisor, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
+
+        quotation.UpdateDetails(
+            new DateOnly(2026, 11, 1), null, null, QuotationParties.Empty, Account("USD"), repricing: null,
+            isRetail: false, globalScaleFloor: null, MunicipalContext.None, Advisor, Now);
+
+        Assert.Equal("USD", quotation.Currency);
+        Assert.Equal(FreightChargeMode.OnDelivery, quotation.FreightChargeMode);
+        Assert.Equal(0m, quotation.FreightAmount);
+        Assert.Equal(0, quotation.FreightTaxPercentage);
+        Assert.Equal((CarrierId, "Coordinadora", PaymentMode.CashOnDelivery), (quotation.CarrierId, quotation.CarrierName, quotation.PaymentMode));
     }
 
     [Fact]

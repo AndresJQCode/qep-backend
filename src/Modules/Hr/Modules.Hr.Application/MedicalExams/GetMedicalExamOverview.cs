@@ -12,6 +12,10 @@ public sealed record GetMedicalExamOverviewQuery(Guid TenantId, string? Status, 
     public const int DefaultPageSize = 25;
 
     public const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
 }
 
 public sealed record MedicalExamRefDto(string Type, DateOnly ExamDate);
@@ -77,7 +81,9 @@ public sealed class GetMedicalExamOverviewQueryValidator : AbstractValidator<Get
 {
     public GetMedicalExamOverviewQueryValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).WithMessage("La página empieza en 1.");
+        RuleFor(query => query.Page)
+            .InclusiveBetween(1, GetMedicalExamOverviewQuery.MaxPage)
+            .WithMessage($"La página va de 1 a {GetMedicalExamOverviewQuery.MaxPage}.");
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, GetMedicalExamOverviewQuery.MaxPageSize)
             .WithMessage($"El tamaño de página va de 1 a {GetMedicalExamOverviewQuery.MaxPageSize}.");

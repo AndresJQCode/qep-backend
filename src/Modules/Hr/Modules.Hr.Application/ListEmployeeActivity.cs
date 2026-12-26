@@ -11,7 +11,9 @@ public sealed class ListEmployeeActivityQueryValidator : AbstractValidator<ListE
 {
     public ListEmployeeActivityQueryValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).WithMessage("La página empieza en 1.");
+        RuleFor(query => query.Page)
+            .InclusiveBetween(1, ListEmployeesQuery.MaxPage)
+            .WithMessage($"La página va de 1 a {ListEmployeesQuery.MaxPage}.");
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, ListEmployeesQuery.MaxPageSize)
             .WithMessage($"El tamaño de página va de 1 a {ListEmployeesQuery.MaxPageSize}.");

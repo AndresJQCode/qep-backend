@@ -42,6 +42,24 @@ public sealed class QuotationsOptionsValidatorTests
         Assert.Contains("Quotations:ExpirationSweepMinutes", result.FailureMessage);
     }
 
+    // Spec 796: el barrido del seguimiento de cotizaciones de proyecto.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ANonPositiveFollowUpSweepIsRejected(int minutes)
+    {
+        var options = new QuotationsOptions
+        {
+            ProjectFollowUpSweepMinutes = minutes,
+            Pdf = CompletePdf,
+        };
+
+        var result = ValidatorFor(Environments.Production).Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Quotations:ProjectFollowUpSweepMinutes", result.FailureMessage);
+    }
+
     // Spec 2026-12-05 §5: el intervalo de la purga de la IP del navegador es configurable y tiene que ser positivo; la
     // ventana de 180 días no lo es.
     [Theory]

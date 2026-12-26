@@ -107,6 +107,81 @@ public sealed class ProjectApprovalPreviewApiTests(SharedQuotationsHost sharedHo
         }
     }
 
+    // Tarjeta 753: las obligatorias (600.000.000.000) caben y el precio se guarda; con la opcional (500.000.000.000) el total ya no
+    // cabe, y aprobarla y previsualizarla dan el mismo 422. Sin ella se aprueba.
+    [Fact]
+    public async Task OptionalPhasesThatDoNotFitAreRejectedInThePreviewAndTheApproval()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var prototype = setup.Prototype;
+        var ready = await ReadyWithAnOptionalThatDoesNotFitAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{ready.Id}";
+
+        Task<HttpResponseMessage> ApproveAsync(params Guid[] phases) => SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{url}/approve",
+            new { approvedOn = InDays(0), channel = "Meeting", acceptedOptionalPhaseIds = phases },
+            ifMatch: ready.Version.ToString(CultureInfo.InvariantCulture));
+
+        using var previewWith = await PreviewAsync(setup, ready.Id, Accepting(prototype.Mobile));
+        using var approveWith = await ApproveAsync(prototype.Mobile);
+
+        await ProblemAsync(previewWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        await ProblemAsync(approveWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        await AssertUnchangedAsync(setup, ready);
+
+        using var previewWithout = await PreviewAsync(setup, ready.Id, Accepting());
+        using var approveWithout = await ApproveAsync();
+
+        Assert.Equal(HttpStatusCode.OK, previewWithout.StatusCode);
+        await ReadAsync(approveWithout, HttpStatusCode.OK);
+        Assert.Equal(600_000_000_000m, (await StoredAsync(setup.Factory, ready.Id)).Total);
+    }
+
+    /// <summary>Una «lista» cuyas fases obligatorias suman 600.000.000.000 y caben, con la opcional «App móvil» de 500.000.000.000 que
+    /// ya no cabe junto a ellas. La comparten las pruebas de aprobar a mano y por el enlace público (tarjeta 753).</summary>
+    internal static async Task<ProjectQuotationDto> ReadyWithAnOptionalThatDoesNotFitAsync(Setup setup)
+    {
+        var quotation = await InPricingAsync(setup);
+        var prototype = setup.Prototype;
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        // La opcional va en otro servicio exento: así es otra línea, cada una cabe y la que no cabe es la suma.
+        var mobileType = await SaveProjectServiceTypeAsync(
+            setup.Manager,
+            setup.TenantId,
+            "Aplicaciones",
+            await CreateServiceVariantAsync(setup.Manager, setup.TenantId, "App a la medida"),
+            isDefault: false);
+        Guid[] mandatory =
+        [
+            prototype.Workshops, prototype.Survey, prototype.Modules, prototype.TestPlan, prototype.Training, prototype.InitialSupport,
+        ];
+        object[] items =
+        [
+            new { id = prototype.App, serviceTypeId = (Guid?)mobileType, value = (decimal?)null },
+            .. mandatory.Select(id => new { id, serviceTypeId = (Guid?)null, value = (decimal?)null }),
+        ];
+        var body = WithTerms(
+            prototype.PricingBody(prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)),
+            ("phases", new[]
+            {
+                new { id = prototype.Discovery, optional = false, price = 150_000_000_000m },
+                new { id = prototype.Build, optional = false, price = 150_000_000_000m },
+                new { id = prototype.Testing, optional = false, price = 150_000_000_000m },
+                new { id = prototype.GoLive, optional = false, price = 150_000_000_000m },
+                new { id = prototype.Mobile, optional = true, price = 500_000_000_000m },
+            }),
+            ("items", items));
+        var saved = await SavePricingAsync(setup, quotation, body);
+        var url = $"{QuotationsOf(setup.TenantId)}/{quotation.Id}";
+        using var readied = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/ready", ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
+        return await ReadAsync(readied, HttpStatusCode.OK);
+    }
+
     private static async Task AssertUnchangedAsync(Setup setup, ProjectQuotationDto quotation, QuotationStatus status = QuotationStatus.Draft)
     {
         var stored = await StoredAsync(setup.Factory, quotation.Id);

@@ -2,7 +2,6 @@ using BuildingBlocks.Domain.Calendar;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
@@ -31,9 +30,8 @@ internal sealed class SupportBusinessCalendarSource(ITenantDirectory tenants) : 
 {
     public async Task<SupportClockContext> GetAsync(Guid tenantId, TimeZoneInfo timeZone, CancellationToken cancellationToken)
     {
-        var regional = await tenants.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken)
-            ?? throw new InvalidOperationException($"Tenant '{tenantId}' has no regional settings.");
+        var country = await tenants.RequireCountryAsync(tenantId, cancellationToken);
 
-        return new SupportClockContext(SupportBusinessCalendar.From(regional.Country), timeZone);
+        return new SupportClockContext(SupportBusinessCalendar.From(country), timeZone);
     }
 }

@@ -26,7 +26,6 @@ public sealed record CreateQuotationCommand(
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     string? Kind = null,
-    ProjectScopeRequest? Project = null,
     // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
     string? PaymentMode = null) : ICommand<QuotationDto>, IQuotationEdits
 {
@@ -41,7 +40,7 @@ public sealed class CreateQuotationValidator : QuotationEditsValidator<CreateQuo
         : base(requireBillingIdentification: true)
     {
         RuleFor(command => command.ClientId).NotEmpty();
-        QuotationKindRules.AddTo(this, command => command.Kind);
+        RuleFor(command => command.Kind).IsStandardQuotationKind();
     }
 }
 
@@ -63,8 +62,7 @@ public sealed class CreateQuotationHandler(
     ITenantDirectory tenantDirectory,
     IExecutionContext executionContext,
     ITenantClock tenantClock,
-    IValidator<CreateQuotationCommand> validator,
-    ITenantModules tenantModules)
+    IValidator<CreateQuotationCommand> validator)
     : ICommandHandler<CreateQuotationCommand, QuotationDto>
 {
     public async Task<QuotationDto> HandleAsync(
@@ -76,16 +74,6 @@ public sealed class CreateQuotationHandler(
         // para otro tenant.
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, QuotationsPermissions.QuotationManage);
-        // Un `kind` que no se entiende no pide módulo: lo informa el validador en su campo.
-        await ProjectModuleGuard.EnsureAsync(
-            tenantModules, command.TenantId, QuotationKindNames.Parse(command.Kind) ?? QuotationKind.Standard,
-            cancellationToken);
-        // Un proyecto ignora el envío del cuerpo (§6.5): se quita antes de validar.
-        if (QuotationKindNames.Parse(command.Kind) == QuotationKind.Project)
-        {
-            command = command with { Shipping = null };
-        }
-
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var advisorId = await QuotationAdvisorResolver.ResolveAsync(
@@ -111,8 +99,7 @@ public sealed class CreateQuotationHandler(
 
         var draft = await drafts.BuildAsync(
             new QuotationDraftInput(
-                command.TenantId, command.ClientId, quotationNumber, advisorId, command, calendar.Today, now,
-                QuotationKindNames.Parse(command.Kind)!.Value),
+                command.TenantId, command.ClientId, quotationNumber, advisorId, command, calendar.Today, now),
             cancellationToken);
         var quotation = draft.Quotation;
         // El armado no lo exige para que el cálculo previo no falle mientras la persona escribe. Crear sí,

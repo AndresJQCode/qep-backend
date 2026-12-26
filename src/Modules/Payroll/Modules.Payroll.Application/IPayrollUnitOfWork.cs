@@ -8,6 +8,15 @@ public interface IPayrollUnitOfWork
     /// </summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Envía lo acumulado a la transacción de <see cref="BeginTransactionAsync"/> sin confirmarla, y traduce los errores igual que
+    /// <see cref="SaveChangesAsync"/>. Sin transacción abierta lanza <see cref="InvalidOperationException"/>: confirmaría en silencio.
+    /// </summary>
+    Task FlushAsync(CancellationToken cancellationToken);
+
+    /// <summary>Suelta lo rastreado sin guardarlo, por ejemplo tras un <see cref="FlushAsync"/> que falló.</summary>
+    void DiscardPendingChanges();
+
     /// <summary>Abre la transacción que confirma <see cref="SaveChangesAsync"/>; si se descarta sin guardar, se deshace.</summary>
     Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken);
 

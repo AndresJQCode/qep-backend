@@ -175,7 +175,8 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// Un cobro (<c>ProjectCharge</c>), tal como la pestaña Cobros lo dibuja (spec 2026-12-22, tarjeta 633). <c>Kind</c> (<c>Milestone</c>,
 /// <c>Support</c>, <c>Executed</c>, <c>OutOfScope</c>) y <c>Status</c> (<c>Draft</c>, <c>Confirmed</c>, <c>Invoiced</c>, <c>Paid</c>,
 /// <c>Voided</c>) viajan por nombre: el diccionario lo tiene el frontend. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la
-/// pantalla no sume; la moneda no viaja porque ya está en la raíz de <see cref="ProjectBillingDto"/>. Los montos son los congelados al
+/// pantalla no sume. <c>Currency</c> es la moneda del propio cobro, que puede no ser la de la raíz de <see cref="ProjectBillingDto"/>: en
+/// <c>charges[]</c> puede haber cobros de otra moneda (ver <c>totals.otherCurrencies</c>). Los montos son los congelados al
 /// aprobar la cotización. <c>MilestoneId</c> es <c>null</c> en el soporte. Cada <c>null</c> significa «no aplica todavía»: <c>Invoice</c> es
 /// <c>null</c> hasta que el cobro se factura y <c>Payment</c> hasta que se paga (tarjeta 635), y <c>PeriodFrom</c> y <c>PeriodTo</c> son
 /// <c>null</c> sólo en un hito, en el soporte y en un cobro fuera del alcance (<c>OutOfScope</c> no tiene corte: cobra todo lo pendiente); un
@@ -191,7 +192,8 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// en el <c>If-Match</c> de anularlo, facturarlo, pagarlo y quitarlos.
 /// <para><c>PreInvoice</c> (tarjeta 658) es la prefactura más reciente, también si ya es final, y <c>null</c> si nunca tuvo. Con la opción activa,
 /// un cobro <c>Confirmed</c> ofrece <c>GeneratePreInvoice</c>, o <c>RespondPreInvoice</c> y <c>VoidPreInvoice</c> con una vigente, entre
-/// <c>Void</c> e <c>Invoice</c>; <c>Invoice</c> sólo sale con la aceptada.</para>
+/// <c>Void</c> e <c>Invoice</c>; <c>Invoice</c> sólo sale con la aceptada. Con una factura electrónica viva (también una sin confirmar), la
+/// aceptada no ofrece <c>VoidPreInvoice</c> (tarjeta 740).</para>
 /// <para><c>Note</c> (tarjeta 668) es la nota para el cliente que se escribe en el borrador y queda congelada al confirmar; <c>null</c> si no
 /// hay. Viaja para que el formulario muestre lo guardado: sin ella, guardar las líneas la borraría a ciegas o no habría cómo editarla.</para>
 /// </summary>
@@ -201,6 +203,7 @@ public sealed record ProjectChargeDto(
     string Kind,
     string Status,
     string Concept,
+    string Currency,
     decimal Base,
     decimal TaxableBase,
     decimal ExemptBase,
@@ -320,6 +323,11 @@ public sealed record ProjectChargePaymentDto(DateOnly PaidOn, string? Note);
 /// <c>Paid</c> como cualquier otro, pero no en <c>Agreed</c>, que sigue siendo sólo lo del plan: por eso <c>Charged</c> puede superar a
 /// <c>Agreed</c> y la pantalla no debe tratarlo como un tope. <c>Pending</c> es la suma de la base de los hitos y del soporte que nadie ha tocado
 /// (<c>ChargeId</c> en <c>null</c>): lo anulado no vuelve a esa suma, y al marcarlo de nuevo pasa a <c>Charged</c>. Las horas por cobrar no
-/// entran todavía.
+/// entran todavía. <c>Charged</c> y <c>Paid</c> son sólo de la moneda del plan; <c>OtherCurrencies</c> (tarjeta 731) trae lo de las demás, sin
+/// convertir y casi siempre vacía: sin ella la pantalla dibujaría una lista de cobros que no suma el total (una empresa que cambió de moneda).
 /// </summary>
-public sealed record ProjectBillingTotalsDto(decimal? Agreed, decimal Charged, decimal Paid, decimal Pending);
+public sealed record ProjectBillingTotalsDto(
+    decimal? Agreed, decimal Charged, decimal Paid, decimal Pending, IReadOnlyList<ProjectBillingCurrencyTotalsDto> OtherCurrencies);
+
+/// <summary>Lo cobrado y lo pagado, antes de IVA, en una moneda distinta de la del plan.</summary>
+public sealed record ProjectBillingCurrencyTotalsDto(string Currency, decimal Charged, decimal Paid);

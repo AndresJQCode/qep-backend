@@ -502,8 +502,9 @@ public sealed class CompositionRootTests
         // + el de trabajar el tablero de Proyectos (projects.work, spec 2026-12-19, rebanada 1 de la entrega 2).
         // + los tres de Facturación electrónica (invoicing.settings.manage, invoicing.invoice.issue, invoicing.calls.read, spec 2026-12-15, rebanada 1).
         // + el de los cobros de proyectos (projects.billing.manage, spec 2026-12-22, tarjeta 631, contrato aprobado por el owner).
-        // Los tres equivalentes de SiigoPermissions repiten esos códigos y .Distinct no los cuenta dos veces.
-        Assert.Equal(155, PermissionConstants().Length);
+        // - los tres de Siigo (siigo.settings.manage, siigo.invoice.issue, siigo.calls.read, tarjeta 511): se retiran. El único permiso de
+        //   SiigoPermissions repite invoicing.settings.manage y .Distinct no lo cuenta dos veces.
+        Assert.Equal(152, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1699,35 +1700,8 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
-    /// Spec 2026-11-18 (integración Siigo): los permisos exigen el módulo <c>siigo</c>; admin y facturación llevan todos
-    /// (decisiones del owner, 2026-11-24 y 2026-11-25). Asesor y cajero, ninguno.
-    /// </summary>
-    [Fact]
-    public void TheSiigoPermissionsRequireTheSiigoModuleAndGoToAdminAndBilling()
-    {
-        using var provider = BuildPlatformServices().BuildServiceProvider();
-        var definitions = RegisteredPermissionDefinitions()
-            .ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
-        var all = new[] { SiigoPermissions.SettingsManage, SiigoPermissions.InvoiceIssue, SiigoPermissions.CallsRead };
-
-        Assert.Equal(["siigo.settings.manage", "siigo.invoice.issue", "siigo.calls.read"], all);
-        foreach (var permission in all)
-        {
-            Assert.Equal([ModuleKeys.Siigo], definitions[permission].RequiredModules!.ToArray());
-            Assert.Contains(permission, FactoryPermissions(provider, "admin"));
-            Assert.DoesNotContain(permission, FactoryPermissions(provider, "advisor"));
-            Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
-        }
-
-        Assert.Contains(SiigoPermissions.InvoiceIssue, FactoryPermissions(provider, "billing"));
-        Assert.Contains(SiigoPermissions.SettingsManage, FactoryPermissions(provider, "billing"));
-        // Decisión del owner (2026-11-25): quien factura ve las fallas de sus llamadas, aunque lleven datos del cliente.
-        Assert.Contains(SiigoPermissions.CallsRead, FactoryPermissions(provider, "billing"));
-    }
-
-    /// <summary>
     /// Spec 2026-12-15 (facturación electrónica, rebanada 1): los tres permisos exigen el módulo <c>invoicing</c>; admin y facturación
-    /// los llevan todos, como sus equivalentes de Siigo. Asesor y cajero, ninguno. Los códigos van literales: son el contrato con el
+    /// los llevan todos. Asesor y cajero, ninguno. Los códigos van literales: son el contrato con el
     /// frontend y con los roles guardados (los copia la migración <c>GrantInvoicingPermissions</c>).
     /// </summary>
     [Fact]
@@ -1765,49 +1739,44 @@ public sealed class CompositionRootTests
         }
     }
 
-    /// <summary>Siigo no ve a Invoicing (<c>SiigoLayerTests</c>), así que sus equivalentes son literales propios. Esta prueba los amarra
-    /// a los permisos de Invoicing: si uno cambia, el otro lado no se queda aceptando un código que ya no existe.</summary>
+    /// <summary>Tarjeta 511 (CA-1): nada de lo que arma un rol nombra ya los permisos ni la categoría de Siigo. Los códigos retirados van
+    /// literales.</summary>
     [Fact]
-    public void TheSiigoEquivalentsAreTheInvoicingPermissions()
-    {
-        Assert.Equal(InvoicingPermissions.SettingsManage, SiigoPermissions.SettingsManageEquivalent);
-        Assert.Equal(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssueEquivalent);
-        Assert.Equal(InvoicingPermissions.CallsRead, SiigoPermissions.CallsReadEquivalent);
-    }
-
-    /// <summary>CA-2: las políticas de las rutas <c>/siigo</c> conservan su nombre y aceptan el permiso viejo o su equivalente nuevo.</summary>
-    [Theory]
-    [InlineData("siigo.settings.manage", "invoicing.settings.manage")]
-    [InlineData("siigo.invoice.issue", "invoicing.invoice.issue")]
-    [InlineData("siigo.calls.read", "invoicing.calls.read")]
-    public async Task TheSiigoPoliciesAcceptTheInvoicingEquivalent(string siigoPermission, string invoicingPermission)
+    public async Task NoSiigoPermissionIsRegistered()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
         var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+        var definitions = RegisteredPermissionDefinitions();
 
-        var policy = await policies.GetPolicyAsync(siigoPermission);
-
-        Assert.NotNull(policy);
-        Assert.Equal([siigoPermission, invoicingPermission], AcceptedPermissions(policy));
-    }
-
-    /// <summary>
-    /// Tarjeta 516: mientras la política <c>siigo.settings.manage</c> acepte <c>invoicing.settings.manage</c>, quien tiene este permiso
-    /// configura TODO Siigo (empresa, documento, impuestos, formas de pago, vendedores, vínculos de productos), no sólo elige proveedor y
-    /// conexión. La descripción que ve quien arma un rol lo dice. Cuando la rebanada 7 quite la equivalencia, la prueba deja de exigirlo.
-    /// </summary>
-    [Fact]
-    public async Task TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent()
-    {
-        using var provider = BuildPlatformServices().BuildServiceProvider();
-        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
-        var siigoPolicy = await policies.GetPolicyAsync("siigo.settings.manage");
-        Assert.NotNull(siigoPolicy);
-        if (!AcceptedPermissions(siigoPolicy).Contains(InvoicingPermissions.SettingsManage))
+        Assert.DoesNotContain(definitions, definition => definition.Permission.StartsWith("siigo.", StringComparison.Ordinal));
+        Assert.DoesNotContain(definitions, definition => definition.Category == "Siigo");
+        Assert.DoesNotContain("Siigo", PermissionVocabulary.CategoryLabels.Keys);
+        Assert.DoesNotContain(catalog.PermissionsFor("admin"), permission => permission.StartsWith("siigo.", StringComparison.Ordinal));
+        Assert.All(
+            provider.GetServices<RoleTemplate>(),
+            template => Assert.DoesNotContain(
+                template.Permissions, permission => permission.StartsWith("siigo.", StringComparison.Ordinal)));
+        foreach (var permission in new[] { "siigo.settings.manage", "siigo.invoice.issue", "siigo.calls.read" })
         {
-            return;
+            Assert.Null(await policies.GetPolicyAsync(permission));
         }
+    }
 
+    /// <summary>Siigo no ve a Invoicing (<c>SiigoLayerTests</c>), así que el permiso de sus rutas de configuración es un literal propio.
+    /// Esta prueba lo amarra al de Invoicing: si uno cambia, las rutas no se quedan pidiendo un código que ya no existe.</summary>
+    [Fact]
+    public void TheSiigoSettingsPermissionIsTheInvoicingOne()
+    {
+        Assert.Equal("invoicing.settings.manage", InvoicingPermissions.SettingsManage);
+        Assert.Equal("invoicing.settings.manage", SiigoPermissions.SettingsManage);
+    }
+
+    /// <summary>Tarjeta 516: quien tiene <c>invoicing.settings.manage</c> configura TODO Siigo (empresa, documento, impuestos, formas de
+    /// pago, vendedores, vínculos de productos), no sólo elige proveedor y conexión. La descripción que ve quien arma un rol lo dice.</summary>
+    [Fact]
+    public void TheInvoicingSettingsPermissionNamesTheSiigoSettings()
+    {
         var definition = RegisteredPermissionDefinitions().Single(value => value.Permission == InvoicingPermissions.SettingsManage);
 
         Assert.Contains("Siigo", definition.Description, StringComparison.Ordinal);

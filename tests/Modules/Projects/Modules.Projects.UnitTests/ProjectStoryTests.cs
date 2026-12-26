@@ -52,12 +52,42 @@ public sealed class ProjectStoryTests
         Guid? epicId = null,
         DateOnly? dueDate = null,
         Guid? serviceTypeId = null,
+        DateOnly? startDate = null,
         params AcceptanceCriterionInput[] criteria) =>
-        new(title, description, epicId, dueDate, criteria, serviceTypeId);
+        new(title, description, epicId, startDate, dueDate, criteria, serviceTypeId);
 
     private static readonly Guid ServiceTypeB = Guid.Parse("01900000-0000-7000-8000-000000000e02");
 
     private static ProjectStory StoryOf(Project project, string title) => project.Stories.Single(story => story.Title == title);
+
+    [Theory]
+    [InlineData(true, 18, StoryColumn.ToDo, false)]
+    [InlineData(true, 19, StoryColumn.ToDo, false)]
+    [InlineData(true, 20, StoryColumn.ToDo, true)]
+    [InlineData(true, 20, StoryColumn.InProgress, true)]
+    [InlineData(true, 20, StoryColumn.InReview, true)]
+    [InlineData(true, 20, StoryColumn.Done, false)]
+    [InlineData(false, 20, StoryColumn.ToDo, false)]
+    public void AStoryIsOverdueOnlyAfterItsDueDateAndUntilDone(bool hasDueDate, int today, StoryColumn column, bool overdue)
+    {
+        var project = Create();
+        var id = FirstStory(project);
+        project.EditStory(id, null, Edit(dueDate: hasDueDate ? new DateOnly(2026, 12, 19) : null), Walter, Later);
+        project.MoveStory(id, column, false, Walter, Later);
+
+        Assert.Equal(overdue, project.Stories[0].IsOverdue(new DateOnly(2026, 12, today)));
+    }
+
+    [Theory]
+    [InlineData(480, 480, false)]
+    [InlineData(481, 480, true)]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, true)]
+    [InlineData(500, null, false)]
+    public void AStoryGoesOverItsEstimateOnlyAboveIt(int logged, int? estimated, bool over)
+    {
+        Assert.Equal(over, ProjectStory.IsOverEstimate(logged, estimated));
+    }
 
     [Fact]
     public void CreatingFromAQuotationLeavesACreatedActivityPerStory()
@@ -280,6 +310,68 @@ public sealed class ProjectStoryTests
         Assert.Equal(Walter, rows[0].ToMemberId);
         Assert.Null(rows[1].FromColumn);
         Assert.Null(rows[1].ToColumn);
+    }
+
+    [Theory]
+    [InlineData(20, 19, false)]
+    [InlineData(19, 19, true)]
+    [InlineData(18, 19, true)]
+    [InlineData(20, null, true)]
+    [InlineData(null, 19, true)]
+    public void AStoryCannotStartAfterItsDueDate(int? start, int? due, bool saved)
+    {
+        static DateOnly? Day(int? day) => day is { } value ? new DateOnly(2026, 12, value) : null;
+
+        var project = Create();
+        var story = project.Stories[0];
+        var title = story.Title;
+        project.PullActivity();
+        var edit = Edit(
+            title: "Otro título",
+            epicId: story.EpicId,
+            startDate: Day(start),
+            dueDate: Day(due),
+            criteria: [new AcceptanceCriterionInput(null, "Acta firmada", false)]);
+
+        if (saved)
+        {
+            project.EditStory(story.Id, null, edit, Walter, Later);
+
+            Assert.Equal(Day(start), project.Stories[0].StartDate);
+            Assert.Equal(Day(due), project.Stories[0].DueDate);
+            return;
+        }
+
+        var exception = Assert.Throws<ProjectsDomainException>(() => project.EditStory(story.Id, null, edit, Walter, Later));
+
+        Assert.Equal("validation.failed", exception.Code);
+        Assert.Equal(["StartDate"], exception.FieldErrors.Keys);
+        Assert.Equal(title, project.Stories[0].Title);
+        Assert.Null(project.Stories[0].StartDate);
+        Assert.Null(project.Stories[0].DueDate);
+        Assert.Empty(project.Stories[0].Criteria);
+        Assert.Equal(1, project.Version);
+        Assert.Empty(project.PullActivity());
+    }
+
+    [Fact]
+    public void ChangingOnlyTheStartDateIsAnEdit()
+    {
+        var project = Create();
+        project.PullActivity();
+        var story = project.Stories[0];
+        var edit = Edit(title: story.Title, epicId: story.EpicId, startDate: new DateOnly(2027, 3, 1));
+
+        var changed = project.EditStory(story.Id, null, edit, Walter, Later);
+
+        Assert.Equal([StoryEditField.StartDate], changed);
+        Assert.Equal(new DateOnly(2027, 3, 1), project.Stories[0].StartDate);
+        Assert.Equal(2, project.Version);
+        Assert.Equal(StoryActivityKind.Edited, Assert.Single(project.PullActivity()).Kind);
+
+        Assert.Empty(project.EditStory(story.Id, null, edit, Walter, Later.AddHours(1)));
+        Assert.Equal(2, project.Version);
+        Assert.Empty(project.PullActivity());
     }
 
     [Fact]

@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Invoicing.Application;
 using Modules.Projects.Application;
-using Modules.Siigo.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
@@ -19,8 +18,7 @@ namespace Bootstrapper.Registration;
 internal static class InvoicingRegistration
 {
     /// <summary>Casos de uso y validadores de Invoicing, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su
-    /// endpoint y responde 500, no 404. <c>AssignmentWriter</c> e <c>InvoicingAssignments</c> son los servicios que comparten el <c>PUT</c> y
-    /// la ruta vieja de Siigo.</summary>
+    /// endpoint y responde 500, no 404.</summary>
     internal static IServiceCollection AddInvoicingModule(this IServiceCollection services)
     {
         services.AddScoped<IQueryHandler<ListInvoicingCompaniesQuery, InvoicingCompaniesDto>, ListInvoicingCompaniesHandler>();
@@ -30,7 +28,6 @@ internal static class InvoicingRegistration
         services.AddScoped<InvoicingStoredCodes>();
         services.AddScoped<InvoiceDtoReader>();
         services.AddScoped<AssignmentWriter>();
-        services.AddScoped<InvoicingAssignments>();
 
         // Lo que la pantalla del pedido lee antes de facturar.
         services.AddScoped<IQueryHandler<GetInvoiceAvailabilityQuery, InvoiceAvailabilityDto>, GetInvoiceAvailabilityHandler>();
@@ -63,7 +60,17 @@ internal static class InvoicingRegistration
         services.AddScoped<IQueryHandler<ListInvoicingCallFailuresQuery, InvoicingCallFailurePageDto>, ListInvoicingCallFailuresHandler>();
         services.AddScoped<IQueryHandler<GetInvoicingCallFailureQuery, InvoicingCallFailureDetailDto>, GetInvoicingCallFailureHandler>();
 
-        services.AddScoped<InvoicingAccess>();
+        // La factura de un cobro de proyecto.
+        services.AddScoped<ProjectChargeInvoiceView>();
+        services.AddScoped<ICommandHandler<IssueProjectChargeInvoiceCommand, InvoiceDto>, IssueProjectChargeInvoiceHandler>();
+        services.AddScoped<IValidator<ResolveProjectChargeInvoiceCommand>, ResolveProjectChargeInvoiceValidator>();
+        services.AddScoped<ICommandHandler<StampProjectChargeInvoiceCommand, InvoiceDto>, StampProjectChargeInvoiceHandler>();
+        services.AddScoped<ICommandHandler<ResolveProjectChargeInvoiceCommand, InvoiceDto>, ResolveProjectChargeInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<ConfirmProjectChargeInvoiceAnnulmentCommand, InvoiceDto>, ConfirmProjectChargeInvoiceAnnulmentHandler>();
+        services.AddScoped<IQueryHandler<GetProjectChargeInvoicePdfQuery, InvoicePdfDto>, GetProjectChargeInvoicePdfHandler>();
+        services.AddScoped<IQueryHandler<GetProjectChargeInvoiceQuery, ProjectChargeInvoiceStateDto>, GetProjectChargeInvoiceHandler>();
+
         return services;
     }
 
@@ -75,18 +82,12 @@ internal static class InvoicingRegistration
         services.AddScoped<IInvoicingProvider, SiigoInvoicingProvider>();
         services.AddScoped<IInvoicingOrders, InvoicingOrders>();
         services.AddScoped<IInvoicingProjectCharges, InvoicingProjectCharges>();
+        services.AddScoped<IInvoicingProjectChargeLabels, InvoicingProjectChargeLabels>();
         services.AddScoped<IInvoiceWhatsApp, InvoicingInvoiceWhatsApp>();
         services.AddScoped<IInvoiceBatchItemInvoker, InvoicingBatchItemInvoker>();
 
-        // Hasta que se retire lo viejo, un rol con sólo el permiso de Siigo y un tenant con sólo el módulo siigo prendido no pierden el acceso
-        // a las facturas, las tandas ni las llamadas fallidas, que ahora son de Facturación electrónica. El de emitir lo consultan
-        // InvoiceSupport.AuthorizeAsync y el worker de tandas (InvoicingBatchItemInvoker); el de las llamadas, sus dos casos de uso (la ruta
-        // vieja llega a ellos por el gateway); el del módulo, la misma autorización. No se registra un alias sin consumidor.
-        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssue));
-        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.CallsRead, SiigoPermissions.CallsRead));
-        services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
         // Las filas guardadas con un código de Siigo se leen con el neutro.
-        foreach (var alias in SiigoLegacyCodes.StoredAliases())
+        foreach (var alias in SiigoStoredCodes.Aliases)
         {
             services.AddSingleton(alias);
         }
@@ -98,17 +99,14 @@ internal static class InvoicingRegistration
     internal static IServiceCollection AddInvoicingModulePermissions(this IServiceCollection services)
     {
         // Con [invoicing], ModuleEntitlementMask quita el permiso al apagar el módulo y el editor de roles no lo ofrece; la API responde
-        // un 403 pelado, sin tenancy.module_not_enabled. Son los equivalentes de los tres de Siigo y comparten su riesgo.
-        // La descripción de invoicing.settings.manage nombra la configuración de Siigo a propósito (tarjeta 516): mientras la política
-        // siigo.settings.manage acepte este permiso como equivalente (SiigoRegistration, SiigoAuthorization: transitorio hasta la rebanada
-        // 7), quien lo tiene configura TODO el grupo de Siigo, no sólo elige proveedor y conexión. Cuando la rebanada 7 retire la
-        // equivalencia, la descripción vuelve a decir sólo lo de la asignación (la prueba
-        // TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent deja de exigirlo).
+        // un 403 pelado, sin tenancy.module_not_enabled.
+        // invoicing.settings.manage es también el único permiso de las rutas /siigo (tarjeta 511), así que su descripción nombra toda la
+        // configuración de Siigo (tarjeta 516): quien arma un rol tiene que saber lo que concede.
         services.AddSingleton(new PermissionDefinition(
             InvoicingPermissions.SettingsManage,
             "Configurar la facturación electrónica",
-            "Permite elegir con qué proveedor de facturación y con qué conexión factura cada empresa y, mientras Siigo se configure por su "
-            + "lado, toda la configuración de Siigo: empresa, documento, impuestos, formas de pago, vendedores y vínculos de productos.",
+            "Permite elegir con qué proveedor de facturación y con qué conexión factura cada empresa, y toda la configuración de Siigo: "
+            + "empresa, documento, impuestos, formas de pago, vendedores y vínculos de productos.",
             "Facturación electrónica",
             "high",
             RequiredModules: [ModuleKeys.Invoicing])

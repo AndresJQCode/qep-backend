@@ -13,6 +13,32 @@ namespace Modules.Quotations.UnitTests;
 /// </summary>
 public sealed class QuotationsDbContextMappingTests
 {
+    /// <summary>Spec 796 (CA-3): <c>follow_up</c> nace en <c>false</c> en la base, así los enlaces que ya existen y los que
+    /// inserte un pod viejo no entran al seguimiento; las fechas admiten nulo y el barrido tiene su índice filtrado.</summary>
+    [Fact]
+    public void TheFollowUpColumnsOfALinkDefaultToOff()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var model = context.GetService<IDesignTimeModel>().Model;
+        var link = model.GetEntityTypes().Single(type => type.GetTableName() == "project_approval_links");
+
+        var followUp = link.FindProperty("FollowUp")!;
+        Assert.Equal("follow_up", followUp.GetColumnName());
+        Assert.False(followUp.IsNullable);
+        Assert.Equal(false, followUp.GetDefaultValue());
+
+        string[] instants = ["FirstViewedAt", "LastViewedAt", "AwaitingReplyNotifiedAt", "ExpiringNotifiedAt"];
+        Assert.Equal(
+            ["first_viewed_at", "last_viewed_at", "awaiting_reply_notified_at", "expiring_notified_at"],
+            instants.Select(name => link.FindProperty(name)!.GetColumnName()));
+        Assert.All(instants, name => Assert.True(link.FindProperty(name)!.IsNullable, name));
+
+        var index = Assert.Single(
+            link.GetIndexes(), candidate => candidate.GetDatabaseName() == "IX_project_approval_links_follow_up");
+        Assert.Equal(["TenantId", "Id"], index.Properties.Select(property => property.Name));
+        Assert.Equal("follow_up AND revoked_at IS NULL AND approved_at IS NULL", index.GetFilter());
+    }
+
     [Fact]
     public void BillsToFinalConsumerMapsToItsSnakeCaseColumn()
     {
@@ -714,8 +740,47 @@ public sealed class QuotationsDbContextMappingTests
     }
 
     /// <summary>
-    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las cinco columnas <c>jsonb</c> del proyecto (alcance de cotización y de pedido,
-    /// plan, precio y aprobación) son nulas, viajan por el JSON con las enums por nombre y su comparador dice igual a dos
+    /// Tarjeta 756: el pedido ya no tiene tipo ni alcance, pero <c>orders.kind</c> y <c>orders.project_scope</c> siguen en la
+    /// base. Quedan como propiedades sombra para que EF no genere un <c>DropColumn</c> y un pod viejo las siga leyendo.
+    /// </summary>
+    [Fact]
+    public void TheRetiredOrderColumnsStayAsShadowProperties()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var order = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Order))!;
+
+        var kind = order.FindProperty("Kind")!;
+        Assert.True(kind.IsShadowProperty());
+        Assert.Equal(("kind", "text", false), (kind.GetColumnName(), kind.GetColumnType(), kind.IsNullable));
+        Assert.Equal("Standard", kind.GetDefaultValue());
+
+        var scope = order.FindProperty("ProjectScope")!;
+        Assert.True(scope.IsShadowProperty());
+        Assert.Equal(("project_scope", "jsonb", true), (scope.GetColumnName(), scope.GetColumnType(), scope.IsNullable));
+    }
+
+    /// <summary>
+    /// Tarjeta 756: la cotización de proyecto ya sólo tiene plan, pero <c>quotations.project_scope</c> y
+    /// <c>quotations.project_pricing_mode</c> siguen en la base. Quedan como propiedades sombra, nulas.
+    /// </summary>
+    [Fact]
+    public void TheRetiredQuotationColumnsStayAsShadowProperties()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var quotation = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Quotation))!;
+
+        var scope = quotation.FindProperty("ProjectScope")!;
+        Assert.True(scope.IsShadowProperty());
+        Assert.Equal(("project_scope", "jsonb", true), (scope.GetColumnName(), scope.GetColumnType(), scope.IsNullable));
+
+        var mode = quotation.FindProperty("ProjectPricingMode")!;
+        Assert.True(mode.IsShadowProperty());
+        Assert.Equal(("project_pricing_mode", "text", true), (mode.GetColumnName(), mode.GetColumnType(), mode.IsNullable));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las columnas <c>jsonb</c> del proyecto (plan,
+    /// precio, aprobación y respuesta del cliente) son nulas, viajan por el JSON con las enums por nombre y su comparador dice igual a dos
     /// instancias distintas con el mismo contenido y distinto a una con un campo cambiado. Protege el mapeo común, que no tiene
     /// que cambiar el modelo ni pedir migración.
     /// </summary>
@@ -732,20 +797,20 @@ public sealed class QuotationsDbContextMappingTests
         static ProjectApproval Approval(DateOnly approvedOn) => new(
             approvedOn, ProjectApprovalChannel.Link, null, new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero), [], [], null);
 
+        static ProjectClientResponse Response(string comment) => new(
+            ProjectClientAnswer.Rejected, comment, new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero),
+            Guid.Parse("00000000-0000-0000-0000-000000000002"));
+
         var cases = new (IReadOnlyProperty Property, object Value, object Equal, object Different, string Json)[]
         {
-            (quotation.FindProperty(nameof(Quotation.ProjectScope))!, ProjectScope.Empty with { GlobalPrice = 10m },
-                ProjectScope.Empty with { GlobalPrice = 10m }, ProjectScope.Empty with { GlobalPrice = 11m },
-                "\"pricingMode\":\"Global\""),
-            (model.FindEntityType(typeof(Order))!.FindProperty(nameof(Order.ProjectScope))!, ProjectScope.Empty with { GlobalPrice = 10m },
-                ProjectScope.Empty with { GlobalPrice = 10m }, ProjectScope.Empty with { GlobalPrice = 11m },
-                "\"pricingMode\":\"Global\""),
             (quotation.FindProperty(nameof(Quotation.ProjectPlan))!, Plan("Uno"), Plan("Uno"), Plan("Dos"), "\"stage\":\"Pricing\""),
             (quotation.FindProperty(nameof(Quotation.ProjectPricing))!, ProjectPricing.Initial,
                 ProjectPricing.Initial with { Rates = [] }, ProjectPricing.Initial with { GlobalPrice = 5m },
                 "\"billingMode\":\"Fixed\""),
             (quotation.FindProperty(nameof(Quotation.ProjectApproval))!, Approval(new DateOnly(2026, 12, 15)),
                 Approval(new DateOnly(2026, 12, 15)), Approval(new DateOnly(2026, 12, 16)), "\"channel\":\"Link\""),
+            (quotation.FindProperty(nameof(Quotation.ProjectClientResponse))!, Response("No"), Response("No"), Response("Sí"),
+                "\"answer\":\"Rejected\""),
         };
 
         foreach (var (property, value, equal, different, json) in cases)

@@ -73,7 +73,7 @@ public static class PayrollErrorCodes
     public const string BankFileNobodyToPay = "payroll.bank_file.nobody_to_pay";
     public const string BankFileCompanyDataInvalid = "payroll.bank_file.company_data_invalid";
 
-    // Interno: el índice único de períodos lo traduce `PayrollUnitOfWork` y `EnsureCurrentPeriods` lo atrapa; nunca sale por HTTP.
+    // Interno: el índice único de períodos lo traduce `PayrollUnitOfWork` y `PeriodOpener` lo atrapa; nunca sale por HTTP.
     public const string PeriodAlreadyExists = "payroll.period.already_exists";
 
     // 422 de la importación: errores de archivo (sin filas)

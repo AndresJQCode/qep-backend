@@ -80,14 +80,14 @@ public sealed class ProjectQuotationApprovedApiTests(SharedQuotationsHost shared
         Assert.Equal("Approved", read.GetProperty("status").GetString());
         // Aprobada es un estado final: sin acciones de edición ni de aprobar, sólo comentar y exportar el PDF (que ya salía desde la
         // rebanada de precio: la prueba se escribió antes y quedaba en rojo en develop).
-        Assert.Equal(["Comment", "ExportPdf"], read.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(["Comment", "ExportPdf", "Duplicate"], read.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         var page = await JsonOfAsync(listed);
         Assert.Equal([setup.Plan.Id], IdsOf(page));
         Assert.Equal("Approved", page.GetProperty("items")[0].GetProperty("status").GetString());
     }
 
     [Fact]
-    public async Task AnApprovedNovemberQuotationIsListed()
+    public async Task AnApprovedStandardQuotationIsListed()
     {
         var setup = await SetUpAsync();
         using var _ = setup.Manager;
@@ -96,7 +96,7 @@ public sealed class ProjectQuotationApprovedApiTests(SharedQuotationsHost shared
         var url = QuotationsUrl(setup.TenantId);
 
         using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}?status=Approved");
-        using var all = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}?kind=All");
+        using var all = await SendAsync(setup.Manager, HttpMethod.Get, url);
         using var detail = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/{standard.Id}");
 
         Assert.Equal([standard.Id], IdsOf(await JsonOfAsync(listed)));

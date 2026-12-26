@@ -137,6 +137,12 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   de esa moneda se leen con la regla vieja. La regla sólo baja al documento en `QuotationPricingRecalculation`/`OrderPricingRecalculation`
   (`UsePriceRounding`); un camino nuevo que rehaga líneas sin pasar por ahí calcula con la regla guardada, no con la vigente. Los pedidos
   externos nunca toman la del tenant.
+- **Que un documento quepa en sus columnas lo comprueba `EnsureAmountsFit()` de `Quotation` y `Order`, con el resultado ya completo** (tarjeta
+  753): al final de los dos `ApplyAsync` del recálculo, de `ProjectPricingApplication`, de `ProjectApprovalApplication` y de `PublicProjectApprovals.ApplyLinkApproval`, y como red en
+  `QuotationsUnitOfWork.SaveChangesAsync`. `QuotationEditsApplication` usa `RecalculateAsync` (sin la comprobación) y llama
+  `EnsureAmountsFit()` al final, con los porcentajes de retención y la UVT ya puestos. No va en `RecalculateTotals`: corre en cada paso de una edición, y rechazaría un total intermedio
+  de un guardado cuyo resultado sí cabe. Lo que entra (cantidad, precio unitario, envío, comprobante) se revisa al entrar, antes de
+  multiplicar (`DocumentAmountLimits`). Un camino nuevo que cambie importes no la llama a mano si `ApplyAsync` es lo último que los mueve; si no, la llama.
 - **`quotation.typ` nunca hace `eval` de datos del tenant** (spec 2026-11-16, contenido del PDF). Las secciones configurables llegan
   como árbol de bloques (`RichTextHtmlReader`) y la plantilla inserta cada texto como cadena; armar markup de Typst con texto del
   tenant, o pasarle el HTML, abre inyección en el PDF. Lo amarran `TheTemplateNeverEvaluatesData` y
@@ -199,23 +205,27 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `UPDATE` de congelar líneas de `DeletedVariantLineStore` (excluye los borradores estándar; los de proyecto eliminados sí los toca, y es inofensivo). `Quotation.CanBeDeleted` es `Draft` sin `SentAt`, sin plan y sin eliminar; el pedido derivado lo pregunta el
   handler. La auditoría va por `IQuotationAuditRecorder` (atómica, en `QuotationsDbContext`): el `IAuditRecorder` de Tenancy no sirve acá
   porque su `DbContext` no lo guarda la unidad de trabajo de este módulo y la entrada se perdería sin error. `DELETE` no llama
-  `ProjectPlanGuard.EnsureNone`: el plan de proyecto es 409 `quotations.quotation.not_deletable` y no 422.
+  `ProjectQuotationGuard.EnsureNotProject`: el plan de proyecto es 409 `quotations.quotation.not_deletable` y no 422.
   **El consumidor de Pipeline de `…deleted.v1` (`QuotationEventApplier.ApplyDeletedAsync`) es una red de seguridad, no un camino que hoy
   se recorra** (tarjeta 626, verificado en el código): la foto `DealQuotation` sólo nace con `sent`, `converted` o `approved`, y las tres
   dejan `SentAt` puesto o un plan de proyecto, que es justo lo que `CanBeDeleted` rechaza. El único `SentAt = null` que existe es
   `RevertProjectSend` (correo de proyecto rechazado), y es de una cotización con plan, tampoco eliminable. Se deja porque el evento es
   contrato aprobado de la 604 y porque cubre una cotización que llegue a ser eliminable después de tener foto; su salida por
   `snapshot is null` es el camino normal. No lo «limpies» sin cambiar `CanBeDeleted` y el contrato del evento a la vez.
-- **Un handler nuevo de `/quotations/{id}` llama `ProjectPlanGuard.EnsureNone` justo después de `ProjectModuleGuard`, y un lector nuevo de
-  la lista, el histórico o el Excel filtra `project_stage IS NULL` en `QuotationRepository.FilteredQuery`** (spec 2026-12-15, CA-2
-  y CA-6). Una cotización con plan (`Kind = Project`, `ProjectScope = null`, `project_stage` no nulo) guarda las tarifas, el sugerido
-  y los precios de fase y de ítem dentro de su `jsonb` `project_plan`, y las rutas de noviembre no saben ocultarlos: sin la guarda
-  los devolverían a quien sólo tiene `quotations.quotation.read`. Con el módulo `projects` apagado sigue saliendo `403
-  tenancy.module_not_enabled` (la guarda de plan va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
+- **Un handler nuevo de `/quotations/{id}` llama `ProjectQuotationGuard.EnsureNotProject` justo después de `ProjectModuleGuard`, y un lector nuevo de
+  la lista, el histórico o el Excel deja sólo las `Standard` sin etapa (`project_stage IS NULL`) en `QuotationRepository.FilteredQuery`**
+  (spec 2026-12-15, CA-2 y CA-6, y tarjeta 756). La guarda rechaza por `Kind == Project`, no por tener plan: una cotización con plan
+  guarda las tarifas, el sugerido y los precios de fase y de ítem dentro de su `jsonb` `project_plan`, y las rutas de `/quotations`
+  no saben ocultarlos (sin la guarda los devolverían a quien sólo tiene `quotations.quotation.read`); una fila histórica sin plan es
+  del modelo retirado y no se puede guardar como normal. Con el módulo `projects` apagado sigue saliendo `403
+  tenancy.module_not_enabled` (la guarda de proyecto va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
   El historial de una cotización va por `FindHeaderAsync` y no carga el agregado. Lo amarran `ProjectPlanNovemberRoutesApiTests`
-  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, y
-  `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos (`/projects/quotations`) hacen lo
-  inverso: una cotización sin plan es 404. **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
+  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, `ANovemberRowIsNotServedNorChangedByAnyGuardedRoute`, con
+  una fila histórica sembrada por SQL, y `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos
+  (`/projects/quotations`) hacen lo inverso: una cotización sin plan es 404.
+  **Las columnas del modelo retirado** (`quotations.project_scope`, `quotations.project_pricing_mode`, `orders.kind`,
+  `orders.project_scope`) son propiedades sombra en `QuotationsDbContext`: ninguna migración las quita, para no borrar datos ni
+  romper un pod anterior, y borrarlas pide decisión del owner (`TheRetiredProjectColumnsAreKeptAndNeverWritten`). **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
   también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta sólo para quien tiene
   `projects.manage`, tarjeta 518: el handler lo decide con `ReportingAuthorization.CanSeeProjectPlans` y
   `QuotationsReportSource.FilterQuotations` filtra `project_stage IS NULL`; lo amarran `ProjectPlanScopeHandlerTests` y
@@ -281,6 +291,14 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
   `APlanPrintsPhasesMilestonesSupportAndAssumptions`), y `quotation.typ` inserta todo texto del plan como cadena
   (`TheTemplateNeverEvaluatesTheTextOfAProjectPlan`). `QuotationPdfSectionsBuilder.Fingerprint` no cambió (`TheFingerprintOfAQuotationWithoutAPlanDoesNotChange`).
+- **La lista de cotizaciones de proyecto ordena por `quotations.project_promised_on` y totaliza con `ProjectPricingTotals.Of(Quotation)`** (spec
+  2026-12-25, tarjeta 777). La columna la calcula la base con `project_plan ->> 'promisedOn'`: lee la clave por nombre, así que renombrar
+  `ProjectPlan.PromisedOn` compila y apaga el orden `promised` sin ningún error (`ThePromisedOnMigrationOnlyAddsAGeneratedColumn`,
+  `EverySortPutsNullsLastAndPagesWithoutRepeatingNorSkipping`). Es `text` porque pasar a `date` no es inmutable. El total de una cotización
+  con plan sale sólo de `ProjectPricingTotals.Of(Quotation)` (el del plan, o el congelado si está aprobada): lo leen el detalle, la vista del
+  cliente y la fila; no se usa `quotations.total`, que queda viejo al devolver a estimación (`TheRowCarriesTheTotalOnlyForWhoManagesAndWithAPrice`,
+  `TheRowFollowsTheQuotationFromPriceToSentExpiredAndApproved`). El atraso y el vencimiento son del dominio (`IsProjectOverdue`,
+  `IsPastValidity`), y el enlace del cliente usa la misma regla de vigencia.
 - **Aprobar a mano una cotización con plan congela el plan de pagos en `project_approval`, aparte de `project_plan` y de `project_plan_pricing`, y no
   se recalcula nunca** (spec 2026-12-15 de aprobación, tarjeta 495). `Quotation.ApproveProject` reparte el documento una sola vez con
   `ProjectMilestoneAllocation.Allocate` sobre las tarifas y las tasas que ya están en la foto del precio (no relee el catálogo ni la configuración de
@@ -291,21 +309,27 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   «en cualquier estado» y un pod anterior perdería la aprobación si viviera dentro del plan; la migración `AddProjectQuotationApproval` sólo agrega
   la columna nula (`TheApprovalMigrationOnlyAddsANullableColumn`). `ProjectApprovalChannel.Link` ya se lee aunque esta rebanada no lo escribe (la 6):
   un valor de enum desconocido dentro del `jsonb` rompe la lectura de toda la cotización (`AnApprovalByLinkIsReadFromItsOwnColumn`); la API lo
-  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Las cuatro columnas `jsonb` del proyecto (`project_scope`, `project_plan`,
+  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Las tres columnas `jsonb` del proyecto (`project_plan`,
   `project_plan_pricing`, `project_approval`) se mapean con un solo helper, `QuotationsDbContext.Jsonb<T>`, y un solo serializador: una columna
   `jsonb` nueva lo usa, no copia el conversor (`TheProjectJsonbColumnsKeepTheirTypeAndCompareByContent`). `ApproveProject` sin persona
   (`recordedBy` nulo, la aprobación por enlace) pasa por `Touch(null, …)`, que conserva `UpdatedBy` (`ApprovingWithoutAPersonKeepsTheLastEditor`). Aprobar **no crea pedido** ni publica `converted.v1` u `order.created.v1`
   (`ApprovingCreatesNoOrder`), y una aprobada no se edita, anula, vence ni convierte con el código de siempre: `EnsureEditable`,
-  `EnsurePlanStage`, el barrido sólo toma `Sent` y `ProjectPlanGuard` corta la conversión (`AnApprovedQuotationRejectsEveryChange`,
+  `EnsurePlanStage`, el barrido sólo toma `Sent` y `ProjectQuotationGuard` corta la conversión (`AnApprovedQuotationRejectsEveryChange`,
   `AnApprovedQuotationCannotBeEditedVoidedExpiredNorConverted`). «Hoy» para la fecha es el del calendario de la empresa (`ITenantClock`), no
   `DateTime.Today` ni UTC: de 19:00 a medianoche en Bogotá el reloj del servidor ya está en «mañana» (`AFutureDateInTheCompanyZoneMarksApprovedOn`).
   Dos aprobaciones a la vez dejan una por el token de concurrencia `Version`: la segunda cae con 412 y se lleva su historial, su auditoría y su
   evento, que van en la misma transacción (`TwoApprovalsAtOnceLeaveOne`). El evento `quotations.project-quotation.approved.v1` lleva el payload de
   `sent.v1` (contrato con Pipeline) con el total del documento aprobado, fases aceptadas incluidas.
+- **La duración de una fase (spec 798): en `PUT …/scope` ausente conserva la guardada de ese id, por eso es un `JsonElement`
+  (`ProjectPhaseDurationChoice`), y el total sale sólo de `ProjectPlanScope.TotalBusinessDays`.** La consola, la página y el PDF leen
+  `ProjectClientView.Build`, que además decide con `showSchedule`: no sumes en la plantilla, en el mapper ni en un handler, y no
+  mandes duraciones con la vista apagada. Sin migración (fotos `jsonb`): un pod anterior que reescriba el plan las pierde, así que el
+  backend sale antes que el frontend.
 - **El enlace de aprobación (`ProjectApprovalLink`, spec 2026-12-15 de envío, tarjeta 497) se cierra por la versión, no revocando en cada
   handler.** `IsOpenFor` exige `Sent`, sin revocar ni aprobar y `quotation.Version == QuotationVersion`: editar la cabecera, anular, vencer,
   aprobar a mano, reasignar el estimador o cualquier otro cambio que suba la versión lo cierra sin tocar su fila
-  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La vigencia se mira aparte: una `Sent`
+  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La excepción es que el cliente pida
+  cambios por el enlace: sube la versión y no lo cierra, porque `KeepOpenFor` lo mueve a la nueva (spec 792). La vigencia se mira aparte: una `Sent`
   con `ValidUntil` anterior a «hoy» de la empresa es `closed` aunque el barrido no la haya marcado `Expired`
   (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
   guarda **sólo el SHA-256** del token (`PublicLinkTokens`, en `BuildingBlocks.Application`, tarjeta 657: formato y hash fijos, porque los enlaces ya enviados se buscan por ese hash): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
@@ -321,6 +345,46 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
   (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
   antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+- **El cliente también pide cambios o rechaza desde ese enlace (spec 792).** Las dos suben la `Version` de la cotización, que es lo que las
+  hace competir con aprobar, editar, reenviar, anular y vencer. **Pedir cambios mueve el enlace** a la versión nueva (`KeepOpenFor`) y el
+  cliente todavía puede aprobar o volver a comentar; **rechazar no lo mueve** y queda cerrado por la versión (sin columna ni estado nuevo), y
+  por él se sigue viendo la respuesta (`Rejected`). Un choque ya no quiere decir «cerrada»: aprobar y responder releen **con rastreo**
+  (`DiscardPendingChanges` antes) y reintentan hasta tres veces; luego es `412 concurrency.conflict`. Aprobar sobre una entidad leída sin
+  rastreo guardaría historial y evento sin la cotización (`AnApprovalThatReadsTheLinkBeforeACommentStillSavesTheQuotation`,
+  `ThreeCollisionsWithTheLinkStillOpenAre412`, `ApprovingAndRejectingAtOnceLeavesOne`).
+  **`ActiveProjectClientResponse()` es la única lectura** de la respuesta para la consola y la página: nunca la propiedad directa en un DTO.
+  Con aprobación o con un envío posterior deja de estar vigente (`EditingResendingOrApprovingLeavesNoActiveResponse`,
+  `ARejectedResendBringsTheResponseBack`); sólo editar la cabecera la borra de la columna. El texto del cliente no va a logs, evento, campana
+  ni auditoría (`TheTextOfTheClientIsPlainAndNowhereElse`).
+  **Un enlace admite 20 pedidos de cambios** (spec 813): el tope vive en `ProjectApprovalLink` (`MaxChangeRequests`, `HasRoomForChanges`) y
+  `KeepOpenFor` cuenta dentro del mismo guardado que sube la versión, así que un choque no gasta cupo y no hay contador aparte ni
+  limitador. El 409 `quotation.approval.changes_limit_reached` se decide en `AttemptAsync`, en cada intento. No frena aprobar ni rechazar, y
+  repetir el texto vigente sigue siendo 200. El `request-changes` de la prefactura no lo necesita: su enlace admite una sola respuesta.
+- **La apertura del enlace y los avisos de seguimiento (spec 796).** La apertura se escribe aparte (`RecordViewAsync`, una sola sentencia,
+  como `RevokeAsync`), **después** de armar la respuesta de `lookup`, con plazo propio y sin relanzar: nunca sube `Version` ni `updated_at`, o
+  abrir la página le daría un 412 al líder y cerraría el enlace (`LookingUpAnOpenLinkRecordsTheView`,
+  `IfTheViewCannotBeRecordedTheClientStillReadsTheQuotation`, `OpeningTheLinkShowsInTheDetailAndTheList`). Un aviso nuevo por envío lleva **su
+  marca en el enlace** (como `awaiting_reply_notified_at`), se pone con un `UPDATE` condicional y el evento se publica en la misma transacción
+  (`ProjectQuotationFollowUpNotifier`; `OnlyTheOneThatMarksPublishes`, `TwoReplicasAtOnceLeaveOneEvent`): el `dedupeKey` de la campana no
+  alcanza. Si el cliente respondió se mira en **el historial** desde `link.CreatedAt`, no en `ProjectClientResponse`, que editar la cabecera
+  borra (`AnAnsweredQuotationIsNotNotifiedEvenAfterEditingItsHeader`); las condiciones viven sólo en `Followable()` de
+  `ProjectQuotationFollowUpStore` y la marca parte de esa consulta (`ExecuteUpdateAsync`, una sentencia): no se copian en SQL
+  (`MarkingRefusesASendThatNoLongerWaits`). `follow_up` separa los envíos anteriores al despliegue: nace en `false` en la
+  base y sólo `ProjectApprovalLink.Issue` lo pone en `true`; no se rellena hacia atrás.
 - **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
   pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
   vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).
+- **El alta de una cotización de proyecto pasa siempre por `ProjectQuotationOpening`** (spec 794): la usan crear y duplicar, para que
+  numeración, retenciones, historial y auditoría no se separen (`CreatingLeavesOneQuotationWithItsHistoryAndAudit`,
+  `TheHistoryNamesTheOriginalAndTheAuditSaysDuplicated`). Un campo de precio nuevo en una fase o un ítem se limpia en
+  `ProjectPlanScope.CopyForNewQuotation` (`ACopyForANewQuotationHasNewIdsAndNoPrices`). El consecutivo y la cotización con clave se
+  guardan por `KeyedQuotationCommit` (lo usa también `ExternalQuotationService`; `LosingTheKeyRaceDiscardsAndReturnsTheWinner`,
+  `AFailureWhileSavingDiscardsWhatWasPending`). Al duplicar, un cliente que desaparece mientras se guarda sigue marcando `customerId`
+  (`AClientThatDisappearsWhileSavingStillMarksCustomerId`). `quotations.external_key` tiene dos usos sobre el
+  mismo índice `IX_quotations_tenant_external_key`: el borrador de una integración (`ai:…`) y la copia al duplicar
+  (`project-duplicate:{id}:{clientRequestId}`; `TheSameRequestReturnsTheSameCopyWithoutSaving`, `LosingTheRaceReturnsTheWinner`).
+  El tope de 30 por miembro y hora (spec 814) se cuenta ahí mismo, **dentro de la transacción y después del consecutivo**, que
+  hace de candado: contar antes deja pasar peticiones simultáneas (`TwoAtOnceOnTheLastSlotLeaveOne`). Con el tope lleno, una
+  clave ya guardada se deja seguir para que responda la ganadora (`LosingTheRaceOnTheLastSlotReturnsTheWinner`).
+  Límite aceptado: el candado es la fila (empresa, año) del consecutivo, así que dos altas simultáneas justo en el cambio de año
+  del formato (o al cambiar `IncludeYear`) bloquean filas distintas y pueden pasar del tope por las que coincidan.

@@ -18,6 +18,10 @@ public sealed class QuotationsOptions
     /// (<c>OrderBrowserIpPurgeProcessor.RetentionDays</c>), porque la fijó el owner.</summary>
     public int BrowserIpPurgeIntervalHours { get; init; } = 24;
 
+    /// <summary>Spec 796: cada cuántos minutos se buscan las cotizaciones de proyecto enviadas que ya cumplieron un plazo del
+    /// seguimiento.</summary>
+    public int ProjectFollowUpSweepMinutes { get; init; } = 15;
+
     public WhatsAppOptions WhatsApp { get; init; } = new();
 
     public PdfOptions Pdf { get; init; } = new();

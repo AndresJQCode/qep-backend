@@ -28,6 +28,16 @@ public sealed class SiigoOrderSourceTests
     public void TheIdentificationKindsMatchByName() =>
         Assert.Equal(Enum.GetNames<PartyIdentificationType>().Order(), Enum.GetNames<SiigoIdentificationKind>().Order());
 
+    // Spec 2026-12-23, tarjeta 731: la parte facturada neutra de Facturacion electronica se traduce por nombre en los dos sentidos.
+    [Fact]
+    public void TheNeutralPartyKeepsTheNamesOfBothSides()
+    {
+        Assert.Equal(Enum.GetNames<PartyPersonType>().Order(), Enum.GetNames<InvoicingPersonType>().Order());
+        Assert.Equal(Enum.GetNames<SiigoPersonKind>().Order(), Enum.GetNames<InvoicingPersonType>().Order());
+        Assert.Equal(Enum.GetNames<PartyIdentificationType>().Order(), Enum.GetNames<InvoicingIdentificationType>().Order());
+        Assert.Equal(Enum.GetNames<SiigoIdentificationKind>().Order(), Enum.GetNames<InvoicingIdentificationType>().Order());
+    }
+
     [Fact]
     public void EveryQepIdentificationTypeHasASiigoCode()
     {
@@ -379,6 +389,9 @@ public sealed class SiigoOrderSourceTests
 
         public Task<ExternalInvoicingOrder?> GetForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<ExternalInvoicingOrder?>(order);
+
+        public Task<ExternalInvoicingOrderState?> GetStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<long?>(order.Version);

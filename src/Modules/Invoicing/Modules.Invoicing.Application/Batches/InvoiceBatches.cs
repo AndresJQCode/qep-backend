@@ -333,7 +333,6 @@ public sealed class CreateInvoiceBatchValidator : AbstractValidator<CreateInvoic
 public sealed class CreateInvoiceBatchHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoiceBatchRepository batches,
     IInvoicingOrders orders,
     IInvoicingUnitOfWork unitOfWork,
@@ -345,7 +344,7 @@ public sealed class CreateInvoiceBatchHandler(
     public async Task<InvoiceBatchDto> HandleAsync(CreateInvoiceBatchCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var inProgress = await batches.ListOpenOrderIdsAsync(command.TenantId, command.OrderIds!, cancellationToken);
@@ -393,7 +392,6 @@ public sealed record GetInvoiceBatchQuery(Guid TenantId, Guid BatchId) : IQuery<
 public sealed class GetInvoiceBatchHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoiceBatchRepository batches,
     IInvoiceRepository invoices,
     IInvoicingOrders orders,
@@ -405,7 +403,7 @@ public sealed class GetInvoiceBatchHandler(
     public async Task<InvoiceBatchDto> HandleAsync(GetInvoiceBatchQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
         var batch = await batches.FindAsync(query.TenantId, query.BatchId, cancellationToken)
             ?? throw new ResourceNotFoundException(InvoicingErrorCodes.InvoiceBatchNotFound, "The invoice batch was not found.");
         var linked = await InvoiceBatchViews.LinkedInvoicesAsync(invoices, query.TenantId, batch.Items, cancellationToken);
@@ -457,7 +455,6 @@ public sealed class ListInvoiceBatchesValidator : AbstractValidator<ListInvoiceB
 public sealed class ListInvoiceBatchesHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoiceBatchRepository batches,
     IInvoiceRepository invoices,
     IClock clock,
@@ -467,7 +464,7 @@ public sealed class ListInvoiceBatchesHandler(
     public async Task<InvoiceBatchPageDto> HandleAsync(ListInvoiceBatchesQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var page = InvoicingPaging.NormalizePage(Int(query.Page) ?? 1);

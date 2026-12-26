@@ -1019,11 +1019,14 @@ por unidad.
 Cada tenant tiene prendidos los módulos comerciales que contrató, en `tenancy.tenant_modules`: la
 fila **activa** (`status = 'active'`) es el módulo. Una fila `inactive` es un módulo apagado que
 conserva quién lo prendió y desde cuándo (`source`, `enabled_at`, `status_changed_at`). Las claves son
-`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling`, `projects`, `coordinadora` e `invoicing`; `quotations` exige
+`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `hr`, `payroll`, `scheduling`, `projects`, `coordinadora` e `invoicing`; `quotations` exige
 `catalog`, `customers` y `companies`, `orders` exige lo mismo (no `quotations`: un pedido nace sin cotización, así que la consola de plataforma puede ocultar cotizaciones y el tenant sigue vendiendo por pedidos; la configuración de envíos, el contenido del PDF, los canales de WhatsApp y Zenvia los comparten ambos módulos y quedan disponibles con cualquiera de los dos), `pos` exige `catalog` y
 `companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging`, `coordinadora` exige `orders` e `invoicing` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
 Storage, Platform, Geography, Audit, Notifications e Integrations son núcleo y no se apagan;
 Integrations filtra su catálogo de proveedores por los módulos activos del tenant.
+
+`siigo` salió del catálogo (tarjeta 511): quien lo tuvo conserva su fila y su historial, que se siguen leyendo (`?module=siigo` en el
+historial de la consola), pero no se ofrece ni se prende: nombrarlo en un lote es `422 validation.failed`.
 
 `developer` (las claves de API del tenant y la [API externa](#api-externa)) no viene con el signup: se prende por tenant desde la consola de
 operador. Apagarlo hace que la API externa responda `403 tenancy.module_not_enabled` en el request siguiente y que la pantalla de
@@ -1222,6 +1225,8 @@ máscara de permisos del módulo apagado ya los descarta antes, y las rutas púb
   si no, `422 store.settings.advisor_not_found` (reenviar el mismo valor no lo revalida, para no bloquear los demás ajustes si esa
   persona dejó el tenant). No se exige un permiso concreto al asesor: el pedido lo crea el sistema. No bloquea la
   publicación.
+- **Ajustes, precio del envío:** `currencies[i].shippingPrice` no pasa de 999999999999.99; por encima, `422
+  store.settings.shipping_price_invalid` en `currencies[i].shippingPrice`.
 - **Ajustes, mostrar precios:** `PUT /settings` acepta `showPrices` (opcional; ausente o `null` conserva el valor guardado, a propósito,
   para no apagar precios con un frontend viejo); `GET /settings` y `GET /api/v1/public/stores/{host}` lo devuelven siempre. Es sólo
   visual: el pedido se precia con `pricingMode` y los demás endpoints públicos siguen devolviendo montos. Un cambio puede tardar hasta la
@@ -1368,7 +1373,7 @@ El perfil **no** valida contra la tienda (país vendido, ciudad del departamento
 | 9   | `POST /buyer/password/forgot`         | `{ "email", "turnstileToken" }`                                                                         | `202` sin cuerpo                                                                                                                              | 422 `validation.failed`, 422 `store.buyer.captcha_invalid`, 503 `store.captcha.unavailable`                                                                                                                                                             | credenciales | sí       | sí        | no       |
 | 10  | `POST /buyer/password/reset`          | `{ "token", "newPassword" }`                                                                            | `204`; marca el email verificado y revoca **todas** las sesiones; no abre sesión                                                              | 422 `validation.failed` (`newPassword`, `token`), 422 `store.buyer.token_invalid`                                                                                                                                                                       | credenciales | no       | no        | no       |
 | 11  | `POST /buyer/account/delete`          | `{ "password" }`                                                                                        | `204`; borra cuenta, perfil, sesiones y tokens; conserva el consentimiento; envía «cuenta eliminada»                                          | 401 `store.buyer.session_invalid`, 422 `store.buyer.password_incorrect` (`errors.password`)                                                                                                                                                             | credenciales | no       | no        | sí       |
-| 12  | `GET /buyer/orders?page&pageSize`     | —                                                                                                       | `200` `{ "items": [BuyerOrderSummary], "page", "pageSize", "total" }`; `page` por defecto 1, `pageSize` por defecto 20; más recientes primero | 400 (`page` o `pageSize` no numéricos: falla el bind), 401 `store.buyer.session_invalid`, 422 `validation.failed` (`page` < 1, `pageSize` fuera de 1–50)                                                                                                | lectura      | sí       | no        | sí       |
+| 12  | `GET /buyer/orders?page&pageSize`     | —                                                                                                       | `200` `{ "items": [BuyerOrderSummary], "page", "pageSize", "total" }`; `page` por defecto 1, `pageSize` por defecto 20; más recientes primero | 400 (`page` o `pageSize` no numéricos: falla el bind), 401 `store.buyer.session_invalid`, 422 `validation.failed` (`page` fuera de 1–42949672, `pageSize` fuera de 1–50)                                                                                                | lectura      | sí       | no        | sí       |
 | 13  | `GET /buyer/orders/{orderId}`         | —                                                                                                       | `200` `BuyerOrderDetail` (`lines`, `cancelledAt`, `canCancel`, totales, partes y `buyerNotes`)                                                | 401 `store.buyer.session_invalid`, 404 `order.order.not_found` (no existe, es de otro comprador o de otro tenant)                                                                                                                                       | lectura      | sí       | no        | sí       |
 | 14  | `POST /buyer/orders/{orderId}/cancel` | —                                                                                                       | `200` `BuyerOrderDetail` ya anulado                                                                                                           | 401 `store.buyer.session_invalid`, 404 `order.order.not_found`, 409 `order.order.not_cancellable_by_buyer` (el pedido ya no está `Open` con pago `PaymentPending`, sin comprobantes, sin preparar y sin facturar, o perdió una carrera de concurrencia) | lectura      | sí       | no        | sí       |
 
@@ -2216,11 +2221,9 @@ la API con su nombre:
   (`order.order.not_paid`); no exige preparado.
 - **El listado oculta los archivados** si no se pide `status`. Filtros nuevos: `fulfillmentStatus` e
   `invoiced` (`true`/`false`), también en la exportación.
-- **Pedidos de proyecto** (spec 2026-11-26): cada pedido y cada fila traen `kind` (`Standard` \| `Project`) y el
-  detalle, `order.project`. `GET /orders` y `export` aceptan `kind` (`Standard`, `Project` o `All`; sin valor, todos;
-  otro es `422 validation.failed` con `errors.kind`). En un pedido `Project`, `PUT` y `preview` aceptan `items`
-  ausente, vacío o con la línea tal cual, e ignoran `isRetail`, `globalScaleFloor` y `shipping`; cambiar la línea,
-  mandar regalos o `POST …/items` es `422 order.project.items_locked`. No exigen el módulo `projects`.
+- **Sin tipo de documento** (tarjeta 756): los pedidos no tienen `kind` ni `project`, y `GET /orders` y `export` ignoran
+  un `kind` que llegue. Las columnas `orders.kind` y `orders.project_scope` siguen en la base como propiedades sombra, para
+  no borrar datos ni romper un pod anterior; un pedido guardado como `Project` se atiende como cualquier otro.
 - **Eliminar** (tarjeta 606): `DELETE /orders/{orderId}` (`quotations.order.manage`, `If-Match` con la versión del pedido)
   responde `204`. Es un borrado lógico (`deleted_at`): el pedido sale de listas, lecturas, Excel, informes y conteos, y su
   número no se reutiliza. Sólo un pedido `Quotation` o `Manual`, abierto, con el pago en `PaymentPending`, sin comprobantes,
@@ -2308,8 +2311,11 @@ una fila más, con `source = "Pos"`, y un Cobro (`ProjectCharge`) facturado o pa
 **Cobros de proyectos** (tarjeta 666): un cobro `Invoiced` o `Paid` es una fila más, con `source = "Project"` (tercera
 rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`). Suma **una vez**, en la fecha de su factura
 (`invoice_issued_on`, a las 00:00 de la empresa en `convertedAt`); pagarlo no mueve la fecha ni agrega otra fila. Uno `Draft`,
-`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
-`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. `orderNumber` es el
+`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es **quien era responsable del proyecto cuando el cobro
+quedó facturado** (tarjeta 817, a mano o por factura electrónica), y de ese mismo dato salen `advisorId`, el ranking y el alcance de quien no tiene
+`reporting.all_advisors.read`: [cambiar al responsable](#proyectos-cambiar-el-nombre-y-el-responsable) no mueve lo ya facturado, y pagar o corregir
+la factura tampoco. Quitar la factura lo suelta, y al facturar otra vez la venta es del responsable de ese momento. Un cobro que quedó sin ese dato
+([ventana del despliegue](#factura-a-mano-y-pago-tarjeta-635)) se cuenta al responsable vigente. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
 quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
 `projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
@@ -2576,7 +2582,8 @@ contraentrega.
   apagan, la lista vacía las apaga todas, un nombre repetido se tolera y uno desconocido es `422
 validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también, en `errors["EnabledModes"]`).
   Elegir o cambiar a un modo apagado al crear, guardar o previsualizar responde
-  `…freight_charge_mode_disabled`; el documento que ya lo tenía lo conserva mientras no lo cambie, y
+  `…freight_charge_mode_disabled`; el documento que ya lo tenía lo conserva mientras no lo cambie (salvo `Charged` y
+  `Free` en un guardado que cambia la moneda de una cotización: ver `freightCurrency`), y
   quitarlo (`null`) siempre se puede. No aplica a la conversión (copia lo de la cotización) ni a Shopify. Se
   guardan las apagadas en `tenant_quotation_settings.disabled_freight_charge_modes`, aparte del mínimo de
   compra, como la tasa.
@@ -2595,7 +2602,7 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   estaba no audita.
 
 **El objeto `shipping`.** Los cuerpos de crear, guardar y previsualizar cotización y pedido aceptan
-`shipping: { carrierId, freightChargeMode, freightAmount }`, y las respuestas devuelven
+`shipping: { carrierId, freightChargeMode, freightAmount, freightCurrency? }`, y las respuestas devuelven
 `shipping` con forma fija, también en recogida:
 `{ isStorePickup, carrier: { id, name } | null, chargeMode, freightAmount, freightTaxPercentage, freightSubtotal, freightTaxAmount }`.
 
@@ -2605,15 +2612,32 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
 - `freightAmount` es el valor **con IVA incluido**. El backend lo desglosa con el mismo redondeo de una
   línea: $ 15.000 al 19 % da `freightSubtotal` 12.605,04 y `freightTaxAmount` 2.394,96. Si la moneda del
   documento no es la del país de la empresa que factura, el IVA no se discrimina y la tasa queda en 0. En COP
-  el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
+  el valor del envío va en pesos enteros; en las demás monedas admite dos decimales. El tope es 999999999999.99: por
+  encima, `422 validation.failed` con `errors["shipping.freightAmount"]`.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
+- **Un guardado (o vista previa) de cotización que cambia la moneda** deja `freightAmount` en 0 y `chargeMode` en `null`,
+  salvo «Lo paga al recibir»: `OnDelivery` se conserva, venga en el cuerpo o ya guardado sin `shipping` en el cuerpo. El
+  valor del cuerpo se ignora; la transportadora y la contraentrega se conservan. Un `freightChargeMode: null` explícito lo
+  quita.
+- **`freightCurrency`** (opcional) es la moneda en la que la pantalla tiene escritos `freightChargeMode` y
+  `freightAmount`. Sólo se lee en una cotización cuyo guardado (o vista previa) cambia la moneda: si es la moneda en la
+  que queda el documento (sin espacios y sin distinguir mayúsculas), el `shipping` del cuerpo se aplica entero y la regla de
+  arriba no corre. Como el cambio de moneda quita `Charged` y `Free`, mandarlos de nuevo cuenta como elegirlos: si el tenant
+  los apagó, responde `422 quotation.quotation.freight_charge_mode_disabled`, aunque la cotización ya los tuviera
+  (`OnDelivery` se conserva y no cuenta). Sin el campo, o con otra moneda, el valor se descarta sin error.
+  No se guarda ni vuelve en la respuesta (el documento ya trae `currency`); en la creación y en los pedidos se acepta y
+  no se lee.
 - La tasa del IVA del envío y la de cada producto son la foto guardada en el documento (`freightTaxPercentage`,
   `taxPercentage`): cambiar una tasa, o reasignarle otra a un producto, **no cambia las cotizaciones ni los
   pedidos ya guardados, tampoco al editarlos** (como Shopify, spec 2026-12-08). Una línea nueva toma la vigente
   de su producto, así que un documento puede quedar con dos porcentajes. Cambiar la cantidad de una línea
   existente recalcula su precio y descuento pero conserva su tasa. Sólo reprecia todo, tasa incluida, pasar a
   una empresa de otra moneda; y un envío con modo o valor nuevo toma la tasa vigente del envío.
+- **Un documento que no cabe en sus columnas** (tarjeta 753). Ningún importe de una cotización o un pedido (subtotal, descuento, IVA,
+  total, retención ni neto) pasa de 999999999999.99: guardar y previsualizar responden `422 quotation.quotation.total_too_large` u
+  `422 order.order.total_too_large`, sin mapa `errors`; lo mismo un precio unitario mayor. Una cantidad mayor que 99999999.99, un
+  comprobante de pago mayor que 999999999999.99 o el precio de una línea mayorista sobre ese tope son `422 validation.failed` con su campo.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
 - **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de
@@ -6656,34 +6680,33 @@ El último comando tiene que dar `Count 2`. Sin túnel, Shopify no puede entrega
 
 Un pedido de QEP se factura en Siigo desde la pantalla, en segundo plano (spec `2026-11-18-integracion-siigo-design.md`): QEP arma la factura de venta
 con las líneas, los impuestos, las retenciones y los comprobantes de pago del pedido, la crea en Siigo y marca el pedido como
-facturado con su número (`FV-1-123`). Módulo `siigo` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la
+facturado con su número (`FV-1-123`). Módulo `invoicing` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la
 consola de operador, como `pos`), esquema `siigo` (`settings` y los vínculos de impuestos, formas de pago y productos), y del lado de
 Integrations el proveedor `siigo`. Las facturas, las tandas y las llamadas fallidas son de `invoicing` (ver
-[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa)); las rutas de abajo no cambiaron, y
-`GET …/siigo/call-failures` y `…/{id}` responden desde `invoicing.call_failures` sólo con las fallas de Siigo. Recibos de caja y notas
-crédito quedan fuera (fase 2).
+[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa)); las rutas de Siigo son sólo las de
+configuración. Recibos de caja y notas crédito quedan fuera (fase 2).
 
 **Conexión.** El tenant crea la conexión `siigo` en Integrations con su usuario y su clave de acceso (cifrada, como las demás); el
-probador la valida contra `/auth`. Cada conexión es una empresa de Siigo y se configura aparte, con `siigo.settings.manage` (de
+probador la valida contra `/auth`. Cada conexión es una empresa de Siigo y se configura aparte, con `invoicing.settings.manage` (de
 fábrica `admin` y `billing`; crear, editar o desconectar la conexión exige `integrations.connection.manage`, sólo `admin`), bajo
-`/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}`: tipo de documento, vendedor, centro de costo, bodega, empresa de QEP
-que factura, impuestos, formas de pago y vínculos de productos. Los `PUT` llevan `If-Match` (sin él, 428; con una versión vieja,
+`/api/v1/tenants/{tenantId}/siigo/connections/{connectionId}`: tipo de documento, vendedor, centro de costo, bodega,
+impuestos, formas de pago y vínculos de productos. La empresa de QEP que factura con la conexión se elige en
+`PUT /invoicing/companies/{companyId}/provider`. Los `PUT` llevan `If-Match` (sin él, 428; con una versión vieja,
 412). El asistente propone cada paso con lo que lee de Siigo (`/options/{lista}`) y el auto-vínculo casa variantes y productos por
 código, sin distinguir mayúsculas ni espacios.
 
 **Generar la factura.** Toda emisión es una tanda (spec `2026-11-24-siigo-facturacion-en-segundo-plano-design.md`), también la de un
-solo pedido: `POST /api/v1/tenants/{tenantId}/siigo/invoice-batches` con `orderIds` (de 1 a 50) y, sólo con un pedido, `payments`
-(`kind`, `proofId`, `siigoPaymentTypeId`). Permiso `siigo.invoice.issue`, y el handler revalida tenant y permiso: 403, nunca 404.
+solo pedido: `POST /api/v1/tenants/{tenantId}/invoicing/batches` con `orderIds` (de 1 a 50) y, sólo con un pedido, `payments`
+(`kind`, `proofId`, `providerPaymentTypeId`). Permiso `invoicing.invoice.issue`, y el handler revalida tenant y permiso: 403, nunca 404.
 Responde `202` y un worker factura cada pedido como la persona que pidió la tanda; el avance se lee con
-`GET …/siigo/invoice-batches/{batchId}` y todas las tandas con `GET …/siigo/invoice-batches`. Un pedido que ya está en una tanda sin
-terminar es `409 siigo.invoice_batch.order_in_progress`. La factura de un pedido se consulta y se atiende bajo
-`/api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice` (`GET`, `/availability`, `/preview`, `/{invoiceId}/pdf`,
+`GET …/invoicing/batches/{batchId}` y todas las tandas con `GET …/invoicing/batches`. Un pedido que ya está en una tanda sin
+terminar es `409 invoicing.batch.order_in_progress`. La factura de un pedido se consulta y se atiende bajo
+`/api/v1/tenants/{tenantId}/orders/{orderId}/electronic-invoices` (`GET`, `/availability`, `/preview`, `/{invoiceId}/pdf`,
 `/{invoiceId}/send-whatsapp`, `/stamp`, `/resolve` y `/annulment`); esa ruta no genera facturas. `GET …/preview` devuelve la factura
 armada, los faltantes y la propuesta de pagos sin llamar a Siigo. Crear la factura espera a Siigo hasta 120 s; todo lo demás, 30 s.
 **Consultar lo ya emitido no es emitir.** El PDF, el envío a la DIAN (`/stamp`), la resolución, la anulación y el envío por
 WhatsApp de una factura usan el proveedor y la conexión con los que se emitió, aunque la empresa ya facture con otro, y funcionan
-con la conexión pausada. Emitir y reenviar exigen la conexión activa (`invoicing.connection_unavailable`; `siigo.connection_unavailable`
-en las rutas viejas). Una conexión con la clave rechazada, de un proveedor deshabilitado o con el secreto ilegible sigue siendo 409.
+con la conexión pausada. Emitir y reenviar exigen la conexión activa (`invoicing.connection_unavailable`). Una conexión con la clave rechazada, de un proveedor deshabilitado o con el secreto ilegible sigue siendo 409.
 Cada fila que devuelven `GET`, `/stamp` y `/resolve` trae `orderMarkFailed`: va en `true` en la factura del pedido que existe en
 Siigo cuando el pedido no lleva su marca (o no se pudo leer) y ninguna tanda sin terminar lo tiene; otra tanda del pedido la completa
 sin crear otra factura. La de flete siempre va en `false`. Mientras una tanda sin terminar tenga el pedido, `canResend` va en `false`,
@@ -6696,18 +6719,18 @@ en esas filas y en los ítems de las tandas.
   (`Pending`) y el ítem `ToConfirm`: una persona la reenvía con otra tanda o la resuelve (`POST …/resolve` con `exists` o `missing`;
   `missing` espera 10 minutos desde el último envío sin respuesta). No hay reintentos automáticos. Una `Pending` de más de 24 h pasa a
   `Unknown` y sólo se resuelve. Mientras una tanda sin terminar tenga el pedido, `missing` es
-  `409 siigo.invoice_batch.order_in_progress`. La de flete no se resuelve mientras la del pedido siga abierta (`Pending` o
-  `Unknown`): `422 siigo.invoice.state_invalid`.
+  `409 invoicing.batch.order_in_progress`. La de flete no se resuelve mientras la del pedido siga abierta (`Pending` o
+  `Unknown`): `422 invoicing.invoice.state_invalid`.
 - Si falta algo (variante sin vínculo, impuesto sin vínculo, cuenta sin forma de pago, cliente sin dato) el pedido sale `Skipped` en
-  la tanda con `siigo.invoice.not_ready` y los códigos en `missing`, y nada sale a Siigo.
+  la tanda con `invoicing.invoice.not_ready` y los códigos en `missing`, y nada sale a Siigo.
 - Cada comprobante de pago del pedido es un pago de la factura; el saldo va a contraentrega o a crédito. Los `payments` suman el
   neto (con las retenciones ya descontadas).
 - **Cuadre de totales.** Un pedido cuyos totales no cuadran con los de Siigo no se factura. Antes de enviar, el armador compara
   subtotal, IVA y total de los ítems con los del pedido (tolerancia de 1 peso: el pedido sale `Skipped` con
-  `siigo.invoice.totals_mismatch`); en Siigo, si los pagos no suman, rechaza con `invalid_total_payments` y la fila queda
+  `invoicing.invoice.totals_mismatch`); en Siigo, si los pagos no suman, rechaza con `invalid_total_payments` y la fila queda
   `Rejected` con el total esperado en `expectedPaymentsTotal`. La excepción es una diferencia de redondeo (hasta 1 peso, sin
   envíos sin respuesta): el último pago se ajusta al total de Siigo y la factura se reenvía una sola vez con otra clave
-  (`siigo.invoice.payments_adjusted` en la auditoría).
+  (`invoicing.invoice.payments_adjusted` en la auditoría).
 - «Enviar a la DIAN» nace **apagado** en cada conexión. Con el interruptor apagado la factura queda creada y sin emitir, y una
   persona la revisa en Siigo antes de prenderlo. Una factura emitida no se borra, y no hay empresa de pruebas de Siigo: es la única red.
 - El flete va como un ítem de la factura del pedido o, si la conexión lo pide (`freight_separate_invoice`), en su propia factura.
@@ -6717,18 +6740,18 @@ en esas filas y en los ítems de las tandas.
   crédito, que QEP no maneja.
 
 **Anulada en Siigo** (spec `2026-11-25-siigo-anular-factura-design.md`). QEP no anula facturas: una persona la anula (o la borra) en
-Siigo Nube y después llama `POST …/siigo-invoice/annulment` (sin cuerpo, permiso `siigo.invoice.issue`). QEP lee en Siigo cada factura
+Siigo Nube y después llama `POST …/electronic-invoices/annulment` (sin cuerpo, permiso `invoicing.invoice.issue`). QEP lee en Siigo cada factura
 vigente del pedido y, **sólo si todas están anuladas** (la del pedido y la de flete), pasan a `Annulled` (con `errorCode`
-`siigo.invoice.annulled_in_siigo` o `siigo.invoice.deleted_in_siigo`), el pedido pierde la marca de facturado y se puede volver a
-facturar. Responde `200` con las filas actuales. Ante cualquier duda no cambia nada: `422` `siigo.invoice.annulment_unverifiable`
-(una factura `Pending`, `Unknown` o resuelta a mano sin id de Siigo), `siigo.invoice.not_annulled` o
-`siigo.invoice.annulment_unclear` (respuesta no reconocida, o anulada y aprobada por la DIAN a la vez), los tres con
-`details = { kind, number }`; además `404 siigo.invoice.not_found`, `409 siigo.invoice_batch.order_in_progress` o
-`siigo.connection_unavailable`, `502 siigo.invoice.siigo_service`, `503 siigo.unavailable` y `422 siigo.invoice.state_invalid` si no
+`invoicing.invoice.annulled_by_provider` o `invoicing.invoice.deleted_by_provider`), el pedido pierde la marca de facturado y se puede volver a
+facturar. Responde `200` con las filas actuales. Ante cualquier duda no cambia nada: `422` `invoicing.invoice.annulment_unverifiable`
+(una factura `Pending`, `Unknown` o resuelta a mano sin id de Siigo), `invoicing.invoice.not_annulled` o
+`invoicing.invoice.annulment_unclear` (respuesta no reconocida, o anulada y aprobada por la DIAN a la vez), los tres con
+`details = { kind, number }`; además `404 invoicing.invoice.not_found`, `409 invoicing.batch.order_in_progress` o
+`invoicing.connection_unavailable`, `502 invoicing.invoice.provider_service`, `503 invoicing.provider_unavailable` y `422 invoicing.invoice.state_invalid` si no
 hay nada que anular. Hasta verificar qué contesta Siigo con una factura **borrada**, borrarla no libera el pedido: sale como respuesta
 no reconocida y queda en `call_failures` (operación `InvoiceRead`).
 
-`GET …/siigo-invoice` y la respuesta de `/annulment` suman dos campos a cada fila (en `/stamp` y `/resolve` van en `false`):
+`GET …/electronic-invoices` y la respuesta de `/annulment` suman dos campos a cada fila (en `/stamp` y `/resolve` van en `false`):
 
 - `canConfirmAnnulment`: sólo en la fila del pedido; la pantalla ofrece «Ya la anulé en Siigo» cuando va en `true`. Exige que ninguna
   tanda sin terminar tenga el pedido y que toda factura vigente se pueda verificar, o que haya que reintentar la marca.
@@ -6736,18 +6759,18 @@ no reconocida y queda en `call_failures` (operación `InvoiceRead`).
   sólo la marca, sin llamar a Siigo.
 
 **Enviar la factura por WhatsApp** (spec `2026-11-21-siigo-invoice-whatsapp-design.md`).
-`POST /api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice/{invoiceId}/send-whatsapp` (permiso `siigo.invoice.issue`, sin cuerpo,
+`POST /api/v1/tenants/{tenantId}/orders/{orderId}/electronic-invoices/{invoiceId}/send-whatsapp` (permiso `invoicing.invoice.issue`, sin cuerpo,
 `204`) manda el PDF de **una** factura al WhatsApp del cliente del pedido. Es el mismo PDF de la descarga (se pide a Siigo en cada envío y
 viaja en memoria: Siigo no la guarda; el envío por Meta deja una copia privada en el hilo de Mensajería, ver más abajo). Una factura de otro pedido o tenant, o sin PDF (`Rejected`, `Pending`, resuelta a mano sin id), es `404
-siigo.invoice.not_found` sin llamar a Siigo ni al canal; sin permiso o con el tenant de otra ruta es `403`, nunca `404`. El envío lo hace
-Quotations (`IInvoiceWhatsAppDelivery`; Siigo sólo ve el puerto `ISiigoInvoiceWhatsApp`), así que el canal se resuelve como en el pedido
+invoicing.invoice.not_found` sin llamar a Siigo ni al canal; sin permiso o con el tenant de otra ruta es `403`, nunca `404`. El envío lo hace
+Quotations (`IInvoiceWhatsAppDelivery`; Facturación electrónica sólo ve el puerto `IInvoiceWhatsApp`), así que el canal se resuelve como en el pedido
 y los errores son `invoice.whatsapp.*`: `no_channel`, `channel_required`, `no_phone` (el
 cliente del pedido no tiene teléfono; Quotations lo mira dentro del envío, así que el PDF ya se pidió a Siigo) y `send_failed`, más
 `order.order.client_not_found` (el cliente del pedido no existe en el tenant); todos son errores de dominio `422`. `channel_unavailable` y `channel_already_set` no pueden
 salir acá: el envío nunca pide un canal concreto. No
-hay deduplicación: dos clics son dos mensajes y dos entradas de auditoría `siigo.invoice.whatsapp_sent` (sin teléfono, URL ni contenido).
+hay deduplicación: dos clics son dos mensajes y dos entradas de auditoría `invoicing.invoice.whatsapp_sent` (sin teléfono, URL ni contenido).
 
-`GET …/siigo-invoice` suma `canSendWhatsApp` a cada fila: la fila tiene PDF **y** hoy se podría entregar (el canal se resuelve igual que en
+`GET …/electronic-invoices` suma `canSendWhatsApp` a cada fila: la fila tiene PDF **y** hoy se podría entregar (el canal se resuelve igual que en
 el envío y el cliente tiene teléfono). Se calcula una vez por petición, y si ninguna fila tiene PDF no se consulta. **Limitación conocida:**
 un tenant con dos o más canales aptos para facturas y sin elección guardada (la elección se guarda al mandar una cotización o un pedido y
 escoger canal) recibe `canSendWhatsApp = false` hasta que elija uno; mandar una factura nunca guarda la elección.
@@ -6781,7 +6804,7 @@ respuestas. Lo amarra `SiigoNoLeakTests` con el host en `Trace`.
 2. Migraciones, todas aditivas y sin corte: `AddSiigoProvider` (Integrations), `InitialSiigo` y `AddSiigoInvoices` (Siigo),
    `AddOrderInvoiceProvider` (Quotations) y `AddSiigoModuleKey` (Tenancy). Sus `Down` no se corren en producción: el de
    Integrations borra las conexiones `siigo` con sus secretos, y `siigo.invoices` es el registro de un documento legal.
-3. Prende el módulo al tenant desde la consola de operador, crea la conexión, recorre el asistente y deja «Enviar a la DIAN»
+3. Prende el módulo al tenant desde la consola de operador (`invoicing`), crea la conexión, recorre el asistente y deja «Enviar a la DIAN»
    apagado en las primeras facturas.
 
 **Despliegue del envío por WhatsApp**, en este orden:
@@ -6798,7 +6821,7 @@ apagado ninguna puede salir mal sin que se vea):
 |     | Qué                                                                                                                                                                                   | Cómo se cierra                                                   |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | V-1 | Límite de peticiones de Siigo                                                                                                                                                         | Mirar los 429 en las primeras facturas                           |
-| V-2 | Redondeo por ítem con descuento y cuándo conviene `price` y cuándo `taxed_price`                                                                                                      | Comparar el total de Siigo (`siigoTotal`) con el del pedido      |
+| V-2 | Redondeo por ítem con descuento y cuándo conviene `price` y cuándo `taxed_price`                                                                                                      | Comparar el total de Siigo (`providerTotal`) con el del pedido  |
 | V-3 | Documento del consumidor final                                                                                                                                                        | Facturar un pedido de consumidor final y ver que Siigo lo acepta |
 | V-5 | Cuánto recuerda Siigo un `Idempotency-Key`                                                                                                                                            | Decide si 24 h para `Unknown` es corto o largo                   |
 | V-6 | Si una factura electrónica exige `fiscal_responsibilities` y `vat_responsible` en el cliente, y el formato de `person_type`                                                           | Mirar el rechazo con un cliente persona jurídica                 |
@@ -6809,7 +6832,7 @@ apagado ninguna puede salir mal sin que se vea):
 
 Rebanada 1 de 7 (spec `docs/superpowers/specs/2026-12-15-invoicing-proveedor-por-empresa-design.md`). Qué **Proveedor de facturación**
 y qué conexión usa cada **Empresa** deja de vivir dentro de Siigo: lo guarda el módulo `invoicing` (depende de `orders`, no está en
-`DefaultForNewTenants`; el operador lo prende, como `siigo`), esquema `invoicing`, tabla `invoicing.company_providers` (PK
+`DefaultForNewTenants`; el operador lo prende, como `pos`), esquema `invoicing`, tabla `invoicing.company_providers` (PK
 `(tenant_id, company_id)`, `provider_key` y `connection_id` nulos juntos, `version` como token de concurrencia, índice único
 `IX_company_providers_tenant_connection`: una conexión nunca factura para dos empresas, tampoco con dos peticiones a la vez). Un
 proveedor se enchufa por el puerto `IInvoicingProvider`; hoy sólo Siigo (`SiigoInvoicingProvider`, en Bootstrapper). `Invoicing` y
@@ -6824,35 +6847,81 @@ nunca 404):
 | `GET`  | `/companies/{companyId}/options` | Proveedores con sus conexiones libres, más la propia de la empresa |
 | `PUT`  | `/companies/{companyId}/provider` | `{ connectionId: guid \| null }` con `If-Match` (sin él, 428; versión vieja, 412); nulo es «Sin proveedor». Responde la fila y su `ETag` |
 
-Errores del `PUT`: 409 `invoicing.assignment.open_invoices` con `openInvoices: [{ orderId, orderNumber, status }]` (`Sending` o
-`ToConfirm`; se comprueba **antes** de escribir, así que no cambia nada), 409 `invoicing.assignment.connection_taken`, 422
+Errores del `PUT`: 409 `invoicing.assignment.open_invoices` con
+`openInvoices: [{ orderId, orderNumber, status, projectId, projectChargeId, projectName }]` (`status` es `Sending` o `ToConfirm`; se
+comprueba **antes** de escribir, así que no cambia nada). La entrada de un pedido lleva los tres campos de proyecto en `null`; la de un
+cobro lleva `orderId` y `orderNumber` en `null`, `projectChargeId` con valor, y `projectId` y `projectName` en `null` sólo si el cobro no
+se encuentra en la empresa. No pide permisos de Proyectos ni el módulo `projects`. Además: 409 `invoicing.assignment.connection_taken`, 422
 `invoicing.assignment.connection_invalid` (campo `connectionId`) y 422 `invoicing.assignment.company_invalid` (empresa inactiva o borrada).
 
-**Permisos:** `invoicing.settings.manage`, `invoicing.invoice.issue` e `invoicing.calls.read`; de fábrica, `admin` y `billing`, y la migración
-los da a cada rol guardado que tenga el equivalente de Siigo. **Hasta la rebanada 7** toda ruta `/siigo…` acepta el permiso viejo o su
-equivalente nuevo, y el módulo `siigo` o `invoicing` (las políticas de Siigo conservan su nombre; `SiigoAuthorization` y el invocador
-de tandas aceptan los dos).
+**Permisos:** `invoicing.settings.manage`, `invoicing.invoice.issue` e `invoicing.calls.read`; de fábrica, `admin` y `billing`, y las
+migraciones los dan a cada rol guardado que tenga el equivalente de Siigo. `invoicing.settings.manage` es además el único permiso de las
+rutas `/siigo/connections/…`, con el módulo `invoicing`.
 
-**Una sola regla para los dos caminos.** `PUT /siigo/connections/{id}/company` sigue viva para el frontend viejo y escribe en la misma
-asignación por `AssignmentWriter` (transacción, facturas abiertas, guardado, espejo y auditoría): conserva `409 siigo.settings.company_taken` y
-`422 siigo.settings.company_invalid`, y puede responder `409 invoicing.assignment.open_invoices`. Siigo emite con la asignación vigente
-(`SiigoInvoiceSupport.LoadAsync` pregunta con qué conexión factura la empresa); sin asignación, el mismo `422 siigo.invoice.no_connection`
-de siempre. `siigo.settings.company_id` se conserva como **espejo**, escrito en la misma transacción, para la configuración de Siigo y para un
-rollback a la imagen anterior; se retira en la rebanada 7.
+**Lo que se retiró (tarjeta 511).** Responden 404: las ocho de `…/orders/{orderId}/siigo-invoice…`, las tres de
+`…/siigo/invoice-batches…`, las dos de `…/siigo/call-failures…` y `PUT …/siigo/connections/{connectionId}/company`. Se usan en su lugar
+las de `…/electronic-invoices`, `/invoicing/batches`, `/invoicing/call-failures` y `PUT /invoicing/companies/{companyId}/provider`.
+Salieron también el módulo `siigo` y los permisos `siigo.settings.manage`, `siigo.invoice.issue` y `siigo.calls.read`. **Nada se borra:**
+las filas `siigo` de `tenant_modules` y los códigos `siigo.*` guardados en roles siguen en la base y ya no conceden nada (un rol que los
+tiene se puede seguir guardando; agregarlos a otro es `422 authorization.role.permission_unknown`). Limpiarlos es decisión pendiente.
+
+**El espejo `company_id`.** La empresa de cada conexión la asigna `AssignmentWriter` (transacción, facturas abiertas, guardado, espejo y
+auditoría). `siigo.settings.company_id` **se conserva** como espejo, escrito en la misma transacción: es configuración de Siigo, la leen
+sus pasos de impuestos y pagos, y quitar la columna borraría datos.
+
+**Despliegue del retiro.** Compatible con `RollingUpdate`, sin corte: la versión anterior ya conoce `invoicing`. Las migraciones
+`CompleteInvoicingForSiigoTenants` (Tenancy) y `CompleteInvoicingPermissionsForSiigoRoles` (Authorization) sólo agregan lo que falte, y
+la primera **aborta sin cambiar nada** si un tenant tiene `siigo` activo y la fila `invoicing` apagada (se resuelve en la consola y se
+vuelve a desplegar). No cuenta las empresas con la eliminación abierta (cualquier estado menos `Completed`, también `Failed`): la consola
+les rechaza cambiar módulos y se van a borrar. Antes de desplegar, y otra vez al terminar el rollout, corre estas consultas de sólo
+lectura: antes, la primera tiene que dar 0 y las otras dos dicen cuántas filas va a tocar el `Up`.
+
+```sql
+SELECT count(*) FROM tenancy.tenant_modules s JOIN tenancy.tenant_modules i USING (tenant_id)
+WHERE s.module_key = 'siigo' AND s.status = 'active' AND i.module_key = 'invoicing' AND i.status <> 'active'
+  AND NOT EXISTS (SELECT 1 FROM tenancy.tenant_deletions d WHERE d.tenant_id = s.tenant_id AND d.status <> 'Completed');
+
+SELECT count(*) FROM tenancy.tenant_modules s WHERE s.module_key = 'siigo'
+  AND NOT EXISTS (SELECT 1 FROM tenancy.tenant_modules i WHERE i.tenant_id = s.tenant_id AND i.module_key = 'invoicing');
+
+SELECT count(*) FROM "authorization".roles
+WHERE ('siigo.invoice.issue' = ANY(permissions) AND NOT ('invoicing.invoice.issue' = ANY(permissions)))
+   OR ('siigo.settings.manage' = ANY(permissions) AND NOT ('invoicing.settings.manage' = ANY(permissions)))
+   OR ('siigo.calls.read' = ANY(permissions) AND NOT ('invoicing.calls.read' = ANY(permissions)));
+```
+
+Si **después del rollout** alguna da más de 0 (alguien prendió `siigo` o guardó un rol contra un pod viejo), la migración no se repite:
+prende `invoicing` a ese tenant en la consola, o agrega al rol el permiso `invoicing.*` equivalente en el editor de roles.
+
+Antes de desplegar, mira además qué roles **ganan acceso nuevo**: los de un tenant con `siigo` apagado o sin él e `invoicing` activo que tengan un
+`siigo.*` sin su equivalente. Hoy ese permiso no les abre nada y el `Up` les agrega el que sí.
+
+```sql
+SELECT r.tenant_id, r.key, r.permissions
+FROM "authorization".roles r
+JOIN tenancy.tenant_modules i ON i.tenant_id = r.tenant_id AND i.module_key = 'invoicing' AND i.status = 'active'
+WHERE NOT EXISTS (SELECT 1 FROM tenancy.tenant_modules s
+                  WHERE s.tenant_id = r.tenant_id AND s.module_key = 'siigo' AND s.status = 'active')
+  AND (('siigo.invoice.issue' = ANY(r.permissions) AND NOT ('invoicing.invoice.issue' = ANY(r.permissions)))
+    OR ('siigo.settings.manage' = ANY(r.permissions) AND NOT ('invoicing.settings.manage' = ANY(r.permissions)))
+    OR ('siigo.calls.read' = ANY(r.permissions) AND NOT ('invoicing.calls.read' = ANY(r.permissions))))
+ORDER BY r.tenant_id, r.key;
+```
+
+Quien tenga abierta una versión anterior del frontend recibe 404 en las rutas retiradas hasta recargar.
 
 **Migraciones** (todas con `Up` aditivo, ninguna borra datos): `AddInvoicingModuleKey` (Tenancy: el `CHECK` con `invoicing` y la fila para cada
 tenant con `siigo`), `GrantInvoicingPermissions` (Authorization: agrega el código a los roles que tienen el de Siigo) e `InitialInvoicing`
 (Invoicing: la tabla y el relleno desde `siigo.settings`, que lee por nombre; ver `.claude/rules/sql-entre-modulos.md`). **Despliegue con corte:**
 `TenantModuleKey.Parse` lanza con una clave desconocida y un pod viejo que lea la fila `invoicing` falla, así que va con `Recreate` o con el backend
-a cero réplicas. `AddInvoicingModuleKey` aborta sin cambiar nada si quedó una factura o una tanda a medias. Prender `siigo` después de la migración no prende `invoicing`: queda para el operador. Los permisos cambiados por SQL tardan hasta
+a cero réplicas (es el despliegue de esa rebanada, no el del retiro). `AddInvoicingModuleKey` aborta sin cambiar nada si quedó una factura o una tanda a medias. Los permisos cambiados por SQL tardan hasta
 60 s en verse (caché de permisos).
 
 **Facturas y tandas (rebanada 2,** spec `docs/superpowers/specs/2026-12-15-invoicing-facturas-y-tandas-puerto-design.md`**).** Las facturas,
 las tandas y sus estados son de `invoicing` (`invoicing.invoices`, `invoice_batches`, `invoice_batch_items`). Cada factura guarda su
 proveedor, su conexión y los plazos del proveedor, y se consulta con ellos aunque la empresa cambie. `InvoiceBatchWorker` factura las
 tandas como quien las pidió; se configura en `Invoicing:Batches` (`PollSeconds`, 5 por defecto; antes `Siigo:Batches`) y lo despierta el
-timbre `invoicing` al insertar en `invoice_batch_items` (red de seguridad de 30 s). Las rutas `…/siigo-invoice` y
-`…/siigo/invoice-batches` responden igual, con los códigos `siigo.*` (`SiigoInvoicingGateway` y `SiigoLegacyCodes`, en Bootstrapper).
+timbre `invoicing` al insertar en `invoice_batch_items` (red de seguridad de 30 s).
 
 **Migración con corte.** `HandInvoicesToInvoicing` (Siigo, sin operaciones) y `MoveInvoicesFromSiigo` (Invoicing) mueven las tres tablas con
 `SET SCHEMA` sin borrar ni reescribir filas. Un pod viejo busca las tablas en `siigo`, así que va con el backend a cero réplicas y sin
@@ -6862,16 +6931,16 @@ anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `s
 
 **Origen de una factura** (spec `docs/superpowers/specs/2026-12-22-invoicing-project-charge-source-675-design.md`). Una factura nace de
 un pedido (`order_id`) o de un Cobro de proyecto (`project_charge_id`, `kind` `ProjectCharge`), nunca de los dos ni de ninguno
-(`CK_invoices_source`), y un cobro tiene a lo sumo una factura vigente (`IX_invoices_tenant_project_charge`). Todavía ninguna ruta crea la
-de un cobro. Una factura de cobro abierta frena el cambio de Proveedor de facturación (en `openInvoices`, `orderId` y `orderNumber` van en
-`null`) y su conexión no se borra.
+(`CK_invoices_source`), y un cobro tiene a lo sumo una factura vigente (`IX_invoices_tenant_project_charge`). La de un cobro la crea
+[`…/electronic-invoice/issue`](#factura-electrónica-de-un-cobro-tarjeta-677). Una factura de cobro abierta frena el cambio de Proveedor de facturación (en `openInvoices`, `orderId` y `orderNumber` van en
+`null` y la entrada dice de qué cobro y proyecto es) y su conexión no se borra.
 
 **Migración aditiva** (`AddProjectChargeToInvoices`): sin corte y sin tocar ninguna fila. La rebanada 21, que escribe la primera factura de
 un cobro, se despliega cuando no quede ningún pod anterior a ésta (no sabe leer un `order_id` nulo), y después de esa primera factura no se
 vuelve a una imagen anterior. El `Down` aborta si hay facturas de cobros.
 
 **Factura de un cobro de proyecto: disponibilidad y vista previa** (tarjeta 676, spec
-`docs/superpowers/specs/2026-12-23-project-charge-invoice-preview-676-design.md`). Todavía no se emite (677). Las dos rutas piden **los dos**
+`docs/superpowers/specs/2026-12-23-project-charge-invoice-preview-676-design.md`). Las dos rutas piden **los dos**
 permisos, `invoicing.invoice.issue` y `projects.billing.manage` (con uno solo, 403), revalidan empresa y módulos en el handler, funcionan con el
 proyecto pausado y **no crean nada**: ni en el Proveedor de facturación, ni en QEP (tampoco anotan una ciudad del exterior en la bandeja del
 operador).
@@ -6895,14 +6964,49 @@ withholdings: [{ name, type, percentage, amount }], withholdingAmount, netTotal,
 dueDate }] }`. `subtotal`, `taxAmount` y `total` son los del cobro (con el anticipo ya descontado), y las líneas cuadran **al centavo** con ellos:
 una línea por tipo de servicio, y si el IVA no sale exacto, las gravadas se parten de la mayor en adelante. Las retenciones salen aquí y no en la prefactura.
 
-**Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
-Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso
-`invoicing.invoice.issue` (la política pide sólo ese; las rutas viejas siguen hasta la rebanada 7 y aceptan cualquiera de los dos). El
-handler revalida tenant, permiso y módulo: 403, nunca 404.
+#### Factura electrónica de un cobro (tarjeta 677)
+
+Spec `docs/superpowers/specs/2026-12-23-project-charge-electronic-invoice-677-design.md`. Mismos dos permisos que la vista previa,
+`invoicing.invoice.issue` y `projects.billing.manage`, sin permiso nuevo ni migración. Con uno solo, o para otra empresa, 403.
+
+| Método | Ruta (bajo `…/charges/{chargeId}/electronic-invoice`) | Qué hace |
+| ------ | ------ | -------- |
+| `GET`  | (sin más) | `200 { "invoice": InvoiceDto \| null }`: la vigente o la última |
+| `POST` | `/issue` | Sin cuerpo. Emite; con una factura viva la retoma (mismos bytes y clave si nadie la está mandando), no crea otra |
+| `POST` | `/stamp` | Sin cuerpo. Reintenta el envío a la DIAN |
+| `POST` | `/resolve` | `{ "outcome": "exists" \| "missing", "number" }`; `number` hasta 40 caracteres |
+| `POST` | `/annulment` | Sin cuerpo. Comprueba en el proveedor que esté anulada y suelta el cobro; no anula nada allá |
+| `GET`  | `/pdf` | `application/pdf`, pedido al proveedor |
+
+Todas menos `/pdf` responden `InvoiceDto` con `kind` `ProjectCharge`; los campos `order…` (`orderMarkFailed`, `orderUnmarkFailed`,
+`orderChanged`) hablan aquí del **cobro**. `/issue` responde `200` también si el proveedor rechazó o no contestó (`status`,
+`awaitingConfirmation`); no hay reintento solo. Al existir la factura el cobro queda `Invoiced` con origen electrónico y `issuedOn` del día
+en la zona de la empresa en que se creó; si esa marca falla, `orderMarkFailed: true` y repetir `/issue` la reintenta sola. La factura sale
+por el total de la vista previa, y el correo al cliente sigue el ajuste del proveedor.
+
+Errores, además de los 403 y 404 de la vista previa: `422` con el primer código de Proyectos que impide facturar
+(`projects.charge.purchase_order_required`, `.pre_invoice_not_accepted`, `.nothing_to_bill`, `.not_confirmed`…) y `details.missing` con la
+lista entera; `422 invoicing.invoice.no_company`, `.no_connection`, `.currency_unsupported`, `.not_ready` (con `details.missing`) y
+`.totals_mismatch`; `409 invoicing.connection_unavailable`; en `/stamp`, `503 invoicing.provider_unavailable`; en `/resolve`,
+`422 invoicing.invoice.resolve_too_early` o `validation.failed`; en `/annulment`, `422 projects.charge.paid` (primero se quita el pago),
+`422 invoicing.invoice.not_annulled`, `422 invoicing.invoice.annulment_unverifiable` (la factura no tiene id del proveedor) y
+`422 invoicing.invoice.annulment_unclear` (contestó algo que no se reconoce); en `/pdf`, `404 invoicing.invoice.not_found`.
+
+- **Una factura resuelta con `exists` no se puede anular desde QEP:** no tiene id del proveedor, así que no hay cómo comprobar allá
+  que está anulada y `/annulment` responde `annulment_unverifiable`. El cobro queda `Invoiced`.
+- **Anular el cobro, escribirle la factura a mano o marcar su pago puede tardar:** hacen fila detrás del candado del cobro, que emitir,
+  sellar y comprobar la anulación sostienen mientras llaman a Siigo.
+- **Pagar un cobro cuya factura electrónica ya está anulada** (y todavía no se ha soltado) responde `422 projects.charge.not_invoiced`
+  (`PUT …/charges/{chargeId}/payment`). Con Facturación electrónica apagada no se mira.
+- **Al desplegar:** mientras convivan pods de la versión anterior, uno de ellos anula el cobro o le escribe la factura a mano sin tomar
+  el candado y sin ver una emisión en curso. No emitas facturas de cobros hasta que el despliegue termine.
+
+**Rutas de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
+No nombran al Proveedor de facturación y piden `invoicing.invoice.issue`. El handler revalida tenant, permiso y módulo: 403, nunca 404.
 
 | Método | Ruta (bajo `/api/v1/tenants/{tenantId}`) | Qué hace |
 | ------ | ---------------------------------------- | -------- |
-| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `provider` nulo es «la empresa no tiene Proveedor de facturación» |
+| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `reason` puede ser una precondición del pedido (`order.*`, en un 200); `provider` nulo es «la empresa no tiene Proveedor de facturación» |
 | `GET`  | `/orders/{orderId}/electronic-invoices/preview` | Borradores con sus pagos (`providerPaymentTypeId`), faltantes y descuadre; no escribe en el Proveedor de facturación |
 | `GET`  | `/orders/{orderId}/electronic-invoices` | Las filas vigentes, con `provider: { key, name }` (el que la emitió) y `providerTotal` |
 | `GET`  | `/orders/{orderId}/electronic-invoices/{invoiceId}/pdf` | El PDF, pedido al Proveedor de facturación |
@@ -6917,10 +7021,10 @@ handler revalida tenant, permiso y módulo: 403, nunca 404.
 Las tres de `/invoicing/batches` piden `invoicing.invoice.issue`. Una tanda puede mezclar Proveedores de facturación: cada pedido se
 factura con el de su empresa cuando le toca, y uno sin Proveedor de facturación sale `Skipped` con `invoicing.invoice.no_connection`.
 
-Los errores conservan el status de hoy con códigos neutros (también los de filas guardadas con un código anterior, que se leen neutras sin
+Los errores salen con códigos neutros (también los de filas guardadas con un código anterior, que se leen neutras sin
 reescribirlas):
 
-| Antes (`/siigo…`) | Ahora |
+| Lo que lanza Siigo, o guarda una fila anterior | Lo que responde la API |
 | ----------------- | ----- |
 | `siigo.invoice.*` | `invoicing.invoice.*` |
 | `siigo.invoice_batch.*` | `invoicing.batch.*` |
@@ -6930,9 +7034,14 @@ reescribirlas):
 | `siigo.invoice.siigo_service` | `invoicing.invoice.provider_service` |
 | `siigo.invoice.annulled_in_siigo`, `deleted_in_siigo` | `invoicing.invoice.annulled_by_provider`, `deleted_by_provider` |
 
-Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, Proveedor de facturación, moneda), el mismo
-de las rutas viejas: en las dos, un pedido en otra moneda cuya empresa no tiene Proveedor de facturación responde el código
-`no_connection` de cada una, no `currency_unsupported`.
+Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (pedido, empresa, Proveedor de facturación, moneda):
+un pedido en otra moneda cuya empresa no tiene Proveedor de facturación responde `invoicing.invoice.no_connection`, no
+`currency_unsupported`. Lo del pedido va primero: anulado (`order.order.already_cancelled`), ya facturado
+(`order.order.already_invoiced`), sin pagar (`order.order.not_paid`), consumidor final sobre el tope
+(`order.billing.final_consumer_over_limit`), tipo de persona, documento y ciudad de envío del cliente facturado
+(`order.order.billed_person_type_required`, `billed_document_required` y `shipping_city_required`). `availability` lo responde con un
+**200**, `available: false` y ese código en `reason`, con `companyName`, `provider` y `queuedBatchId` como en cualquier otro pedido;
+`preview` responde 422 y la tanda deja el ítem `Skipped` con el mismo código.
 
 **Llamadas fallidas (rebanada 6,** spec `docs/superpowers/specs/2026-12-16-llamadas-fallidas-de-facturacion-design.md`**).** Toda llamada
 a un Proveedor de facturación que falla deja su `curl` (con las credenciales enmascaradas) y la respuesta en `invoicing.call_failures`
@@ -6955,7 +7064,7 @@ Un pedido de QEP se cotiza, se despacha y se sigue con Coordinadora desde el ped
 `2026-11-21-integracion-coordinadora-design.md`): QEP arma la guía con el remitente de la conexión, el destinatario del pedido y el
 paquete por defecto, la genera en Coordinadora y guarda el número de guía; desde ahí se imprime el rótulo, se consulta el estado y se
 anula. Módulo `coordinadora` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la consola de operador, como
-`siigo`), esquema `coordinadora` (`settings` y `shipments`), y del lado de Integrations el proveedor `coordinadora`, el primero de la
+`invoicing`), esquema `coordinadora` (`settings` y `shipments`), y del lado de Integrations el proveedor `coordinadora`, el primero de la
 categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo y peso por producto quedan fuera (spec §2).
 
 **Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
@@ -7170,14 +7279,14 @@ con `OfferedWith = [projects]`, para que con el módulo apagado cada ruta respon
 | `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra. Cada fila lleva `rates` (`[{ currency, hourlyRate }]`, la lista completa) **o** `hourlyRate` solo |
 | `GET`, `POST /service-types` | `read`, `manage` | Tipos de servicio apoyados en una variante de servicio activa del catálogo (`201` al crear) |
 | `PUT /service-types/{id}` · `POST /{id}/archive` · `/{id}/restore` | `projects.manage` | Edita, archiva (desmarca el por defecto) y restaura |
-| `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios |
+| `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios; cada fase admite `durationBusinessDays` (1 a 1000 o nulo; ausente es nulo) |
 
 **Tarifa por moneda** (spec 2026-12-22, tarjeta 713). Un rol tiene una tarifa por moneda: `rates` sale en el orden del catálogo de monedas y `hourlyRate` es la de la **moneda de la empresa**, o `null` si el rol no tiene una en ella (nunca la de otra moneda). `PUT` con `rates` reemplaza todas (al menos una, sin moneda repetida, 0..tope cada una, moneda del catálogo: `422` en `roles[i].rates[j].currency` o `.hourlyRate`) e ignora `hourlyRate`; sin `rates`, `hourlyRate` es obligatorio y cambia **sólo** la tarifa de la moneda de la empresa y conserva las demás (así la pantalla anterior no borra las de otras monedas). Sin `projects.manage`, `hourlyRate` y `rates` viajan `null`. Cambiar la moneda de la empresa no convierte ninguna tarifa: las ya escritas siguen en su moneda. Se guarda en `projects.roles`: `hourly_rate` es la tarifa base, `currency` su moneda (`NULL` = la escribió un binario anterior y se lee en la moneda de la empresa) y `other_rates` (`jsonb`, `{"USD":35}`) las demás, sin repetir la base. Migración `AddRoleRateCurrency`: agrega las dos columnas y escribe `currency` de cada rol desde `tenancy.tenants.default_currency` sólo donde está en `NULL`; no toca `hourly_rate`. **Topes:** hasta 100 roles (`422` en `roles`) y hasta una tarifa por moneda del catálogo en cada rol (`422` en `roles[i].rates`); pasado el tope sale un solo error y no se revisa fila por fila.
 
 `quotationCount` es cuántas cotizaciones con plan no anuladas usan el rol en alguna estimación (puerto `IProjectRoleQuotationCounts`,
 adaptador `ProjectRoleQuotationCounts`; ver [Cotización de proyecto](#cotización-de-proyecto-alcance-y-horas)); con o sin `projects.manage`
 viaja igual. El IVA (`taxPercentage`, `taxKind`) de un tipo sale del catálogo vigente y `siigoCode`
-de `siigo.variant_links` (el vínculo más reciente; `null` con el módulo `siigo` apagado o sin vínculo); ninguno se guarda. Un tipo cuya
+de `siigo.variant_links` (el vínculo más reciente; `null` con el módulo `invoicing` apagado o sin vínculo); ninguno se guarda. Un tipo cuya
 variante ya no está disponible sale con `variantAvailable: false`. Errores 422: `projects.role.name_taken`,
 `projects.service_type.name_taken`, `projects.service_type.variant_invalid` y `validation.failed` con el mapa `errors`; las claves salen
 en minúscula inicial (`roles[1].name`).
@@ -7218,7 +7327,7 @@ puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `QuotationProject
 `ProjectCommentAttachmentStorage`, `ProjectRoleQuotationCounts`). El líder crea la cotización directamente, sin ticket, y el estimador
 arma fases, ítems y horas **sin ver precios**.
 
-**Qué es.** Una `Quotation` con `Kind = Project`, `ProjectScope = null` y un `ProjectPlan` (`jsonb` `project_plan`): cabecera
+**Qué es.** Una `Quotation` con `Kind = Project` y un `ProjectPlan` (`jsonb` `project_plan`): cabecera
 (nombre, lo que pidió el cliente, estimador, fecha prometida), etapa y alcance (`ProjectPlanScope`: fases —opcionales o no—, ítems
 sueltos, supuestos y exclusiones; cada ítem con horas por rol). El líder es `Quotation.AdvisorId`. Las columnas `project_stage`,
 `project_name` y `project_estimator_id` son espejos que sólo escribe el agregado (filtro y discriminador, búsqueda, sonda de usuarios).
@@ -7237,20 +7346,68 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /` | `projects.read` | Lista paginada con `search`, `stage`, `status`, `leadMemberId`; cada fila trae el avance (y `pricing.{suggestedTotal, rateMissing}` sólo con `manage`; `rateMissing: true` cuando algún rol con horas no tiene tarifa en la moneda de la cotización y el sugerido es parcial) |
+| `GET /` | `projects.read` | Lista paginada con `search` (número, nombre del proyecto o nombre del cliente), `stage`, `status`, `leadMemberId` y `sort` (`created`, por defecto, de la más nueva a la más vieja; `promised` y `validUntil`, ascendentes y sin fecha al final; otro valor es `422 validation.failed` en `errors.sort`). Cada fila trae el avance, `sentAt` (último envío o `null`), `validUntil`, `overdue` (borrador con la fecha prometida ya pasada) y `expired` (vigencia pasada o `Expired`), los dos decididos con el «hoy» de la empresa. Sólo con `manage`: `pricing.{suggestedTotal, rateMissing}` (`rateMissing: true` cuando algún rol con horas no tiene tarifa en la moneda de la cotización y el sugerido es parcial) y `total.{amount, currency}`, el `pricing.totals.total` del detalle; `total` es `null` sin `manage` o sin precio guardado (global o de fase según el modo, de soporte o de algún ítem) |
 | `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
 | `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
-| `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización |
+| `POST /{id}/duplicate` `{ clientRequestId, name?, customerId? }` | `projects.manage` | Crea (201, con `ETag` y `Location`) una cotización nueva a partir de esa, en cualquier estado (ver [Duplicar](#duplicar-una-cotización-de-proyecto)) |
+| `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización. Cada fase admite `durationBusinessDays` (ver [Duración de las fases](#duración-de-las-fases)) |
 | `POST /{id}/return-to-estimation` `{ note }` · `POST /{id}/void` | `projects.manage` | Devuelve a estimación (con nota en el historial) y anula |
 | `GET`, `POST /{id}/comments` | `projects.read` | El hilo, del más nuevo al más viejo; comentar (201) con hasta 5 archivos, en cualquier estado |
 | `POST /{id}/comments/attachments` · `…/{fileId}/complete` · `GET …/{fileId}/download` | `projects.read` | Abrir la subida (201), completarla (`available` o `rejected`) y la URL firmada de 5 minutos |
 
 **Vocabulario cerrado** (viaja por nombre; el diccionario lo tiene el frontend). `missing[].code`: `ScopeEmpty`, `PhaseNameMissing`,
 `PhaseWithoutItems`, `ItemTextMissing`, `ItemWithoutEstimate`. `allowedActions`: `Update`, `EditScope`, `SubmitScope`,
-`ReturnToEstimation`, `Void`, `Comment`. «Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
+`ReturnToEstimation`, `Void`, `Comment`, y `Duplicate` al final, para quien tiene `projects.manage`, en cualquier etapa y estado.
+«Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
 el cuerpo. Otros 422: `quotation.project.stage_invalid`, `role_invalid`, `member_invalid`, `comment_file_invalid`, `plan_required` y
 `validation.failed` con el mapa `errors` (claves en minúscula inicial: `phases[0].items[0].estimates[0].roleId`). 404:
 `quotation.quotation.not_found` (un id sin plan) y `quotation.project.comment_file_not_found`.
+
+#### Duración de las fases
+
+Cada fase del alcance puede llevar `durationBusinessDays`: entero de 1 a 1000, en días hábiles (spec 798). Viaja en `scope.phases[]` del detalle,
+también para quien sólo lee; no es un precio ni un hueco de `missing[]`. En `PUT /{id}/scope`, **ausente conserva** la guardada de la fase con ese
+mismo id (una fase nueva queda en nulo), `null` la borra y un valor fuera de rango o que no sea un entero es `422 validation.failed` en
+`phases[i].durationBusinessDays`. Duplicar la copia; las plantillas de alcance también la guardan, y ahí ausente es nulo.
+
+El cliente sólo la ve si el líder prende `showSchedule` en `PUT /client-view` (apagado por defecto; ausente o `null` conserva). Con él prendido,
+la vista, la página pública y el PDF traen la duración de cada fase y `totals.totalBusinessDays`: la suma, una fase tras otra, de las obligatorias
+y las opcionales aceptadas o marcadas en `preview`. El total es `null` (nunca 0 ni una suma parcial) si falta la duración de una incluida o si no
+hay ninguna; apagado, todo viaja en `null`. El PDF no necesita cambios en `qcode-pdf`: la plantilla (`quotation.typ`) sale con el backend y sin
+duraciones imprime lo de antes, así que ningún PDF guardado se regenera.
+
+Sin migración: los tres campos entran en fotos `jsonb` existentes. **Orden de despliegue: el backend completo y después el frontend**, que es el
+único que los manda. Un pod anterior que reescriba el plan, el precio o la vista pierde la duración y `showSchedule`, y devolver el backend a la
+versión anterior tiene la misma pérdida.
+
+#### Duplicar una cotización de proyecto
+
+`POST /{id}/duplicate` copia el nombre (o `name`), lo que pidió el cliente, el cliente (o `customerId`), el líder y el estimador y el
+alcance con sus horas, con ids nuevos de fase e ítem. Un líder o estimador que ya no puede trabajar en proyectos se reemplaza por quien
+duplica. No copia precio, plan de pagos, vista del cliente, enlace, tareas, comentarios, archivos, historial, fecha prometida ni
+vigencia. La nueva nace en borrador y en estimación, con número propio, versión 1 y la moneda por defecto de la empresa; su historial
+nombra el original y la auditoría es `quotation.project.duplicated`. Un rol archivado se copia con sus horas y sigue valiendo al guardar.
+
+**Idempotencia.** El mismo `clientRequestId` sobre el mismo original devuelve la copia que ya existe, como esté hoy (también 201),
+aunque cambien `name` o `customerId`; sobre otro original crea otra copia.
+
+**Errores.** `403 authorization.denied` o `tenancy.module_not_enabled`; `404 quotation.quotation.not_found`; `422 validation.failed`
+(`errors.clientRequestId`, `errors.name`, `errors.customerId`) y los del cliente de crear (`client_not_found`, `client_inactive`,
+`client_incomplete`, `client_cuc_missing`), aquí siempre con `errors.customerId`.
+
+#### Tope de altas y copias
+
+`POST /` y `POST /{id}/duplicate` comparten dos topes (spec `docs/superpowers/specs/2026-12-25-project-quotation-create-rate-limit-814-design.md`);
+cada uno es un solo cupo para las dos rutas y los dos responden **429**:
+
+| Tope | Qué cuenta | 429 |
+| --- | --- | --- |
+| 30 por miembro en una hora móvil | Cotizaciones de proyecto creadas o copiadas por esa membresía en esa empresa, incluidas las anuladas. Cambiar de IP o de sesión no da más cupo | ProblemDetails con `code: quotation.project.creation_limit_reached` y `retryAfterSeconds`, más `Retry-After` |
+| 120 por minuto por IP | Peticiones a las dos rutas, antes de autenticar | Sin cuerpo y sin `Retry-After` |
+
+El tope por miembro va después del 403, el 404 y el 422: un intento que falla no lo gasta, y rechazarlo no gasta consecutivo. El
+reintento de duplicar con un `clientRequestId` que ya dejó su copia **no gasta el tope por miembro** y responde 201 aunque esté
+lleno; sí cuenta en el de la IP. Crear no es idempotente.
 
 **Archivos de los comentarios.** El dueño del archivo en Storage es la cotización (`FileOwnerType.ProjectQuotation`, dueño de sistema:
 la consola de Storage no lo ve), así que un archivo de otra cotización no se completa, no se adjunta ni se descarga (CA-5); sólo se baja
@@ -7259,14 +7416,23 @@ subidas que nunca se adjuntaron.
 
 **Aviso al líder.** «Pasar a precio» escribe `quotations.project-quotation.scope-submitted.v1` en el outbox, en la misma transacción;
 `ProjectsInAppConsumer` (Notifications) lo vuelve una entrada de la campanita del líder, una por cada pasada (`dedupeKey` con la versión)
-y ninguna si quien pasa es el líder. Sin correo todavía.
+y ninguna si quien pasa es el líder. Sin correo todavía. Desde la tarjeta 815 sólo se crea si, en ese momento, la empresa tiene el módulo
+Proyectos encendido, la membresía del líder está activa y alguno de sus roles concede `projects.read`; si no, el mensaje queda procesado sin
+aviso, no se le avisa a nadie más ni se guarda para después.
 
-**Las rutas de noviembre no ven estas cotizaciones.** Los quince handlers por id de `/quotations/{id}` responden
-`422 quotation.project.plan_required` (`ProjectPlanGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
-tarjeta 604, que responde `409 quotations.quotation.not_deletable` porque su contrato lo pide así, y el 409 no lleva ningún dato de la
-cotización), y la lista, el histórico por cliente y el
-Excel las dejan fuera (`QuotationRepository.FilteredQuery`, `project_stage IS NULL`). Una cotización de proyecto de noviembre sigue
-con su precio con IVA y su paso a pedido (CA-6). El informe de cotizaciones **sí** cuenta las de plan.
+**Las rutas de `/quotations` no atienden cotizaciones de proyecto.** Los quince handlers por id de `/quotations/{id}` responden
+`422 quotation.project.plan_required` (`ProjectQuotationGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
+tarjeta 604, que para una con plan responde `409 quotations.quotation.not_deletable` porque su contrato lo pide así, y el 409 no
+lleva ningún dato de la cotización). La guarda rechaza por `Kind`, no por tener plan: así también cubre una fila histórica del
+modelo retirado. Esa fila no tiene plan, así que `DELETE` sí la elimina de forma lógica si es un borrador nunca enviado y sin
+pedido. La lista, el histórico por cliente y el Excel sólo traen las `Standard` (`QuotationRepository.FilteredQuery`). El
+informe de cotizaciones **sí** cuenta las de plan.
+
+**El modelo de proyecto sin plan se retiró** (tarjeta 756). `POST /quotations` y su vista previa sólo aceptan `kind`
+`Standard` o ausente (otro es `422 validation.failed` en `errors.kind`), no hay bloque `project`, y las cotizaciones y los
+pedidos no devuelven `kind`, `project` ni `pricingMode`. Sólo `POST /projects/quotations` crea una cotización de proyecto.
+`quotations.project_scope` y `quotations.project_pricing_mode` siguen en la base como propiedades sombra: nada las escribe,
+nada se borra y no hay migración.
 
 **`Approved`.** `QuotationStatus.Approved` existe pero nadie lo escribe todavía (lo escribirá la rebanada 5): una fila sembrada en ese
 estado se lee, se lista y sale en el informe (sexta parte, en cero) y el embudo no se rompe (CA-7). Su etiqueta del Excel es «Aprobada».
@@ -7350,7 +7516,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 | `PUT /pricing` | sí | Guarda el precio. Cuerpo: `{ pricingMode: PerPhase\|Global, globalPrice, defaultServiceTypeId, billingMode: Fixed\|Executed, rates[{ roleId, hourlyRate }], phases[{ id, optional, price }], items[{ id, serviceTypeId, value }], support { days, price, serviceTypeId }, milestones[{ id, name, trigger: Approval\|PhaseDelivery\|Closing\|Date, phaseId, date, unit: Percent\|Amount, amount }], billingAccount, validUntil, pricesCurrency }`. 200 con el detalle y `ETag` |
 | `POST /pricing/preview` | no | El mismo cuerpo y los mismos pasos (`ProjectPricingApplication`) sobre un agregado leído sin rastreo; devuelve el `pricing` que quedaría. No escribe, no audita, no sube la versión |
 | `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`, `MilestonesInvalid`: el plan de pagos ya no cuadra con el alcance tras devolver a estimación) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
-| `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours }` en el `PUT`). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
+| `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours, showSchedule }` en el `PUT`; `showSchedule` es opcional y ausente conserva). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
 | `POST /pdf` | no | El PDF de lo que ve el cliente, en `Ready`, `Sent` y `Approved` (si no, `422 quotation.project.stage_invalid`). `{ url, generatedAt }` |
 
 **Reglas de cálculo** (`ProjectPricingMath`, `ProjectPlanLines`, `ProjectMilestoneAllocation`, funciones puras con sus pruebas):
@@ -7391,7 +7557,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 - `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
 
 **Lo que ve el cliente** (`ProjectClientView`, pantalla 5 y PDF): fases (precio sólo con `showPhasePrices`, salvo las opcionales, que lo traen
-siempre; horas sólo con `showHours`), ítems con su detalle, hitos con base, IVA y total, soporte, supuestos, exclusiones y totales. **Nunca**
+siempre; horas sólo con `showHours`; duración y `totals.totalBusinessDays` sólo con `showSchedule`), ítems con su detalle, hitos con base, IVA y total, soporte, supuestos, exclusiones y totales. **Nunca**
 tarifas, sugerido, roles, comentarios, lo que pidió el cliente, estimador, tareas ni tipos de servicio: el DTO no tiene dónde ponerlos.
 `quotation.typ` pinta el plan (con «Opcional», plan de pagos, soporte, supuestos y exclusiones) insertando todo texto del tenant como
 cadena, nunca con `eval`. La huella de `QuotationPdfSectionsBuilder.Fingerprint` no cambia (no se regeneran los PDF ya guardados): una
@@ -7436,6 +7602,7 @@ rebanada 2 en producción antes; y **con corte** (o sin aprobar mientras conviva
 
 Rebanada 6 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-enviar-design.md`, tarjeta 497 del tablero). El
 líder envía la cotización al correo del cliente con un **enlace de aprobación**; el cliente la lee en una página sin sesión y la aprueba ahí.
+Desde la tarjeta 792 también puede pedir cambios o rechazarla (spec `docs/superpowers/specs/2026-12-25-project-quotation-client-response-792-design.md`).
 
 **Ruta de la consola**, bajo `/api/v1/tenants/{tenantId}/projects/quotations/{id}`, `projects.manage`:
 
@@ -7453,18 +7620,81 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 
 | Método y ruta | Límite | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en `approve`) |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved\|Rejected, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat }, clientResponse: { answer: ChangesRequested\|Rejected, comment, at } \| null }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en las demás respuestas) |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional, totalBusinessDays } }` (`totalBusinessDays` suma las opcionales marcadas, ver [Duración de las fases](#duración-de-las-fases)): el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min entre las tres respuestas | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada. Aprobar después de pedir cambios gana |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/request-changes` `{ token, comment }` | (el mismo cupo) | `comment` obligatorio, hasta 2000 caracteres. 200 con `state: Open` y la respuesta en `clientResponse`: la cotización sigue enviada y el enlace abierto, y vale la última. Repetir el mismo texto no deja otra fila ni otro aviso. Cada enlace admite hasta 20 pedidos de cambios, desde cualquier IP; el siguiente con un texto distinto es `409 quotation.approval.changes_limit_reached` y no cambia la cotización ni escribe historial, evento, auditoría o campana (el rechazo queda en `platform.request_failures`, como el de `closed`). Aprobar y rechazar siguen valiendo, y reenviar emite un enlace que empieza en cero |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/reject` `{ token, reason }` | (el mismo cupo) | `reason` opcional, hasta 2000. 200 con `state: Rejected`: el enlace queda en sólo lectura (no hay un estado nuevo en la cotización). Rechazar otra vez devuelve lo guardado, con el primer motivo |
 | `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/lookup` `{ token }` | 30/min | La prefactura de un cobro: ver [Responder por el enlace](#responder-por-el-enlace-tarjeta-662) |
 | `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/accept` `{ token }` · `/request-changes` `{ token, comment }` | 10/min entre las dos | El cliente acepta o pide cambios (mismo enlace) |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
 (token mal formado o inexistente, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 quotation.approval.closed`
-(editada, reenviada, anulada, vencida o aprobada por otra vía), `422 validation.failed` en `acceptedOptionalPhaseIds` y `429`.
+(editada, reenviada, anulada, vencida o aprobada por otra vía; después de rechazar, también `approve`, `preview` y `request-changes`),
+`409 quotation.approval.changes_limit_reached` (sólo `request-changes`: el enlace sigue abierto pero ya llegó al tope),
+`422 validation.failed` en `acceptedOptionalPhaseIds`, `comment` o `reason`, `412 concurrency.conflict` en las tres respuestas (sólo tras tres
+choques seguidos con el enlace todavía abierto) y `429`. El texto del cliente es texto plano: se guarda y se devuelve tal cual (quien lo
+dibuja lo escapa) y no va a los logs, al evento, a la auditoría ni a la campana.
+
+**La respuesta del cliente en la consola.** El detalle y cada fila de la lista traen
+`clientResponse: { answer, comment, at } | null`, para todo lector, y `allowedActions` no cambia con ella. Es `null` si nunca respondió, si ya
+está aprobada o si la cotización se editó o se reenvió después (si el proveedor rechaza el correo del reenvío, vuelve). Anular o vencer la
+conservan. El historial guarda cada respuesta completa, con los tipos `ClientChangesRequested` y `ClientRejected`: «El cliente pidió cambios:
+…», «El cliente rechazó la cotización: …» y «El cliente rechazó la cotización.». Se audita `quotation.project.client_changes_requested` o
+`quotation.project.client_rejected`, sin el texto. El precio y el alcance de una enviada siguen sin editarse.
+
+**Aviso al líder.** La respuesta escribe `quotations.project-quotation.client-responded.v1` en el outbox, en la misma transacción
+(`{ tenantId, quotationId, quotationNumber, name, leadMemberId, answer, version, occurredAt }`, sin el texto), y la campana le crea al líder un
+aviso `ProjectQuotationClientResponded` con `{ answer, name, quotationId, quotationNumber }`, uno por respuesta. Desde la tarjeta 815 pide lo
+mismo que el aviso de «Pasar a precio»: módulo Proyectos encendido, membresía activa y `projects.read`; si no, el mensaje queda procesado sin
+aviso.
 
 **Persistencia.** `quotations.project_approval_links` (sólo el SHA-256 del token; sin IP ni navegador). La migración `AddProjectApprovalLinks`
 sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción antes.
+La respuesta del cliente vive en `quotations.quotations.project_client_response` (`jsonb`). La migración `AddProjectClientResponse` es
+aditiva: agrega esa columna nula y ensancha `quotation_history.details` a 2100. El frontend sale después del backend; mientras haya un pod
+anterior, ese pod no tiene las rutas nuevas y no sabe leer las filas de historial ni de campana con los tipos nuevos.
+El tope de pedidos de cambios se cuenta en `project_approval_links.change_request_count`. La migración `AddApprovalLinkChangeRequestCount` es
+aditiva: agrega esa columna `integer NOT NULL DEFAULT 0`, así que los enlaces que ya existen y los que inserte un pod anterior empiezan en
+cero; los pedidos que atienda ese pod no se cuentan.
+
+**Si el cliente la abrió (spec `docs/superpowers/specs/2026-12-25-project-quotation-followup-796-design.md`).** El detalle y cada fila de la
+lista traen `firstViewedAt` y `lastViewedAt` (instantes o `null`, nunca omitidos), para todo lector. Son del enlace sin revocar más reciente:
+reenviar los vuelve a `null`; editar, aprobar, anular o vencer los conservan. Los registra `quotation/lookup` cuando el enlace sigue abierto, después de armar
+la respuesta: una página en sólo lectura (aprobada o rechazada), `preview`, las respuestas del cliente y la vista previa de la consola
+(`GET …/client-view`) no cuentan. Si registrar falla o pasa de 2 segundos, el cliente recibe su página igual y queda un aviso en el log con el
+id del enlace y el tipo de la excepción. No sube la versión de la cotización ni cambia `updatedAt`, así que no produce un 412. La precisión de
+`lastViewedAt` es de un minuto (a lo sumo una escritura por minuto y enlace). No se guarda IP ni navegador, y es una señal, no una prueba: un
+correo que precarga enlaces puede marcarla.
+
+Si al reenviar el proveedor rechaza el correo, la cotización sigue `Sent` con su `sentAt` anterior, pero no le queda ningún enlace abierto (el
+anterior se revocó al reenviar y el nuevo, al fallar): `firstViewedAt` y `lastViewedAt` son `null` y no salen avisos de seguimiento hasta que
+se reenvíe.
+
+**Avisos de seguimiento al líder.** `ProjectQuotationFollowUpWorker` corre al arrancar y cada `Quotations:ProjectFollowUpSweepMinutes` (15 por
+defecto; mayor que cero o la API no arranca) y publica hasta dos avisos por envío, cada uno una sola vez aunque haya varias réplicas:
+
+| Aviso | Sale desde | `data` de la campana |
+| --- | --- | --- |
+| `ProjectQuotationAwaitingReply` | el quinto día hábil de la empresa (país de su configuración regional) después del envío | `{ name, quotationId, quotationNumber, sentAt }` |
+| `ProjectQuotationExpiring` | 3 días de calendario antes de `validUntil`, pero nunca el mismo día del envío (con menos margen, al día siguiente); sin `validUntil` no sale | `{ name, quotationId, quotationNumber, validUntil }` |
+
+Los días se cuentan en la zona horaria de la empresa, y un día con el proceso apagado se recupera mientras la cotización siga vigente. No sale
+ninguno si la cotización ya no está `Sent`, si está aprobada o pasó su vigencia, si el enlace se revocó, o si el cliente pidió cambios o rechazó
+desde ese envío (aunque después se edite la cabecera). Editar sin reenviar no los frena, y van al líder que la cotización tenga en ese momento.
+Una empresa que no está activa, con la eliminación pedida o con `projects` apagado no se toca ni se marca. No se le escribe nada al cliente y no
+se escribe historial ni auditoría.
+
+Cada aviso escribe en el outbox, en la misma transacción que su marca en el enlace, `quotations.project-quotation.awaiting-reply.v1`
+(`{ tenantId, quotationId, quotationNumber, name, leadMemberId, linkId, sentAt, occurredAt }`) o
+`quotations.project-quotation.expiring.v1` (igual, con `validUntil` en vez de `sentAt`); `linkId` es el id de la fila y no abre nada. La campana
+crea la entrada para el líder sólo si la empresa tiene Proyectos encendido, su membresía está activa y tiene `projects.read` (si no, el mensaje queda procesado y nadie toma su
+lugar), con `resourceId` de la cotización y la llave `project-quotation:{quotationId}:{awaiting-reply|expiring}:{linkId}`. No se resuelven solos.
+
+La migración `AddApprovalLinkFollowUp` es aditiva: agrega a `project_approval_links` las columnas nulas `first_viewed_at`, `last_viewed_at`,
+`awaiting_reply_notified_at` y `expiring_notified_at`, `follow_up boolean NOT NULL DEFAULT false` y el índice filtrado
+`IX_project_approval_links_follow_up`. Sólo los envíos posteriores al despliegue nacen con `follow_up` en `true`: las cotizaciones ya enviadas no
+avisan hasta que se reenvíen, y tampoco las que envíe un pod anterior. Las aperturas sí se registran en los enlaces viejos.
 
 ### Proyectos (crear el proyecto desde la cotización aprobada)
 
@@ -7485,10 +7715,10 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) |
+| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), y desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)). No trae dinero |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
@@ -7513,8 +7743,8 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, serviceTypeId?, serviceTypeName?, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. `serviceTypeId` y `serviceTypeName` llevan el tipo de la historia salvo que ya venga en `quotedItem.serviceTypeName`; son `null` en una historia vieja sin tipo. La actividad llega de la más nueva a la más vieja |
-| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }], serviceTypeId? }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). `serviceTypeId` completa o cambia el tipo de servicio de la historia; ausente o `null` es «no cambia» (nunca lo quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, startDate?, dueDate?, outOfScope, serviceTypeId?, serviceTypeName?, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. `serviceTypeId` y `serviceTypeName` llevan el tipo de la historia salvo que ya venga en `quotedItem.serviceTypeName`; son `null` en una historia vieja sin tipo. La actividad llega de la más nueva a la más vieja |
+| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, startDate?, dueDate?, criteria[{ id?, text, done }], serviceTypeId? }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). `startDate` (tarjeta 782, `AAAA-MM-DD`): ausente conserva la guardada y `null` la borra; `dueDate` ausente o `null` sigue borrando el fin. `serviceTypeId` completa o cambia el tipo de servicio de la historia; ausente o `null` es «no cambia» (nunca lo quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
 | `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
 
 **Concurrencia:** `PUT` y `move` exigen `If-Match` con la versión del proyecto (`Project.Version`, la que trae el tablero y el `ETag`): sin él,
@@ -7524,7 +7754,8 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 permite), `422 projects.story.epic_not_found` (`errors.epicId`), `422 projects.story.from_quoted_scope` (`errors.serviceTypeId`: una historia del
 alcance cotizado que ya tiene tipo no lo cambia; reenviar el mismo no es un cambio), `422 projects.story.service_type_not_found` (`errors.serviceTypeId`;
 sólo si el tipo cambia: uno ya guardado y archivado no impide guardar el resto; de otra empresa o inexistente es igual), `422 validation.failed` (`title` obligatorio y hasta 2000, `description` hasta
-4000, `serviceTypeId` sin `Guid.Empty`, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida) y
+4000, `serviceTypeId` sin `Guid.Empty`, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida;
+`errors.startDate` si no es una fecha `AAAA-MM-DD` o si el inicio queda posterior al fin, también cuando lo único que cambió fue `dueDate`) y
 `403` sin `projects.work` (también sin membresía activa de quien llama).
 
 **`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
@@ -7537,6 +7768,26 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 
 **Migración:** `Projects` `AddStoryDetail`, aditiva: el `Up` sólo agrega `description`, `due_date` y `activity_count` a `project_stories` y crea
 `project_story_criteria` y `project_story_activities`. **Eliminar una empresa:** las dos tablas nuevas van en `ProjectsTenantDataPurger`.
+
+**Cronograma** (tarjeta 782, spec `docs/superpowers/specs/2026-12-25-project-schedule-782-design.md`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, overdue, dependsOnStoryIds[], dependencyConflict, baselineStartDate?, baselineDueDate?, delayBusinessDays? }], milestones[{ id, name, date }], baseline?: { setAt, setByName, endsOn }, delayBusinessDays?, allowedActions[] }`, sin `ETag` y sin dinero. `baseline` (tarjeta 788) es la línea base: `null` sin ella, y `baseline.endsOn` es el último día de las historias al fijarla, sin los hitos de pago. `delayBusinessDays` de cada historia compara su fecha objetivo de hoy contra `baselineDueDate`, y el de la raíz, el último día de las historias de hoy contra `baseline.endsOn` (no contra el `endsOn` de la raíz), en días hábiles después de la fecha acordada: positivo es atraso, negativo adelanto y `null` si no se puede medir (falta una de las fechas, o son distintas y alguna queda a más de cinco años). Con línea base, `nonWorkingDays` cubre también sus fechas. `dependsOnStoryIds` (tarjeta 786) va por número de historia; `dependencyConflict` es `true` si la historia empieza antes de que termine alguna de la que depende (terminar el día X ocupa ese día; las hechas y las sin fechas no cuentan como anteriores). `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `allowedActions`: `EditSchedule` y `SetBaseline` (haya o no fechas) con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
+| `PUT /{id}/schedule` (tarjeta 784) | `projects.manage` | Guarda varias fechas, todo o nada, con `If-Match`. Cuerpo `{ changes: [{ storyId, startDate?, dueDate? }] }`, de 1 a 500; cada fila es el par completo: la fecha ausente o `null` se borra. Responde el cronograma completo (como el `GET`), sin `ETag`; `version` sube en 1, y no sube si nada cambia. Audita `projects.story.updated` por historia que cambió. `422 validation.failed` en `changes` (vacío, más de 500 o repetidos), `changes[i]`, `changes[i].storyId` (ausente o que no es del proyecto) o `changes[i].startDate` (posterior a la fecha objetivo); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
+| `POST /{id}/schedule/suggest` (tarjeta 784) | `projects.manage` | No escribe. Cuerpo `{ startsOn, hoursPerDay? }` (`hoursPerDay` de 1 a 24; 8 si falta). Responde `{ changes: [{ storyId, startDate, dueDate }], withoutEstimate: [storyId] }`, con `changes` en la forma del cuerpo del `PUT` (puede pasar de 500: se mandan en tandas, cada una con la `version` de la anterior). Sólo propone para historias sin ninguna fecha y no hechas, en el orden de las épicas y por número, en días hábiles; dura el estimado entre `hoursPerDay`, hacia arriba, y sin estimado (o 0) un día. Las de un responsable van una tras otra; sin responsable, una tras otra dentro de su épica. Responde también con el proyecto pausado. Cubre cinco años desde `startsOn`: lo que no cabe es `422 validation.failed` en `hoursPerDay`; `422` en `startsOn` si falta; `404 projects.project.not_found` |
+| `PUT /{id}/stories/{storyId}/dependencies` (tarjeta 786) | `projects.manage` | Reemplaza las historias de las que depende una: una historia empieza cuando otra termina. Cuerpo `{ dependsOnStoryIds: [] }`, hasta 20; `[]` las quita todas. No mueve fechas. Con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, y no sube si el conjunto no cambia. Audita `projects.story.updated` con `dependsOnStoryIds`. `422 validation.failed` en `dependsOnStoryIds` (ausente o `null`, más de 20 o repetidos) o `dependsOnStoryIds[i]` (vacío o que no es del proyecto); `422 projects.schedule.dependency_cycle`, con `errors["dependsOnStoryIds[i]"]`, si depende de sí misma o cierra un ciclo, directo o indirecto; `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` o `projects.story.not_found`. Borrar una historia borra sus dependencias en los dos sentidos |
+| `POST /{id}/schedule/preview` (tarjeta 786) | `projects.manage` | No escribe. Mismo cuerpo y mismos `422` de forma que el `PUT …/schedule`. Responde `{ changes: [{ storyId, startDate?, dueDate?, moved }], conflicts: [{ storyId, dependsOnStoryId }], endsOn?, previousEndsOn? }`: primero las filas del cuerpo, en su orden y con `moved: false`; después las que corre la cadena, por número y con `moved: true`. Sólo corre hacia adelante y sólo si hay choque con una historia tocada (una holgura no se recorta); conserva la duración en días hábiles (mínimo uno), nunca empieza en un día no laborable y no mueve las filas del cuerpo, las hechas ni las sin fechas. `conflicts` son los choques que quedan y tocan alguna historia de `changes`. `endsOn` y `previousEndsOn` cuentan los hitos por fecha, como el `GET`. `changes` se manda tal cual al `PUT` (de más de 500, en tandas, cada una con la `version` de la anterior). Responde también con el proyecto pausado. Un corrimiento que no cabe en cinco años a cada lado es `422 validation.failed` en `changes`; `404 projects.project.not_found` |
+| `POST /{id}/schedule/baseline` (tarjeta 788) | `projects.manage` | Fija la línea base: copia las fechas de hoy de todas las historias y reemplaza la anterior (hay una sola). Sin cuerpo, con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, también si las fechas no cambiaron. Audita `projects.project.baseline_set` con `baseline`, una entrada por cada vez. `422 projects.schedule.nothing_scheduled`, sin `errors`, si ninguna historia tiene las dos fechas (la anterior no se toca); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
+
+**Migración:** `Projects` `AddStoryStartDate`, aditiva: el `Up` sólo agrega la columna nula `start_date` a `project_stories`.
+
+**Migración:** `Projects` `AddStoryDependencies` (tarjeta 786), aditiva: el `Up` sólo crea `projects.project_story_dependencies` y su índice; el `Down`
+la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Migración:** `Projects` `AddScheduleBaseline` (tarjeta 788), aditiva: el `Up` sólo agrega cinco columnas nulas (`baseline_set_at`,
+`baseline_set_by_member_id` y `baseline_ends_on` en `projects`; `baseline_start_date` y `baseline_due_date` en `project_stories`); no toca ninguna
+fila y el `Down` las quita.
 
 **Cotización de proyecto:** el líder y el estimador de una cotización de proyecto tienen que ser miembros elegibles de Proyectos (`Active` con
 `projects.work` o `projects.manage`, la misma regla de `GET /projects/members`); si no, `422 quotation.project.member_invalid` con el campo
@@ -7688,10 +7939,10 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
 pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
-(`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
-detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
-**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause`), para que la pantalla
-dibuje esos controles apagados.
+(`projects.manage`) al final; `Paused` ofrece sólo `Update` y `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni
+fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
+**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause` ni `Update`, que ya
+está permitida), para que la pantalla dibuje esos controles apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
@@ -7711,6 +7962,26 @@ pausó retiene al usuario.
 **Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
 registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
 `Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cambiar el nombre y el responsable)
+
+Tarjeta 800 (spec `docs/superpowers/specs/2026-12-25-project-update-800-design.md`). No hay migración: son columnas que ya existían.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `PUT /api/v1/tenants/{tenantId}/projects/{id}` `{ name, responsibleMemberId }` | `projects.manage` | Los dos obligatorios; exige `If-Match` con la `version`. `200` con el tablero entero (`ProjectBoardDto`). Audita `projects.project.updated` con sólo los campos que cambiaron (`name`, `responsibleMemberId`) |
+
+El nombre se recorta y admite hasta 200 caracteres; cambiar sólo mayúsculas o tildes sí es un cambio. **Sin cambios** responde `200` con la misma
+`version`, sin auditar ni guardar. El responsable se valida **sólo si cambia**, así se puede renombrar un proyecto cuyo responsable ya no puede
+trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions` lleva `Update` (`projects.manage`) en los dos estados.
+
+**Orden de los errores:** 403 y `428 precondition.if_match_required`; 422 `validation.failed` (`errors.name`, `errors.responsibleMemberId`); 404
+`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 422 `projects.project.responsible_not_eligible`
+(`errors.responsibleMemberId`).
+
+Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
+van al responsable nuevo; los que ya salieron no cambian. En el informe de ventas, **los cobros ya facturados siguen siendo de quien era responsable
+al facturarlos** (tarjeta 817); los que se facturen después van al nuevo.
 
 ### Proyectos (cronómetro y registro de tiempo)
 
@@ -7735,7 +8006,10 @@ fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la m
 **Tablero.** `loggedMinutes` de cada historia es la suma real de sus registros (una sola consulta agrupada por proyecto, sin N+1) y `myRunningTimer`
 `{storyId, startedAt}` viaja siempre, `null` si no hay cronómetro **o si corre en otro proyecto** (ese lo da `GET /timer`). `allowedActions` suma
 `LogTime` después de `EditStory` con `projects.work` (arrancar el cronómetro y registrar a mano), en el tablero y en el detalle de una historia, y
-sólo con el proyecto activo.
+sólo con el proyecto activo. `overEstimate` se decide contra `loggedMinutes`, así que tampoco cuenta el cronómetro que sigue corriendo.
+`estimatedMinutes`, `overEstimate` y `overdue` sólo vienen en el tablero: crear, editar o mover una historia devuelve su detalle y registrar
+tiempo no devuelve el tablero, así que la pantalla lo relee. `overdue` se calcula al leer. Cada ítem cotizado da una sola historia, así que su
+estimado no se reparte; el total del proyecto no se saca sumando `estimatedMinutes`, porque cada historia ya viene redondeada.
 
 **Un cronómetro por persona.** Lo garantiza el índice único `IX_project_story_timers_tenant_member`; dos arranques a la vez dejan uno y el otro
 responde `412 concurrency.conflict`. La fila sólo existe mientras corre: detener la borra y crea el registro. Arrancar en la **misma** historia
@@ -7802,11 +8076,62 @@ Soporte. La clave de deduplicación es `project-timer-running-long:{timerId}`. E
 ningún módulo referencia al otro). El destino de la pantalla es `/projects/$projectId`.
 
 **Qué no hace.** No detiene el cronómetro, no avisa por WhatsApp ni por correo, y detener o cambiar de cronómetro no borra el aviso ya creado; un
-cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. El job tampoco consulta `ITenantModules`: un tenant que apaga Proyectos con un
-cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente del owner, tarjeta 590).
+cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. Con el módulo Proyectos apagado el job no marca ni publica nada
+(`TenantSweepGuards.ForModule`); al prenderlo, el aviso pendiente sale solo. El consumidor, en cambio, no pregunta por este aviso: un evento que ya
+estaba en el outbox cuando se apagó sí crea la entrada.
 
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
+
+### Proyectos (consumo de horas)
+
+Tarjeta 790 (spec `docs/superpowers/specs/2026-12-25-project-hours-consumption-790-design.md`). Compara las horas registradas dentro del alcance con
+las estimadas en la cotización y avisa al responsable al 75 % y al pasar el 100 %. **No hay rutas ni permisos nuevos** y no viaja dinero.
+
+**Los campos.** `GET /` los trae por proyecto; `GET /{id}` y toda respuesta que devuelve el tablero, en la raíz y en cada elemento de `epics`:
+
+| Campo | Qué es |
+| --- | --- |
+| `loggedMinutes` | Minutos registrados en historias dentro del alcance; las de fuera de alcance no cuentan. El cronómetro corriendo cuenta al detenerlo |
+| `estimatedMinutes` | Las horas cotizadas, con las fases opcionales sólo si se agregaron. `null` sin cotización y en una épica creada en el proyecto |
+| `hoursStatus` | `OnTrack` por debajo del 75 %, `AtRisk` desde el 75 % y hasta el 100 % inclusive, `Over` por encima. `null` sin estimado |
+
+La raíz incluye las historias sin épica y los ítems sueltos, así que las épicas no suman la raíz. Una épica compara sus historias **de hoy** con las
+horas de la fase de la que nació. `?hoursStatus=OnTrack|AtRisk|Over` filtra la lista por nombre, sin distinguir mayúsculas; vacío es «sin filtro», otro
+valor es `422 validation.failed` en `hoursStatus` y un proyecto sin estimado no sale con ningún valor.
+
+**Un alcance roto no tumba la lista** (tarjeta 812). Si el alcance guardado de un proyecto no se puede leer, o sus horas no caben al calcular el
+estimado, `GET /` responde `200` y ese proyecto sale con sus `loggedMinutes` y con `estimatedMinutes` y `hoursStatus` en `null`: tampoco sale con
+ningún valor de `hoursStatus`. Cada lectura de la lista registra un error con el id del proyecto. Su tablero (`GET /{id}`) sigue fallando.
+
+Tampoco rechaza el tiempo: en ese proyecto las horas se guardan sin aviso y queda el error registrado. Si el alcance ni siquiera se puede leer, las
+rutas que cargan el proyecto (registrar, editar o borrar un registro y arrancar el cronómetro en él) fallan como el tablero; detener el cronómetro
+funciona, también cuando lo detiene arrancar en otro proyecto.
+
+**Cómo cuadra con Rentabilidad.** `loggedMinutes` es `minutes - outOfScope.minutes`, y las cifras de una épica son las de su fila de `byPhase`. Hay dos
+diferencias a propósito: `minutes` de Rentabilidad incluye lo fuera del alcance porque mide costo, y el estimado del proyecto se redondea una sola vez,
+así que puede diferir en minutos de la suma de `byPhase[].estimatedMinutes`.
+
+**El aviso.** Registrar, editar los minutos o borrar un registro, detener un cronómetro (también el que se detiene al arrancar otro) y agregar una fase
+opcional guardan y, en la misma transacción y bajo un candado por proyecto, comparan el nivel con el avisado (`projects.project_hours_notices`). Cada
+cruce hacia arriba escribe `projects.hours.threshold-reached.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, status, loggedMinutes,
+estimatedMinutes, notice, occurredAt }`). Saltar los dos umbrales de una vez manda sólo `Over`; bajar no avisa y volver a cruzar avisa otra vez. Pasar el
+estimado no rechaza ningún registro.
+
+**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
+con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
+Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
+roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. Desde la tarjeta
+815, con el módulo Proyectos apagado tampoco se crea: el mensaje queda procesado sin aviso. El nombre del evento
+vive en dos copias (Projects y Notifications) con su prueba de paridad.
+
+**Migración `AddProjectHoursNotices`:** aditiva, su `Up` sólo crea `projects.project_hours_notices` (FK al proyecto en `CASCADE`); el `Down` la borra. La
+tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue.** Los campos salen bien desde la primera lectura. No se siembran niveles: un proyecto que ya pasó un umbral avisa una vez en su siguiente
+cambio de horas o de estimado. Durante el despliegue un pod viejo registra sin evaluar y el siguiente cambio en un pod nuevo lo recoge. Un pod viejo
+tampoco sabe leer una fila con los `kind` nuevos: la lista de la campana de ese miembro falla en ese pod hasta que se retire (también en un rollback
+posterior al primer aviso).
 
 ### Proyectos (rentabilidad)
 
@@ -7819,8 +8144,9 @@ costo de sus horas, por fase y por persona. Sólo lectura: sin tablas, migració
 
 Cuerpo: `currency`, `agreed`, `revenue`, `cost`, `margin`, `marginPercent`, `minutes`, `minutesWithoutCost`,
 `otherCurrencyRevenue[] { currency, value }`, `byPhase[] { epicId, name, minutes, estimatedMinutes, value, cost, margin, status,
-minutesWithoutCost }`, `outOfScope { minutes, value, cost, minutesWithoutCost }` y `byMember[] { memberId, name, roleName, minutes, valueAtRate,
-cost, margin, minutesWithoutCost }`. Todos los montos van antes de IVA.
+minutesWithoutCost, marginPercent, minutesOverEstimate }`, `outOfScope { minutes, value, cost, minutesWithoutCost, chargeStatus }`,
+`byMember[] { memberId, name, roleName, minutes, valueAtRate, cost, margin, minutesWithoutCost }`,
+`revenueCharges[] { chargeId, number, kind, concept, value }` y `byMemberTotals { valueAtRate, margin }`. Todos los montos van antes de IVA.
 
 - **`revenue`** es la base de los cobros `Confirmed`, `Invoiced` y `Paid` de cualquier clase; el anticipo cuenta completo y los cobros por horas
   con la base ya descontada. Uno en otra moneda no se suma: sale en `otherCurrencyRevenue`. **`agreed`** es el del plan de cobro (hitos más soporte),
@@ -7829,8 +8155,17 @@ cost, margin, minutesWithoutCost }`. Todos los montos van antes de IVA.
   registro. Sin costo (sin rol, rol sin costo en esa moneda y fecha) los minutos van a `minutesWithoutCost` y no suman cero.
 - **Fase** (una por épica y la suelta, sólo si tiene algo): `value` es el precio cotizado de sus ítems (por cotización) o sus horas facturables a
   tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress` o `Done`. `margin` sólo si está
-  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen ni estado.
+  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen.
+- **`byPhase[].marginPercent`** es `margin / value × 100`, con el redondeo del de la raíz; `null` sin `margin` o con `value` 0.
+  **`minutesOverEstimate`** es cuánto pasan los `minutes` de la fila de su `estimatedMinutes` (0 si no lo pasan, `null` sin estimado), en cualquier
+  estado de la fase.
+- **`revenueCharges`** son los cobros que forman `revenue`, por `number` ascendente, también los de base 0; la suma de `value` es `revenue`. Sin
+  borradores, anulados ni cobros de otra moneda. `kind`: `Milestone`, `Support`, `Executed`, `OutOfScope`.
+- **`outOfScope.chargeStatus`** es el estado del cobro fuera del alcance no anulado de mayor número (`Draft`, `Confirmed`, `Invoiced`, `Paid`), o
+  `null` si no hay.
 - **Persona:** `valueAtRate` son **todas** sus horas por la tarifa de su rol; no es lo facturado.
+- **`byMemberTotals`** suma las filas de `byMember`; cada total es `null` si a alguna fila le falta ese dato y 0 sin filas. Su `margin` (tarifa menos
+  costo) no es el `margin` del proyecto.
 - **Lo que cuadra:** `minutes`, `cost` y `minutesWithoutCost` del total son la suma de `byPhase` más `outOfScope` y la de `byMember`. Los márgenes
   no cuadran entre sí, por diseño.
 
@@ -7855,8 +8190,9 @@ Errores: `403 authorization.denied` (sin el permiso o con otro tenant en la ruta
 lo ejecutado»), `currency`, `cutDay` (1 a 28, el de la cotización; `null` significa último día del mes y es lo que tiene un proyecto en blanco; tarjeta 648), `nextCutOn` (`null` en `Fixed`; en `Executed` es el
 próximo corte desde hoy, en la zona de la empresa: hoy mismo si hoy es el día de corte; un día que el mes no tiene, como el 30 de febrero, cae en el último), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
 `taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (todos los cobros, también
-los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
-`paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
+los anulados, del más nuevo al más viejo; cada uno trae su `currency`, que puede no ser la del plan; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
+`paid`, `pending`, `otherCurrencies[] { currency, charged, paid }`; `agreed` es `null` en `Executed`; `charged` y `paid` son sólo de la moneda del plan, ver
+[Totales](#marcar-y-anular-cobros-tarjeta-633)), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
 [Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). Desde la tarjeta 655 trae además `advance` (ver
 [Descuento del anticipo](#descuento-del-anticipo-tarjeta-655)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
@@ -8064,7 +8400,7 @@ de pedidos no cambian.
 | -------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
 | `PUT /projects/{id}/charges/{chargeId}/invoice`    | `projects.billing.manage` | Escribe o corrige la factura, `{ "number", "issuedOn" }` con `If-Match` (`200` con el cobro)  |
 | `DELETE /projects/{id}/charges/{chargeId}/invoice` | `projects.billing.manage` | Quita la factura, `{ "reason" }` en el cuerpo y `If-Match` (`200`)                            |
-| `PUT /projects/{id}/charges/{chargeId}/payment`    | `projects.billing.manage` | Marca o corrige el pago, `{ "paidOn", "note" }` con `If-Match` (`200`)                        |
+| `PUT /projects/{id}/charges/{chargeId}/payment`    | `projects.billing.manage` | Marca o corrige el pago, `{ "paidOn", "note" }` con `If-Match` (`200`); toma el candado del cobro |
 | `DELETE /projects/{id}/charges/{chargeId}/payment` | `projects.billing.manage` | Quita el pago, sin cuerpo y con `If-Match` (`200`)                                            |
 
 El `If-Match` lleva la `version` **del cobro** (la de su cuerpo, no la del tablero). Las cuatro responden `200` con el cobro entero, también las de
@@ -8076,9 +8412,12 @@ Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.
 más de 40 caracteres, recortado), `errors.issuedOn` (falta), `errors.reason` (obligatorio, hasta 500), `errors.paidOn` (falta, o **posterior a hoy en
 la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la máquina) o `errors.note` (hasta 500); y `422`
 `projects.charge.not_confirmed` (facturar uno en borrador o anulado), `projects.charge.not_invoiced` (pagar, o quitar la factura, de uno sin factura,
-también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
+también el del anticipo; pagar uno cuya factura electrónica ya está anulada también lo es), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
-`projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
+`projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). Con una
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva (también una sin confirmar) el cobro no ofrece `Void` ni `Invoice`, ni
+`VoidPreInvoice` si su prefactura está aceptada, y anularlo, anular esa prefactura o escribirle la factura a mano es `422 projects.charge.invoice_electronic`; con el módulo `invoicing` apagado no bloquea. Un cobro pagado
+no suelta su factura electrónica. El estado
 se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
 `422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide. Desde la tarjeta 664, con
 `purchaseOrderRequired` también se exige una orden de compra del cliente vigente: `422 projects.charge.purchase_order_required`, después del de la
@@ -8096,17 +8435,37 @@ la versión del proyecto.
 **El cobro con factura y pago.** `invoice` es `{ number, issuedOn }` y `payment` es `{ paidOn, note }`, con los nombres del cuerpo que los escribe;
 `null` es «no aplica todavía». De dónde salió la factura (`invoice_source`: `Manual` o `Electronic`) no viaja: la pantalla decide con
 `allowedActions`, que separa corregir de marcar. `Confirmed`: `Void`, `Invoice`. `Invoiced` a mano: `EditInvoice`, `RemoveInvoice`, `MarkPaid`
-(electrónica: sólo `MarkPaid`). Con la prefactura activa, `Confirmed` no ofrece `Invoice` hasta que se acepte. `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
-`Electronic` se declara para que la rebanada de la factura electrónica no tenga que migrar el enum.
+(electrónica: sólo `MarkPaid`). Con la prefactura activa, `Confirmed` no ofrece `Invoice` hasta que se acepte. `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. `Manual` se escribe aquí y `Electronic` al emitir la
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677).
 
 **Totales.** La regla es la de la 633: `totals.paid` suma la base de los `Paid` y `totals.charged`, la de `Confirmed`, `Invoiced` y `Paid`; facturar no
-mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae.
+mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae. Desde la tarjeta 731 `charged` y
+`paid` son sólo de la moneda del plan (`currency`); lo de cualquier otra (una empresa que cambió de moneda) va aparte en `totals.otherCurrencies`,
+`{ currency, charged, paid }` por código de moneda, sin convertir. La lista viaja siempre y lo normal es que esté vacía.
+
+**De quién es la venta** (tarjeta 817, spec `docs/superpowers/specs/2026-12-25-project-charge-advisor-817-design.md`). Al quedar facturado, a mano o
+por [factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677), el cobro guarda al responsable que el proyecto tenga en ese momento
+(`invoiced_responsible_member_id`, no viaja en ninguna respuesta); quitar o anular la factura lo suelta, y corregirla o pagarla no lo tocan. La
+migración `AddProjectChargeInvoicedResponsible` es aditiva: agrega la columna nula y la llena en los cobros ya `Invoiced` o `Paid` con el responsable
+que tenga el proyecto al migrar, sin tocar `version` ni `updated_at`. **Durante el despliegue** un pod de la versión anterior puede facturar sin
+escribirla: ese cobro se cuenta al responsable vigente (y se mueve si lo cambian) hasta que una migración de una release posterior, ya sin pods
+viejos, repita el relleno. Para saber si hace falta:
+
+```sql
+SELECT count(*) FROM projects.project_charges
+WHERE status IN ('Invoiced', 'Paid') AND invoiced_responsible_member_id IS NULL;
+```
+
+Esa consulta no ve otro caso, más raro: un pod viejo que quita la factura no suelta al responsable, y si otro pod viejo la vuelve a poner después de
+cambiar al responsable, la venta se le sigue contando al anterior. Repetir el relleno no lo corrige. Después de desplegar, revisa los cobros
+`Invoiced` o `Paid` con `invoice_removed_at` dentro de la ventana del despliegue; si alguno quedó mal, quitar la factura y volverla a poner lo arregla.
 
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las
-fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. Quién facturó o pagó queda en la
-auditoría, no en columnas. No toma el candado del consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de
-concurrencia de `version`, y la segunda es 412.
+fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. En `invoice_set`, facturar nombra
+`status`, `invoiceNumber`, `invoiceIssuedOn`, `invoiceSource` e `invoicedResponsibleMemberId`, y corregir la factura, sólo lo que cambió:
+`invoiceNumber`, `invoiceIssuedOn` o los dos. Quién facturó o pagó queda en la auditoría, no en columnas. No toma el candado del
+consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de concurrencia de `version`, y la segunda es 412.
 
 **Migración `AddProjectChargeInvoiceAndPayment`:** aditiva, su `Up` sólo agrega siete columnas que admiten nulo a `projects.project_charges`
 (`invoice_number`, `invoice_issued_on`, `invoice_source`, `invoice_removed_reason`, `invoice_removed_at`, `paid_on`, `payment_note`), sin valor por
@@ -8200,8 +8559,8 @@ occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que co
 `projects.billing.manage`**, sin tope. Los destinatarios salen del puerto `IProjectBillingNoticeRecipients`, que adapta Bootstrapper
 (`ProjectBillingNoticeRecipients`) con el algoritmo compartido `ActiveMembersWithPermission` (membresías `Active` del tenant del evento más
 `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
-consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso: mensaje
-procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
+consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
+módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
 `chargeId` y `dueOn` (`yyyy-MM-dd`, la fecha del hito, no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
 de lo congelado al aprobar) y **no hay montos**: el permiso se revisa al crear el aviso y no al leerlo. La clave es el **cobro**
 (`project-milestone-due:{chargeId}`, por miembro), nunca el mensaje ni sólo el `milestoneId`, que se repite entre cotizaciones: un evento
@@ -8241,8 +8600,9 @@ nace un borrador, sale un evento y no queda hueco en la numeración.
 `{ tenantId, projectId, projectName, chargeId, cutOn, occurredAt }`; `cutOn` es el día del corte (`yyyy-MM-dd`), igual al `periodTo` del borrador.
 No lleva montos ni destinatarios. Un corte sin borrador nuevo no publica nada ni se audita.
 
-**El aviso de la campana.** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lo lee y crea un aviso `ProjectCutReady` (último valor del
-enum, sin migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos.
+**El aviso de la campana.** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lo lee y crea un aviso `ProjectCutReady` (sin
+migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos
+(con el módulo Proyectos apagado, el mensaje queda procesado sin aviso).
 `data` lleva cuatro claves, en camelCase y nunca nulas: `projectId`, `projectName`, `chargeId` y `cutOn`, **sin montos**. La clave es el cobro
 (`project-cut-ready:{chargeId}`, por miembro): un evento republicado no duplica. Para abrirlo, `GET /projects/{id}/charges/{chargeId}` dice si el
 borrador sigue: con 404 `projects.charge.not_found` se borró, y con `charge.status` distinto de `Draft` se confirmó. El aviso no se resuelve solo y no
@@ -8338,7 +8698,8 @@ Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cob
 `422 validation.failed` (`answer`; `comment`, obligatorio al pedir cambios y de hasta 500 caracteres, recortado; `reason`), `404` del proyecto, `404`
 `projects.charge.not_found`, `412` y la regla: al generar, `422`, primero por el estado del cobro (`projects.charge.not_confirmed`,
 `projects.charge.invoiced`, `projects.charge.paid`), después `projects.pre_invoice.not_enabled` (opción apagada) y al final
-`projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`.
+`projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`. Anular una aceptada con una
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva es `422 projects.charge.invoice_electronic` (tarjeta 740).
 
 `allowedActions` del cobro suma `GeneratePreInvoice`, `RespondPreInvoice` y `VoidPreInvoice`, entre `Void` e `Invoice`.
 

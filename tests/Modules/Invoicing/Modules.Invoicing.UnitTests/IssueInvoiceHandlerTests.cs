@@ -644,7 +644,6 @@ public sealed class IssueInvoiceHandlerTests
             _resolver = new ResolveInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
                 invoices,
@@ -658,7 +657,6 @@ public sealed class IssueInvoiceHandlerTests
             _handler = new IssueInvoiceHandler(
                 new IssuerContext(TenantId),
                 new NoModuleRegistry(),
-                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
                 // El camino de reanudación no lee la asignación de la empresa.
@@ -669,7 +667,8 @@ public sealed class IssueInvoiceHandlerTests
                 Audit,
                 Clock,
                 new IssueInvoiceValidator(),
-                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])));
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])),
+                NullLogger<IssueInvoiceHandler>.Instance);
         }
 
         public SendingProvider Provider { get; }
@@ -715,6 +714,9 @@ public sealed class IssueInvoiceHandlerTests
 
         /// <summary>Los números con que se pidió marcar el pedido.</summary>
         public List<string> Marks { get; } = [];
+
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -811,6 +813,9 @@ public sealed class IssueInvoiceHandlerTests
 
         public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IInvoicingTransaction>(new Transaction());
+
+        public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 

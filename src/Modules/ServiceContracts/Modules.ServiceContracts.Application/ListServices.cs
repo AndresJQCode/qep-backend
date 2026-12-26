@@ -23,6 +23,10 @@ public sealed record ListServicesQuery(
     public const int DefaultPageSize = 25;
 
     public const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
 }
 
 public sealed class ListServicesValidator : AbstractValidator<ListServicesQuery>
@@ -32,7 +36,7 @@ public sealed class ListServicesValidator : AbstractValidator<ListServicesQuery>
         RuleFor(query => query.Status)
             .Must(status => ListServicesHandler.TryParseStatus(status, out _))
             .WithMessage("Status must be active, paused, cancelled or all.");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.Page).InclusiveBetween(1, ListServicesQuery.MaxPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, ListServicesQuery.MaxPageSize);
     }
 }

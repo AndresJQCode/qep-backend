@@ -19,7 +19,7 @@ public static class SiigoOptionLists
         list is DocumentTypes or Users or CostCenters or Warehouses or PaymentTypes or Taxes;
 }
 
-/// <summary><c>GET …/options/{list}</c> (<c>siigo.settings.manage</c>).</summary>
+/// <summary><c>GET …/options/{list}</c> (<c>invoicing.settings.manage</c>).</summary>
 public sealed record ListSiigoOptionsQuery(Guid TenantId, Guid ConnectionId, string List) : IQuery<IReadOnlyList<SiigoOptionDto>>;
 
 /// <summary>

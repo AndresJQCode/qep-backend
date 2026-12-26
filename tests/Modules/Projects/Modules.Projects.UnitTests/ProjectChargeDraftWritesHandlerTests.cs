@@ -262,13 +262,13 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             [
                 new ProjectsBillingMilestone(
                     AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, null,
-                    new ProjectsBillingAmounts(2_000_000m, 2_000_000m, 0m, 380_000m)),
+                    new ProjectsBillingAmounts(2_000_000m, 2_000_000m, 0m, 380_000m, null)),
             ],
         };
         var advance = ProjectCharge.Mark(
             Tenant, ready.Project.Id, 2, ProjectChargeKind.Milestone, "Anticipo", "COP",
             new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), AdvanceMilestone, null, Now);
-        advance.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: false), Now);
+        advance.SetInvoice("FV-1024", Today, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         advance.SetPayment(Today, null, Today, Now);
         _charges.Stored.Add(advance);
         return advance;

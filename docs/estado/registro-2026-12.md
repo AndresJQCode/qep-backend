@@ -3,6 +3,84 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Cotizaciones de proyecto: cada fase guarda cuántos días hábiles tarda, y el líder decide si el cliente lo ve en la página y el PDF, con el total.**
+  Sin migración, integración sin correr (809); rama `feat/project-quotation-phase-duration-798`, tarjeta https://trello.com/c/wf9mlyM7.
+- 2026-12-25 — **Facturación electrónica: consultar un pedido que aún no se puede facturar responde 200 con el motivo, no 422; la vista previa y la emisión siguen rechazándolo.**
+  Sin migración; desplegar el frontend de la 820 antes o junto; rama `fix/invoice-availability-reason-819`, tarjeta https://trello.com/c/PJM1kWbj.
+- 2026-12-25 — **Proyectos: corregir la factura de un cobro audita sólo el número o la fecha que cambió; ya no parece que la venta cambió de vendedor.**
+  Sin migración ni cambios de contrato; rama `fix/charge-invoice-audit-fields-818`, tarjeta https://trello.com/c/nY7FUGnZ.
+- 2026-12-25 — **Proyectos: cambiar al responsable ya no mueve las ventas facturadas; cada una se cuenta a quien lo era al facturar. La 800 ya puede ir a `main` con ésta.**
+  Migración aditiva `AddProjectChargeInvoicedResponsible`; rama `feat/project-charge-advisor-817`, tarjeta https://trello.com/c/HjQzNxDI.
+- 2026-12-25 — **Proyectos: el cronograma guarda las fechas acordadas como línea base y dice cuántos días hábiles de atraso lleva cada historia y el proyecto.**
+  Migración aditiva `AddScheduleBaseline`, integración sin correr (809); rama `feat/project-schedule-baseline-788`, tarjeta https://trello.com/c/QIibDwGo.
+- 2026-12-25 — **Proyectos: una historia puede depender de otras, y una vista previa muestra qué fechas se corren en cadena antes de guardar.**
+  Migración aditiva `AddStoryDependencies`, integración sin correr (809); rama `feat/project-story-dependencies-786`, tarjeta https://trello.com/c/c8Xrtrlf.
+- 2026-12-25 — **Proyectos: ya se pueden cambiar el nombre y el responsable; no va a `main` antes de congelar a quién se le cuentan las ventas facturadas (817).**
+  Sin migración, integración sin correr (809); rama `feat/project-update-800`, tarjeta https://trello.com/c/u5u1lpRf.
+- 2026-12-25 — **Cotizaciones de proyecto: se ve si el cliente la abrió, y el líder recibe un aviso si no responde en 5 días hábiles o si está por vencer.**
+  Migración aditiva `AddApprovalLinkFollowUp`, integración sin correr (809); rama `feat/project-quotation-followup-796`, tarjeta https://trello.com/c/QSl7KTWN.
+- 2026-12-25 — **Proyectos: el cronograma guarda varias fechas de una vez, todo o nada, y propone fechas en días hábiles para lo que no tiene.**
+  Sin migración, integración sin correr (809); rama `feat/project-schedule-changes-784`, tarjeta https://trello.com/c/pVS9pxIU.
+- 2026-12-25 — **Facturación electrónica: se retiraron las rutas, los permisos y el módulo viejos de Siigo; queda un solo camino, el de `invoicing`.**
+  Dos migraciones que sólo agregan; correr las consultas del README antes de desplegar; rama `refactor/retire-siigo-legacy-511`, tarjeta https://trello.com/c/S4DrND1u.
+- 2026-12-25 — **Avisos de Proyectos: el líder de una cotización sólo los recibe si puede leerla, y con el módulo apagado ya no salen los de horas, cobros ni líder.**
+  Sin migración; el puerto pasa a llamarse `IProjectNoticeRecipients`; rama `fix/project-notices-recipients-815`, tarjeta https://trello.com/c/ZfUF66LO.
+- 2026-12-25 — **Cotizaciones de proyecto: crear y duplicar tienen tope, 30 por persona en una hora, para que nadie llene la empresa de copias ni gaste consecutivos.**
+  Suma un límite de 120 peticiones por minuto por IP; sin migración; rama `fix/project-quotation-create-rate-limit-814`, tarjeta https://trello.com/c/H32TIMfP.
+- 2026-12-25 — **Cotizaciones de proyecto: se puede duplicar una existente, con su alcance y sus horas pero sin precio, y un doble clic no crea dos.**
+  Sin migración, integración sin correr (809); rama `feat/project-quotation-duplicate-794`, tarjeta https://trello.com/c/FrbGkjHs.
+- 2026-12-25 — **Proyectos: un proyecto o una cotización con datos ilegibles ya no tumba la lista de la empresa, y el aviso de horas sólo le llega al responsable que puede ver proyectos.**
+  Sin migración; rama `fix/project-hours-debt-812`, tarjeta https://trello.com/c/nf3MT5jN.
+- 2026-12-25 — **El OpenAPI ya dice el tipo de los campos que distinguen «ausente» de `null`, y un municipio de operación o un teléfono con un escape inválido da 422 en vez de 500.**
+  Sin migración; suma la prueba del orden del cronograma; rama `refactor/projects-schedule-debt-811`, tarjeta https://trello.com/c/9NWHc5Qs.
+- 2026-12-25 — **Cotizaciones de proyecto: un mismo enlace admite 20 pedidos de cambios; con el tope lleno responde 409 y el cliente todavía puede aprobar o rechazar.**
+  Migración aditiva `AddApprovalLinkChangeRequestCount`; rama `fix/project-client-response-cap-813`, tarjeta https://trello.com/c/OoizN6Bf.
+- 2026-12-25 — **Proyectos: una historia ya tiene fecha de inicio, y una lectura nueva arma el cronograma con hitos y días no laborables.**
+  Migración aditiva `AddStoryStartDate`, integración sin correr (809); rama `feat/project-schedule-782`, tarjeta https://trello.com/c/oQmYNIFs.
+- 2026-12-25 — **Listas paginadas: pedir una página enorme ya no da 500 ni filas de otra página; diez módulos la recortan (200 vacío) y otras 16 listas responden 422 en `page`.**
+  Sin migración; rama `fix/page-overflow-808`, tarjeta https://trello.com/c/rznKGGXW.
+- 2026-12-25 — **Cotizaciones de proyecto: el cliente puede pedir cambios o rechazar desde el enlace, el líder recibe un aviso y la respuesta queda en el historial.**
+  Migración aditiva `AddProjectClientResponse`, integración sin correr (809); rama `feat/project-quotation-client-response-792`, tarjeta https://trello.com/c/mEPm3NxV.
+- 2026-12-25 — **Proyectos: la lista y el tablero dicen cuántas horas van contra las estimadas, y la campana avisa al responsable al llegar al 75 % y al pasar del 100 %.**
+  Migración aditiva `AddProjectHoursNotices`, integración sin correr (809); rama `feat/project-hours-consumption-790`, tarjeta https://trello.com/c/OdUdpyHx.
+- 2026-12-25 — **Decisión del owner: las tarjetas de Proyectos 782 a 806 se cierran sin correr integración; se corre una sola vez al final, en la 809.**
+  Excepción temporal en `CLAUDE.md` § Verificación y `.claude/flujo.md`, se quita al cerrar la 809; tarjeta https://trello.com/c/lAJvDrRN.
+- 2026-12-25 — **Cotizaciones de proyecto: la lista dice cuánto vale cada una, cuándo se envió, hasta cuándo vale y si está atrasada o vencida; se busca por cliente y se ordena por fecha.**
+  Migración aditiva `AddQuotationPromisedOn` (bloquea la tabla mientras corre); rama `feat/project-quotation-list-777`, tarjeta https://trello.com/c/3d79rhsH.
+- 2026-12-25 — **Proyectos: cada historia del tablero dice su fecha objetivo, sus horas estimadas, sus criterios y si va tarde o pasada de horas, sin abrirla.**
+  Campos nuevos en el tablero, sin migración; rama `feat/project-story-board-779`, tarjeta https://trello.com/c/8IzREyjz.
+- 2026-12-24 — **Cotizaciones: la guarda de `/quotations/{id}` se llama `ProjectQuotationGuard.EnsureNotProject`, por lo que comprueba; antes decía «sin plan» y rechazaba también las de proyecto sin plan.**
+  Sólo nombres, sin cambio de contrato ni migración; rama `refactor/rename-project-quotation-guard-766`, tarjeta https://trello.com/c/cQtNWnOZ.
+- 2026-12-24 — **Cotizaciones y pedidos: se retiró el modelo de proyecto de noviembre; una cotización de proyecto sólo nace con plan, y `kind = Project` en `/quotations` es 422.**
+  Sin migración (las cuatro columnas quedan en la base); el frontend 754 y 755 va antes; rama `refactor/retire-november-project-model-756`, tarjeta https://trello.com/c/4yza6aBV.
+- 2026-12-24 — **Nómina: abrir quincenas ya no tiene la transacción abierta mientras arma toda la historia de la empresa (15,3 s proyectados con 120 quincenas; ahora 0,2 s), así que otra petición no espera hasta el tiempo límite.**
+  Sin migración ni contrato nuevo, la petición completa no se acortó; rama `refactor/payroll-period-opener-763`, tarjeta https://trello.com/c/JCOzVxFb.
+- 2026-12-24 — **Nómina: abrir una quincena de un año sin valores legales sigue en 422, pero ya no deja la quincena guardada ni abre la siguiente al repetir.**
+  Sin migración ni contrato nuevo; rama `fix/payroll-open-period-atomic-761`, tarjeta https://trello.com/c/fSv8pMzw.
+- 2026-12-24 — **Facturación electrónica: al cambiar de proveedor con facturas abiertas, el 409 dice de qué proyecto y cobro es cada una, para que la pantalla lleve a resolverla.**
+  Sin migración, campos aditivos `projectId`, `projectChargeId` y `projectName`; rama `feature/open-invoice-project-charge-757`, tarjeta https://trello.com/c/aykIFAgC.
+- 2026-12-24 — **Cotizaciones, pedidos y tienda: un importe que no cabe en la columna es 422 y no 500, igual en la vista previa y al guardar; pagar un cobro espera a la anulación de su factura.**
+  Sin migración, códigos nuevos `quotation.quotation.total_too_large` y `order.order.total_too_large`; rama `fix/document-total-overflow-753`, tarjeta https://trello.com/c/45gukbXt.
+- 2026-12-24 — **Notificaciones: se retiraron los dos correos «cambió el correo del distribuidor»; desde la 598 nadie publica su evento.**
+  Sin migración y sin tocar el outbox (el owner confirmó «Outbox en 0»); rama `chore/retire-wholesale-email-changed-709`, tarjeta https://trello.com/c/B7uptcCU.
+- 2026-12-24 — **Cotizaciones: el valor del envío escrito junto con un cambio de moneda se guarda si el cuerpo trae `shipping.freightCurrency`; un envío que no cabe en la columna es 422 y no 500.**
+  Sin migración, campo opcional; falta que el frontend lo mande; rama `fix/quotation-freight-currency-741`, tarjeta https://trello.com/c/DsI78BmF.
+- 2026-12-24 — **Cotizaciones: al editar y cambiar la moneda, «Lo paga al recibir» se conserva con valor 0; antes se perdía al guardar.**
+  Sin migración ni contrato nuevo; rama `fix/quotation-on-delivery-currency-735`, tarjeta https://trello.com/c/ioI4Jwao.
+- 2026-12-24 — **Proyectos: la rentabilidad dice qué cobros suman, el porcentaje y los minutos de más de cada fase, los totales por persona y el estado del cobro fuera del alcance.**
+  Sin migración, campos aditivos; rama `feat/project-profitability-details-745`, tarjeta https://trello.com/c/rGuC5kTJ.
+- 2026-12-24 — **Proyectos: con la factura electrónica de un cobro por confirmar ya no se anula su prefactura aceptada (422 `projects.charge.invoice_electronic`).**
+  Sin migración; decisión del owner; rama `fix/void-pre-invoice-pending-invoice-740`, tarjeta https://trello.com/c/O6tW6n92.
+- 2026-12-24 — **Proyectos: emitir, marcar y soltar la factura electrónica leen sólo ese cobro; un cambio durante el envío ya no deja la marca con datos viejos.**
+  Sin migración ni cambio de contrato; rama `refactor/project-charge-reference-739`, tarjeta https://trello.com/c/4OsgrGe3.
+- 2026-12-24 — **Proyectos: se emite desde QEP la factura electrónica de un cobro; dos clics dejan una sola y, si Siigo no contesta, queda por confirmar.**
+  Sin migración; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/s2ITrPtA. Deuda: https://trello.com/c/4OsgrGe3.
+- 2026-12-24 — **Proyectos: la factura de un cobro con tres tasas de IVA cuadra, y los totales del plan ya no mezclan monedas.**
+  Migración aditiva `AddProjectChargeTaxedBases`; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/zFIvmA5f.
+- 2026-12-24 — **Pruebas: los datos de la imagen migrada de Postgres van en un volumen; sobre overlayfs daban un «Interrupted system call» esporádico en Kiri.**
+  Sólo pruebas; rama `fix/kiri-postgres-eintr-729`, tarjeta https://trello.com/c/peuClLXM.
+- 2026-12-24 — **Pruebas: `WithOnlyReadNoRatePerCurrencyTravelsEither` ya no falla cuando un GUID trae `35`; Proyectos pasó tres corridas completas seguidas en Kiri.**
+  Sólo pruebas; commit `e34de433b`, tarjeta https://trello.com/c/kytZYrNL.
 - 2026-12-23 — **Proyectos: antes de facturar un cobro se ve todo lo que le falta y cómo quedaría la factura, sin escribir nada en Siigo ni en QEP.**
   Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/BLJE9Uzg. Deuda: https://trello.com/c/zFIvmA5f.
 - 2026-12-23 — **Proyectos: rentabilidad de un proyecto, con lo cobrable contra el costo de sus horas, por fase y por persona.**

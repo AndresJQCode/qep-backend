@@ -15,6 +15,10 @@ public sealed record ListEmployeesQuery(
     public const int DefaultPageSize = 25;
 
     public const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
 }
 
 public sealed class ListEmployeesQueryValidator : AbstractValidator<ListEmployeesQuery>
@@ -24,7 +28,9 @@ public sealed class ListEmployeesQueryValidator : AbstractValidator<ListEmployee
         RuleFor(query => query.Status)
             .Must(status => status is null || HrEnums.TryParse<EmployeeStatus>(status, out _))
             .WithMessage("El estado no es válido: usa Active, Retired o Deactivated.");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).WithMessage("La página empieza en 1.");
+        RuleFor(query => query.Page)
+            .InclusiveBetween(1, ListEmployeesQuery.MaxPage)
+            .WithMessage($"La página va de 1 a {ListEmployeesQuery.MaxPage}.");
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, ListEmployeesQuery.MaxPageSize)
             .WithMessage($"El tamaño de página va de 1 a {ListEmployeesQuery.MaxPageSize}.");

@@ -54,8 +54,6 @@ public sealed class ProjectPlanQuotationTests
         var quotation = NewPlan();
 
         Assert.Equal(QuotationKind.Project, quotation.Kind);
-        Assert.Null(quotation.ProjectScope);
-        Assert.Null(quotation.ProjectPricingMode);
         Assert.True(quotation.HasProjectPlan);
         Assert.Equal(QuotationStatus.Draft, quotation.Status);
         Assert.Equal(ProjectQuotationStage.Estimating, quotation.ProjectStage);
@@ -67,6 +65,29 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(1, quotation.Version);
         Assert.False(quotation.RequiresShipping);
         Assert.Equal(ProjectPlanScope.Empty, quotation.ProjectPlan!.Scope);
+    }
+
+    [Fact]
+    public void AProjectPlanCanBeBornWithItsScopeInVersionOne()
+    {
+        var scope = ProjectPlanScope.Create(
+            [],
+            [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)])],
+            "Supuestos",
+            string.Empty);
+
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, Lead, Header(), "COP", false, [], Lead, Now, scope);
+
+        Assert.Equal(1, quotation.Version);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+        Assert.Equal(ProjectQuotationStage.Estimating, quotation.ProjectStage);
+        Assert.Equal(scope, quotation.ProjectPlan!.Scope);
+        Assert.Null(quotation.ProjectPricing);
+        Assert.Null(quotation.ValidUntil);
+        Assert.Null(quotation.ProjectEstimationTaskId);
+        Assert.Null(quotation.BillingAccount);
+        Assert.Empty(quotation.Items);
     }
 
     [Fact]
@@ -223,33 +244,50 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
-    public void EnsureNoProjectPlanRejectsOnlyPlanQuotations()
+    public void EnsureNotProjectRejectsAProjectQuotationAndLetsAStandardOneThrough()
     {
         var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
             "COP", false, [], MunicipalContext.None, Lead, Now);
-        var november = Quotation.Create(
-            QuotationId.New(), TenantId, "QUO-2026-0003", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
-            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
 
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => NewPlan().EnsureNoProjectPlan()).Code);
-        standard.EnsureNoProjectPlan();
-        november.EnsureNoProjectPlan();
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => NewPlan().EnsureNotProject()).Code);
+        standard.EnsureNotProject();
+    }
+
+    // Spec 2026-12-24 (756): la red del agregado detrás de la guarda de las rutas de `/quotations/{id}`.
+    [Fact]
+    public void APlanQuotationRejectsManualLinesSendingAndConversion()
+    {
+        var quotation = NewPlan();
+        var line = QuotationItemId.New();
+
+        QuotationsDomainException[] errors =
+        [
+            Rejected(() => quotation.AddItem(
+                line, Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 1m, 0m, 19, Lead, Now)),
+            Rejected(() => quotation.UpdateItemQuantity(line, 2m, 0m, 19, Lead, Now)),
+            Rejected(() => quotation.RemoveItem(line, Lead, Now)),
+            Rejected(quotation.EnsureSendable),
+            Rejected(quotation.EnsureConvertibleToOrder),
+        ];
+
+        Assert.All(errors, error => Assert.Equal(ProjectErrors.PlanRequired, error.Code));
+        Assert.False(quotation.CanBeConvertedToOrder);
     }
 
     [Fact]
     public void ThePlanTransitionsNeedAPlan()
     {
-        var november = Quotation.Create(
+        var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0003", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
-            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
+            "COP", false, [], MunicipalContext.None, Lead, Now);
 
         Assert.Equal(
-            ProjectErrors.PlanRequired, Rejected(() => november.ReplaceProjectPlanScope(CompleteScope(), Lead, Now)).Code);
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.SubmitProjectScope(Lead, Now)).Code);
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.ReturnProjectToEstimation(Lead, Now)).Code);
+            ProjectErrors.PlanRequired, Rejected(() => standard.ReplaceProjectPlanScope(CompleteScope(), Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => standard.SubmitProjectScope(Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => standard.ReturnProjectToEstimation(Lead, Now)).Code);
         Assert.Equal(
-            ProjectErrors.PlanRequired, Rejected(() => november.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: true)).Code);
+            ProjectErrors.PlanRequired, Rejected(() => standard.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: true)).Code);
     }
 
     [Fact]
@@ -444,6 +482,22 @@ public sealed class ProjectPlanQuotationTests
 
     private static void SeedStatus(Quotation quotation, QuotationStatus status) =>
         typeof(Quotation).GetProperty(nameof(Quotation.Status))!.SetValue(quotation, status);
+
+    [Fact]
+    public void SavingThePriceKeepsTheDurationOfEachPhase()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(
+            _prices.UnpricedScope(ProjectPricingFixtures.PrototypeDurations), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+
+        Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(20));
+
+        Assert.Equal(
+            ProjectPricingFixtures.PrototypeDurations,
+            quotation.ProjectPlan!.Scope.Phases.Select(phase => phase.DurationBusinessDays));
+    }
 
     [Fact]
     public void ApplyingThePricingBuildsOneLinePerVariantBeforeTaxes()
@@ -865,7 +919,7 @@ public sealed class ProjectPlanQuotationTests
 
         var amount = pending.PendingOptionalPhaseAmount(_prices.Mobile);
 
-        Assert.Equal(new ProjectMilestoneAmount(_prices.Mobile, 9_500_000m, 0m, 9_500_000m, 0m), amount);
+        Assert.Equal(new ProjectMilestoneAmount(_prices.Mobile, 9_500_000m, 0m, 9_500_000m, 0m, []), amount);
         Assert.Null(pending.PendingOptionalPhaseAmount(_prices.Build));
         Assert.Null(pending.PendingOptionalPhaseAmount(Guid.CreateVersion7()));
         Assert.Same(approval, pending.ProjectApproval);
@@ -889,12 +943,12 @@ public sealed class ProjectPlanQuotationTests
             [
                 new ProjectApprovedMilestone(
                     Guid.CreateVersion7(), "Al aprobar", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 1, 5),
-                    ProjectMilestoneUnit.Percent, 40m, 27_200_000m, 2_800_000m, 24_400_000m, 532_000m),
+                    ProjectMilestoneUnit.Percent, 40m, 27_200_000m, 2_800_000m, 24_400_000m, 532_000m, [new ProjectRateBase(19, 2_800_000m)]),
                 new ProjectApprovedMilestone(
                     _prices.Mobile, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, _prices.Mobile, null,
-                    ProjectMilestoneUnit.Amount, 9_500_000m, 9_500_000m, 0m, 9_500_000m, 0m)
+                    ProjectMilestoneUnit.Amount, 9_500_000m, 9_500_000m, 0m, 9_500_000m, 0m, [])
             ],
-            new ProjectMilestoneAmount(null, 1_000_000m, 1_000_000m, 0m, 190_000m));
+            new ProjectMilestoneAmount(null, 1_000_000m, 1_000_000m, 0m, 190_000m, null));
 
         var json = System.Text.Json.JsonSerializer.Serialize(approval, StoredPlanJson);
         var reloaded = System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(json, StoredPlanJson);
@@ -902,6 +956,42 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(approval, reloaded);
         Assert.Contains("\"channel\":\"Link\"", json, StringComparison.Ordinal);
         Assert.Contains("\"recordedBy\":null", json, StringComparison.Ordinal);
+    }
+
+    // Tarjeta 731: la base de cada tasa gravada queda congelada con la aprobación; el 40 % de 7.000.000 gravados son 2.800.000 al 19 %.
+    [Fact]
+    public void ApprovingFreezesTheBaseOfEveryRate()
+    {
+        var quotation = ReadyQuotation();
+
+        quotation.ApproveProject(
+            ApprovedOn, ProjectApprovalChannel.Phone, new HashSet<Guid> { _prices.Mobile }, Lead, Now.AddHours(1));
+
+        var approval = quotation.ProjectApproval!;
+        Assert.Equal([new ProjectRateBase(19, 2_800_000m)], approval.Milestones[0].TaxedBases);
+        Assert.Empty(approval.Milestones[^1].TaxedBases!);
+        Assert.Equal(approval.Milestones[0].TaxedBases, quotation.AllocateProjectMilestones().Milestones[0].TaxedBases);
+    }
+
+    [Fact]
+    public void AnApprovalWithoutTheBreakdownIsStillRead()
+    {
+        // La aprobación tal como la escribe hoy la base, sin el desglose.
+        const string old =
+            "{\"approvedOn\":\"2026-12-15\",\"channel\":\"Phone\",\"recordedBy\":null,\"approvedAt\":\"2026-12-15T12:00:00+00:00\","
+            + "\"acceptedOptionalPhaseIds\":[],\"milestones\":[{\"id\":\"0197a1b2-0000-7000-8000-000000000001\",\"name\":\"Al aprobar\","
+            + "\"trigger\":\"Approval\",\"phaseId\":null,\"date\":null,\"unit\":\"Percent\",\"amount\":40,\"base\":27200000,"
+            + "\"taxableBase\":2800000,\"exemptBase\":24400000,\"taxAmount\":532000}],"
+            + "\"support\":null}";
+
+        var read = System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(old, StoredPlanJson)!;
+
+        Assert.Null(read.Milestones[0].TaxedBases);
+        Assert.Equal(read, System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(old, StoredPlanJson));
+        var withBases = read with { Milestones = [read.Milestones[0] with { TaxedBases = [new ProjectRateBase(19, 2_800_000m)] }] };
+        var otherBases = read with { Milestones = [read.Milestones[0] with { TaxedBases = [new ProjectRateBase(5, 2_800_000m)] }] };
+        Assert.NotEqual(read, withBases);
+        Assert.NotEqual(withBases, otherBases);
     }
 
     [Fact]
@@ -1107,12 +1197,12 @@ public sealed class ProjectPlanQuotationTests
     [Fact]
     public void ASendWithoutAPlanIsPlanRequired()
     {
-        var november = Quotation.Create(
+        var standard = Quotation.Create(
             QuotationId.New(), TenantId, "QUO-2026-0004", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
-            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
+            "COP", false, [], MunicipalContext.None, Lead, Now);
 
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.SendProject(Lead, Now)).Code);
-        Assert.Equal(ProjectErrors.PlanRequired, Rejected(november.EnsureProjectSendable).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => standard.SendProject(Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(standard.EnsureProjectSendable).Code);
     }
 
     [Fact]
@@ -1147,5 +1237,81 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(QuotationStatus.Sent, quotation.Status);
         Assert.Equal(firstSentAt, quotation.SentAt);
         Assert.Equal(versionBefore + 2, quotation.Version);
+    }
+
+    // --- La fila de la lista (spec 777) ---
+
+    [Fact]
+    public void OnlyADraftPastItsPromisedDateIsOverdue()
+    {
+        var draft = NewPlan();
+        var withoutDate = NewPlan();
+        SeedPlan(withoutDate, withoutDate.ProjectPlan! with { PromisedOn = null });
+
+        Assert.False(draft.IsProjectOverdue(new DateOnly(2027, 2, 1)));
+        Assert.True(draft.IsProjectOverdue(new DateOnly(2027, 2, 2)));
+        Assert.False(withoutDate.IsProjectOverdue(new DateOnly(2027, 2, 2)));
+        foreach (var status in new[] { QuotationStatus.Sent, QuotationStatus.Approved, QuotationStatus.Voided })
+        {
+            var quotation = NewPlan();
+            SeedStatus(quotation, status);
+            Assert.False(quotation.IsProjectOverdue(new DateOnly(2027, 2, 2)));
+        }
+    }
+
+    [Fact]
+    public void ASentQuotationIsPastItsValidityFromTheNextDay()
+    {
+        // La vigencia del caso del prototipo es el 2027-01-20.
+        Quotation In(QuotationStatus status)
+        {
+            var quotation = _prices.PricedQuotation();
+            SeedStatus(quotation, status);
+            return quotation;
+        }
+
+        Assert.False(In(QuotationStatus.Sent).IsPastValidity(new DateOnly(2027, 1, 20)));
+        Assert.True(In(QuotationStatus.Sent).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.True(In(QuotationStatus.Expired).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.False(In(QuotationStatus.Draft).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.False(In(QuotationStatus.Approved).IsPastValidity(new DateOnly(2027, 1, 21)));
+        Assert.False(In(QuotationStatus.Voided).IsPastValidity(new DateOnly(2027, 1, 21)));
+    }
+
+    [Fact]
+    public void OnlyAWrittenPriceCountsAsAProjectPrice()
+    {
+        var onlyClientView = _prices.UnpricedQuotation();
+        onlyClientView.SetProjectClientView(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true), Lead, Now);
+        var blank = _prices.PricedQuotation(
+            edit: _prices.Edit() with
+            {
+                Phases = [.. _prices.Edit().Phases.Select(phase => phase with { Price = null })],
+                Items = [.. _prices.Edit().Items.Select(item => item with { Value = null })]
+            });
+
+        Assert.False(_prices.UnpricedQuotation().HasProjectPrice());
+        Assert.False(onlyClientView.HasProjectPrice());
+        Assert.True(_prices.PricedQuotation().HasProjectPrice());
+        Assert.True(_prices.PricedQuotation(edit: _prices.GlobalEdit()).HasProjectPrice());
+        Assert.False(blank.HasProjectPrice());
+    }
+
+    // El soporte y el valor de un ítem suman al total sin que haya precio de fase ni global.
+    [Theory]
+    [InlineData(ProjectPricingMode.PerPhase)]
+    [InlineData(ProjectPricingMode.Global)]
+    public void ASupportPriceOrAnItemValueAloneCountsAsAProjectPrice(ProjectPricingMode mode)
+    {
+        var blank = _prices.BlankEdit(mode);
+        var supportOnly = blank with { Support = new ProjectSupport(30, 5_000_000m, _prices.ImplantationType) };
+        var itemOnly = blank with
+        {
+            Items = [.. blank.Items.Select(item => item.Id == _prices.Workshops ? item with { Value = 4_000_000m } : item)]
+        };
+
+        Assert.False(_prices.PricedQuotation(edit: blank).HasProjectPrice());
+        Assert.True(_prices.PricedQuotation(edit: supportOnly).HasProjectPrice());
+        Assert.True(_prices.PricedQuotation(edit: itemOnly).HasProjectPrice());
     }
 }

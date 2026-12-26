@@ -82,7 +82,7 @@ public sealed class SiigoInvoicingOperationsTests
         var harness = new Harness { Input = unlinkedForeignCity ? abroad : Order() };
 
         var result = await harness.Operations.PrepareProjectChargeAsync(
-            TenantId, ConnectionId, Guid.CreateVersion7(), harness.Input.OrderId, CancellationToken.None);
+            TenantId, ConnectionId, harness.Input, SiigoPreparationMode.ReadOnly, CancellationToken.None);
 
         if (unlinkedForeignCity)
         {
@@ -95,6 +95,37 @@ public sealed class SiigoInvoicingOperationsTests
         }
 
         Assert.Equal((0, 0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated, harness.Inbox.Reports));
+    }
+
+    // Tarjeta 677: emitir la factura de un cobro crea el cliente como la de un pedido, pero la bandeja de ciudades del exterior sólo conoce
+    // pedidos.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IssuingAProjectChargeCreatesTheCustomerAndLeavesTheInboxAlone(bool unlinkedForeignCity)
+    {
+        var harness = new Harness { Input = unlinkedForeignCity ? OrderWithAnUnlinkedForeignCity() : Order() };
+
+        var result = await harness.Operations.PrepareProjectChargeAsync(
+            TenantId, ConnectionId, harness.Input, SiigoPreparationMode.IssueProjectCharge, CancellationToken.None);
+
+        Assert.IsType<SiigoPreparation.Ready>(result);
+        Assert.Equal((1, 1, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated, harness.Inbox.Reports));
+    }
+
+    // Tarjeta 677, CA-6: el correo al cliente sale según el ajuste de Siigo, igual que en la factura de un pedido.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheMailOfAChargeFollowsTheSetting(bool sendMail)
+    {
+        var harness = new Harness { Settings = Settings(sendMail: sendMail) };
+
+        var ready = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareProjectChargeAsync(
+            TenantId, ConnectionId, harness.Input, SiigoPreparationMode.IssueProjectCharge, CancellationToken.None));
+
+        using var json = JsonDocument.Parse(Assert.Single(ready.Drafts).Request.Json);
+        Assert.Equal(sendMail, json.RootElement.GetProperty("mail").GetProperty("send").GetBoolean());
     }
 
     [Fact]
@@ -182,19 +213,6 @@ public sealed class SiigoInvoicingOperationsTests
         // Sólo lee: a Siigo no se le pregunta nada.
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
         Assert.Equal(0, harness.Api.Calls);
-    }
-
-    [Fact]
-    public async Task PrepareWithTheOrderAtHandGivesTheSameDraftAsByItsId()
-    {
-        var harness = new Harness();
-
-        var byId = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Preview));
-        var withTheOrder = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareAsync(
-            TenantId, ConnectionId, harness.Input, [], SiigoPreparationMode.Preview, CancellationToken.None));
-
-        var (first, second) = (Assert.Single(byId.Drafts), Assert.Single(withTheOrder.Drafts));
-        Assert.Equal((first.Request.Json, first.Total, byId.OrderVersion), (second.Request.Json, second.Total, withTheOrder.OrderVersion));
     }
 
     // Spec 2026-12-15 (cambiar de proveedor): pausar es dejar de emitir, no perder lo ya emitido.
@@ -464,7 +482,7 @@ public sealed class SiigoInvoicingOperationsTests
 
         public SiigoInvoicingOperations Operations =>
             new(
-                new FakeOrders(Input), new FakeProjectCharges(Input), new FakeSettings(Settings), Connections, Api, Inbox,
+                new FakeOrders(Input), new FakeSettings(Settings), Connections, Api, Inbox,
                 NullLogger<SiigoInvoicingOperations>.Instance);
 
         public Task<SiigoPreparation> Prepare(SiigoPreparationMode mode) =>
@@ -475,29 +493,6 @@ public sealed class SiigoInvoicingOperationsTests
     {
         public Task<SiigoInvoiceInput?> GetAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             Task.FromResult<SiigoInvoiceInput?>(orderId == input.OrderId ? input : null);
-
-        public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task MarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, string siigoInvoiceId, Guid memberId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> IsMarkedInvoicedAsync(Guid tenantId, Guid orderId, string number, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> UnmarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, Guid memberId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class FakeProjectCharges(SiigoInvoiceInput input) : ISiigoProjectChargeSource
-    {
-        public Task<SiigoInvoiceInput> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-            Task.FromResult(input);
     }
 
     private sealed class FakeSettings(SiigoSettings? settings) : ISiigoSettingsRepository
@@ -518,7 +513,6 @@ public sealed class SiigoInvoicingOperationsTests
 
         public void Remove(SiigoSettings settings) => throw new NotSupportedException();
 
-        public Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class ActiveConnections : ISiigoConnectionDirectory

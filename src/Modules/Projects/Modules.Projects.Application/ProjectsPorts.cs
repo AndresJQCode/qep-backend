@@ -40,7 +40,9 @@ public interface IProjectRoleQuotationCounts
 /// <summary>Lo mínimo de un proyecto para leer su plan de cobro: el id, el nombre y la cotización de la que nació (<c>null</c> en un proyecto en blanco).</summary>
 public sealed record ProjectBillingRef(Guid Id, string Name, Guid? QuotationId);
 
-/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias.</summary>
+/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias. <c>QuotedScope</c> viene con la
+/// fila para calcular el estimado de horas sin una lectura por proyecto (tarjeta 790). Es <c>null</c> en un proyecto sin cotización y en uno cuyo
+/// alcance guardado no se puede leer (tarjeta 812).</summary>
 public sealed record ProjectListRow(
     Guid Id,
     string Name,
@@ -51,13 +53,15 @@ public sealed record ProjectListRow(
     ProjectStatus Status,
     int StoriesDone,
     int StoriesTotal,
-    int EpicsTotal);
+    int EpicsTotal,
+    QuotedScope? QuotedScope);
 
 /// <summary>Todo método recibe <c>tenantId</c>: un proyecto de otro tenant no se alcanza ni por error.</summary>
 public interface IProjectRepository
 {
     /// <summary>Sin seguimiento, de la más nueva a la más vieja (<c>CreatedAt</c> descendente, después <c>Id</c>). <paramref name="search"/> busca
-    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente.</summary>
+    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente. Las filas y los alcances son dos consultas para
+    /// cualquier cantidad de proyectos; si un alcance no se puede leer, se relee proyecto por proyecto y sólo ése queda sin él, registrado.</summary>
     Task<IReadOnlyList<ProjectListRow>> ListAsync(
         Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
 
@@ -71,6 +75,15 @@ public interface IProjectRepository
 
     /// <summary>La actividad de una historia, sin seguimiento, de la más nueva a la más vieja (<c>Ordinal</c> descendente).</summary>
     Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento (tarjeta 790): lo que el aviso de horas lee del proyecto, sin historias ni épicas. <c>null</c> si no existe en el
+    /// tenant, y también si su alcance guardado no se puede leer (tarjeta 812): se registra y las horas se guardan sin aviso.</summary>
+    Task<ProjectHoursFacts?> FindHoursFactsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, sólo la columna (tarjeta 817): el responsable confirmado en la base, para congelarlo al facturar un cobro. No
+    /// sirve <see cref="FindAsync"/>: rastrea el proyecto, y una segunda lectura en la misma petición devuelve la instancia vieja, también si
+    /// lo cambiaron mientras respondía el proveedor o se esperaba el candado. <c>null</c> si no existe en el tenant.</summary>
+    Task<Guid?> FindResponsibleAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary>El id del proyecto de esa cotización en el tenant, o null si no tiene. Sin seguimiento.</summary>
     Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
@@ -89,6 +102,27 @@ public interface IProjectsUnitOfWork
 
     /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>El candado del cobro que también toma Facturación electrónica al emitir (tarjeta 677), hasta el commit. Exige la transacción de
+    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro, anular su prefactura y escribirle la factura a mano, antes de leer el gate, y marcar el pago,
+    /// antes de preguntar si su factura electrónica está anulada (tarjeta 753).</summary>
+    Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>El candado de las horas de un proyecto, hasta el commit (tarjeta 790): quien suma minutos para decidir el aviso lo toma antes de
+    /// leer. Exige la transacción de <see cref="BeginTransactionAsync"/>.</summary>
+    Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+}
+
+/// <summary>Los cobros con una factura electrónica vigente (tarjeta 677): la que existe o puede existir en el proveedor. El adaptador vive en
+/// Bootstrapper (Projects no referencia Invoicing).</summary>
+public interface IProjectChargeElectronicInvoices
+{
+    /// <summary>De esos cobros, los que tienen una; con Facturación electrónica apagada, ninguno.</summary>
+    Task<IReadOnlySet<Guid>> ListLiveAsync(Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
+    /// <summary>Los números de las facturas anuladas de ese cobro (tarjeta 753); ninguno si tiene una vigente, o con Facturación electrónica
+    /// apagada, porque nadie podría terminar de soltarlo.</summary>
+    Task<IReadOnlySet<string>> ListAnnulledNumbersAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 }
 
 public interface IProjectsTransaction : IAsyncDisposable
@@ -212,6 +246,11 @@ public interface ITimeEntryRepository
     /// aparece.</summary>
     Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Una sola consulta agrupada para todos los proyectos pedidos (tarjeta 790): los minutos de las historias dentro del alcance de
+    /// cada uno. Un proyecto sin registros no aparece; sin ids no consulta.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> SumInScopeMinutesByProjectAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
     /// <summary>Una sola consulta (tarjeta 645): quién registró tiempo en el proyecto, sin repetir a nadie. Un cronómetro corriendo todavía no es un
     /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>
     Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
@@ -285,6 +324,15 @@ public interface IStoryTimerRepository
     void Add(StoryTimer timer);
 
     void Remove(StoryTimer timer);
+}
+
+/// <summary>El calendario laboral de la empresa visto desde Proyectos (tarjeta 782). El adaptador vive en Bootstrapper y usa el mismo calendario
+/// que los términos de Soporte: Proyectos no referencia Hr ni Support.</summary>
+public interface IProjectsWorkCalendar
+{
+    /// <summary>Los días no laborables entre <paramref name="from"/> y <paramref name="through"/>, ambos inclusive y en orden.</summary>
+    Task<IReadOnlyList<DateOnly>> ListNonWorkingDaysAsync(
+        Guid tenantId, DateOnly from, DateOnly through, CancellationToken cancellationToken);
 }
 
 public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);
@@ -365,9 +413,11 @@ public interface IProjectsCustomerLookup
 
 /// <summary>
 /// Los montos congelados de un hito o del soporte, tal como la aprobación de la cotización los guardó (spec 2026-12-22, tarjeta 631): la
-/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee.
+/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee. <paramref name="TaxedBases"/> es la base de
+/// cada tasa gravada (tarjeta 731); <c>null</c> en el soporte, en un hito agregado y en una aprobación anterior.
 /// </summary>
-public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+public sealed record ProjectsBillingAmounts(
+    decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount, IReadOnlyList<ProjectTaxedBase>? TaxedBases);
 
 /// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
 /// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en
@@ -483,6 +533,10 @@ public interface IProjectChargeRepository
     /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
     Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento y con sus prefacturas: para leer un cobro que no se va a cambiar. <c>null</c> si no existe en ese proyecto del
+    /// tenant.</summary>
+    Task<ProjectCharge?> FindUntrackedAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
     /// <summary>Con seguimiento y con sus prefacturas: el cobro de una prefactura, al que se llega desde su enlace público (tarjeta 662).</summary>
     Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken);
 
@@ -542,6 +596,30 @@ public interface IProjectAdvanceWaiverRepository
     Task<IReadOnlySet<Guid>> ListProjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectAdvanceWaiver waiver);
+}
+
+/// <summary>El nivel de consumo de horas ya avisado de cada proyecto (tarjeta 790).</summary>
+public interface IProjectHoursNoticeRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si el proyecto de esa empresa no tiene fila: está en <c>OnTrack</c> y sin avisos.</summary>
+    Task<ProjectHoursNotice?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(ProjectHoursNotice notice);
+}
+
+/// <summary>El evento de un umbral de horas cruzado (tarjeta 790). Sólo agrega el mensaje al outbox: se guarda en la transacción de las
+/// horas.</summary>
+public interface IProjectHoursEventPublisher
+{
+    /// <summary><paramref name="consumption"/> es el que cruzó el umbral: siempre trae estimado.</summary>
+    void PublishThresholdReached(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid responsibleMemberId,
+        HoursConsumption consumption,
+        int notice,
+        DateTimeOffset occurredAt);
 }
 
 /// <summary>Los ajustes de cobro de los proyectos (spec 2026-12-22, tarjeta 645). Todo método recibe <c>tenantId</c>: unos ajustes de otra empresa

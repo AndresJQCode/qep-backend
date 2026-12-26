@@ -42,8 +42,8 @@ public interface IExternalQuotationWriter
 /// <summary>
 /// Los mismos pasos de <see cref="CreateQuotationHandler"/> sin sesión: validación del cuerpo, consecutivo y cotización en
 /// una sola transacción, historial sin miembro y auditoría por integración. La carrera de la clave la cierra
-/// <c>IX_quotations_tenant_external_key</c>, como <see cref="KeyedOrderCommit"/> con los pedidos: quien pierde deshace su
-/// transacción (el consecutivo vuelve atrás) y devuelve la cotización que ganó.
+/// <c>IX_quotations_tenant_external_key</c> (<see cref="KeyedQuotationCommit"/>): quien pierde deshace su transacción (el
+/// consecutivo vuelve atrás) y devuelve la cotización que ganó.
 /// </summary>
 public sealed class ExternalQuotationService(
     IQuotationRepository repository,
@@ -78,58 +78,51 @@ public sealed class ExternalQuotationService(
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var advisor = new MemberId(draft.AdvisorMembershipId);
-        var calendar = await tenantClock.GetAsync(draft.TenantId, cancellationToken);
-        var now = calendar.UtcNow;
-        var year = calendar.Today.Year;
-        var format = await numberingFormats.GetAsync(draft.TenantId, DocumentNumberType.Quotation, cancellationToken);
-        var counterYear = format.IncludeYear ? year : 0;
-
-        var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var committed = false;
+        QuotationDraft? built = null;
+        Quotation? quotation;
         try
         {
-            var sequence = await numberGenerator.NextAsync(draft.TenantId, counterYear, cancellationToken);
-            var quotationNumber = DocumentNumberFormatter.Format(format, year, sequence);
-            var built = await drafts.BuildAsync(
-                new QuotationDraftInput(draft.TenantId, draft.ClientId, quotationNumber, advisor, command, calendar.Today, now),
+            quotation = await KeyedQuotationCommit.CommitAsync(
+                repository, unitOfWork, numberGenerator, numberingFormats, tenantClock, draft.TenantId, externalKey,
+                async (quotationNumber, today, now) =>
+                {
+                    built = await drafts.BuildAsync(
+                        new QuotationDraftInput(draft.TenantId, draft.ClientId, quotationNumber, advisor, command, today, now),
+                        cancellationToken);
+                    built.Quotation.AssignExternalKey(externalKey);
+                    built.Quotation.EnsureBillingIdentified();
+                    BillingPartyFiscalRules.EnsureConsistent(built.Quotation.Billing?.ToDetails());
+                    await BillingPersonTypeRequirement.EnsureForQuotationAsync(
+                        tenantDirectory, draft.TenantId, built.Quotation, cancellationToken);
+                    return built.Quotation;
+                },
+                (created, now) =>
+                {
+                    // Sin miembro: lo creó el agente, no la asesora. Las líneas van en la misma fila de la creación; el
+                    // historial por línea (QuotationItemEditHistory) audita con la persona que edita, y aquí no hay ninguna.
+                    repository.AddHistoryEntry(QuotationHistoryEntry.Create(
+                        QuotationHistoryEntryId.New(),
+                        created.Id,
+                        QuotationHistoryEventType.Created,
+                        memberId: null,
+                        QuotationChangeSummary.CreatedByAgent(built!.CustomerName, created.Currency),
+                        now));
+                    auditPublisher.PublishByIntegration(
+                        draft.TenantId, "quotation.quotation.created", created.Id.ToString(), "success", now);
+                },
                 cancellationToken);
-            var quotation = built.Quotation;
-            quotation.AssignExternalKey(externalKey);
-            quotation.EnsureBillingIdentified();
-            BillingPartyFiscalRules.EnsureConsistent(quotation.Billing?.ToDetails());
-            await BillingPersonTypeRequirement.EnsureForQuotationAsync(tenantDirectory, draft.TenantId, quotation, cancellationToken);
+        }
+        catch
+        {
+            // Lo que quedó a medias (la cotización, su historial, la auditoría) no debe viajar en el próximo guardado del
+            // scope, falle lo que falle. La carrera de la clave ya la descarta el commit.
+            unitOfWork.DiscardPendingChanges();
+            throw;
+        }
 
-            repository.Add(quotation);
-            // Sin miembro: lo creó el agente, no la asesora. Las líneas van en la misma fila de la creación; el historial por
-            // línea (QuotationItemEditHistory) audita con la persona que edita, y aquí no hay ninguna.
-            repository.AddHistoryEntry(QuotationHistoryEntry.Create(
-                QuotationHistoryEntryId.New(),
-                quotation.Id,
-                QuotationHistoryEventType.Created,
-                memberId: null,
-                QuotationChangeSummary.CreatedByAgent(built.CustomerName, quotation.Currency),
-                now));
-            auditPublisher.PublishByIntegration(
-                draft.TenantId, "quotation.quotation.created", quotation.Id.ToString(), "success", now);
-
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            committed = true;
+        if (quotation is not null)
+        {
             return new ExternalQuotationResult(quotation.Id.Value, quotation.QuotationNumber, advisor.Value);
-        }
-        catch (QuotationsDomainException error) when (error.Code == ExternalQuotationErrors.ExternalKeyTaken)
-        {
-            // Otra llamada con la misma clave guardó primero: se lee a la ganadora después de deshacer la transacción.
-        }
-        finally
-        {
-            await transaction.DisposeAsync();
-            if (!committed)
-            {
-                // Lo que quedó a medias (la cotización, su historial, la auditoría) no debe viajar en el próximo guardado del
-                // scope.
-                unitOfWork.DiscardPendingChanges();
-            }
         }
 
         var winner = await repository.FindByExternalKeyAsync(draft.TenantId, externalKey, cancellationToken)

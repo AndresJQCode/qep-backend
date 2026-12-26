@@ -247,12 +247,12 @@ public sealed class ServiceTypesApiTests
 
     // Es la prueba que amarra el SQL crudo de ProjectsSiigoCodes al esquema real de siigo.variant_links (sql-entre-modulos.md).
     [Fact]
-    public async Task TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn()
+    public async Task TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheInvoicingModuleOn()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        await SeedTenantAsync(factory, OtherTenantId, TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Siigo));
+        await SeedTenantAsync(factory, OtherTenantId, TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Invoicing));
         using var client = CreateCatalogManager(factory);
         using var outsider = CreateClient(
             factory, OtherSubjectId, OtherTenantId,
@@ -269,13 +269,15 @@ public sealed class ServiceTypesApiTests
         await LinkVariantAsync(factory, Guid.Parse(ProjectsApiHarness.TenantId), variantId, "SRV-NEW", DateTimeOffset.UtcNow);
         // La otra empresa vincula el MISMO id de variante con un código más reciente: si la consulta no filtrara por tenant, ganaría.
         await LinkVariantAsync(factory, Guid.Parse(OtherTenantId), variantId, "SRV-OTHER", DateTimeOffset.UtcNow.AddMinutes(1));
+        // El tipo de la otra empresa también tiene vínculo: sólo el módulo apagado puede dejarlo sin código.
+        await LinkVariantAsync(factory, Guid.Parse(OtherTenantId), otherProduct.Variants[0].Id, "SRV-OFF", DateTimeOffset.UtcNow);
 
         using var on = await SendAsync(client, HttpMethod.Get, TypesUrl(), evidenceFile: "projects_service_type_siigo_code.json");
         using var off = await outsider.GetAsync(TypesUrl(OtherTenantId), Ct);
 
         Assert.Equal(HttpStatusCode.OK, on.StatusCode);
         Assert.Equal("SRV-NEW", Assert.Single((await on.Content.ReadFromJsonAsync<List<ServiceTypeDto>>(Ct))!).SiigoCode);
-        // Con el módulo siigo apagado el código no sale aunque el vínculo exista.
+        // Con el módulo invoicing apagado el código no sale aunque el vínculo exista.
         Assert.Equal(HttpStatusCode.OK, off.StatusCode);
         Assert.Null(Assert.Single((await off.Content.ReadFromJsonAsync<List<ServiceTypeDto>>(Ct))!).SiigoCode);
     }

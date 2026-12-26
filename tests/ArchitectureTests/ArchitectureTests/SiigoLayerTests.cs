@@ -111,7 +111,7 @@ public sealed class SiigoLayerTests
     }
 
     // CA-6, por el otro lado: Siigo no ve a Invoicing. El proveedor se enchufa por IInvoicingProvider y la unión vive en
-    // Bootstrapper (SiigoInvoicingProvider, SiigoCompanyAssignments).
+    // Bootstrapper (SiigoInvoicingProvider).
     [Fact]
     public void SiigoDoesNotReferenceInvoicing()
     {

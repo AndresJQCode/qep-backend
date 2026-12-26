@@ -70,6 +70,26 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.Equal("ClientRequest", Assert.Single(result.Errors).PropertyName);
     }
 
+    [Fact]
+    public async Task DuplicatingNeedsAKeyAndAValidNameAndCustomer()
+    {
+        var valid = new DuplicateProjectQuotationRequest(Guid.CreateVersion7(), null, null);
+
+        async Task<string> FieldAsync(DuplicateProjectQuotationRequest request) =>
+            Assert.Single((await new DuplicateProjectQuotationValidator()
+                .ValidateAsync(request, TestContext.Current.CancellationToken)).Errors).PropertyName;
+
+        Assert.Equal("ClientRequestId", await FieldAsync(valid with { ClientRequestId = null }));
+        Assert.Equal("ClientRequestId", await FieldAsync(valid with { ClientRequestId = Guid.Empty }));
+        Assert.Equal("Name", await FieldAsync(valid with { Name = " " }));
+        Assert.Equal("Name", await FieldAsync(valid with { Name = new string('a', 201) }));
+        Assert.Equal("CustomerId", await FieldAsync(valid with { CustomerId = Guid.Empty }));
+
+        var onlyTheKey = await new DuplicateProjectQuotationValidator()
+            .ValidateAsync(valid, TestContext.Current.CancellationToken);
+        Assert.True(onlyTheKey.IsValid, Describe(onlyTheKey));
+    }
+
     private static CreateProjectTaskRequest ValidTask() =>
         new(Someone, "Estimar alcance y horas", "Dos jornadas con el equipo", Someone, new DateOnly(2027, 1, 20), false);
 
@@ -129,6 +149,48 @@ public sealed class ProjectQuotationValidatorsTests
             [new ProjectPlanItemRequest(Guid.CreateVersion7(), "Reunión", null, [new(Someone, 1.5m)])],
             "Supuestos",
             "Exclusiones");
+
+    private static SaveProjectScopeRequest ScopeLasting(string? duration)
+    {
+        var scope = ValidScope();
+        var phase = scope.Phases![0]!;
+        return scope with
+        {
+            Phases =
+            [
+                duration is null
+                    ? phase
+                    : phase with { DurationBusinessDays = System.Text.Json.JsonDocument.Parse(duration).RootElement.Clone() }
+            ]
+        };
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1001")]
+    [InlineData("2.5")]
+    [InlineData("\"5\"")]
+    [InlineData("true")]
+    public async Task ADurationOutOfShapeIsAValidationErrorOnItsPhase(string duration)
+    {
+        var result = await new ProjectPlanScopeValidator()
+            .ValidateAsync(ScopeLasting(duration), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Phases[0].DurationBusinessDays", Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("1")]
+    [InlineData("1000")]
+    public async Task AnAbsentNullOrValidDurationIsAccepted(string? duration)
+    {
+        var result = await new ProjectPlanScopeValidator()
+            .ValidateAsync(ScopeLasting(duration), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+    }
 
     public static TheoryData<string, string> ScopeOutOfShape => new()
     {

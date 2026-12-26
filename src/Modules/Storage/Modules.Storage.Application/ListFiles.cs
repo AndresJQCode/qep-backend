@@ -22,6 +22,12 @@ public sealed class ListFilesHandler(
     IExecutionContext executionContext)
     : IQueryHandler<ListFilesQuery, PagedFilesDto>
 {
+    private const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se recorta a ésta: sin el tope el producto se desborda y la consulta sale con un desplazamiento negativo.</summary>
+    private const int MaxPage = int.MaxValue / MaxPageSize;
+
     public async Task<PagedFilesDto> HandleAsync(
         ListFilesQuery query,
         CancellationToken cancellationToken)
@@ -44,8 +50,8 @@ public sealed class ListFilesHandler(
                 .Union(FileOwnerModules.OwnerTypesLackingPermission(executionContext.HasPermission))
         ];
 
-        var page = Math.Max(query.Page, 1);
-        var pageSize = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
+        var page = Math.Clamp(query.Page, 1, MaxPage);
+        var pageSize = query.PageSize is < 1 or > MaxPageSize ? 20 : query.PageSize;
         var (items, totalCount) = await repository.SearchAsync(
             query.TenantId,
             query.Search,

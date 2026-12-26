@@ -1,8 +1,9 @@
 namespace Modules.Quotations.Domain;
 
-/// <summary>Los códigos de contrato de las cotizaciones y los pedidos de proyecto (spec 2026-11-26 §6.7). Son 422, salvo los del
+/// <summary>Los códigos de contrato de las cotizaciones de proyecto (spec 2026-11-26 §6.7). Son 422, salvo los del
 /// enlace de aprobación y el correo (spec 2026-12-15 de envío): <see cref="EmailFailed"/> es 502, <see cref="ApprovalNotFound"/> 404 y
-/// <see cref="ApprovalClosed"/> 409; los mapea <c>ApiExceptionHandler</c> por el tipo de excepción, no por el código.</summary>
+/// <see cref="ApprovalClosed"/> y <see cref="ApprovalChangesLimitReached"/> 409, y <see cref="CreationLimitReached"/> 429; los mapea
+/// <c>ApiExceptionHandler</c> por el tipo de excepción, no por el código.</summary>
 public static class ProjectErrors
 {
     /// <summary>Enviar la cotización a un cliente sin correo en su ficha (422).</summary>
@@ -18,17 +19,12 @@ public static class ProjectErrors
     /// <summary>El enlace de aprobación existe pero ya no está abierto: se editó, reenvió, anuló, venció o aprobó otra vía (409).</summary>
     public const string ApprovalClosed = "quotation.approval.closed";
 
-    /// <summary>El servicio elegido no existe, está inactivo o no es un servicio.</summary>
-    public const string ServiceInvalid = "quotation.project.service_invalid";
+    /// <summary>El enlace de aprobación sigue abierto pero ya registró el máximo de pedidos de cambios; aprobar y rechazar siguen
+    /// valiendo (409, spec 813).</summary>
+    public const string ApprovalChangesLimitReached = "quotation.approval.changes_limit_reached";
 
-    /// <summary>Líneas mandadas a mano en una cotización de proyecto: salen del alcance.</summary>
-    public const string ItemsNotAllowed = "quotation.project.items_not_allowed";
-
-    /// <summary>Enviar o convertir sin servicio o sin precio.</summary>
-    public const string Incomplete = "quotation.project.incomplete";
-
-    /// <summary>Cambiar las líneas o los regalos de un pedido de proyecto.</summary>
-    public const string ItemsLocked = "order.project.items_locked";
+    /// <summary>El miembro llegó al tope de cotizaciones de proyecto creadas o copiadas en una hora (429, spec 814).</summary>
+    public const string CreationLimitReached = "quotation.project.creation_limit_reached";
 
     /// <summary>Pasar a precio con huecos en el alcance; el 422 trae <c>missing</c> (spec 2026-12-15 §2).</summary>
     public const string ScopeIncomplete = "quotation.project.scope_incomplete";
@@ -48,10 +44,10 @@ public static class ProjectErrors
     /// <summary>Un archivo del comentario no es de esta cotización, no está disponible o ya está en otro comentario.</summary>
     public const string CommentFileInvalid = "quotation.project.comment_file_invalid";
 
-    /// <summary>Una ruta de cotizaciones de noviembre ante una cotización con plan (o al revés): el plan manda.</summary>
+    /// <summary>Una ruta de <c>/quotations</c> ante una cotización de proyecto, o una de Proyectos ante una sin plan.</summary>
     public const string PlanRequired = "quotation.project.plan_required";
 
-    /// <summary>El mensaje de <see cref="PlanRequired"/>: lo lanzan el agregado y la guarda de las rutas de noviembre.</summary>
+    /// <summary>El mensaje de <see cref="PlanRequired"/>: lo lanzan el agregado y la guarda de las rutas de <c>/quotations</c>.</summary>
     public const string PlanRequiredMessage =
         "Esta cotización es de proyecto con alcance en horas: úsala desde Proyectos.";
 
@@ -64,8 +60,4 @@ public static class ProjectErrors
     /// <summary>Un tipo de servicio del precio no existe, es de otra empresa, está archivado o su variante no es un servicio
     /// activo.</summary>
     public const string ServiceTypeInvalid = "quotation.project.service_type_invalid";
-
-    /// <summary>El mensaje de <see cref="ItemsLocked"/>: lo lanzan el agregado y la edición del pedido.</summary>
-    public const string ItemsLockedMessage =
-        "En un pedido de proyecto no puedes cambiar productos ni regalos. Para cambiar lo vendido, anula y cotiza de nuevo.";
 }

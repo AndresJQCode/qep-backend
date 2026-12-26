@@ -95,6 +95,10 @@ internal static class ProjectPricingApplication
 
         // Spec retenciones por UVT §5.4: la UVT de las filas con base mínima, como en toda edición.
         await TaxUnitRefresh.RefreshAsync(quotation, withholdingLookup, withholdings.DocumentDate, cancellationToken);
+
+        // Este camino no pasa por el recálculo compartido (tarjeta 753): con el resultado completo, el mismo 422 en la vista previa
+        // y en el guardado.
+        quotation.EnsureAmountsFit();
     }
 
     // El validador ya garantizó que nada es nulo donde importa; el agregado es la red. Lo que el cuerpo no manda del corte y del

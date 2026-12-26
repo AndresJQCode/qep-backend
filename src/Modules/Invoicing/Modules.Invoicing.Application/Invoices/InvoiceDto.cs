@@ -30,6 +30,8 @@ namespace Modules.Invoicing.Application;
 /// puede deducirlo: no ve si cada fila tiene id del proveedor ni las tandas, ni cruza la de flete. <c>orderUnmarkFailed</c> avisa que la
 /// factura del pedido quedó <c>Annulled</c> pero el pedido sigue marcado con ese número: la misma acción lo reintenta. Los dos los calculan
 /// la lista y la respuesta de la anulación; sellar y resolver los traen en <c>false</c>.</para>
+/// <para>Con <c>kind</c> <c>ProjectCharge</c> los campos <c>order…</c> (<c>orderMarkFailed</c>, <c>orderUnmarkFailed</c>,
+/// <c>orderChanged</c>) hablan del Cobro, no de un pedido.</para>
 /// </summary>
 public sealed record InvoiceDto(
     Guid Id,

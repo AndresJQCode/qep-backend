@@ -484,8 +484,8 @@ public sealed class ProjectChargesApiTests
         var ct = TestContext.Current.CancellationToken;
         var connectionString = database.GetConnectionString();
 
-        // Se retiene la fila del cobro: las lecturas de las dos anulaciones no se bloquean (las dos ven la versión 1), pero sus UPDATE esperan.
-        // Sin esto, la segunda ya leería la versión 2 y el 412 saldría de la comparación del If-Match, sin ejercitar el token de concurrencia.
+        // Se retiene la fila del cobro para que las dos anulaciones se crucen de verdad: la primera llega a su UPDATE y espera ahí, y la segunda
+        // espera el candado del cobro (tarjeta 677), que las pone en fila antes de leerlo.
         await using var gate = new NpgsqlConnection(connectionString);
         await gate.OpenAsync(ct);
         await using var hold = await gate.BeginTransactionAsync(ct);
@@ -497,7 +497,7 @@ public sealed class ProjectChargesApiTests
 
         var first = VoidChargeAsync(biller, projectId, chargeId, new { reason = "Primer motivo" }, "\"1\"");
         var second = VoidChargeAsync(biller, projectId, chargeId, new { reason = "Segundo motivo" }, "\"1\"");
-        await WaitForBlockedChargeUpdatesAsync(connectionString, expected: 2, first, second);
+        await WaitForBlockedChargeWritesAsync(connectionString, expected: 2, first, second);
         await hold.RollbackAsync(ct);
         var responses = await Task.WhenAll(first, second);
         using var one = responses[0];
@@ -521,9 +521,9 @@ public sealed class ProjectChargesApiTests
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.voided", chargeId.ToString()));
     }
 
-    // Espera a que las anulaciones estén esperando su UPDATE sobre la fila retenida; en cuanto una de las peticiones termine
+    // Espera a que las anulaciones estén bloqueadas, en su UPDATE sobre la fila retenida o en el candado del cobro; en cuanto una de las peticiones termine
     // (no llegó al UPDATE), la prueba falla acá con su status y cuerpo, y no se cuelga.
-    private static async Task WaitForBlockedChargeUpdatesAsync(
+    private static async Task WaitForBlockedChargeWritesAsync(
         string connectionString, int expected, params Task<HttpResponseMessage>[] requests)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
@@ -540,7 +540,7 @@ public sealed class ProjectChargesApiTests
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync(TestContext.Current.CancellationToken);
             await using var count = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UPDATE projects.project_charges%'",
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND (query LIKE '%UPDATE projects.project_charges%' OR query LIKE '%pg_advisory_xact_lock(%')",
                 connection);
             var blocked = (long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
             if (blocked == expected)
@@ -551,7 +551,7 @@ public sealed class ProjectChargesApiTests
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
 
-        Assert.Fail($"The {expected} UPDATEs never blocked on the charge row.");
+        Assert.Fail($"The {expected} voids never blocked on the charge.");
     }
 
     [Fact]

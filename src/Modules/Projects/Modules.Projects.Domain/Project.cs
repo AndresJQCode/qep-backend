@@ -9,13 +9,24 @@ public enum ProjectStatus
     Paused,
 }
 
+/// <summary>Los campos del proyecto que cambia <see cref="Project.Update"/>. El orden es el del contrato.</summary>
+public enum ProjectEditField
+{
+    Name,
+    ResponsibleMember,
+}
+
 /// <summary>La cotización de la que nace un proyecto, con la foto del cliente al momento de crearlo.</summary>
 public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNumber, Guid CustomerId, string CustomerName);
+
+/// <summary>Una historia a la que un guardado del cronograma le cambió fechas, y cuáles (<see cref="Project.RescheduleStories"/>).</summary>
+public sealed record StoryScheduleEdit(Guid StoryId, IReadOnlyList<StoryEditField> Fields);
 
 /// <summary>
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
-/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
+/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). El nombre y el responsable se cambian con
+/// <see cref="Update"/>. Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
 /// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). Crea el cronómetro y los registros de tiempo
 /// (<see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/>, <see cref="RemoveTimeEntry"/>) pero no los guarda ni sube su versión:
 /// viven fuera del agregado. El nombre del cliente es una
@@ -72,6 +83,22 @@ public sealed class Project
     /// <summary>La membresía que pausó; <c>null</c> en <c>Active</c> y también si quien pausó no tiene membresía activa o pausó el sistema.</summary>
     public Guid? PausedByMemberId { get; private set; }
 
+    /// <summary>Cuándo se fijó la línea base; <c>null</c> sin ella.</summary>
+    public DateTimeOffset? BaselineSetAt { get; private set; }
+
+    /// <summary>La membresía que fijó la línea base.</summary>
+    public Guid? BaselineSetByMemberId { get; private set; }
+
+    /// <summary>El último día de las historias al fijar la línea base. Se guarda y no se deduce: si se borra la última, lo acordado no puede
+    /// moverse.</summary>
+    public DateOnly? BaselineEndsOn { get; private set; }
+
+    /// <summary>La línea base vigente; <c>null</c> si nunca se fijó.</summary>
+    public ScheduleBaseline? ScheduleBaseline =>
+        BaselineSetAt is { } setAt && BaselineSetByMemberId is { } setBy && BaselineEndsOn is { } endsOn
+            ? new ScheduleBaseline(setAt, setBy, endsOn)
+            : null;
+
     public long Version { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -91,6 +118,37 @@ public sealed class Project
 
     /// <summary>Las historias en la columna Hecha. Es la misma regla que cuenta la lista de proyectos.</summary>
     public int StoriesDone => Stories.Count(story => story.Column == StoryColumn.Done);
+
+    /// <summary>Las horas cotizadas de la historia, en minutos: todos los roles del ítem del que nació, leído de la foto del alcance. Un ítem
+    /// da una sola historia, así que el estimado va entero y no se reparte. <c>null</c> si la historia se agregó en el proyecto o su ítem no
+    /// está en la foto. El total del proyecto no se saca sumando historias: cada una ya viene redondeada.</summary>
+    public int? EstimatedMinutesOf(ProjectStory story)
+    {
+        ArgumentNullException.ThrowIfNull(story);
+        return story.SourceItemId is { } itemId && QuotedScope?.Locate(itemId) is { } location
+            ? QuotedEstimate.MinutesOf(location.Item.Estimates)
+            : null;
+    }
+
+    /// <summary>El consumo de horas del proyecto (tarjeta 790): los minutos de sus historias dentro del alcance contra lo estimado en la
+    /// cotización, <c>null</c> en un proyecto en blanco.</summary>
+    /// <param name="loggedByStory">Los minutos registrados de cada historia; la que no está suma 0.</param>
+    public HoursConsumption HoursOf(IReadOnlyDictionary<Guid, int> loggedByStory) =>
+        new(LoggedInScope(Stories, loggedByStory), QuotedScope?.EstimatedMinutes());
+
+    /// <summary>El consumo de una épica: sus historias dentro del alcance <b>de hoy</b> contra las horas de la fase de la que nació; una
+    /// épica creada en el proyecto no tiene estimado.</summary>
+    public HoursConsumption HoursOf(ProjectEpic epic, IReadOnlyDictionary<Guid, int> loggedByStory)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        var phase = epic.SourcePhaseId is { } source ? QuotedScope?.FindPhase(source) : null;
+        return new HoursConsumption(
+            LoggedInScope(Stories.Where(story => story.EpicId == epic.Id), loggedByStory),
+            phase is null ? null : QuotedItem.MinutesOf(phase.Items));
+    }
+
+    private static int LoggedInScope(IEnumerable<ProjectStory> stories, IReadOnlyDictionary<Guid, int> loggedByStory) =>
+        stories.Where(story => !story.OutOfScope).Sum(story => loggedByStory.GetValueOrDefault(story.Id));
 
     /// <summary>Una épica por fase de <see cref="QuotedScope.IncludedPhases"/> y una historia por ítem: primero los de cada fase incluida
     /// (en su orden), después los sueltos, sin épica. Los ítems de una fase opcional no aceptada no crean historia.</summary>
@@ -258,6 +316,165 @@ public sealed class Project
         return changed;
     }
 
+    /// <summary>Guarda las fechas de varias historias del cronograma, todo o nada (tarjeta 784): revisa todas las filas antes de tocar alguna y junta los
+    /// errores (<c>Changes</c> si una historia se repite, <c>Changes[i].StoryId</c> si no es de este proyecto, <c>Changes[i].StartDate</c> si el inicio es
+    /// posterior al fin). Cada historia que cambió deja una fila <c>Edited</c>; la versión sube una sola vez, y ninguna si no cambió nada. Devuelve sólo las
+    /// que cambiaron, en el orden recibido.</summary>
+    public IReadOnlyList<StoryScheduleEdit> RescheduleStories(
+        IReadOnlyList<StoryScheduleChange> changes, Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        EnsureScheduleChanges(changes);
+        var stories = _stories.ToDictionary(story => story.Id);
+        var edits = new List<StoryScheduleEdit>();
+        foreach (var change in changes)
+        {
+            var story = stories[change.StoryId];
+            var fields = story.Reschedule(change.StartDate, change.DueDate, now);
+            if (fields.Count > 0)
+            {
+                _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
+                edits.Add(new StoryScheduleEdit(story.Id, fields));
+            }
+        }
+
+        if (edits.Count > 0)
+        {
+            Touch(now);
+        }
+
+        return edits;
+    }
+
+    /// <summary>La revisión de las filas de un lote de fechas, sin tocar nada: <c>Changes</c> si una historia se repite, <c>Changes[i].StoryId</c> si
+    /// no es de este proyecto, <c>Changes[i].StartDate</c> si el inicio es posterior al fin. La comparten <see cref="RescheduleStories"/> y la vista
+    /// previa (tarjeta 786), que responde también con el proyecto pausado; por eso no mira la pausa.</summary>
+    public void EnsureScheduleChanges(IReadOnlyList<StoryScheduleChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        var known = _stories.Select(story => story.Id).ToHashSet();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var seen = new HashSet<Guid>();
+        for (var index = 0; index < changes.Count; index++)
+        {
+            var change = changes[index];
+            if (!seen.Add(change.StoryId))
+            {
+                errors["Changes"] = [ProjectSchedule.RepeatedStoryMessage];
+            }
+
+            if (!known.Contains(change.StoryId))
+            {
+                errors[$"Changes[{index}].StoryId"] = ["Esa historia no está en el proyecto."];
+            }
+
+            if (ProjectStory.StartsAfterDue(change.StartDate, change.DueDate))
+            {
+                errors[$"Changes[{index}].StartDate"] = [ProjectStory.StartAfterDueMessage];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The schedule changes are not valid.", errors);
+        }
+    }
+
+    /// <summary>Reemplaza las historias de las que depende una (tarjeta 786). Junta los errores sin tocar nada: <c>DependsOnStoryIds</c> si hay
+    /// repetidas, <c>DependsOnStoryIds[i]</c> si no es de este proyecto. Sólo después busca el ciclo, directo o indirecto, que es 422
+    /// <c>dependency_cycle</c> en cada índice culpable. Si el conjunto cambió deja una fila <c>Edited</c>, sube la versión y devuelve <c>true</c>; el
+    /// orden recibido no cuenta. La historia tiene que ser del agregado.</summary>
+    public bool SetStoryDependencies(
+        Guid storyId, IReadOnlyList<Guid> dependsOnStoryIds, Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        ArgumentNullException.ThrowIfNull(dependsOnStoryIds);
+        var story = RequireStory(storyId);
+        var known = _stories.Select(candidate => candidate.Id).ToHashSet();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (dependsOnStoryIds.Distinct().Count() != dependsOnStoryIds.Count)
+        {
+            errors["DependsOnStoryIds"] = [ProjectStory.RepeatedDependencyMessage];
+        }
+
+        for (var index = 0; index < dependsOnStoryIds.Count; index++)
+        {
+            if (!known.Contains(dependsOnStoryIds[index]))
+            {
+                errors[$"DependsOnStoryIds[{index}]"] = ["Esa historia no está en el proyecto."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The dependencies are not valid.", errors);
+        }
+
+        // La historia y todas las que dependen de ella.
+        var dependents = new StoryDependencyGraph(_stories).WithDependents([storyId]);
+        for (var index = 0; index < dependsOnStoryIds.Count; index++)
+        {
+            if (dependents.Contains(dependsOnStoryIds[index]))
+            {
+                errors[$"DependsOnStoryIds[{index}]"] = ["Con esta historia se cerraría un ciclo de dependencias."];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ScheduleDependencyCycle, "The dependencies would close a cycle.", errors);
+        }
+
+        if (!story.ReplaceDependencies(dependsOnStoryIds, now))
+        {
+            return false;
+        }
+
+        _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>Copia las fechas de hoy de todas las historias como línea base y reemplaza la anterior (tarjeta 788). Sin ninguna historia con las
+    /// dos fechas es 422 <c>nothing_scheduled</c> y nada cambia. La versión sube una vez; no deja actividad porque ninguna historia cambió.</summary>
+    public void SetScheduleBaseline(Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        if (!_stories.Any(story => story.StartDate is not null && story.DueDate is not null))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ScheduleNothingScheduled, "No story has both a start date and a due date.");
+        }
+
+        // Todas, también las sin fechas: la que ya no tiene suelta las de la línea base anterior.
+        foreach (var story in _stories)
+        {
+            story.CaptureBaseline();
+        }
+
+        BaselineSetAt = now;
+        BaselineSetByMemberId = actorMemberId;
+        BaselineEndsOn = StoriesEndOn();
+        Touch(now);
+    }
+
+    /// <summary>La mayor de las fechas de las historias; <c>null</c> sin ninguna. Es el fin que se compara contra la línea base: no cuenta los
+    /// hitos de pago.</summary>
+    public DateOnly? StoriesEndOn() =>
+        ProjectSchedule.RangeOf(_stories.SelectMany(story => new[] { story.StartDate, story.DueDate }))?.EndsOn;
+
+    /// <summary>De cada historia, los ids de las historias cargadas de las que depende, por número. Es la lectura que sirve para mostrarlas:
+    /// <see cref="ProjectStory.Dependencies"/> son las filas guardadas, que en una carga con carrera pueden nombrar una historia que no
+    /// vino.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> DependsOnByStory()
+    {
+        var graph = new StoryDependencyGraph(_stories);
+        return _stories.ToDictionary(
+            story => story.Id,
+            story => (IReadOnlyList<Guid>)graph.PreviousOf(story).OrderBy(previous => previous.Number).Select(previous => previous.Id).ToList());
+    }
+
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
     /// <c>from_quoted_scope</c> en <c>ServiceTypeId</c>. Reenviar el mismo, o no enviar ninguno, no es un cambio; completar el de una que no lo
     /// traía sí se permite, una vez. Una agregada fuera del alcance, o de un proyecto en blanco, sí lo cambia. Application la llama antes de
@@ -347,6 +564,12 @@ public sealed class Project
 
         LastStoryNumber = NextStoryNumber() - 1;
         _stories.Remove(story);
+        // Las que dependían de ella dejan de hacerlo; no es una edición suya, así que no dejan actividad.
+        foreach (var other in _stories)
+        {
+            other.ForgetDependencyOn(story.Id);
+        }
+
         _removedStoryIds.Add(story.Id);
         Touch(now);
     }
@@ -356,6 +579,34 @@ public sealed class Project
     {
         ArgumentNullException.ThrowIfNull(story);
         return QuotationId is null || story.OutOfScope;
+    }
+
+    /// <summary>Cambia el nombre y el responsable, y devuelve lo que cambió en el orden de <see cref="ProjectEditField"/> (vacía si nada: no
+    /// sube la versión). El nombre se guarda recortado y se compara de forma ordinal. A propósito no llama a <see cref="EnsureNotPaused"/>: no
+    /// es una escritura del tablero y el contrato la admite con el proyecto pausado. Tampoco deja actividad, que es de las historias, ni toca
+    /// historias, horas o cotización. Que el responsable pueda trabajar en proyectos lo decide Application.</summary>
+    public IReadOnlyList<ProjectEditField> Update(string name, Guid responsibleMemberId, DateTimeOffset now)
+    {
+        var normalized = NormalizeName(name);
+        var changed = new List<ProjectEditField>();
+        if (!string.Equals(Name, normalized, StringComparison.Ordinal))
+        {
+            Name = normalized;
+            changed.Add(ProjectEditField.Name);
+        }
+
+        if (ResponsibleMemberId != responsibleMemberId)
+        {
+            ResponsibleMemberId = responsibleMemberId;
+            changed.Add(ProjectEditField.ResponsibleMember);
+        }
+
+        if (changed.Count > 0)
+        {
+            Touch(now);
+        }
+
+        return changed;
     }
 
     /// <summary>Pausa el proyecto: congela el tablero hasta <see cref="Resume"/>. Ya pausado es 422 <c>already_paused</c> y no toca nada. La

@@ -19,5 +19,7 @@ public sealed class ProjectPlanLimitsParityTests
         Assert.Equal(ScopeTemplateLimits.ItemDetailMaxLength, ProjectPlanLimits.ItemDetailMaxLength);
         Assert.Equal(ScopeTemplateLimits.NotesMaxLength, ProjectPlanLimits.NotesMaxLength);
         Assert.Equal(ScopeTemplateLimits.MaxHours, ProjectPlanLimits.MaxHours);
+        Assert.Equal(ScopeTemplateLimits.MinPhaseBusinessDays, ProjectPlanLimits.MinPhaseBusinessDays);
+        Assert.Equal(ScopeTemplateLimits.MaxPhaseBusinessDays, ProjectPlanLimits.MaxPhaseBusinessDays);
     }
 }

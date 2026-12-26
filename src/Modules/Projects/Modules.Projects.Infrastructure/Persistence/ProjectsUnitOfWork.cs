@@ -55,6 +55,26 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 
     public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
 
+    public Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The charge invoice lock needs an open transaction.");
+        }
+
+        return dbContext.Database.ExecuteSqlAsync(ProjectChargeInvoiceLock.Exclusive(tenantId, chargeId), cancellationToken);
+    }
+
+    public Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The project hours lock needs an open transaction.");
+        }
+
+        return dbContext.Database.ExecuteSqlAsync(ProjectHoursLock.Exclusive(tenantId, projectId), cancellationToken);
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).
@@ -118,6 +138,18 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The story changed while time was being recorded on it.",
+                exception);
+        }
+        // Dos guardados a la vez de la misma dependencia (la llave primaria), o la otra historia se borró mientras tanto (las dos foráneas). Dos
+        // cambios que sólo juntos cierran un ciclo los separa la versión del proyecto.
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.StoryDependencyPrimaryKey) ||
+            IsForeignKeyViolationOf(exception, ProjectsDbContext.StoryDependencyStoryForeignKey) ||
+            IsForeignKeyViolationOf(exception, ProjectsDbContext.StoryDependencyDependsOnForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The dependencies of the story changed while the operation was being committed.",
                 exception);
         }
         // Dos altas a la vez sobre el mismo proyecto: EF puede mandar el INSERT de la historia o de la épica antes del UPDATE que revisa la

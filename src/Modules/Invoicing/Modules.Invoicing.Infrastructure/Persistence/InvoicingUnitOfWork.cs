@@ -60,6 +60,17 @@ internal sealed class InvoicingUnitOfWork(InvoicingDbContext dbContext) : IInvoi
         }
     }
 
+    public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        // Fuera de una transacción el candado se soltaría al terminar la sentencia y no serializaría nada.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("LockProjectChargeAsync requires an open transaction (BeginTransactionAsync).");
+        }
+
+        return dbContext.Database.ExecuteSqlAsync(ProjectChargeInvoiceLock.Exclusive(tenantId, chargeId), cancellationToken);
+    }
+
     public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken)
     {
         // Fuera de una transacción el candado se soltaría al terminar la sentencia y no serializaría nada.

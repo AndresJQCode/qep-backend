@@ -78,6 +78,14 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>A lo sumo una prefactura vigente por cobro: la red detrás de la versión del cobro.</summary>
     internal const string LivePreInvoiceIndex = "IX_project_pre_invoices_live_charge";
 
+    /// <summary>Las tres restricciones de las dependencias entre historias: la red de la carrera entre dos guardados, o entre un guardado y el
+    /// borrado de la otra historia. Nombres explícitos: el que arma EF para la segunda foránea pasa de los 63 caracteres de Postgres.</summary>
+    internal const string StoryDependencyPrimaryKey = "PK_project_story_dependencies";
+
+    internal const string StoryDependencyStoryForeignKey = "FK_project_story_dependencies_story";
+
+    internal const string StoryDependencyDependsOnForeignKey = "FK_project_story_dependencies_depends_on";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -112,6 +120,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
 
+    public DbSet<ProjectHoursNotice> HoursNotices => Set<ProjectHoursNotice>();
+
     public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
 
     public DbSet<ProjectRoleCost> RoleCosts => Set<ProjectRoleCost>();
@@ -140,6 +150,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureEpic(modelBuilder);
         ConfigureStory(modelBuilder);
         ConfigureCriterion(modelBuilder);
+        ConfigureStoryDependency(modelBuilder);
         ConfigureStoryActivity(modelBuilder);
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
@@ -151,6 +162,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigurePreInvoiceLink(modelBuilder);
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
+        ConfigureHoursNotice(modelBuilder);
         ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
@@ -316,6 +328,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         project.Property(value => value.ResponsibleMemberId).HasColumnName("responsible_member_id");
         project.Property(value => value.PausedAt).HasColumnName("paused_at");
         project.Property(value => value.PausedByMemberId).HasColumnName("paused_by_member_id");
+        project.Property(value => value.BaselineSetAt).HasColumnName("baseline_set_at");
+        project.Property(value => value.BaselineSetByMemberId).HasColumnName("baseline_set_by_member_id");
+        project.Property(value => value.BaselineEndsOn).HasColumnName("baseline_ends_on").HasColumnType("date");
         project.Property(value => value.QuotedScope)
             .HasColumnName("quoted_scope")
             .HasColumnType("jsonb")
@@ -334,6 +349,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         project.Ignore(value => value.OutOfScopeCount);
         project.Ignore(value => value.StoriesDone);
         project.Ignore(value => value.AvailableOptionalPhases);
+        // Calculada: sin esto EF la toma por una navegación.
+        project.Ignore(value => value.ScheduleBaseline);
         project.HasIndex(value => new { value.TenantId, value.QuotationId })
             .IsUnique()
             .HasFilter("quotation_id IS NOT NULL")
@@ -385,7 +402,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         story.Property(value => value.ServiceTypeId).HasColumnName("service_type_id");
         story.Property(value => value.OutOfScope).HasColumnName("out_of_scope");
         story.Property(value => value.Description).HasColumnName("description").HasMaxLength(ProjectStory.DescriptionMaxLength);
+        story.Property(value => value.StartDate).HasColumnName("start_date").HasColumnType("date");
         story.Property(value => value.DueDate).HasColumnName("due_date").HasColumnType("date");
+        story.Property(value => value.BaselineStartDate).HasColumnName("baseline_start_date").HasColumnType("date");
+        story.Property(value => value.BaselineDueDate).HasColumnName("baseline_due_date").HasColumnType("date");
         story.Property(value => value.ActivityCount).HasColumnName("activity_count").HasDefaultValue(0);
         story.Property(value => value.CreatedAt).HasColumnName("created_at");
         story.Property(value => value.UpdatedAt).HasColumnName("updated_at");
@@ -401,6 +421,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasForeignKey(criterion => criterion.StoryId)
             .OnDelete(DeleteBehavior.Cascade);
         story.Navigation(value => value.Criteria).UsePropertyAccessMode(PropertyAccessMode.Field);
+        story.HasMany(value => value.Dependencies)
+            .WithOne()
+            .HasForeignKey(dependency => dependency.StoryId)
+            .HasConstraintName(StoryDependencyStoryForeignKey)
+            .OnDelete(DeleteBehavior.Cascade);
+        story.Navigation(value => value.Dependencies).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     // Sin índice único sobre (story_id, position): reordenar en un PUT chocaría a mitad del UPDATE fila por fila (el mismo motivo que
@@ -417,6 +443,23 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         criterion.Property(value => value.Text).HasColumnName("text").HasMaxLength(AcceptanceCriterion.TextMaxLength);
         criterion.Property(value => value.Done).HasColumnName("done");
         criterion.HasIndex(value => value.StoryId).HasDatabaseName("IX_project_story_criteria_story");
+    }
+
+    // Las dos foráneas en CASCADE y no NoAction: durante el despliegue un pod viejo borra historias, o purga una empresa, sin conocer la tabla.
+    private static void ConfigureStoryDependency(ModelBuilder modelBuilder)
+    {
+        var dependency = modelBuilder.Entity<StoryDependency>();
+        dependency.ToTable("project_story_dependencies", Schema);
+        dependency.HasKey(value => new { value.StoryId, value.DependsOnStoryId }).HasName(StoryDependencyPrimaryKey);
+        dependency.Property(value => value.StoryId).HasColumnName("story_id");
+        dependency.Property(value => value.DependsOnStoryId).HasColumnName("depends_on_story_id");
+        dependency.Property(value => value.TenantId).HasColumnName("tenant_id");
+        dependency.HasOne<ProjectStory>()
+            .WithMany()
+            .HasForeignKey(value => value.DependsOnStoryId)
+            .HasConstraintName(StoryDependencyDependsOnForeignKey)
+            .OnDelete(DeleteBehavior.Cascade);
+        dependency.HasIndex(value => value.DependsOnStoryId).HasDatabaseName("IX_project_story_dependencies_depends_on");
     }
 
     // Append-only (calco de ConfigureHistory de Pipeline). La FK a la historia es NoAction y sin navegación: la rebanada que quita historias
@@ -541,12 +584,13 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.PaidOn).HasColumnName("paid_on").HasColumnType("date");
         charge.Property(value => value.PaymentNote).HasColumnName("payment_note").HasMaxLength(ProjectCharge.PaymentNoteMaxLength);
         charge.Property(value => value.CreatedByMemberId).HasColumnName("created_by_member_id");
+        // Tarjeta 817: referencia blanda a la membresía, sin FK ni índice, como created_by_member_id.
+        charge.Property(value => value.InvoicedResponsibleMemberId).HasColumnName("invoiced_responsible_member_id");
         charge.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         charge.Property(value => value.CreatedAt).HasColumnName("created_at");
         charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         charge.Ignore(value => value.Total);
         charge.Ignore(value => value.IsOpenDraft);
-        charge.Ignore(value => value.CanVoid);
         charge.Ignore(value => value.CanEditInvoice);
         charge.Ignore(value => value.CanRemoveInvoice);
         charge.Ignore(value => value.CanMarkPaid);
@@ -555,7 +599,6 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.CanChargeAgain);
         charge.Ignore(value => value.CanRespondPreInvoice);
         charge.Ignore(value => value.CanSendPreInvoice);
-        charge.Ignore(value => value.CanVoidPreInvoice);
         charge.Ignore(value => value.LatestPreInvoice);
         charge.Ignore(value => value.CanEditLines);
         charge.Ignore(value => value.CanConfirm);
@@ -596,6 +639,18 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
                     (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
                     value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
                     value => value == null ? null : JsonSerializer.Deserialize<List<ChargeDraftPhase>>(JsonSerializer.Serialize(value, json), json)));
+        // Tarjeta 731: la base de cada tasa gravada del hito, nula en las filas de antes y en las que inserta un pod viejo sin nombrar la columna.
+        charge.Property(value => value.TaxedBases)
+            .HasColumnName("taxed_bases")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<IReadOnlyList<ProjectTaxedBase>?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, json),
+                    text => text == null ? null : JsonSerializer.Deserialize<List<ProjectTaxedBase>>(text, json)),
+                new ValueComparer<IReadOnlyList<ProjectTaxedBase>?>(
+                    (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
+                    value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
+                    value => value == null ? null : JsonSerializer.Deserialize<List<ProjectTaxedBase>>(JsonSerializer.Serialize(value, json), json)));
         charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
         // Las prefacturas son del agregado del cobro (tarjeta 658), como el equipo de los ajustes. CASCADE porque la fila no significa nada sin
         // su cobro y porque el purgador de un pod viejo no conoce la tabla y borra los cobros.
@@ -666,6 +721,22 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
         waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
         waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // El nivel avisado del consumo de horas (tarjeta 790), fuera del agregado para no subir la versión del proyecto. La llave es el proyecto:
+    // una fila por proyecto. CASCADE porque la fila no significa nada sin su proyecto y porque el purgador de un pod viejo no conoce la tabla y
+    // borra los proyectos.
+    private static void ConfigureHoursNotice(ModelBuilder modelBuilder)
+    {
+        var notice = modelBuilder.Entity<ProjectHoursNotice>();
+        notice.ToTable("project_hours_notices", Schema);
+        notice.HasKey(value => value.ProjectId);
+        notice.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        notice.Property(value => value.TenantId).HasColumnName("tenant_id");
+        notice.Property(value => value.Level).HasColumnName("level").HasConversion<string>().HasMaxLength(16);
+        notice.Property(value => value.Sent).HasColumnName("sent");
+        notice.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        notice.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las

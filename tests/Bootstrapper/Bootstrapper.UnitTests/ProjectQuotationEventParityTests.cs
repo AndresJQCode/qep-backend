@@ -24,4 +24,27 @@ public sealed class ProjectQuotationEventParityTests
         Assert.Equal(contract, ProjectQuotationEventNames.ScopeSubmitted);
         Assert.Equal(contract, ProjectQuotationEvents.ScopeSubmitted);
     }
+
+    // Spec 792: la respuesta del cliente. Las dos copias y el nombre literal.
+    [Fact]
+    public void TheClientResponseEventHasOneName()
+    {
+        const string contract = "quotations.project-quotation.client-responded.v1";
+
+        Assert.Equal(contract, ProjectQuotationEventNames.ClientResponded);
+        Assert.Equal(contract, ProjectQuotationEvents.ClientResponded);
+    }
+
+    // Spec 796: los dos avisos de seguimiento. Las dos copias de cada nombre contra el literal.
+    [Fact]
+    public void TheFollowUpEventsHaveOneName()
+    {
+        const string awaitingReply = "quotations.project-quotation.awaiting-reply.v1";
+        const string expiring = "quotations.project-quotation.expiring.v1";
+
+        Assert.Equal(awaitingReply, ProjectQuotationEventNames.AwaitingReply);
+        Assert.Equal(awaitingReply, ProjectQuotationEvents.AwaitingReply);
+        Assert.Equal(expiring, ProjectQuotationEventNames.Expiring);
+        Assert.Equal(expiring, ProjectQuotationEvents.Expiring);
+    }
 }

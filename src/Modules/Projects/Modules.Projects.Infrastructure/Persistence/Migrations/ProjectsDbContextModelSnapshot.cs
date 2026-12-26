@@ -232,6 +232,18 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateOnly?>("BaselineEndsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_ends_on");
+
+                    b.Property<DateTimeOffset?>("BaselineSetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("baseline_set_at");
+
+                    b.Property<Guid?>("BaselineSetByMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("baseline_set_by_member_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -564,6 +576,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("invoice_source");
 
+                    b.Property<Guid?>("InvoicedResponsibleMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoiced_responsible_member_id");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -622,6 +638,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("taxable_base");
+
+                    b.Property<string>("TaxedBases")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("taxed_bases");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -806,6 +826,35 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_project_epics_project_position");
 
                     b.ToTable("project_epics", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectHoursNotice", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("level");
+
+                    b.Property<int>("Sent")
+                        .HasColumnType("integer")
+                        .HasColumnName("sent");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("project_hours_notices", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoice", b =>
@@ -1062,6 +1111,14 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("assignee_member_id");
 
+                    b.Property<DateOnly?>("BaselineDueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_due_date");
+
+                    b.Property<DateOnly?>("BaselineStartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_start_date");
+
                     b.Property<string>("Column")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1104,6 +1161,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SourceItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_item_id");
+
+                    b.Property<DateOnly?>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -1321,6 +1382,29 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_service_types_tenant_normalized_name");
 
                     b.ToTable("service_types", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.StoryDependency", b =>
+                {
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.Property<Guid>("DependsOnStoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("depends_on_story_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("StoryId", "DependsOnStoryId")
+                        .HasName("PK_project_story_dependencies");
+
+                    b.HasIndex("DependsOnStoryId")
+                        .HasDatabaseName("IX_project_story_dependencies_depends_on");
+
+                    b.ToTable("project_story_dependencies", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.StoryTimer", b =>
@@ -1622,6 +1706,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectHoursNotice", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoice", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.ProjectCharge", null)
@@ -1720,6 +1813,23 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.StoryDependency", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany()
+                        .HasForeignKey("DependsOnStoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_project_story_dependencies_depends_on");
+
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany("Dependencies")
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_project_story_dependencies_story");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.StoryTimer", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.ProjectStory", null)
@@ -1772,6 +1882,8 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
                 {
                     b.Navigation("Criteria");
+
+                    b.Navigation("Dependencies");
                 });
 #pragma warning restore 612, 618
         }

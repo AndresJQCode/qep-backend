@@ -1,9 +1,10 @@
-using System.Text.Json;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
+using ProjectTaxedBase = Modules.Projects.Domain.ProjectTaxedBase;
 using ProjectsBillingMode = Modules.Projects.Domain.ProjectBillingMode;
 using ProjectsMilestoneTrigger = Modules.Projects.Domain.ProjectMilestoneTrigger;
 using QuotationsBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
@@ -78,7 +79,7 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             .SingleOrDefaultAsync(
                 candidate => candidate.TenantId == tenantId && candidate.Id == id && candidate.DeletedAt == null, cancellationToken);
         return quotation?.PendingOptionalPhaseAmount(phaseId) is { } amount
-            ? AmountsOf(amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount)
+            ? AmountsOf(amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount, amount.TaxedBases)
             : null;
     }
 
@@ -117,40 +118,19 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             .ToList();
     }
 
-    // Un jsonb que no se puede leer (un nombre de enum desconocido) tumba la consulta entera al materializar: sólo entonces se relee una por
-    // una, para omitir la rota. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
-    private async Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await QueryAsync(tenantId, ids, cancellationToken);
-        }
-        catch (Exception exception) when (IsUnreadable(exception))
-        {
-            var rows = new List<Row>();
-            foreach (var id in ids)
-            {
-                try
-                {
-                    rows.AddRange(await QueryAsync(tenantId, [id], cancellationToken));
-                }
-                catch (Exception single) when (IsUnreadable(single))
-                {
-                    LogUnreadablePlan(logger, id.Value, single.GetBaseException().GetType().Name);
-                }
-            }
-
-            return rows;
-        }
-    }
+    // Un jsonb que no se puede leer (un nombre de enum desconocido) no deja sin plan a las demás: ver ReadableRows.
+    private Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken) =>
+        ReadableRows.ReadAsync(
+            ids,
+            (batch, token) => QueryAsync(tenantId, batch, token),
+            (id, exceptionType) => LogUnreadablePlan(logger, id.Value, exceptionType),
+            cancellationToken);
 
     private Task<List<Row>> QueryAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken) =>
         quotations.Quotations.AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id) && quotation.DeletedAt == null)
             .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval, quotation.BillingAccount))
             .ToListAsync(cancellationToken);
-
-    private static bool IsUnreadable(Exception exception) => exception is JsonException || exception.GetBaseException() is JsonException;
 
     // Sin nombres, montos ni el mensaje de la excepción, que puede traer el dato.
     [LoggerMessage(Level = LogLevel.Error, Message = "The frozen billing plan of quotation {QuotationId} cannot be read ({ExceptionType}); it is left out.")]
@@ -169,7 +149,11 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             row.Currency,
             pricing.AdvanceRequired,
             approval.Milestones.Select(MilestoneOf).ToList(),
-            approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount),
+            approval.Support is null
+                ? null
+                : AmountsOf(
+                    approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount,
+                    approval.Support.TaxedBases),
             // Una tarifa congelada por rol para todo el alcance (tarjeta 645): ya viene en pricing, que esta consulta ya carga.
             pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList(),
             pricing.CutDay,
@@ -208,10 +192,12 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
         milestone.PhaseId,
         milestone.Date,
         milestone.Unit == ProjectMilestoneUnit.Percent ? milestone.Amount : null,
-        AmountsOf(milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount));
+        AmountsOf(milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount, milestone.TaxedBases));
 
-    private static ProjectsBillingAmounts AmountsOf(decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount) =>
-        new(amount, taxableBase, exemptBase, taxAmount);
+    private static ProjectsBillingAmounts AmountsOf(
+        decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount, IReadOnlyList<ProjectRateBase>? taxedBases) =>
+        new(amount, taxableBase, exemptBase, taxAmount,
+            taxedBases is null ? null : [.. taxedBases.Select(value => new ProjectTaxedBase(value.TaxPercentage, value.Base))]);
 
     private sealed record Row(
         QuotationId Id, string Currency, ProjectPricing? Pricing, ProjectApproval? Approval, QuotationBillingAccount? Account);

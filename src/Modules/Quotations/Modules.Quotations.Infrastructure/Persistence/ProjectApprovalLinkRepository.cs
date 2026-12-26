@@ -35,4 +35,41 @@ internal sealed class ProjectApprovalLinkRepository(QuotationsDbContext dbContex
         await dbContext.ProjectApprovalLinks
             .Where(link => link.TenantId == tenantId && link.Id == linkId && link.RevokedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(link => link.RevokedAt, now), cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, ProjectQuotationViews>> ListViewsAsync(
+        Guid tenantId, IReadOnlyCollection<QuotationId> quotationIds, CancellationToken cancellationToken)
+    {
+        var ids = quotationIds.ToArray();
+        var links = await dbContext.ProjectApprovalLinks
+            .AsNoTracking()
+            .Where(link => link.TenantId == tenantId && ids.Contains(link.QuotationId) && link.RevokedAt == null)
+            .Select(link => new { link.QuotationId, link.CreatedAt, link.FirstViewedAt, link.LastViewedAt })
+            .ToListAsync(cancellationToken);
+
+        // Reenviar revoca los anteriores, así que casi siempre hay uno; si hubiera más, gana el último envío.
+        return links
+            .GroupBy(link => link.QuotationId.Value)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var latest = group.MaxBy(link => link.CreatedAt)!;
+                    return new ProjectQuotationViews(latest.FirstViewedAt, latest.LastViewedAt);
+                });
+    }
+
+    public async Task RecordViewAsync(
+        Guid tenantId, Guid linkId, DateTimeOffset viewedAt, CancellationToken cancellationToken)
+    {
+        // La misma condición limita las escrituras y evita que una petición atrasada devuelva la última apertura.
+        var stale = viewedAt - ProjectApprovalLink.ViewPrecision;
+        await dbContext.ProjectApprovalLinks
+            .Where(link => link.TenantId == tenantId && link.Id == linkId && link.RevokedAt == null && link.ApprovedAt == null
+                && (link.LastViewedAt == null || link.LastViewedAt <= stale))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(link => link.FirstViewedAt, link => link.FirstViewedAt ?? viewedAt)
+                    .SetProperty(link => link.LastViewedAt, viewedAt),
+                cancellationToken);
+    }
 }

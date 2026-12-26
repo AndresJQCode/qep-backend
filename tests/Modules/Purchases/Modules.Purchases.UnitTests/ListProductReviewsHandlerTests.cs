@@ -161,4 +161,17 @@ public sealed class ListProductReviewsHandlerTests
         Assert.Empty(result.Items);
         Assert.Equal((0, 1, PurchaseOrderPaging.MaxPageSize), (result.Total, result.Page, result.PageSize));
     }
+
+    // Tarjeta 808: esta lista hace Skip en memoria, así que un salto desbordado (negativo) devolvía la primera página.
+    [Fact]
+    public async Task AHugePageIsEmptyInsteadOfTheFirstOne()
+    {
+        var supplier = Wholesaler("Mayorista Andina");
+        Pending("001", "Alpha", supplier);
+
+        var result = await RunAsync(page: 2147483647, pageSize: 50);
+
+        Assert.Empty(result.Items);
+        Assert.Equal((1, 10737418), (result.Total, result.Page));
+    }
 }

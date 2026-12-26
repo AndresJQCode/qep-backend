@@ -170,7 +170,12 @@ public sealed class ApiKeyRequestsApiTests
         var first = await ListAsync(f, "?pageSize=1&page=1");
         var third = await ListAsync(f, "?pageSize=1&page=3");
         var filtered = await ListAsync(f, "?result=success&pageSize=1");
+        // Tarjeta 808: el repositorio ya limita el salto, así que una página enorme sale vacía. El `pageSize` es par
+        // porque con uno impar el desborde daría positivo y no probaría nada.
+        var huge = await ListAsync(f, "?page=2147483647&pageSize=2");
 
+        Assert.Empty(huge.GetProperty("items").EnumerateArray());
+        Assert.Equal(3, huge.GetProperty("total").GetInt32());
         Assert.Single(first.GetProperty("items").EnumerateArray());
         Assert.Equal(3, first.GetProperty("total").GetInt32());
         Assert.Equal(1, first.GetProperty("pageSize").GetInt32());

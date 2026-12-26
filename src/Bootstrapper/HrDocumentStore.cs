@@ -41,24 +41,15 @@ internal sealed class HrDocumentStore(IStorageSystemUploads uploads) : IHrDocume
         return new HrUploadSession(session.FileId, session.UploadUrl, session.Headers);
     }
 
-    public async Task<HrDocumentFile> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
-    {
-        var result = await uploads.CompleteAsync(tenantId, fileId, OwnerType, tenantId, cancellationToken);
-        switch (result.Outcome)
-        {
-            case SystemUploadOutcome.Available:
-                // Lo guardado, no lo declarado: el nombre que vale es el que Storage verificó.
-                return await uploads.FindAvailableAsync(tenantId, fileId, OwnerType, tenantId, cancellationToken) is { } info
-                    ? new HrDocumentFile(HrDocumentState.Available, info.Name)
-                    : new HrDocumentFile(HrDocumentState.NotFound, null);
-            case SystemUploadOutcome.ObjectMissing:
-                return new HrDocumentFile(HrDocumentState.NotUploaded, null);
-            case SystemUploadOutcome.Rejected:
-                return new HrDocumentFile(HrDocumentState.Rejected, null);
-            default:
-                return new HrDocumentFile(HrDocumentState.NotFound, null);
-        }
-    }
+    public async Task<HrDocumentFile> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        // Lo guardado, no lo declarado: el nombre que vale es el que Storage verificó.
+        await uploads.CompleteWithFileAsync(
+            tenantId, fileId, OwnerType, tenantId,
+            info => new HrDocumentFile(HrDocumentState.Available, info.Name),
+            new HrDocumentFile(HrDocumentState.NotUploaded, null),
+            new HrDocumentFile(HrDocumentState.Rejected, null),
+            new HrDocumentFile(HrDocumentState.NotFound, null),
+            cancellationToken);
 
     // Se comprueba primero que es un HrDocument disponible de este tenant: la URL firmada de Storage sólo exige un dueño de
     // sistema, y un adjunto de Soporte no debe poder firmarse desde Hr.

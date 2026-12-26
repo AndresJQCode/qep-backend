@@ -342,7 +342,8 @@ public sealed record MembershipProfileUpdateRequest(
 {
     // Propiedad y no parámetro del constructor, como UpdateTaxRateRequest.MinimumBase: con `JsonElement Phone = default` el esquema de
     // OpenAPI (JsonSchemaExporter) intenta escribir ese valor por defecto y /openapi/v1.json entero responde 500. Ausente queda en default
-    // (ValueKind Undefined), igual que antes.
+    // (ValueKind Undefined), igual que antes. JsonFieldType publica que es texto o null.
+    [JsonFieldType(typeof(string))]
     public JsonElement Phone { get; init; }
 }
 
@@ -358,9 +359,9 @@ public static class PhoneInput
         {
             JsonValueKind.Undefined => PhoneChange.Keep,
             JsonValueKind.Null => PhoneChange.Set(null),
-            JsonValueKind.String => PhoneChange.Set(phone.GetString()),
-            // Any other JSON type (a number, an object) travels as its raw text: it can never be E.164, so the validator
-            // answers 422 on Phone instead of the binder throwing a 400 the form cannot place.
+            JsonValueKind.String when JsonFieldChoice.TryGetText(phone, out var text) => PhoneChange.Set(text),
+            // Any other JSON type (a number, an object) and a text that cannot be read (a lone surrogate) travel as their raw text:
+            // it can never be E.164, so the validator answers 422 on Phone instead of a 500, or a 400 the form cannot place.
             _ => PhoneChange.Set(phone.GetRawText()),
         };
 }

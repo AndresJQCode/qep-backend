@@ -73,7 +73,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         var charge = Sent();
         Answer(charge, ProjectPreInvoiceAnswer.Accepted, ProjectPreInvoiceResponder.Client);
 
-        charge.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: true), Later);
+        charge.SetInvoice("FV-1024", Today, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: true), Later);
         var invoiced = charge.PreInvoiceLinkStateOf(SendA);
         charge.SetPayment(Today, null, Today, Later);
 
@@ -87,11 +87,11 @@ public sealed class ProjectPreInvoiceLinkStateTests
         var byMember = Sent();
         Answer(byMember, ProjectPreInvoiceAnswer.Accepted, ProjectPreInvoiceResponder.Member);
         var voided = Sent();
-        voided.VoidPreInvoice("Se corrigió", Later);
+        voided.VoidPreInvoice("Se corrigió", InvoiceGates.Of(), Later);
         var chargeVoided = Sent();
-        chargeVoided.Void("Se anuló", Later);
+        chargeVoided.Void("Se anuló", InvoiceGates.Of(), Later);
         var invoiced = Sent();
-        invoiced.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: false), Later);
+        invoiced.SetInvoice("FV-1024", Today, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Later);
 
         Assert.All(
             new[] { byMember, voided, chargeVoided, invoiced },
@@ -108,7 +108,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         Assert.Equal(ProjectPreInvoiceLinkState.Answered, charge.PreInvoiceLinkStateOf(SendA));
 
         charge.GeneratePreInvoice(8, Payee, preInvoiceRequired: true, Later);
-        voided.Void("Se anuló", Later);
+        voided.Void("Se anuló", InvoiceGates.Of(), Later);
 
         Assert.Equal(ProjectPreInvoiceLinkState.Closed, charge.PreInvoiceLinkStateOf(SendA));
         Assert.Equal(ProjectPreInvoiceLinkState.Closed, voided.PreInvoiceLinkStateOf(SendA));

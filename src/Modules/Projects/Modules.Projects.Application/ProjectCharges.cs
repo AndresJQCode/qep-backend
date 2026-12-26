@@ -34,15 +34,23 @@ internal sealed record ProjectChargeReference(Guid TenantId, Project Project, Gu
 /// de la petición ni se recalcula. <c>Issuer</c> (tarjeta 658) es la empresa que la cotización congeló, de donde sale la cuenta de la prefactura
 /// sin otra consulta del plan.</summary>
 internal sealed record ProjectChargeTarget(
-    ProjectChargeKind Kind, string Concept, string Currency, ProjectChargeAmounts Amounts, Guid? MilestoneId, ProjectsBillingIssuer? Issuer)
+    ProjectChargeKind Kind,
+    string Concept,
+    string Currency,
+    ProjectChargeAmounts Amounts,
+    Guid? MilestoneId,
+    ProjectsBillingIssuer? Issuer,
+    IReadOnlyList<ProjectTaxedBase>? TaxedBases)
 {
     public const string SupportConcept = "Soporte";
 
     public static ProjectChargeTarget OfMilestone(ProjectsBillingPlan plan, ProjectsBillingMilestone milestone) =>
-        new(ProjectChargeKind.Milestone, milestone.Name, plan.Currency, AmountsOf(milestone.Amounts), milestone.Id, plan.Issuer);
+        new(
+            ProjectChargeKind.Milestone, milestone.Name, plan.Currency, AmountsOf(milestone.Amounts), milestone.Id, plan.Issuer,
+            milestone.Amounts.TaxedBases);
 
     public static ProjectChargeTarget OfSupport(ProjectsBillingPlan plan, ProjectsBillingAmounts support) =>
-        new(ProjectChargeKind.Support, SupportConcept, plan.Currency, AmountsOf(support), null, plan.Issuer);
+        new(ProjectChargeKind.Support, SupportConcept, plan.Currency, AmountsOf(support), null, plan.Issuer, support.TaxedBases);
 
     private static ProjectChargeAmounts AmountsOf(ProjectsBillingAmounts amounts) =>
         new(amounts.Base, amounts.TaxableBase, amounts.ExemptBase, amounts.TaxAmount);
@@ -183,6 +191,7 @@ public sealed class ProjectChargeWriter(
     IExecutionContext executionContext,
     IProjectsUnitOfWork unitOfWork,
     IProjectChargeRepository charges,
+    IProjectRepository projects,
     IProjectChargeNumberGenerator numbers,
     ITimeEntryRepository timeEntries,
     IProjectsAuditPublisher auditPublisher,
@@ -210,10 +219,10 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
 
     // Tarjeta 635: tampoco viajan el número, las fechas, la nota ni el motivo; el motivo de quitar la factura queda en el cobro.
-    private static readonly string[] InvoiceSetFields = ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource"];
+    internal static readonly string[] InvoiceSetFields = [.. ProjectInvoiceFields.ContractNames(ProjectCharge.InvoicedFields)];
 
-    private static readonly string[] InvoiceRemovedFields =
-        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoiceRemovedReason", "invoiceRemovedAt"];
+    internal static readonly string[] InvoiceRemovedFields =
+        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoicedResponsibleMemberId", "invoiceRemovedReason", "invoiceRemovedAt"];
 
     // Los campos que cambian al marcar el pago y al quitarlo son los mismos.
     private static readonly string[] PaymentFields = ["status", "paidOn", "paymentNote"];
@@ -231,7 +240,8 @@ public sealed class ProjectChargeWriter(
             target,
             whenLatestIsVoided: null,
             (number, memberId, now) => ProjectCharge.Mark(
-                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now),
+                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now,
+                target.TaxedBases),
             ProjectsAuditActions.ChargeCreated,
             ProjectsAuditActions.Resources.Charge,
             charge => charge.Id.ToString(),
@@ -499,7 +509,8 @@ public sealed class ProjectChargeWriter(
             (number, latest) => latest is not null
                 ? null
                 : ProjectCharge.Mark(
-                    tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now),
+                    tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now,
+                    target.TaxedBases),
             created =>
             {
                 auditPublisher.PublishSystem(
@@ -539,12 +550,12 @@ public sealed class ProjectChargeWriter(
     {
         // La vigente se mira antes de anular: con el cobro anulado ya no lo está.
         ProjectPreInvoice? live = null;
-        return ChangeChargeAsync(
+        return ChangeUnderInvoicingLockAsync(reference, gate => ApplyChargeAsync(
             reference,
             (charge, now) =>
             {
                 live = charge.PreInvoices.FirstOrDefault(preInvoice => preInvoice.IsLive);
-                charge.Void(reason, now);
+                charge.Void(reason, gate, now);
                 return true;
             },
             ProjectsAuditActions.ChargeVoided,
@@ -561,7 +572,7 @@ public sealed class ProjectChargeWriter(
                 {
                     reference.Project.ReleaseTimeEntry(entry, charge.Id, now);
                 }
-            });
+            }), cancellationToken);
     }
 
     /// <summary>Genera la prefactura que pide una persona (tarjeta 658): 404 y 412 antes de abrir la transacción, y el número se pide dentro de
@@ -593,16 +604,20 @@ public sealed class ProjectChargeWriter(
             PreInvoiceRespondedFields,
             cancellationToken);
 
+    /// <summary>Anula a mano la prefactura vigente, con el candado del cobro (tarjeta 740): sin él, emitir la factura y anular la prefactura
+    /// aceptada a la vez dejarían las dos cosas.</summary>
     internal Task<ProjectChargeDto> VoidPreInvoiceAsync(
         ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
-        ChangePreInvoiceAsync(
+        ChangeUnderInvoicingLockAsync(
             reference,
-            (charge, now) => charge.VoidPreInvoice(reason, now),
-            ProjectsAuditActions.PreInvoiceVoided,
-            PreInvoiceVoidedFields,
+            gate => ApplyPreInvoiceAsync(
+                reference,
+                (charge, now) => charge.VoidPreInvoice(reason, gate, now),
+                ProjectsAuditActions.PreInvoiceVoided,
+                PreInvoiceVoidedFields,
+                cancellationToken),
             cancellationToken);
 
-    /// <summary>Como <see cref="ChangeChargeAsync"/>, pero lo que se audita es la prefactura vigente, que es la de número mayor.</summary>
     private async Task<ProjectChargeDto> ChangePreInvoiceAsync(
         ProjectChargeReference reference,
         Action<ProjectCharge, DateTimeOffset> change,
@@ -610,28 +625,67 @@ public sealed class ProjectChargeWriter(
         string[] auditFields,
         CancellationToken cancellationToken)
     {
-        var (tenantId, project, _, _) = reference;
+        var (tenantId, project, chargeId, _) = reference;
+        await ApplyPreInvoiceAsync(reference, change, auditAction, auditFields, cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
+    }
+
+    /// <summary>Lo que responder y anular la prefactura comparten: 404, 412, la regla del agregado, auditoría y guardado. Lo que se audita es la
+    /// prefactura vigente, que es la de número mayor.</summary>
+    private async Task ApplyPreInvoiceAsync(
+        ProjectChargeReference reference,
+        Action<ProjectCharge, DateTimeOffset> change,
+        string auditAction,
+        string[] auditFields,
+        CancellationToken cancellationToken)
+    {
         var charge = await FindExpectedAsync(charges, reference, cancellationToken);
         var now = clock.UtcNow;
         change(charge, now);
-        PublishPreInvoice(tenantId, auditAction, charge.LatestPreInvoice!, auditFields, now);
+        PublishPreInvoice(reference.TenantId, auditAction, charge.LatestPreInvoice!, auditFields, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
     }
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
-    /// responden 200 sin versión nueva ni auditoría.</summary>
-    internal async Task<ProjectChargeDto> SetInvoiceAsync(
-        ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken)
-    {
-        // Antes que el cobro: si la orden se anula en medio, el cobro llega con otra versión y es 412.
-        var gate = await gates.ReadAsync(reference.TenantId, reference.Project.Id, cancellationToken);
-        return await ChangeChargeAsync(
+    /// responden 200 sin versión nueva ni auditoría. El responsable que se congela se lee ya con el candado (tarjeta 817): el proyecto que
+    /// cargó el handler puede ser el de antes de esperarlo.</summary>
+    internal Task<ProjectChargeDto> SetInvoiceAsync(
+        ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken) =>
+        ChangeUnderInvoicingLockAsync(
             reference,
-            (charge, now) => charge.SetInvoice(number, issuedOn, gate, now),
-            ProjectsAuditActions.ChargeInvoiceSet,
-            InvoiceSetFields,
+            async gate =>
+            {
+                var responsible = await projects.FindResponsibleAsync(reference.TenantId, reference.Project.Id, cancellationToken)
+                    ?? throw ProjectsNotFound.Project(reference.Project.Id);
+                await ApplyChargeAsync(
+                    reference,
+                    (charge, now) => ProjectInvoiceFields.ContractNames(charge.SetInvoice(number, issuedOn, responsible, gate, now)),
+                    ProjectsAuditActions.ChargeInvoiceSet,
+                    cancellationToken);
+            },
             cancellationToken);
+
+    /// <summary>Lo que cambia un cobro según su factura electrónica vigente: abre la transacción, toma el candado del cobro y, ya con él, lee el
+    /// gate (tarjeta 677), así la emisión que estaba en curso ya confirmó su factura y se ve. <paramref name="apply"/> lee el cobro después: si la
+    /// orden de compra se anula en medio, llega con otra versión y es 412. La respuesta se arma ya confirmado.</summary>
+    private Task<ProjectChargeDto> ChangeUnderInvoicingLockAsync(
+        ProjectChargeReference reference, Func<ProjectInvoiceGate, Task> apply, CancellationToken cancellationToken) =>
+        UnderInvoicingLockAsync(
+            reference,
+            async () => await apply(
+                await gates.ReadAsync(reference.TenantId, reference.Project.Id, [reference.ChargeId], cancellationToken)),
+            cancellationToken);
+
+    /// <summary>La transacción y el candado del cobro alrededor de <paramref name="apply"/>, para quien no necesita el gate.</summary>
+    private async Task<ProjectChargeDto> UnderInvoicingLockAsync(
+        ProjectChargeReference reference, Func<Task> apply, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, chargeId, _) = reference;
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockChargeInvoicingAsync(tenantId, chargeId, cancellationToken);
+        await apply();
+        await transaction.CommitAsync(cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
     }
 
     /// <summary>Quita la factura escrita a mano con su motivo, que queda guardado en el cobro (la auditoría sólo lleva nombres de campos).</summary>
@@ -648,14 +702,27 @@ public sealed class ProjectChargeWriter(
             InvoiceRemovedFields,
             cancellationToken);
 
-    /// <summary>Marca o corrige el pago. <paramref name="today"/> es el «hoy» de la zona de la empresa; la fecha futura la rechaza el agregado.</summary>
+    /// <summary>Marca o corrige el pago. <paramref name="today"/> es el «hoy» de la zona de la empresa; la fecha futura la rechaza el agregado.
+    /// Con el candado del cobro (tarjeta 753): la anulación que iba en curso ya confirmó y se ve, y un cobro cuya factura quedó anulada y
+    /// todavía no se suelta no se paga.</summary>
     internal Task<ProjectChargeDto> SetPaymentAsync(
         ProjectChargeReference reference, DateOnly paidOn, string? note, DateOnly today, CancellationToken cancellationToken) =>
-        ChangeChargeAsync(
+        UnderInvoicingLockAsync(
             reference,
-            (charge, now) => charge.SetPayment(paidOn, note, today, now),
-            ProjectsAuditActions.ChargePaymentSet,
-            PaymentFields,
+            async () =>
+            {
+                var annulled = await gates.ListAnnulledNumbersAsync(reference.TenantId, reference.ChargeId, cancellationToken);
+                await ApplyChargeAsync(
+                    reference,
+                    (charge, now) =>
+                    {
+                        charge.EnsureInvoiceInForce(annulled);
+                        return charge.SetPayment(paidOn, note, today, now);
+                    },
+                    ProjectsAuditActions.ChargePaymentSet,
+                    PaymentFields,
+                    cancellationToken);
+            },
             cancellationToken);
 
     /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita. Un anticipo que un cobro vigente ya descontó
@@ -690,11 +757,41 @@ public sealed class ProjectChargeWriter(
         CancellationToken cancellationToken,
         Func<ProjectCharge, DateTimeOffset, Task>? alongside = null)
     {
-        var (tenantId, project, _, _) = reference;
+        var (tenantId, project, chargeId, _) = reference;
+        await ApplyChargeAsync(reference, change, auditAction, auditFields, cancellationToken, alongside);
+        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
+    }
+
+    /// <summary><see cref="ChangeChargeAsync"/> sin componer la respuesta, para quien primero tiene que confirmar su transacción.</summary>
+    private Task ApplyChargeAsync(
+        ProjectChargeReference reference,
+        Func<ProjectCharge, DateTimeOffset, bool> change,
+        string auditAction,
+        string[] auditFields,
+        CancellationToken cancellationToken,
+        Func<ProjectCharge, DateTimeOffset, Task>? alongside = null) =>
+        ApplyChargeAsync(
+            reference,
+            (charge, now) => change(charge, now) ? auditFields : [],
+            auditAction,
+            cancellationToken,
+            alongside);
+
+    /// <summary>Como la anterior, para el cambio que dice qué campos tocó: <paramref name="change"/> devuelve sus nombres y, con la lista
+    /// vacía, no audita ni guarda.</summary>
+    private async Task ApplyChargeAsync(
+        ProjectChargeReference reference,
+        Func<ProjectCharge, DateTimeOffset, IReadOnlyCollection<string>> change,
+        string auditAction,
+        CancellationToken cancellationToken,
+        Func<ProjectCharge, DateTimeOffset, Task>? alongside = null)
+    {
+        var (tenantId, _, _, _) = reference;
         var charge = await FindExpectedAsync(charges, reference, cancellationToken);
 
         var now = clock.UtcNow;
-        if (change(charge, now))
+        var changed = change(charge, now);
+        if (changed.Count > 0)
         {
             if (alongside is not null)
             {
@@ -708,12 +805,10 @@ public sealed class ProjectChargeWriter(
                 ProjectsAuditActions.Resources.Charge,
                 charge.Id.ToString(),
                 "success",
-                auditFields,
+                changed,
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-
-        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
     }
 
     /// <summary>El cobro que se va a cambiar, con seguimiento: 404 si no es de ese proyecto y 412 si la versión que leyó el cliente ya no es la
@@ -738,4 +833,20 @@ public sealed class ProjectChargeWriter(
 
     private static ResourceConflictException AlreadyCharged() => new(
         ProjectsErrorCodes.ChargeMilestoneAlreadyCharged, "That milestone or the support already has a live charge.");
+}
+
+/// <summary>Los nombres con los que viajan a la auditoría los campos de la factura de un cobro. Son propios de la auditoría: la respuesta del
+/// cobro no los trae así.</summary>
+internal static class ProjectInvoiceFields
+{
+    public static IReadOnlyCollection<string> ContractNames(IReadOnlyList<ProjectInvoiceField> fields) =>
+        fields.Select(field => field switch
+        {
+            ProjectInvoiceField.Status => "status",
+            ProjectInvoiceField.Number => "invoiceNumber",
+            ProjectInvoiceField.IssuedOn => "invoiceIssuedOn",
+            ProjectInvoiceField.Source => "invoiceSource",
+            ProjectInvoiceField.InvoicedResponsible => "invoicedResponsibleMemberId",
+            _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
+        }).ToList();
 }

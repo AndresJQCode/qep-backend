@@ -6,7 +6,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Products;
 
-/// <summary><c>PUT …/products/{variantId}/link</c> (<c>siigo.settings.manage</c>): el producto de Siigo que la persona eligió para la
+/// <summary><c>PUT …/products/{variantId}/link</c> (<c>invoicing.settings.manage</c>): el producto de Siigo que la persona eligió para la
 /// variante, con su id, código y nombre (la foto que se guarda).</summary>
 public sealed record LinkSiigoVariantCommand(
     Guid TenantId, Guid ConnectionId, Guid VariantId, string? SiigoProductId, string? Code, string? Name) : ICommand<SiigoVariantLinkDto>;

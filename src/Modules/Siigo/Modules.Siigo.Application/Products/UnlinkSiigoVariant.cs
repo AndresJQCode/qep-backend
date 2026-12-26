@@ -4,7 +4,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Products;
 
-/// <summary><c>DELETE …/products/{variantId}/link</c> (<c>siigo.settings.manage</c>). Devuelve la cobertura que quedó.</summary>
+/// <summary><c>DELETE …/products/{variantId}/link</c> (<c>invoicing.settings.manage</c>). Devuelve la cobertura que quedó.</summary>
 public sealed record UnlinkSiigoVariantCommand(Guid TenantId, Guid ConnectionId, Guid VariantId) : ICommand<SiigoCoverageDto>;
 
 /// <summary>

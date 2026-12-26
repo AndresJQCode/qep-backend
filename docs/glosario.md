@@ -40,6 +40,9 @@ Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el ta
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
 _Evitar:_ bono de incapacidad.
 
+**Consumo de horas** (`HoursStatus`):
+Horas registradas dentro del alcance contra las estimadas en la cotización.
+
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 
@@ -57,11 +60,18 @@ _Evitar:_ ticket de cotización.
 **Criterio de aceptación** (`AcceptanceCriterion`):
 Condición con casilla que una **Historia** debe cumplir.
 
+**Cronograma** (`ProjectSchedule`):
+Fechas de las **Historias** de un **Proyecto** en el tiempo.
+_Evitar:_ Gantt en la interfaz
+
 **Cronómetro** (`Timer`; en código `StoryTimer`):
 Medición en curso del tiempo de una persona en una historia; uno por persona.
 
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Empresa** de la que sale el dinero.
+
+**Dependencia** (`StoryDependency`):
+Una **Historia** que no empieza hasta que otra termina.
 
 **Eliminación de empresa** (`TenantDeletion`):
 Borrado irreversible de un **Espacio de trabajo**, distinto de inactivarlo.
@@ -77,7 +87,7 @@ _Evitar:_ compañía.
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
 **Enlace de aprobación** (`ProjectApprovalLink`):
-Dirección secreta con que el cliente lee y aprueba la versión que se le envió.
+Dirección secreta con que el cliente lee la versión que se le envió y la responde: la aprueba, pide cambios o la rechaza.
 
 **Épica** (`ProjectEpic`):
 Grupo de historias del tablero; nace de una fase o se crea en el proyecto.
@@ -117,6 +127,9 @@ _Evitar:_ hora gratis, hora perdonada.
 
 **Líder** (`Lead`):
 Quien responde por una cotización de proyecto y le pone precio.
+
+**Línea base** (`ScheduleBaseline`):
+Copia de las fechas acordadas contra la que se mide el atraso.
 
 **Maneja inventario** (`TracksInventory`):
 Si las compras, los pedidos y el POS mueven el stock de un producto. Un servicio nunca maneja inventario.
@@ -193,6 +206,9 @@ Diferencia entre lo facturado y cobrable de un **Proyecto** y el costo de sus ho
 
 **Responsable del proyecto** (`ResponsibleMemberId`):
 Miembro que responde por el proyecto.
+
+**Respuesta del cliente** (`ClientResponse`):
+Lo que contesta el cliente desde el **Enlace de aprobación** sin aprobar: pide cambios o rechaza.
 
 **Rol** (`ProjectRole`):
 Perfil que trabaja en un proyecto, con su tarifa por hora.

@@ -38,7 +38,7 @@ public sealed class AssignInvoicingProviderHandlerTests
     private AssignInvoicingProviderHandler Handler(FakeExecutionContext? context = null)
     {
         FakeProvider[] providers = [_provider];
-        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders);
+        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders, new FakeInvoicingProjectChargeLabels());
         return new AssignInvoicingProviderHandler(
             context ?? _context,
             FakeModules.AllEnabled(),

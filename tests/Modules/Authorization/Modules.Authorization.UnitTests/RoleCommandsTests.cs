@@ -322,6 +322,39 @@ public sealed class RoleCommandsTests
         Assert.Equal(1, uow.Saves);
     }
 
+    // Tarjeta 511 (CA-2): un permiso que salió del catálogo pero sigue guardado en el rol no puede dejarlo sin guardarse: la
+    // pantalla de roles devuelve lo que no sabe mostrar.
+    [Fact]
+    public async Task UpdateKeepsAPermissionTheCatalogNoLongerHas()
+    {
+        var role = CustomRole("ventas-junior", "catalog.product.read", "retired.permission");
+
+        var updated = await UpdateHandler(new Repo(role), new Uow(), new Usage([SystemRoleKeys.Admin]))
+            .HandleAsync(
+                new UpdateRoleCommand(
+                    Tenant, role.Id, "Ventas senior", "", ["catalog.product.read", "retired.permission"], role.Version),
+                TestContext.Current.CancellationToken);
+
+        Assert.Equal("Ventas senior", updated.DisplayName);
+        Assert.Equal(["catalog.product.read", "retired.permission"], updated.Permissions);
+    }
+
+    [Fact]
+    public async Task UpdateStillRejectsAnUnknownPermissionTheRoleDidNotHave()
+    {
+        var role = CustomRole("ventas-junior", "catalog.product.read");
+        var uow = new Uow();
+
+        var error = await Assert.ThrowsAsync<AuthorizationDomainException>(() =>
+            UpdateHandler(new Repo(role), uow, new Usage([SystemRoleKeys.Admin])).HandleAsync(
+                new UpdateRoleCommand(
+                    Tenant, role.Id, "Ventas", "", ["catalog.product.read", "retired.permission"], role.Version),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("authorization.role.permission_unknown", error.Code);
+        Assert.Equal(0, uow.Saves);
+    }
+
     [Fact]
     public async Task UpdateRefusesAStaleVersion()
     {

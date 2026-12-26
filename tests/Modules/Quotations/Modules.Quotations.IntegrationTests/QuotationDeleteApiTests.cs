@@ -136,7 +136,7 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal("Sent", (await GetAsync(client, tenantId, sent.Id)).Status);
     }
 
-    // Con `projects` prendido, el plan de proyecto es un 409 y no el 422 de ProjectPlanGuard (spec D-3); el cuerpo no lleva precio.
+    // Con `projects` prendido, el plan de proyecto es un 409 y no el 422 de ProjectQuotationGuard (spec D-3); el cuerpo no lleva precio.
     [Fact]
     public async Task DeletingAQuotationWithAProjectPlanIsNotDeletable()
     {
@@ -351,10 +351,10 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
         await using var scope = factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IQuotationRepository>();
         var exported = await repository.ListForExportAsync(
-            tenantId, null, null, null, null, null, null, null, QuotationKindFilter.All, null, 100, Ct);
+            tenantId, null, null, null, null, null, null, null, null, 100, Ct);
         Assert.Equal(live.Id, Assert.Single(exported).Id.Value);
         Assert.True(await repository.AnyForExportAsync(
-            tenantId, null, null, null, null, null, null, null, QuotationKindFilter.All, Ct));
+            tenantId, null, null, null, null, null, null, null, Ct));
 
         // Los datos de las filas de la lista no traen la eliminada aunque se pregunte por ella.
         var ids = new[] { new Domain.QuotationId(deleted.Id), new Domain.QuotationId(live.Id) };
@@ -458,7 +458,7 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
             $"UPDATE quotations.quotations SET status = 'Approved', project_estimation_task_id = '{taskId}' WHERE id = '{plan.Id}'");
         await using var scope = factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IQuotationRepository>();
-        Assert.Equal(1, (await repository.SearchProjectPlansAsync(tenantId, null, null, null, null, 1, 10, Ct)).Total);
+        Assert.Equal(1, (await repository.SearchProjectPlansAsync(tenantId, null, null, null, null, null, ProjectQuotationSort.Created, 1, 10, Ct)).Total);
         Assert.Single(await repository.ListApprovedProjectPlansAsync(tenantId, Ct));
         Assert.NotNull(await repository.FindByEstimationTaskAsync(tenantId, taskId, Ct));
 
@@ -466,7 +466,7 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
         await using var reading = factory.Services.CreateAsyncScope();
         var after = reading.ServiceProvider.GetRequiredService<IQuotationRepository>();
 
-        Assert.Equal(0, (await after.SearchProjectPlansAsync(tenantId, null, null, null, null, 1, 10, Ct)).Total);
+        Assert.Equal(0, (await after.SearchProjectPlansAsync(tenantId, null, null, null, null, null, ProjectQuotationSort.Created, 1, 10, Ct)).Total);
         Assert.Empty(await after.ListApprovedProjectPlansAsync(tenantId, Ct));
         Assert.Null(await after.FindByEstimationTaskAsync(tenantId, taskId, Ct));
     }

@@ -47,6 +47,8 @@ internal static class ProjectApprovalApplication
         var recordedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, tenantId, cancellationToken);
         quotation.ApproveProject(approvedOn ?? calendar.Today, channel, accepted, recordedBy, calendar.UtcNow);
+        // Las opcionales aceptadas pueden pasar el total de lo que cabe (tarjeta 753), y la vista previa tiene que decirlo.
+        quotation.EnsureAmountsFit();
         return new ProjectApprovalApplied(recordedBy, calendar.UtcNow);
     }
 }

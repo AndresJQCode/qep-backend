@@ -14,8 +14,8 @@ public sealed record DeleteQuotationCommand(Guid TenantId, Guid QuotationId, lon
 /// El orden de las guardas es el de <see cref="SaveQuotationHandler"/>: permiso, cotización, módulo de proyectos, el 409 y por
 /// último la versión. El 409 va antes del 412: a quien tiene la pantalla vieja le sirve más saber que ya se envió.
 ///
-/// No llama <c>ProjectPlanGuard.EnsureNone</c> (spec D-3): el contrato pide 409 para una cotización con plan de proyecto y la
-/// guarda da 422. <see cref="Quotation.CanBeDeleted"/> ya la deja fuera, y el 409 no lleva ningún dato de la cotización.
+/// No llama <c>ProjectQuotationGuard.EnsureNotProject</c> (spec D-3): el contrato pide 409 para una cotización con plan de proyecto
+/// y la guarda da 422. <see cref="Quotation.CanBeDeleted"/> ya la deja fuera, y el 409 no lleva ningún dato de la cotización.
 /// </summary>
 public sealed class DeleteQuotationHandler(
     IQuotationRepository repository,

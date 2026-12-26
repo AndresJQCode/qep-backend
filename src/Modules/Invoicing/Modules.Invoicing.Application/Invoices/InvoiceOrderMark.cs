@@ -13,7 +13,7 @@ public static partial class InvoiceOrderMark
     /// <summary>Si una lectura confirma que el pedido está marcado con ese número y ese proveedor. Sólo lee, con 5 s de plazo. Si falla o
     /// vence no hay confirmación: la excepción va a <paramref name="onFailure"/> y responde <c>false</c>. La cancelación de quien llama sí
     /// sube.</summary>
-    public static async Task<bool> IsConfirmedAsync(
+    public static Task<bool> IsConfirmedAsync(
         IInvoicingOrders orders,
         Guid tenantId,
         Guid orderId,
@@ -23,12 +23,21 @@ public static partial class InvoiceOrderMark
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(orders);
+        return IsConfirmedAsync(
+            token => orders.IsMarkedInvoicedAsync(tenantId, orderId, providerKey, number, token), onFailure, cancellationToken);
+    }
+
+    /// <summary>Lo mismo con la lectura de la marca que sea: la de un pedido o la de un Cobro (tarjeta 677).</summary>
+    public static async Task<bool> IsConfirmedAsync(
+        Func<CancellationToken, Task<bool>> read, Action<Exception> onFailure, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(onFailure);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(ReadTimeout);
         try
         {
-            return await orders.IsMarkedInvoicedAsync(tenantId, orderId, providerKey, number, limit.Token);
+            return await read(limit.Token);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

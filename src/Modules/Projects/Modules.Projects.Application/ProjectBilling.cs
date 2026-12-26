@@ -125,8 +125,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         var agreed = ProjectChargeTotals.Agreed(milestoneDtos.Select(milestone => milestone.Base), supportDto?.Base);
         var pending = milestoneDtos.Where(milestone => milestone.ChargeId is null).Sum(milestone => milestone.Base)
             + (supportDto is { ChargeId: null } ? supportDto.Base : 0m);
-        var charged = ProjectChargeTotals.Billed(charges.Charges);
-        var paid = charges.Charges.Where(charge => charge.Status == ProjectChargeStatus.Paid).Sum(charge => charge.Base);
+        var (own, others) = ProjectChargeTotals.ByCurrency(charges.Charges, plan.Currency);
 
         var actions = new List<string>();
         if (milestoneDtos.Any(milestone => milestone.ChargeId is null))
@@ -175,7 +174,9 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             milestoneDtos,
             supportDto,
             charges.Dtos,
-            new ProjectBillingTotalsDto(mode == ProjectBillingMode.Executed ? null : agreed, charged, paid, pending),
+            new ProjectBillingTotalsDto(
+                mode == ProjectBillingMode.Executed ? null : agreed, own.Charged, own.Paid, pending,
+                [.. others.Select(totals => new ProjectBillingCurrencyTotalsDto(totals.Currency, totals.Charged, totals.Paid))]),
             actions,
             version,
             advance,

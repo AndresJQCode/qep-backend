@@ -2,9 +2,35 @@ using BuildingBlocks.Domain.Pricing;
 
 namespace Modules.Quotations.Domain;
 
+/// <summary>Una tasa gravada y la base que le toca (tarjeta 731).</summary>
+public sealed record ProjectRateBase(int TaxPercentage, decimal Base);
+
 /// <summary>Lo que cobra un hito: su base antes de IVA partida en la parte gravada y la exenta, y el IVA. <paramref name="Id"/> es el
-/// del hito; <c>null</c> en el del soporte, y el de la fase en el hito de una fase opcional aceptada.</summary>
-public sealed record ProjectMilestoneAmount(Guid? Id, decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+/// del hito; <c>null</c> en el del soporte, y el de la fase en el hito de una fase opcional aceptada. <paramref name="TaxedBases"/> es la base
+/// de cada tasa gravada, de mayor a menor, y suma <paramref name="TaxableBase"/>: con ella la factura de un hito que junta tres o más tasas
+/// cuadra (tarjeta 731). <c>null</c> en el del soporte, que tiene una sola tasa. La igualdad es por valor de la lista.</summary>
+public sealed record ProjectMilestoneAmount(
+    Guid? Id,
+    decimal Base,
+    decimal TaxableBase,
+    decimal ExemptBase,
+    decimal TaxAmount,
+    IReadOnlyList<ProjectRateBase>? TaxedBases)
+{
+    public bool Equals(ProjectMilestoneAmount? other) =>
+        other is not null
+        && Id == other.Id
+        && Base == other.Base
+        && TaxableBase == other.TaxableBase
+        && ExemptBase == other.ExemptBase
+        && TaxAmount == other.TaxAmount
+        && SameBases(TaxedBases, other.TaxedBases);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Base, TaxableBase, ExemptBase, TaxAmount, TaxedBases?.Count);
+
+    internal static bool SameBases(IReadOnlyList<ProjectRateBase>? left, IReadOnlyList<ProjectRateBase>? right) =>
+        left is null ? right is null : right is not null && left.SequenceEqual(right);
+}
 
 /// <summary>El resultado de repartir el documento en su plan de pagos: un monto por hito, en el orden en que el líder los escribió y
 /// con los de las fases opcionales aceptadas al final, y el del soporte aparte.</summary>
@@ -88,7 +114,8 @@ public static class ProjectMilestoneAllocation
             var exempt = parts.GetValueOrDefault(0);
             // El IVA de «lo que cobra» el hito, en su forma de anticipo: lo que sale de redondear cada tasa. En cobro fijo con hitos
             // se reemplaza abajo por su parte del IVA del documento.
-            results[index] = new ProjectMilestoneAmount(milestone.Id, taxable + exempt, taxable, exempt, TaxOf(parts));
+            results[index] = new ProjectMilestoneAmount(
+                milestone.Id, taxable + exempt, taxable, exempt, TaxOf(parts), TaxedBasesOf(parts));
             weights[index] = WeightOf(parts);
         }
 
@@ -256,6 +283,10 @@ public static class ProjectMilestoneAllocation
     private static decimal TaxOf(Dictionary<int, decimal> parts) =>
         parts.Where(pair => pair.Key > 0).Sum(pair => Math.Round(pair.Value * pair.Key / 100m, 2, MidpointRounding.AwayFromZero));
 
+    private static List<ProjectRateBase> TaxedBasesOf(Dictionary<int, decimal> parts) =>
+        [.. parts.Where(pair => pair.Key > 0 && pair.Value > 0m).OrderByDescending(pair => pair.Key)
+            .Select(pair => new ProjectRateBase(pair.Key, pair.Value))];
+
     // El IVA de una parte sin redondear: el peso con el que se reparte el IVA del documento en centavos.
     private static decimal WeightOf(Dictionary<int, decimal> parts) =>
         parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value * pair.Key / 100m);
@@ -273,7 +304,7 @@ public static class ProjectMilestoneAllocation
         var rate = itemizesVat && entry.Type is { } type ? type.TaxPercentage : 0;
         var tax = Math.Round(entry.Value * rate / 100m, 2, MidpointRounding.AwayFromZero);
         return (
-            new ProjectMilestoneAmount(null, entry.Value, rate > 0 ? entry.Value : 0m, rate > 0 ? 0m : entry.Value, tax),
+            new ProjectMilestoneAmount(null, entry.Value, rate > 0 ? entry.Value : 0m, rate > 0 ? 0m : entry.Value, tax, null),
             entry.Value * rate / 100m);
     }
 
@@ -308,7 +339,9 @@ public static class ProjectMilestoneAllocation
 
         var parts = bag.Snapshot();
         var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
-        return (new ProjectMilestoneAmount(phaseId, bag.Sum, taxable, parts.GetValueOrDefault(0), TaxOf(parts)), WeightOf(parts));
+        return (
+            new ProjectMilestoneAmount(phaseId, bag.Sum, taxable, parts.GetValueOrDefault(0), TaxOf(parts), TaxedBasesOf(parts)),
+            WeightOf(parts));
     }
 
     private static int RateOf(ProjectValuedEntry entry, bool itemizesVat) =>

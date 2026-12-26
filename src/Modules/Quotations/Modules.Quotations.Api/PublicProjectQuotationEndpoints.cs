@@ -23,18 +23,19 @@ public static class PublicProjectQuotationEndpoints
     /// ata.</summary>
     public const string GroupPattern = "/api/v1/public/projects/{tenantSlug}";
 
-    /// <summary>Un cuerpo de consulta o aprobación cabe de sobra: el token son 43 caracteres y las fases, a lo sumo unas docenas de ids.</summary>
+    /// <summary>Todo cuerpo cabe de sobra: el token son 43 caracteres, las fases unas docenas de ids y el texto del cliente, a lo sumo
+    /// 2000 caracteres (12 KB si viajan escapados como <c>\uXXXX</c>).</summary>
     private const long MaxRequestBodyBytes = 16_384;
 
     /// <param name="lookupPolicy">Consultar: 30 por minuto por IP del visitante.</param>
-    /// <param name="approvePolicy">Aprobar: 10 por minuto por IP del visitante.</param>
+    /// <param name="respondPolicy">Aprobar, pedir cambios y rechazar: 10 por minuto por IP del visitante, entre las tres.</param>
     /// <param name="previewPolicy">Vista previa del total: 60 por minuto por IP del visitante (la página la llama en cada casilla).</param>
     public static IEndpointRouteBuilder MapPublicProjectQuotationEndpoints(
-        this IEndpointRouteBuilder endpoints, string lookupPolicy, string approvePolicy, string previewPolicy)
+        this IEndpointRouteBuilder endpoints, string lookupPolicy, string respondPolicy, string previewPolicy)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(lookupPolicy);
-        ArgumentException.ThrowIfNullOrWhiteSpace(approvePolicy);
+        ArgumentException.ThrowIfNullOrWhiteSpace(respondPolicy);
         ArgumentException.ThrowIfNullOrWhiteSpace(previewPolicy);
 
         var group = endpoints
@@ -54,12 +55,37 @@ public static class PublicProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapPost("/quotation/approve", ApproveAsync)
-            .RequireRateLimiting(approvePolicy)
+            .RequireRateLimiting(respondPolicy)
             .Accepts<PublicProjectApproveRequest>("application/json")
             .Produces<PublicProjectQuotationDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapPost("/quotation/request-changes", RequestChangesAsync)
+            .RequireRateLimiting(respondPolicy)
+            .Accepts<PublicProjectChangesRequest>("application/json")
+            .Produces<PublicProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapPost("/quotation/reject", RejectAsync)
+            .RequireRateLimiting(respondPolicy)
+            .Accepts<PublicProjectRejectRequest>("application/json")
+            .Produces<PublicProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
@@ -88,6 +114,16 @@ public static class PublicProjectQuotationEndpoints
         string tenantSlug, PublicProjectApproveRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(
             new PreviewPublicProjectQuotationQuery(tenantSlug, request.Token, request.AcceptedOptionalPhaseIds), cancellationToken));
+
+    private static async Task<IResult> RequestChangesAsync(
+        string tenantSlug, PublicProjectChangesRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RequestPublicProjectQuotationChangesCommand(tenantSlug, request.Token, request.Comment), cancellationToken));
+
+    private static async Task<IResult> RejectAsync(
+        string tenantSlug, PublicProjectRejectRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RejectPublicProjectQuotationCommand(tenantSlug, request.Token, request.Reason), cancellationToken));
 
     private static async Task<IResult> ApproveAsync(
         string tenantSlug, PublicProjectApproveRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

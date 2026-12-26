@@ -31,12 +31,44 @@ public sealed class QuotationChangeSummaryTests
         BillingWithholdingTaxRateIds: billingWithholdingTaxRateIds ?? [],
         BillingVatSurplus: billingVatSurplus);
 
+    // Spec 794: el historial de la copia dice de cuál salió.
+    [Fact]
+    public void ADuplicatedQuotationNamesItsSource()
+    {
+        Assert.Equal(
+            "Cotización creada duplicando QUO-2026-0001, para Ferretería El Tornillo, en COP.",
+            QuotationChangeSummary.ProjectDuplicated("QUO-2026-0001", "Ferretería El Tornillo", "COP"));
+        Assert.Equal(
+            "Cotización creada duplicando QUO-2026-0001, en COP.",
+            QuotationChangeSummary.ProjectDuplicated("QUO-2026-0001", null, "COP"));
+    }
+
     // Decisión del owner 2026-12-07: el historial dice qué pedido arrastró la anulación.
     [Fact]
     public void VoidedByOrderCancellationNamesTheOrder() =>
         Assert.Equal(
             "Anulada: se anuló el pedido PED-2026-0007.",
             QuotationChangeSummary.VoidedByOrderCancellation("PED-2026-0007"));
+
+    // Spec 792: lo que escribe el cliente va entero al historial, sin el recorte de 500 de los demás resúmenes.
+    [Fact]
+    public void TheTextOfTheClientIsNeverCut()
+    {
+        var text = new string('a', 1999) + "z";
+
+        foreach (var summary in new[]
+                 {
+                     QuotationChangeSummary.ClientChangesRequested(text), QuotationChangeSummary.ClientRejected(text)
+                 })
+        {
+            Assert.EndsWith(text, summary, StringComparison.Ordinal);
+            Assert.True(summary.Length <= QuotationHistoryEntry.DetailsMaxLength, $"{summary.Length}");
+        }
+
+        Assert.Equal("El cliente pidió cambios: Menos", QuotationChangeSummary.ClientChangesRequested("Menos"));
+        Assert.Equal("El cliente rechazó la cotización: Muy caro", QuotationChangeSummary.ClientRejected("Muy caro"));
+        Assert.Equal("El cliente rechazó la cotización.", QuotationChangeSummary.ClientRejected(null));
+    }
 
     [Fact]
     public void TurningStorePickupOnSaysSoInsteadOfGoingBackToTheCustomer()

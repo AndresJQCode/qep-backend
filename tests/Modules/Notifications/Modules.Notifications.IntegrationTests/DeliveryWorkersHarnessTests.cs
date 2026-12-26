@@ -28,8 +28,8 @@ public sealed class DeliveryWorkersHarnessTests
 
         var loop = Assert.Single(factory.Services.GetServices<IHostedService>(), service => IsDeliveryWorker(service.GetType()));
         Assert.IsType<NotificationsDeliveryWorker>(loop);
-        // Los mismos que registra AddNotificationsInfrastructure (NotificationsDeliveryWorkerTests): 18 con el export de WMS; 20 con los dos
-        // correos de una solicitud (spec Payroll 2026-12-14).
-        Assert.Equal(20,factory.Services.GetServices<OutboxDeliveryWorker>().Count());
+        // Los mismos que registra AddNotificationsInfrastructure (NotificationsDeliveryWorkerTests): 18, entre ellos el export de WMS y
+        // los dos correos de una solicitud (spec Payroll 2026-12-14).
+        Assert.Equal(18,factory.Services.GetServices<OutboxDeliveryWorker>().Count());
     }
 }

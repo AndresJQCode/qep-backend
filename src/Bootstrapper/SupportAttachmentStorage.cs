@@ -66,13 +66,12 @@ internal sealed class SupportAttachmentStorage(IStorageSystemUploads uploads, Su
 
     public async Task<SupportAttachmentCompletion> CompleteAsync(
         Guid tenantId, Guid fileId, Guid uploadKey, CancellationToken cancellationToken) =>
-        (await uploads.CompleteAsync(tenantId, fileId, FileOwnerType.SupportTicket, uploadKey, cancellationToken)).Outcome switch
-        {
-            SystemUploadOutcome.Available => SupportAttachmentCompletion.Available,
-            SystemUploadOutcome.Rejected => SupportAttachmentCompletion.Rejected,
-            SystemUploadOutcome.ObjectMissing => SupportAttachmentCompletion.NotUploaded,
-            _ => SupportAttachmentCompletion.NotFound,
-        };
+        await uploads.CompleteAsync(
+            tenantId, fileId, FileOwnerType.SupportTicket, uploadKey,
+            new SystemUploadAnswers<SupportAttachmentCompletion>(
+                SupportAttachmentCompletion.Available, SupportAttachmentCompletion.NotUploaded,
+                SupportAttachmentCompletion.Rejected, SupportAttachmentCompletion.NotFound),
+            cancellationToken);
 
     public async Task<SupportAttachmentFile?> FindAvailableAsync(
         Guid tenantId, Guid fileId, Guid uploadKey, CancellationToken cancellationToken) =>

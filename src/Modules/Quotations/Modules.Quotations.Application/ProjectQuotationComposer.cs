@@ -18,7 +18,8 @@ public sealed class ProjectQuotationComposer(
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IQuotationCompanyLookup companies,
-    IQuotationProjectLookup projects)
+    IQuotationProjectLookup projects,
+    IProjectApprovalLinkRepository links)
 {
     public async Task<ProjectQuotationDto> ComposeAsync(
         Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
@@ -43,6 +44,7 @@ public sealed class ProjectQuotationComposer(
             : null;
         // El proyecto es un hecho de Projects: se pregunta siempre, sin mirar el estado de la cotización, para que el enlace siga si éste cambia.
         var projectId = await projects.FindProjectIdAsync(tenantId, quotation.Id.Value, cancellationToken);
+        var views = (await links.ListViewsAsync(tenantId, [quotation.Id], cancellationToken)).GetValueOrDefault(quotation.Id.Value);
 
         return new ProjectQuotationDto(
             quotation.Id.Value,
@@ -71,7 +73,10 @@ public sealed class ProjectQuotationComposer(
             ApprovalOf(quotation, people),
             quotation.SentAt,
             customer?.DeliveryEmail,
-            projectId);
+            projectId,
+            ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()),
+            views?.FirstViewedAt,
+            views?.LastViewedAt);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
@@ -103,7 +108,7 @@ public sealed class ProjectQuotationComposer(
 
     /// <summary>Las filas de una página, con una llamada a cada puerto para toda la página (no una por fila).</summary>
     public async Task<IReadOnlyList<ProjectQuotationListItemDto>> ComposeRowsAsync(
-        Guid tenantId, IReadOnlyList<Quotation> quotations, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyList<Quotation> quotations, DateOnly today, CancellationToken cancellationToken)
     {
         if (quotations.Count == 0)
         {
@@ -116,12 +121,15 @@ public sealed class ProjectQuotationComposer(
             tenantId, [.. quotations.Select(quotation => quotation.AdvisorId.Value).Distinct()], cancellationToken);
         var catalog = await roles.ListAsync(tenantId, cancellationToken);
         var canManage = ProjectQuotationAccess.CanSeePricing(executionContext);
+        var views = await links.ListViewsAsync(
+            tenantId, [.. quotations.Select(quotation => quotation.Id)], cancellationToken);
 
         return
         [
             .. quotations.Select(quotation =>
             {
                 var plan = quotation.ProjectPlan!;
+                var opened = views.GetValueOrDefault(quotation.Id.Value);
                 return new ProjectQuotationListItemDto(
                     quotation.Id.Value,
                     quotation.QuotationNumber,
@@ -136,15 +144,30 @@ public sealed class ProjectQuotationComposer(
                     quotation.CreatedAt,
                     ProgressOf(plan.Scope, catalog),
                     canManage ? ListPricingOf(plan.Scope, quotation.ProjectPricing, catalog, quotation.Currency) : null,
-                    quotation.Version);
+                    quotation.Version,
+                    canManage && quotation.HasProjectPrice() ? ListTotalOf(quotation) : null,
+                    quotation.SentAt,
+                    quotation.ValidUntil,
+                    quotation.IsProjectOverdue(today),
+                    quotation.IsPastValidity(today),
+                    ProjectClientResponseDto.From(quotation.ActiveProjectClientResponse()),
+                    opened?.FirstViewedAt,
+                    opened?.LastViewedAt);
             })
         ];
+    }
+
+    // Base más IVA: el mismo número que `pricing.totals.total` del detalle.
+    private static ProjectQuotationAmountDto ListTotalOf(Quotation quotation)
+    {
+        var totals = ProjectPricingTotals.Of(quotation);
+        return new ProjectQuotationAmountDto(totals.Base + totals.Tax, quotation.Currency);
     }
 
     private static ProjectPlanScopeDto ToDto(ProjectPlanScope scope) =>
         new(
             [.. scope.Phases.Select(phase => new ProjectPlanPhaseDto(
-                phase.Id, phase.Name, phase.Optional, [.. phase.Items.Select(ToDto)]))],
+                phase.Id, phase.Name, phase.Optional, [.. phase.Items.Select(ToDto)], phase.DurationBusinessDays))],
             [.. scope.Items.Select(ToDto)],
             scope.Assumptions,
             scope.Exclusions);
@@ -227,8 +250,6 @@ public sealed class ProjectQuotationComposer(
             .ToList();
         var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog, quotation.Currency);
 
-        var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
-
         // Una aprobada sale de la foto que congeló al aprobar (spec 2026-12-15 de aprobación): no se recalcula nada, ni con el catálogo
         // ni con el reparto. Las demás, del reparto del precio que quedaría.
         var approval = quotation.ProjectApproval;
@@ -285,25 +306,12 @@ public sealed class ProjectQuotationComposer(
             billing,
             quotation.ValidUntil,
             quotation.Currency,
-            TotalsOf(plan, pricing, approval, amounts, itemizesVat, suggestedTotal));
+            TotalsOf(quotation, suggestedTotal));
     }
 
-    // Con aprobación, los totales son los del documento aprobado: las fases opcionales aceptadas suman a la base y al IVA (la suma de
-    // lo congelado en cada hito y en el soporte), y «con opcionales» no cambia, porque ya contaba todas.
-    private static ProjectPricingTotalsDto TotalsOf(
-        ProjectPlan plan,
-        ProjectPricing? pricing,
-        ProjectApproval? approval,
-        ProjectMilestoneAmounts amounts,
-        bool itemizesVat,
-        decimal suggestedTotal)
+    private static ProjectPricingTotalsDto TotalsOf(Quotation quotation, decimal suggestedTotal)
     {
-        var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
-        if (approval is not null)
-        {
-            totals = ProjectClientViews.FrozenTotals(totals, amounts);
-        }
-
+        var totals = ProjectPricingTotals.Of(quotation);
         return new ProjectPricingTotalsDto(
             totals.Base,
             totals.TaxableBase,

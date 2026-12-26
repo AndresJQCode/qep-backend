@@ -18,6 +18,10 @@ public enum SiigoPreparationMode
     /// <summary>Sólo consultar (la factura de un cobro de proyecto, tarjeta 676): no escribe en Siigo ni en QEP, tampoco la ciudad del
     /// exterior en la bandeja del operador, que sólo conoce pedidos.</summary>
     ReadOnly,
+
+    /// <summary>Se va a emitir la factura de un cobro de proyecto (tarjeta 677): busca y, si no existe, crea el cliente en Siigo como
+    /// <see cref="Issue"/>, pero no anota la ciudad del exterior en la bandeja del operador, que sólo conoce pedidos.</summary>
+    IssueProjectCharge,
 }
 
 /// <summary>Por qué Siigo no puede preparar el pedido con esa conexión.</summary>
@@ -115,8 +119,7 @@ public abstract record SiigoLookupResult
 }
 
 /// <summary>
-/// Spec 2026-12-15 §2: lo que Siigo hace por Facturación electrónica cuando es su proveedor. Es lo que antes vivía dentro de
-/// <c>IssueSiigoInvoiceHandler</c>, <c>StampSiigoInvoiceHandler</c> y <c>ConfirmSiigoAnnulmentHandler</c> y es de Siigo: cargar la foto del
+/// Spec 2026-12-15 §2: lo que Siigo hace por Facturación electrónica cuando es su proveedor, y es sólo de Siigo: cargar la foto del
 /// pedido y la configuración de la conexión, armar con <see cref="SiigoInvoiceBuilder"/>, el cliente, <c>POST /v1/invoices</c> con su
 /// clasificación de errores, el envío a la DIAN, la lectura de la factura y su PDF. No sabe nada de filas, candados ni tandas: devuelve
 /// records de Siigo y el adaptador de Bootstrapper (<c>SiigoInvoicingProvider</c>) los traduce al puerto de Facturación electrónica.
@@ -126,7 +129,6 @@ public abstract record SiigoLookupResult
 /// </summary>
 public sealed class SiigoInvoicingOperations(
     ISiigoOrderSource orders,
-    ISiigoProjectChargeSource projectCharges,
     ISiigoSettingsRepository settingsRepository,
     ISiigoConnectionDirectory connections,
     ISiigoApi api,
@@ -156,17 +158,15 @@ public sealed class SiigoInvoicingOperations(
         return await PrepareAsync(tenantId, connectionId, input, payments, mode, cancellationToken);
     }
 
-    /// <summary>La factura de un cobro de proyecto, armada sólo para mostrarla (<see cref="SiigoPreparationMode.ReadOnly"/>): ni llama a
-    /// Siigo ni escribe. No mira las credenciales: eso lo pregunta quien la pide, para mostrar el armado aunque la conexión esté pausada.</summary>
-    public async Task<SiigoPreparation> PrepareProjectChargeAsync(
-        Guid tenantId, Guid connectionId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
-    {
-        var input = await projectCharges.GetAsync(tenantId, projectId, chargeId, cancellationToken);
-        return await PrepareAsync(tenantId, connectionId, input, [], SiigoPreparationMode.ReadOnly, cancellationToken);
-    }
+    /// <summary>La factura de un cobro de proyecto. Con <see cref="SiigoPreparationMode.ReadOnly"/> sólo se arma para mostrarla: ni llama a
+    /// Siigo ni escribe, y no mira las credenciales, para mostrar el armado aunque la conexión esté pausada. Con
+    /// <see cref="SiigoPreparationMode.IssueProjectCharge"/> además deja el cliente creado. El cobro llega ya leído (tarjeta 731).</summary>
+    public Task<SiigoPreparation> PrepareProjectChargeAsync(
+        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, SiigoPreparationMode mode, CancellationToken cancellationToken) =>
+        PrepareAsync(tenantId, connectionId, input, [], mode, cancellationToken);
 
-    /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
-    public async Task<SiigoPreparation> PrepareAsync(
+    /// <summary>La preparación con el pedido o el cobro ya leído.</summary>
+    private async Task<SiigoPreparation> PrepareAsync(
         Guid tenantId,
         Guid connectionId,
         SiigoInvoiceInput input,
@@ -187,7 +187,7 @@ public sealed class SiigoInvoicingOperations(
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
         // customer_city_unlinked y el pedido queda sin listo). La anotan emitir y la vista previa: es idempotente por pedido y una falla no
         // tumba nada.
-        if (mode != SiigoPreparationMode.ReadOnly)
+        if (mode is SiigoPreparationMode.Issue or SiigoPreparationMode.Preview)
         {
             await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
         }
@@ -195,7 +195,7 @@ public sealed class SiigoInvoicingOperations(
         switch (SiigoInvoiceBuilder.Build(input, settings, payments))
         {
             case SiigoBuildResult.Ready ready:
-                if (mode == SiigoPreparationMode.Issue)
+                if (mode is SiigoPreparationMode.Issue or SiigoPreparationMode.IssueProjectCharge)
                 {
                     var credentials = await SiigoInvoiceSupport.CredentialsAsync(connections, tenantId, connectionId, cancellationToken);
                     await EnsureCustomerAsync(credentials, input, ready.Drafts[0], cancellationToken);
@@ -213,7 +213,7 @@ public sealed class SiigoInvoicingOperations(
 
     /// <summary>
     /// Sólo lo que hace que Siigo rechace un pedido en esa moneda con esa conexión (moneda y configuración), sin armar, escribir ni llamar
-    /// a Siigo; <c>null</c> si nada lo rechaza. La usan las dos disponibilidades, la vieja y la neutra.
+    /// a Siigo; <c>null</c> si nada lo rechaza. La usa la disponibilidad de Facturación electrónica.
     /// </summary>
     public async Task<SiigoPreparationRefusal?> RefusalForAsync(
         Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken)

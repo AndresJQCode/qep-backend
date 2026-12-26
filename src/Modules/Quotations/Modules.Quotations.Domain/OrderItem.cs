@@ -308,11 +308,12 @@ public sealed class OrderItem
         PriceRounding rounding,
         DateTimeOffset occurredAt)
     {
-        if (quantity <= 0)
+        // El tope va antes de multiplicar: cantidad por precio desborda `decimal` mucho después de no caber en la columna.
+        if (quantity <= 0 || quantity > DocumentAmountLimits.MaxQuantity)
         {
             throw new QuotationsDomainException(
                 "order.item.quantity_invalid",
-                "The item quantity must be greater than zero.");
+                "The item quantity must be greater than zero and at most 99,999,999.99.");
         }
 
         if (unitPrice < 0)
@@ -336,8 +337,12 @@ public sealed class OrderItem
                 "The item tax percentage must be between 0 and 100.");
         }
 
+        // Antes de redondear (el redondeo de un precio enorme desborda) y después (redondear puede subirlo de tope).
+        DocumentAmountLimits.EnsureFit("order.order", unitPrice);
+
         // Pesos enteros en COP, la misma regla que QuotationItem.
         unitPrice = VatIncludedLine.ChargedListPrice(unitPrice, rounding);
+        DocumentAmountLimits.EnsureFit("order.order", unitPrice);
 
         Quantity = quantity;
         UnitPrice = unitPrice;

@@ -1,7 +1,6 @@
 using Modules.Hr.Application.MedicalExams;
 using Modules.Support.Domain;
 using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
@@ -39,11 +38,6 @@ internal sealed class HrBusinessCalendarSource(ITenantDirectory tenants) : IHrBu
         }
     }
 
-    private async Task<SupportBusinessCalendar> CalendarAsync(Guid tenantId, CancellationToken cancellationToken)
-    {
-        var regional = await tenants.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken)
-            ?? throw new InvalidOperationException($"Tenant '{tenantId}' has no regional settings.");
-
-        return SupportBusinessCalendar.From(regional.Country);
-    }
+    private async Task<SupportBusinessCalendar> CalendarAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        SupportBusinessCalendar.From(await tenants.RequireCountryAsync(tenantId, cancellationToken));
 }

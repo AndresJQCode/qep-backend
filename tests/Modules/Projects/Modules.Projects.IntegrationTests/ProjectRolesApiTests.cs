@@ -346,9 +346,11 @@ public sealed class ProjectRolesApiTests
         using var reader = CreateReader(factory);
         using var seed = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new
         {
-            roles = new[] { RatesRow(Guid.CreateVersion7(), "Desarrollador", ("COP", 120_000m), ("USD", 35m)) },
+            roles = new[] { RatesRow(Guid.CreateVersion7(), "Desarrollador", ("COP", 120_000m), ("USD", 35.75m)) },
         });
         Assert.Equal(HttpStatusCode.OK, seed.StatusCode);
+        // Con decimales: un entero corto como "35" también aparece dentro de un GUID del cuerpo.
+        Assert.Contains("35.75", await BodyAsync(seed), StringComparison.Ordinal);
 
         using var response = await SendAsync(reader, HttpMethod.Get, RolesUrl());
 
@@ -357,6 +359,6 @@ public sealed class ProjectRolesApiTests
         Assert.Null(role.Rates);
         var body = await BodyAsync(response);
         Assert.DoesNotContain("120000", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("35", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("35.75", body, StringComparison.Ordinal);
     }
 }

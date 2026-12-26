@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Application;
@@ -22,20 +23,12 @@ internal readonly record struct ProjectCutDayChoice(bool Keeps, int? Day)
 
     public static bool TryRead(JsonElement value, out ProjectCutDayChoice choice)
     {
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.Undefined:
-                choice = new ProjectCutDayChoice(true, null);
-                return true;
-            case JsonValueKind.Null:
-                choice = new ProjectCutDayChoice(false, null);
-                return true;
-            case JsonValueKind.Number when value.TryGetInt32(out var day):
-                choice = new ProjectCutDayChoice(false, day);
-                return true;
-            default:
-                choice = default;
-                return false;
-        }
+        var read = JsonFieldChoice.TryRead(
+            value,
+            JsonValueKind.Number,
+            static (JsonElement number, out int day) => number.TryGetInt32(out day),
+            out var field);
+        choice = new ProjectCutDayChoice(field.Keeps, field.Value);
+        return read;
     }
 }

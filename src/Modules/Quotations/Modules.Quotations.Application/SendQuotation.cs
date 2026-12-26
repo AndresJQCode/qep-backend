@@ -81,7 +81,7 @@ public sealed partial class SendQuotationHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         // Antes de cualquier efecto externo: firmar la URL del PDF y entregarle el mensaje a
         // WhatsApp no se deshacen, y una cotización que no puede pasar a Sent no puede haberle

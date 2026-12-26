@@ -50,7 +50,6 @@ public sealed class ListInvoicingCallFailuresValidator : AbstractValidator<ListI
 public sealed class ListInvoicingCallFailuresHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     IInvoicingCallFailureRepository repository,
     IValidator<ListInvoicingCallFailuresQuery> validator,
     IEnumerable<IInvoicingProvider> providers,
@@ -61,7 +60,7 @@ public sealed class ListInvoicingCallFailuresHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await InvoicingAuthorization.EnsureAsync(
-            executionContext, tenantModules, access, query.TenantId, InvoicingPermissions.CallsRead, cancellationToken);
+            executionContext, tenantModules, query.TenantId, InvoicingPermissions.CallsRead, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
         var filters = InvoicingCallFailureFilters.Resolve(providers, query.Provider, query.Operation);
 

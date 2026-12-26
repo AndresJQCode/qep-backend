@@ -4,10 +4,10 @@ paths:
   - "tests/Modules/Invoicing/**"
   - "src/Bootstrapper/Invoicing*.cs"
   - "src/Bootstrapper/ProjectChargeInvoiceSource.cs"
+  - "src/Bootstrapper/ProjectChargeElectronicInvoices.cs"
   - "src/Bootstrapper/IntegrationsConnectionInvoiceUsage.cs"
-  - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"
-  - "src/Bootstrapper/SiigoLegacyCodes.cs"
+  - "src/Bootstrapper/SiigoStoredCodes.cs"
 ---
 
 # Facturación electrónica (facturas y tandas)
@@ -20,9 +20,7 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 
 - **`Invoicing` es dueño de facturas, tandas y estados; el proveedor sólo se ve por `IInvoicingProvider`** (spec 2026-12-15). Ni
   `src/Modules/Invoicing` nombra a un proveedor (`InvoicingLayerTests.InvoicingSourceNeverNamesSiigo`, salvo las migraciones) ni compara
-  su clave: los adaptadores y los alias de acceso viven en Bootstrapper. Las rutas viejas `…/siigo-invoice` y `…/siigo/invoice-batches`
-  responden igual porque `SiigoInvoicingGateway` mapea los DTO y traduce cada código con la tabla `SiigoLegacyCodes`: un código
-  `invoicing.*` nuevo necesita su gemelo ahí (`SiigoLegacyCodesTests`). Se retira con la rebanada 7.
+  su clave: los adaptadores viven en Bootstrapper.
 - **Lo que vuelve a hablar de una factura que ya existe usa el proveedor y la conexión de la fila** (`Invoice.ProviderKey`,
   `ConnectionId`, `InvoiceSupport.ProviderOf`): reenviar, sellar, anulación, PDF y WhatsApp. La asignación vigente de la empresa sólo
   se lee al armar una factura nueva. Un proveedor que ya no está registrado es 409 `invoicing.connection_unavailable`. Lo fijan
@@ -42,24 +40,21 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   La moneda es del Proveedor de facturación, así que no se pregunta antes de saber cuál factura. Una ruta nueva (las neutras de la
   tarjeta 503) sigue el mismo orden.
   Lo fija `AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder`.
+- **Una precondición del pedido sin cumplir es un 200 en la disponibilidad y un 422 en la vista previa** (tarjeta 819; la emisión es una
+  tanda: ítem `Skipped` con el código). La disponibilidad lee con `IInvoicingOrders.FindStateAsync` y responde el código en `reason`, con
+  empresa, proveedor y tanda; no le pregunta nada más al Proveedor de facturación. La lista vive una sola vez en
+  `OrderInvoicingPreconditions` (Quotations): una precondición con un tipo de excepción nuevo se suma al filtro de `FindUnmetAsync`, o la
+  disponibilidad vuelve a dar 422.
 - **`InvoicePreparationMode.Preview` es de la vista previa y no escribe en el Proveedor de facturación**
   (`APreviewPreparationThroughTheProviderPortNeverWritesInSiigo`). Puede dejar en QEP los avisos que el pedido necesita para quedar listo.
-  Lo usa la vista previa neutra; la vieja usa su gemelo de Siigo.
-- **Sólo se registra el alias de acceso que un caso de uso consulta:** el de `invoice.issue`, el de `calls.read` (lo consulta la ruta
-  vieja de fallas por el gateway; la política de `…/invoicing/call-failures` sólo acepta `invoicing.calls.read`) y el del módulo
-  (`InvoicingAccessRegistrationTests`). La asignación usa a propósito la autorización sin alias.
-- **Las rutas viejas autorizan y validan dos veces hasta que se retiren (511), y se van juntas:** las doce fachadas que reciben
-  `ISiigoInvoicing` (`SiigoInvoiceAvailabilityHandler`, `GetSiigoInvoicesHandler`, `StampSiigoInvoiceHandler`,
-  `ResolveSiigoInvoiceHandler`, `ConfirmSiigoAnnulmentHandler`, `GetSiigoInvoicePdfHandler`, `SendSiigoInvoiceWhatsAppHandler`,
-  `CreateSiigoInvoiceBatchHandler`, `GetSiigoInvoiceBatchHandler`, `ListSiigoInvoiceBatchesHandler`, `ListSiigoCallFailuresHandler`,
-  `GetSiigoCallFailureHandler`), `ISiigoInvoicing`,
-  `SiigoInvoicingGateway`, `SiigoLegacyCodes`, `SiigoPaymentChoiceRules` y los validadores viejos, y los alias de `InvoicingAccess`.
-  **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
+- **La autorización es una sola y la hace el caso de uso** (`InvoicingAuthorization.EnsureAsync`: permiso de Facturación electrónica y
+  módulo `invoicing`, sin alias). Las rutas viejas de Siigo, sus fachadas y los permisos y el módulo que valían lo mismo se retiraron con
+  la tarjeta 511. **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
 - **El `Down` de `MoveInvoicesFromSiigo` se frena** si hay facturas de otro Proveedor de facturación o ítems de tanda abiertos, antes de tocar nada.
 
 - **Las rutas `…/electronic-invoices` y `/invoicing/batches` y todo DTO de Invoicing devuelven códigos neutros:** un código guardado se
-  lee por `InvoicingStoredCodes`, con los alias de `SiigoLegacyCodes.StoredAliases()` registrados en Bootstrapper. La tabla es biyectiva
-  (`AStoredCodeRoundTripsToItself`), así que las rutas viejas vuelven al código de siempre (`ElectronicInvoicesParityApiTests`).
+  lee por `InvoicingStoredCodes`, con los alias de `SiigoStoredCodes.Aliases` registrados en Bootstrapper. Es una tabla **cerrada** de
+  códigos que ya están escritos: un código `invoicing.*` nuevo no necesita entrada y ninguna se quita (`SiigoStoredCodesTests`).
 - **Todo código `siigo.*` que lance Siigo se traduce en `SiigoInvoicingProvider.Translate`** (mismo tipo de excepción, así que mismo
   status): uno nuevo sin su caso sale tal cual por las rutas neutras.
 
@@ -68,9 +63,22 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **La disponibilidad y la vista previa de un cobro pasan por `ProjectChargeInvoiceReader`,** el único camino: junta **toda** la lista (no se detiene en
   el primer problema ni lanza 422) y compara la factura armada con el total del cobro **sin tolerancia** (`totals_mismatch`). Un cobro que no está
   `Confirmed` da un solo código. Consultar no escribe ni en el proveedor ni en QEP: `PrepareProjectChargeAsync` arma en modo `ReadOnly`.
+- **El cobro se lee una sola vez y esa instantánea (`InvoicingProjectCharge`) viaja hasta el proveedor** (tarjeta 731): el adaptador del proveedor no
+  vuelve a leer el cobro, así que una anulación en medio no deja la factura mezclada. Quien emite después de leer (la 677) usa la sobrecarga
+  `ReadAsync(tenantId, charge, ct)` con la instantánea que ya tiene. Un dato nuevo del cobro que el proveedor necesite entra en la instantánea.
 - **`invoicing` y `projects` exigen `orders`** (`TenantModuleKeys`), así que una empresa con Proyectos puede prender `invoicing`; la dependencia no se
   toca. Las rutas de la factura de un cobro son de Invoicing aunque cuelguen de `/projects`, con la política
   `InvoicingPolicies.ProjectChargeInvoice`, que exige los dos permisos.
+- **Todo lo que escribe sobre la factura de un cobro toma el candado del cobro** (tarjeta 677, `ProjectChargeInvoiceLock`, clave
+  `invoicing.project-charge:{tenant}:{charge}`): emitir, sellar, resolver y anular aquí (`LockProjectChargeAsync`), y en Proyectos anular el cobro,
+  anular su prefactura, escribirle la factura a mano y marcar su pago (tarjeta 753: con el candado pregunta si la factura que lleva está
+  anulada, porque soltar el cobro va sin él). Orden sin ciclo: **cobro → asignación compartida**. La marca del cobro (otro `DbContext`) va después del commit y
+  sin candado: nunca se sostienen los dos a la vez.
+- **`InvoiceSender` es el único camino del envío** (petición ajustada por redondeo y registro del resultado), el de pedidos y el de cobros;
+  `InvoiceTaxSubmission` e `InvoiceAnnulmentCheck` son los del sellado y la anulación. Una factura nueva no copia ese recorrido.
+- **El cobro se marca y se suelta por el puerto `IInvoicingProjectCharges`** (el agregado de Proyectos, no SQL). Si falla, la factura queda
+  guardada, la respuesta lo dice (`orderMarkFailed` u `orderUnmarkFailed`) y repetir la acción reintenta sólo eso.
+  El cobro se nombra con `InvoicingProjectChargeKey` (tarjeta 739): un método nuevo del puerto la recibe y no vuelve a los tres ids sueltos.
 
 ## Llamadas fallidas
 
@@ -91,6 +99,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   qué hace una factura sin pedido (nada de `!` ni `.Value` sin comprobar). Las reglas que miran `Kind == InvoiceKind.Order` (marca del
   pedido, anulación, recuperación de una tanda) la dejan por fuera a propósito, y las rutas de un pedido no aceptan ese `kind`
   (`InvoiceSupport.IsKind`). Una abierta **sí frena** el cambio de Proveedor de facturación, y una vigente impide borrar su conexión.
+  Su entrada en el 409 se nombra por `IInvoicingProjectChargeLabels`, que **no autoriza**: con `IInvoicingProjectCharges` (403, 404 y
+  `ProjectId` en la clave) el 409 se volvería otro error para quien no ve Proyectos.
 
 ## Registro legal y candados
 
@@ -102,16 +112,14 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `Failed` y `Annulled`. Es SQL crudo sobre `invoicing.invoices` en Bootstrapper (`InvoicingOpenInvoiceCheck`). La misma lista está en
   los filtros de los índices `IX_invoices_tenant_order_kind` e `IX_invoices_tenant_project_charge` y en `Invoice.IsLive`: un estado
   nuevo se decide en todos. **Con `invoicing`
-  y su alias `siigo` apagados no bloquea nada** (no hay pantalla para resolver); con cualquiera prendido sí. La equivalencia con
-  Siigo (módulo y permisos) es transitoria hasta la rebanada 7 y se quita junta (`InvoicingAccess`, `InvoicingOpenInvoiceCheck`,
-  `SiigoAuthorization`, `SiigoRegistration`, `ServiceTypeComposer`); mientras dure, `invoicing.settings.manage` habilita TODA la
-  configuración de Siigo y su descripción lo dice.
+  apagado no bloquea nada** (no hay pantalla para resolver). `invoicing.settings.manage` habilita además TODA la configuración de Siigo y
+  su descripción lo dice.
 - **La asignación de una empresa y la emisión se serializan con un candado de Postgres por empresa** (tarjeta 516,
   `BuildingBlocks.Infrastructure.InvoicingAssignmentLock`, clave `invoicing.company-assignment:{tenant}:{company}`).
   `IssueInvoiceHandler.BuildNewAsync` toma el **compartido** (`IInvoicingUnitOfWork.HoldCompanyAssignmentAsync`) después del candado
   del pedido y **antes de leer con qué conexión factura la empresa**, y lo sostiene hasta el commit de sus filas `Pending`. El escritor
-  de la asignación (`AssignmentWriter`, `LockAssignmentsAsync`) toma el **exclusivo** de cada empresa del cambio, ordenadas por id,
-  antes del primer guardado, y **vuelve a comprobar las facturas abiertas** ya con el candado. Orden sin ciclo: pedido → asignación
+  de la asignación (`AssignmentWriter`, `LockAssignmentsAsync`) toma el **exclusivo** de la empresa del cambio
+  antes de guardar, y **vuelve a comprobar las facturas abiertas** ya con el candado. Orden sin ciclo: pedido → asignación
   compartida (emisión); asignación exclusiva → referencia de la empresa → filas de la configuración del proveedor (escritor). Un camino
   nuevo que cree facturas leyendo la asignación **tiene que tomar el compartido antes de leerla**; reanudar, la vista previa y la
   disponibilidad no lo toman. **Costo aceptado:** la emisión sostiene el compartido mientras el proveedor prepara, y una reasignación
@@ -128,8 +136,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `IntegrationsConnectionInvoiceUsage` en Bootstrapper, spec 2026-12-15 cambiar de proveedor). Antes de decidir toma, **exclusivo**,
   el candado de la asignación de la empresa que factura con la conexión, así que ve la factura de una emisión en curso; si la conexión
   cambió de empresa mientras esperaba es 412 `concurrency.conflict`, sin perseguir el otro candado. La lista de vigentes (todo menos
-  `Rejected`, `Failed` y `Annulled`) está ahora en **cinco** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
-  (del pedido y del cobro) y este adaptador. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
+  `Rejected`, `Failed` y `Annulled`) está ahora en **seis** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
+  (del pedido y del cobro), este adaptador y `InvoiceRepository.ListLiveProjectChargeIdsAsync`. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
   borra las conexiones directo (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`).
   **Una conexión sin empresa** toma, **exclusivo**, `IntegrationConnectionReferenceLock` (el compartido lo toma `InvoicingUnitOfWork` al
   asignarla) y relee la empresa: si una asignación confirmó mientras esperaba, 412. **Orden sin ciclo:** quien asigna toma asignación →

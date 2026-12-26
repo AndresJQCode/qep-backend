@@ -151,6 +151,53 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
             saved.GetProperty("pricing").GetRawText());
     }
 
+    // Tarjeta 753: 900.000.000.000 caben, pero con el IVA del 19 % el total no. La vista previa y el guardado dan el mismo 422 y no
+    // queda nada guardado. Con todo en un servicio gravado la que no cabe es la línea; repartido entre dos, cada línea cabe
+    // (714.000.000.000 gravados y 300.000.000.000 exentos) y la que no cabe es la suma.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APriceThatDoesNotFitWithItsVatIs422InThePreviewAndTheSave(bool oneServiceType)
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var prototype = setup.Prototype;
+        Guid[] others =
+        [
+            prototype.Workshops, prototype.Survey, prototype.TestPlan, prototype.Training, prototype.InitialSupport, prototype.App,
+        ];
+        object[] items =
+        [
+            new
+            {
+                id = prototype.Modules,
+                serviceTypeId = (Guid?)prototype.ImplantationType,
+                value = (decimal?)(oneServiceType ? 450_000_000_000m : 600_000_000_000m),
+            },
+            .. others.Select(id => new
+            {
+                id,
+                serviceTypeId = oneServiceType ? (Guid?)prototype.ImplantationType : null,
+                value = (decimal?)(oneServiceType ? 75_000_000_000m : 50_000_000_000m),
+            }),
+        ];
+        var body = WithTerms(prototype.GlobalPricingBody(), ("globalPrice", 900_000_000_000m), ("items", items));
+        var url = $"{QuotationsOf(setup.TenantId)}/{quotation.Id}";
+
+        using var preview = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/pricing/preview", body);
+        using var save = await PutPricingAsync(setup, quotation, body);
+
+        await ProblemAsync(preview, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        await ProblemAsync(save, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var unchanged = await ReadAsync(fetched, HttpStatusCode.OK);
+        Assert.Equal(quotation.Version, unchanged.Version);
+        Assert.Null(unchanged.Pricing!.PricingMode);
+        Assert.Empty((await StoredAsync(setup.Factory, quotation.Id)).Items);
+    }
+
     // CA-4: cambiar la tarifa en Configuración no mueve una cotización con precio guardado; una sin precio guardado sí la ve.
     [Fact]
     public async Task ARoleRateChangedInSettingsDoesNotMoveTheQuotation()
@@ -485,9 +532,16 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         var detail = await JsonOfAsync(detailResponse, HttpStatusCode.OK);
         var list = await JsonOfAsync(listResponse, HttpStatusCode.OK);
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("pricing").ValueKind);
+        var rows = list.GetProperty("items").EnumerateArray().ToList();
+        // La fila trae `total` siempre, nulo sin projects.manage (spec 777): es el único nombre exceptuado, y sólo en la fila.
+        Assert.All(rows, row => Assert.Equal(JsonValueKind.Null, row.GetProperty("total").ValueKind));
+        var rowNames = rows
+            .SelectMany(row => row.EnumerateObject())
+            .Where(property => property.Name != "total")
+            .SelectMany(property => PropertyNamesDeep(property.Value).Prepend(property.Name));
         Assert.DoesNotContain(
             // De la lista, las filas: su página trae `total`, que cuenta cotizaciones y no dinero.
-            PropertyNamesDeep(detail).Concat(PropertyNamesDeep(list.GetProperty("items"))),
+            PropertyNamesDeep(detail).Concat(rowNames),
             name => PricingWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)));
         var raw = detail.GetRawText() + list.GetRawText();
         foreach (var amount in new[] { "68000000", "31000000", "27200000", "120000" })

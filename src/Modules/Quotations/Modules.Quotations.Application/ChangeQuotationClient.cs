@@ -56,7 +56,7 @@ public sealed class ChangeQuotationClientHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         var customer = await customerLookup.FindAsync(
             command.TenantId, command.ClientId, cancellationToken);

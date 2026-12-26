@@ -179,11 +179,12 @@ internal static class ProjectsApiHarness
     }
 
     /// <summary>Un cobro del proyecto en ese estado, sembrado por el agregado y el estado puesto por SQL (esta rama nunca escribe un cobro).</summary>
-    public static async Task<Guid> SeedChargeAsync(QepApiFactory factory, Guid projectId, long number, Modules.Projects.Domain.ProjectChargeStatus status)
+    public static async Task<Guid> SeedChargeAsync(
+        QepApiFactory factory, Guid projectId, long number, Modules.Projects.Domain.ProjectChargeStatus status, string currency = "USD")
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var charge = Modules.Projects.Domain.ProjectCharge.Mark(
-            Guid.Parse(TenantId), projectId, number, Modules.Projects.Domain.ProjectChargeKind.Milestone, "Anticipo", "USD",
+            Guid.Parse(TenantId), projectId, number, Modules.Projects.Domain.ProjectChargeKind.Milestone, "Anticipo", currency,
             new Modules.Projects.Domain.ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
         scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(charge);
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);

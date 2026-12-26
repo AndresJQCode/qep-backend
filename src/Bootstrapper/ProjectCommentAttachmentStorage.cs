@@ -47,13 +47,12 @@ internal sealed class ProjectCommentAttachmentStorage(IStorageSystemUploads uplo
 
     public async Task<ProjectCommentAttachmentCompletion> CompleteAsync(
         Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
-        (await uploads.CompleteAsync(tenantId, fileId, OwnerType, quotationId, cancellationToken)).Outcome switch
-        {
-            SystemUploadOutcome.Available => ProjectCommentAttachmentCompletion.Available,
-            SystemUploadOutcome.Rejected => ProjectCommentAttachmentCompletion.Rejected,
-            SystemUploadOutcome.ObjectMissing => ProjectCommentAttachmentCompletion.NotUploaded,
-            _ => ProjectCommentAttachmentCompletion.NotFound,
-        };
+        await uploads.CompleteAsync(
+            tenantId, fileId, OwnerType, quotationId,
+            new SystemUploadAnswers<ProjectCommentAttachmentCompletion>(
+                ProjectCommentAttachmentCompletion.Available, ProjectCommentAttachmentCompletion.NotUploaded,
+                ProjectCommentAttachmentCompletion.Rejected, ProjectCommentAttachmentCompletion.NotFound),
+            cancellationToken);
 
     public async Task<ProjectCommentFileInfo?> FindAvailableAsync(
         Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>

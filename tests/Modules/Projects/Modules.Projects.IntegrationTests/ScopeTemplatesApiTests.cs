@@ -41,6 +41,7 @@ public sealed class ScopeTemplatesApiTests
                 {
                     name = "Descubrimiento",
                     optional = false,
+                    durationBusinessDays = 10,
                     items = new object[]
                     {
                         new { text = "Talleres", detail = (string?)null, estimates = new object[] { new { roleId = Developer, hours = 8m } } },
@@ -109,6 +110,8 @@ public sealed class ScopeTemplatesApiTests
         var content = body.GetProperty("content");
         Assert.Equal(2, content.GetProperty("phases").GetArrayLength());
         Assert.True(content.GetProperty("phases")[1].GetProperty("optional").GetBoolean());
+        Assert.Equal(10, content.GetProperty("phases")[0].GetProperty("durationBusinessDays").GetInt32());
+        Assert.Equal(JsonValueKind.Null, content.GetProperty("phases")[1].GetProperty("durationBusinessDays").ValueKind);
         var interview = content.GetProperty("phases")[0].GetProperty("items")[1];
         Assert.Equal("Con el equipo", interview.GetProperty("detail").GetString());
         Assert.Equal(6.5m, interview.GetProperty("estimates")[1].GetProperty("hours").GetDecimal());

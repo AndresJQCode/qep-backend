@@ -23,6 +23,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "scope_templates"),
         new("projects", "project_added_milestones"),
         new("projects", "project_advance_waivers"),
+        new("projects", "project_hours_notices"),
         new("projects", "project_billing_cuts"),
         new("projects", "project_team_members"),
         new("projects", "project_billing_settings"),
@@ -37,6 +38,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "project_story_timers"),
         new("projects", "project_story_activities"),
         new("projects", "project_story_criteria"),
+        new("projects", "project_story_dependencies"),
         new("projects", "project_stories"),
         new("projects", "project_epics"),
         new("projects", "projects"),
@@ -63,6 +65,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         // Las exigencias del anticipo quitadas antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_advance_waivers WHERE tenant_id = {tenantId}", cancellationToken);
+        // El nivel avisado de las horas antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_hours_notices WHERE tenant_id = {tenantId}", cancellationToken);
         // Las marcas del corte antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_billing_cuts WHERE tenant_id = {tenantId}", cancellationToken);
@@ -99,6 +104,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.project_story_activities WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_story_criteria WHERE tenant_id = {tenantId}", cancellationToken);
+        // Las dependencias antes que las historias: la FK en cascada las borraría igual, pero así quedan contadas.
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_story_dependencies WHERE tenant_id = {tenantId}", cancellationToken);
         // Historias antes que épicas (la FK de la historia a su épica) y épicas antes que proyectos.
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_stories WHERE tenant_id = {tenantId}", cancellationToken);

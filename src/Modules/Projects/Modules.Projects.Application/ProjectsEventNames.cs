@@ -23,4 +23,10 @@ public static class ProjectsEventNames
     /// <c>{ tenantId, projectId, projectName, chargeId, cutOn, occurredAt }</c>; <c>cutOn</c> es el día del corte (<c>yyyy-MM-dd</c>), igual al
     /// final del período del borrador, y <c>correlation_id</c> es el id del cobro. Sin montos ni destinatarios.</summary>
     public const string CutReady = "projects.billing-cut.ready.v1";
+
+    /// <summary>El consumo de horas de un proyecto cruzó un umbral (tarjeta 790). Payload
+    /// <c>{ tenantId, projectId, projectName, responsibleMemberId, status, loggedMinutes, estimatedMinutes, notice, occurredAt }</c>;
+    /// <c>status</c> es <c>AtRisk</c> u <c>Over</c>, <c>notice</c> cuenta los avisos del proyecto y distingue un cruce del siguiente, y
+    /// <c>correlation_id</c> es el id del proyecto. Sin dinero.</summary>
+    public const string HoursThresholdReached = "projects.hours.threshold-reached.v1";
 }

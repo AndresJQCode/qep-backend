@@ -3,11 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using ClosedXML.Excel;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Modules.Hr.Application;
 using Modules.Payroll.Application;
-using Npgsql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -314,17 +310,6 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
     }
 
     // The table is global to the class's database: the row is removed in `finally` so later tests do not read the new value.
-    private static async Task ExecuteAsync(PayrollApiFixture fixture, string sql)
-    {
-        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(Ct);
-        // La caché del pod (área apagada, 60 s) no ve el SQL a mano: sin esto la fila nueva queda invisible y la prueba pasa en vacío.
-        await fixture.Factory.Services.GetRequiredService<ILegalParameterCacheVersion>().BumpAsync(Ct);
-    }
-
     private const string InsertNewTransportAllowance =
         "INSERT INTO hr.legal_parameters (key, effective_from, value) VALUES ('TransportAllowance', '2026-11-01', 300000)";
 
@@ -348,7 +333,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
             excelBefore = DumpOf(workbook);
         }
 
-        await ExecuteAsync(_fixture, InsertNewTransportAllowance);
+        await ChangeLegalValuesAsync(_fixture, InsertNewTransportAllowance);
         try
         {
             await AssertNothingChangedAsync(scene, detailBefore, employeeBefore, excelBefore);
@@ -357,7 +342,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         }
         finally
         {
-            await ExecuteAsync(_fixture, DeleteNewTransportAllowance);
+            await ChangeLegalValuesAsync(_fixture, DeleteNewTransportAllowance);
         }
 
         var again = await JsonOfAsync(await scene.Tenant.Payroll.GetAsync($"{scene.PeriodUrl}/employees/{scene.EmployeeId}", Ct));

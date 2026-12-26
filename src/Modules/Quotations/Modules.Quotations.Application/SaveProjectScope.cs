@@ -48,7 +48,7 @@ public sealed class SaveProjectScopeHandler(
                 "concurrency.conflict", "The quotation changed after it was loaded.");
         }
 
-        var scope = ToScope(command.Request);
+        var scope = ToScope(command.Request, quotation.ProjectPlan!.Scope);
         await ProjectPlanRoles.EnsureKnownAsync(
             roleDirectory, command.TenantId, scope, quotation.ProjectPlan!.Scope, cancellationToken);
         var now = clock.UtcNow;
@@ -72,17 +72,29 @@ public sealed class SaveProjectScopeHandler(
     }
 
     // El validador ya garantizó que nada es nulo donde importa; el dominio es la red. Los precios quedan en null: el agregado los
-    // toma de lo guardado por id.
-    private static ProjectPlanScope ToScope(SaveProjectScopeRequest request) =>
-        ProjectPlanScope.Create(
+    // toma de lo guardado por id. La duración, en cambio, sí la decide quien guarda: sólo si la clave no viene se toma la de la fase
+    // guardada con ese id.
+    private static ProjectPlanScope ToScope(SaveProjectScopeRequest request, ProjectPlanScope saved)
+    {
+        var savedDurations = saved.Phases.ToDictionary(phase => phase.Id, phase => phase.DurationBusinessDays);
+
+        int? DurationOf(ProjectPlanPhaseRequest phase)
+        {
+            var choice = ProjectPhaseDurationChoice.Read(phase.DurationBusinessDays);
+            return choice.Keeps ? savedDurations.GetValueOrDefault(phase.Id!.Value) : choice.Days;
+        }
+
+        return ProjectPlanScope.Create(
             [.. request.Phases!.Select(phase => new ProjectPlanPhase(
                 phase!.Id!.Value,
                 (phase.Name ?? string.Empty).Trim(),
                 phase.Optional!.Value,
-                [.. phase.Items!.Select(ToItem)]))],
+                [.. phase.Items!.Select(ToItem)],
+                DurationBusinessDays: DurationOf(phase)))],
             [.. request.Items!.Select(ToItem)],
             (request.Assumptions ?? string.Empty).Trim(),
             (request.Exclusions ?? string.Empty).Trim());
+    }
 
     private static ProjectPlanItem ToItem(ProjectPlanItemRequest? item) =>
         new(

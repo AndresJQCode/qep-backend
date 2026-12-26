@@ -62,6 +62,32 @@ public sealed class ProjectsReadApiTests
         Assert.NotEqual(draft.Id, waiting.GetProperty("id").GetGuid());
     }
 
+    // Tarjeta 812: una cotización aprobada con un jsonb que no se puede leer no tumba la lista de quien gestiona; sale de su bloque.
+    [Fact]
+    public async Task AnUnreadableApprovedQuotationIsLeftOutOfTheListInsteadOfBreakingIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        var broken = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveAsync(factory, broken.Id);
+        var newest = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveAsync(factory, newest.Id);
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_plan_pricing = jsonb_set(project_plan_pricing, '{{billingMode}}', '"Weekly"')
+            WHERE id = '{{{broken.Id}}}'
+            """);
+        using var manager = CreateManager(factory);
+
+        using var response = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+
+        var waiting = (await JsonOfAsync(response)).GetProperty("quotationsWithoutProject");
+        Assert.Equal([newest.Id, setup.Quotation.Id], waiting.EnumerateArray().Select(row => row.GetProperty("id").GetGuid()));
+    }
+
     [Fact]
     public async Task AReaderGetsNullQuotationsWithoutProject()
     {
@@ -194,7 +220,7 @@ public sealed class ProjectsReadApiTests
         Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
         // Gestionar no concede trabajar el tablero: sin projects.work el gerente no ve mover ni editar, sólo las de gestionar.
         Assert.Equal(
-            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"],
             (await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
     }
 
@@ -221,9 +247,9 @@ public sealed class ProjectsReadApiTests
 
         static string[] ActionsOf(JsonElement board) =>
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
-        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asManager)));
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"], ActionsOf(await JsonOfAsync(asManager)));
         Assert.Equal(
-            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asEverything)));
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"], ActionsOf(await JsonOfAsync(asEverything)));
         Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
     }
 

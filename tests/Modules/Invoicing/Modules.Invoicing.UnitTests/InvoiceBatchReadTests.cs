@@ -258,13 +258,13 @@ public sealed class InvoiceBatchReadTests
 
         public Task<InvoiceBatchDto> DetailAsync() =>
             new GetInvoiceBatchHandler(
-                this, this, InvoicingDoubles.Access(), this, this, this, this, new InvoiceDtoReader([], new InvoicingStoredCodes([])),
+                this, this, this, this, this, this, new InvoiceDtoReader([], new InvoicingStoredCodes([])),
                 NullLogger<GetInvoiceBatchHandler>.Instance)
                 .HandleAsync(new GetInvoiceBatchQuery(TenantId, _batch.Id), TestContext.Current.CancellationToken);
 
         public Task<InvoiceBatchPageDto> ListAsync() =>
             new ListInvoiceBatchesHandler(
-                this, this, InvoicingDoubles.Access(), this, this, this, new ListInvoiceBatchesValidator(),
+                this, this, this, this, this, new ListInvoiceBatchesValidator(),
                 new InvoiceDtoReader([], new InvoicingStoredCodes([])))
                 .HandleAsync(new ListInvoiceBatchesQuery(TenantId, null, null), TestContext.Current.CancellationToken);
 
@@ -307,6 +307,18 @@ public sealed class InvoiceBatchReadTests
             Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        Task<IReadOnlyList<Guid>> IInvoiceRepository.ListLiveProjectChargeIdsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        Task<IReadOnlyList<string>> IInvoiceRepository.ListAnnulledProjectChargeNumbersAsync(
+            Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        Task<IReadOnlyList<Invoice>> IInvoiceRepository.ListByProjectChargeAsync(
+            Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         void IInvoiceRepository.Add(Invoice invoice) => throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<Guid, InvoicingOrderLabel>> ListLabelsAsync(
@@ -319,6 +331,9 @@ public sealed class InvoiceBatchReadTests
             MarkReads++;
             return Task.FromResult(Marked);
         }
+
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

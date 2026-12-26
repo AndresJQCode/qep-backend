@@ -12,7 +12,6 @@ public sealed record PreviewProjectChargeInvoiceQuery(Guid TenantId, Guid Projec
 public sealed class PreviewProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     ProjectChargeInvoiceReader reader)
     : IQueryHandler<PreviewProjectChargeInvoiceQuery, ProjectChargeInvoicePreviewDto>
 {
@@ -20,9 +19,10 @@ public sealed class PreviewProjectChargeInvoiceHandler(
         PreviewProjectChargeInvoiceQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
-        var reading = await reader.ReadAsync(query.TenantId, query.ProjectId, query.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
+        var reading = await reader.ReadAsync(key, cancellationToken);
         return new ProjectChargeInvoicePreviewDto(
             reading.Draft is { } draft ? DraftOf(reading.Charge, draft) : null,
             [.. reading.Missing.Select(value => new InvoiceMissingDto(value.Code, value.Reference, value.Label))],
@@ -30,7 +30,7 @@ public sealed class PreviewProjectChargeInvoiceHandler(
     }
 
     // Los montos de la factura son los del cobro; las líneas, las retenciones y los pagos, los que armó el proveedor.
-    private static ProjectChargeInvoiceDraftDto DraftOf(InvoicingProjectChargeRef charge, PreparedInvoice draft)
+    private static ProjectChargeInvoiceDraftDto DraftOf(InvoicingProjectCharge charge, PreparedInvoice draft)
     {
         var withheld = draft.Detail.Withholdings.Sum(value => value.Amount);
         return new ProjectChargeInvoiceDraftDto(

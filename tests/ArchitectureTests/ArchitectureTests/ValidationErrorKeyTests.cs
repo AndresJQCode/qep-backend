@@ -122,7 +122,7 @@ public sealed class ValidationErrorKeyTests
         var names = walk.Validators.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
 
         Assert.Contains("UpdateCoordinadoraSettingsValidator", names);
-        Assert.Contains("ListSiigoCallFailuresValidator", names);
+        Assert.Contains("ListInvoicingCallFailuresValidator", names);
         Assert.Contains(walk.Rules, reached => reached.Owner.Name == "CoordinadoraPackageInputValidator" && reached.Path != ".");
         Assert.True(walk.Rules.Count >= 2000, $"El recorrido sólo encontró {walk.Rules.Count} reglas.");
     }

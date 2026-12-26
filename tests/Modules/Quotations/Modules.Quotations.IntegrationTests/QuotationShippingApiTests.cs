@@ -190,21 +190,17 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
-        var clientId = await CreateActiveCustomerAsync(client, tenantId);
-        var productId = await CreateProductWithScalesAsync(
-            client, tenantId, prices: new Dictionary<string, decimal> { ["COP"] = 100_000m, ["USD"] = 25m });
-        var quotation = await CreateSentQuotationAsync(client, factory, tenantId, clientId, productId);
+        var (quotation, productId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
         var shipping = new ShippingRequest(carrierId, "Charged", 15000m);
         using var charged = await PutAsync(client, tenantId, quotation, RequestFor(quotation, productId, shipping));
         var withFreight = await ReadQuotationAsync(charged);
         Assert.Equal(115_000m, withFreight.Total);
 
-        var usd = await CreateCompanyWithBankAccountAsync(client, tenantId, currency: "USD");
         using var switched = await PutAsync(
             client, tenantId, withFreight,
             RequestFor(withFreight, productId, shipping) with
             {
-                BillingAccount = new QuotationBillingAccountRequest(usd.CompanyId, usd.BankName, usd.AccountNumber, usd.Currency),
+                BillingAccount = await CreateUsdBillingAccountAsync(client, tenantId),
             });
         var inUsd = await ReadQuotationAsync(switched);
 
@@ -217,6 +213,81 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var stored = await GetQuotationAsync(client, tenantId, quotation.Id);
         Assert.Null(stored.Shipping.ChargeMode);
         Assert.Equal(25m, stored.Total);
+    }
+
+    // Tarjeta 735: quién paga al recibir no depende de la moneda. Se conserva el modo que reenvía el formulario;
+    // el valor, que venía en la moneda vieja, no.
+    [Fact]
+    public async Task ChangingCurrencyKeepsOnDeliveryWithoutItsAmount()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var carrierId = await PrepareFreightAsync(client, tenantId);
+        var (quotation, productId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        var shipping = new ShippingRequest(carrierId, "OnDelivery", 15000m);
+        using var saved = await PutAsync(
+            client, tenantId, quotation,
+            RequestFor(quotation, productId, shipping) with { PaymentMode = "CashOnDelivery" });
+        var onDelivery = await ReadQuotationAsync(saved);
+        var inUsdRequest = RequestFor(onDelivery, productId, shipping) with
+        {
+            BillingAccount = await CreateUsdBillingAccountAsync(client, tenantId),
+        };
+
+        using var previewed = await client.PostAsJsonAsync(
+            $"{QuotationUrl(tenantId, quotation.Id)}/preview", inUsdRequest, TestContext.Current.CancellationToken);
+        AssertOnDeliveryWithoutAmount(await ReadQuotationAsync(previewed));
+
+        using var switched = await PutAsync(client, tenantId, onDelivery, inUsdRequest);
+        AssertOnDeliveryWithoutAmount(await ReadQuotationAsync(switched));
+        AssertOnDeliveryWithoutAmount(await GetQuotationAsync(client, tenantId, quotation.Id));
+
+        void AssertOnDeliveryWithoutAmount(QuotationResponse inUsd)
+        {
+            Assert.Equal("USD", inUsd.Currency);
+            Assert.Equal("OnDelivery", inUsd.Shipping.ChargeMode);
+            Assert.Equal(0m, inUsd.Shipping.FreightAmount);
+            Assert.Equal(25m, inUsd.Total);
+            Assert.Equal(carrierId, inUsd.Shipping.Carrier?.Id);
+            Assert.Equal("CashOnDelivery", inUsd.PaymentMode);
+        }
+    }
+
+    // Tarjeta 741: el valor que el cuerpo declara escrito en la moneda nueva se guarda y suma al total.
+    [Fact]
+    public async Task ChangingCurrencySavesTheFreightWrittenInTheNewCurrency()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var carrierId = await PrepareFreightAsync(client, tenantId);
+        var (quotation, productId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        using var charged = await PutAsync(
+            client, tenantId, quotation,
+            RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m)));
+        var withFreight = await ReadQuotationAsync(charged);
+        var inUsdRequest = RequestFor(
+            withFreight, productId, new ShippingRequest(carrierId, "Charged", 12.50m, "USD")) with
+        {
+            BillingAccount = await CreateUsdBillingAccountAsync(client, tenantId),
+        };
+
+        using var previewed = await client.PostAsJsonAsync(
+            $"{QuotationUrl(tenantId, quotation.Id)}/preview", inUsdRequest, TestContext.Current.CancellationToken);
+        AssertChargedInUsd(await ReadQuotationAsync(previewed));
+
+        using var switched = await PutAsync(client, tenantId, withFreight, inUsdRequest);
+        AssertChargedInUsd(await ReadQuotationAsync(switched));
+        AssertChargedInUsd(await GetQuotationAsync(client, tenantId, quotation.Id));
+
+        static void AssertChargedInUsd(QuotationResponse inUsd)
+        {
+            Assert.Equal("USD", inUsd.Currency);
+            Assert.Equal("Charged", inUsd.Shipping.ChargeMode);
+            Assert.Equal(12.50m, inUsd.Shipping.FreightAmount);
+            Assert.Equal(37.50m, inUsd.Total);
+        }
     }
 
     [Fact]
@@ -278,6 +349,23 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         Assert.True(errors.GetProperty("errors").TryGetProperty("shipping.freightChargeMode", out var modeErrors));
         Assert.NotEmpty(amountErrors.EnumerateArray());
         Assert.NotEmpty(modeErrors.EnumerateArray());
+    }
+
+    // Un valor que no cabe en numeric(14,2) es un error del campo, no una falla del guardado.
+    [Fact]
+    public async Task AnAmountThatDoesNotFitInTheColumnIsAFieldError()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var (quotation, productId) = await CreateEditableQuotationAsync(client, factory, tenantId);
+
+        using var response = await PutAsync(
+            client, tenantId, quotation,
+            RequestFor(quotation, productId, new ShippingRequest(null, "Charged", 1_000_000_000_000m)));
+
+        var errors = await AssertCodeAsync(response, "validation.failed");
+        Assert.True(errors.GetProperty("errors").TryGetProperty("shipping.freightAmount", out var _));
     }
 
     // Spec §4.4: un modo apagado no se puede elegir ni al crear ni al cambiar, pero la cotización que ya lo tenía
@@ -362,6 +450,23 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var productId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m);
         var quotation = await CreateSentQuotationAsync(client, factory, tenantId, clientId, productId);
         return (quotation, productId);
+    }
+
+    /// <summary>Una cotización enviada en COP cuyo producto también tiene precio en USD (25), para poder cambiarla de moneda.</summary>
+    private static async Task<(QuotationResponse Quotation, Guid ProductId)> CreateQuotationPricedInCopAndUsdAsync(
+        HttpClient client, QepApiFactory factory, Guid tenantId)
+    {
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(
+            client, tenantId, prices: new Dictionary<string, decimal> { ["COP"] = 100_000m, ["USD"] = 25m });
+        var quotation = await CreateSentQuotationAsync(client, factory, tenantId, clientId, productId);
+        return (quotation, productId);
+    }
+
+    private static async Task<QuotationBillingAccountRequest> CreateUsdBillingAccountAsync(HttpClient client, Guid tenantId)
+    {
+        var usd = await CreateCompanyWithBankAccountAsync(client, tenantId, currency: "USD");
+        return new QuotationBillingAccountRequest(usd.CompanyId, usd.BankName, usd.AccountNumber, usd.Currency);
     }
 
     private static SaveQuotationRequest RequestFor(QuotationResponse quotation, Guid productId, ShippingRequest? shipping) =>

@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Products;
 
-/// <summary><c>POST …/products/auto-link</c> (<c>siigo.settings.manage</c>), sin cuerpo.</summary>
+/// <summary><c>POST …/products/auto-link</c> (<c>invoicing.settings.manage</c>), sin cuerpo.</summary>
 public sealed record AutoLinkSiigoVariantsByCodeCommand(Guid TenantId, Guid ConnectionId) : ICommand<SiigoAutoLinkResultDto>;
 
 /// <summary>

@@ -35,6 +35,12 @@ sobre este perfil si se contradicen.
 | Corridas que exigen turno (`scripts/turno.ps1`)                             | el gate (`.\scripts\test-feature.ps1`) y la suite completa (`.\scripts\run-all-tests.ps1`)                             |
 | Simulacro del gate (lo corre el implementador al terminar; vacío si no hay) | `.\scripts\test-feature.ps1 -DryRun`                                                                                   |
 
+**Excepción temporal** (decisión del owner, 2026-12-25): las tarjetas `[backend]` de Proyectos 782, 784, 786, 788, 790,
+792, 794, 796, 798, 800, 802, 804 y 806 se cierran sin integración, sin video y sin evaluación. En ellas el gate es: build,
+unitarias de los módulos tocados, `ArchitectureTests` y `.\scripts\test-feature.ps1 -DryRun` con sus avisos leídos. La
+integración corre una sola vez en la 809 (<https://trello.com/c/lAJvDrRN>), que se toma con las 13 en «Code Review». El
+detalle está en `CLAUDE.md` § Verificación. Se quita al cerrar la 809.
+
 ## Tablero de pruebas
 
 La suite completa se corre con `scripts/tablero-pruebas.ps1` del plugin, que refleja su avance en la descripción de una

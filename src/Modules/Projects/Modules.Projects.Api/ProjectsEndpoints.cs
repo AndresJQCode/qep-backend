@@ -92,6 +92,59 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // El cronograma (tarjeta 782): fechas, días no laborables e hitos sin montos. Sin ETag: la versión va en el cuerpo, como en el tablero.
+        group.MapGet("/{id:guid}/schedule", GetScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Spec 2026-12-25 (tarjeta 784): varias fechas en un solo guardado, todo o nada. Sin ETag, como el GET: la versión va en el cuerpo.
+        group.MapPut("/{id:guid}/schedule", SaveScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Tarjeta 784: propone fechas para las historias sin fechas. Es POST porque lleva cuerpo, pero no escribe: sin If-Match ni 412.
+        group.MapPost("/{id:guid}/schedule/suggest", SuggestScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleSuggestionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Tarjeta 786: cómo quedaría el cronograma al guardar unas fechas, con las dependientes corridas. POST porque lleva cuerpo, pero no escribe.
+        group.MapPost("/{id:guid}/schedule/preview", PreviewScheduleAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectSchedulePreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Spec 2026-12-25 (tarjeta 788): fija la línea base con las fechas de hoy. Sin cuerpo y sin ETag, como el PUT del cronograma.
+        group.MapPost("/{id:guid}/schedule/baseline", SetScheduleBaselineAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Spec 2026-12-25 (tarjeta 786): reemplaza las dependencias de una historia. Sin ETag, como el PUT del cronograma: la versión va en el cuerpo.
+        group.MapPut("/{id:guid}/stories/{storyId:guid}/dependencies", SetStoryDependenciesAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectScheduleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
         group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -458,6 +511,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPut("/{id:guid}", UpdateAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<UpdateProjectRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPost("/{id:guid}/pause", PauseAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Produces<ProjectBoardDto>()
@@ -704,15 +767,17 @@ public static class ProjectsEndpoints
         Results.Ok(await dispatcher.SendAsync(new DeleteTimeEntryCommand(tenantId, id, storyId, entryId), cancellationToken));
 
     // waitingAdvance es un string y no un bool?: con bool? un valor que no es booleano lo rechaza el binder con 400, y el contrato dice 422
-    // validation.failed como status. El handler lo interpreta.
+    // validation.failed como status. El handler lo interpreta, igual que hoursStatus.
     private static async Task<IResult> ListProjectsAsync(
         Guid tenantId,
         string? status,
         string? q,
         string? waitingAdvance,
+        string? hoursStatus,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q, waitingAdvance), cancellationToken));
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListProjectsQuery(tenantId, status, q, waitingAdvance, hoursStatus), cancellationToken));
 
     // projectId, memberId y through son opcionales; uno sin coincidencias da la vista vacía y no un 404, porque la pantalla pinta el estado vacío.
     private static async Task<IResult> ListUnbilledTimeAsync(
@@ -727,6 +792,52 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetScheduleAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectScheduleQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> SaveScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SaveProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SaveProjectScheduleCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
+
+    private static async Task<IResult> SuggestScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SuggestProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new SuggestProjectScheduleQuery(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> PreviewScheduleAsync(
+        Guid tenantId,
+        Guid id,
+        SaveProjectScheduleRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewProjectScheduleQuery(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> SetScheduleBaselineAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetScheduleBaselineCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
+
+    private static async Task<IResult> SetStoryDependenciesAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        SetStoryDependenciesRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetStoryDependenciesCommand(tenantId, id, storyId, RequireVersion(httpContext), request), cancellationToken));
 
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -1188,6 +1299,17 @@ public static class ProjectsEndpoints
             new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext), request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
+
+    /// <summary>Cambia el nombre y el responsable y devuelve el tablero entero, que es la pantalla que edita.</summary>
+    private static async Task<IResult> UpdateAsync(
+        Guid tenantId,
+        Guid id,
+        UpdateProjectRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateProjectCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken));
 
     /// <summary>Pausa el proyecto (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con 200: no crea un recurso, y la pantalla que
     /// pausa es el tablero, que repinta estado, <c>pausedAt</c>, <c>pausedByName</c>, <c>allowedActions</c> y la versión nueva sin un

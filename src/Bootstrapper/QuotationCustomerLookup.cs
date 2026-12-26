@@ -290,6 +290,19 @@ internal sealed class QuotationCustomerLookup(
         Guid tenantId, string term, CancellationToken cancellationToken) =>
         repository.SearchIdsByCucAsync(tenantId, term, cancellationToken);
 
+    public async Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(
+        Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        var trimmed = term.Trim();
+        if (trimmed.Length == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = await repository.FindIdsByNameAsync(tenantId, trimmed, int.MaxValue, cancellationToken);
+        return ids.ToHashSet();
+    }
+
     public async Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> clientIds, CancellationToken cancellationToken)
     {

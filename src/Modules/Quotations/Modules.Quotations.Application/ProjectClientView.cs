@@ -19,17 +19,12 @@ public static class ProjectClientView
             ?? throw new InvalidOperationException("Only a quotation with a project plan has a client view.");
         var pricing = quotation.ProjectPricing;
         var settings = pricing?.ClientView ?? ProjectClientViewSettings.Default;
-        var totals = ProjectPricingTotals.Of(plan, pricing, quotation.ChargesVat && quotation.ItemizesTax);
+        var totals = ProjectPricingTotals.Of(quotation);
 
         // Una aprobada se imprime desde la foto que congeló al aprobar (spec 2026-12-15 de aprobación, §2): sus hitos incluyen el de cada
-        // fase opcional aceptada, esa fase deja de ser opcional, y los totales suman lo congelado, como el detalle y el evento.
+        // fase opcional aceptada y esa fase deja de ser opcional; los totales ya suman lo congelado (ProjectPricingTotals.Of).
         var approval = quotation.ProjectApproval;
         var accepted = approval?.AcceptedOptionalPhaseIds.ToHashSet() ?? [];
-        if (approval is not null)
-        {
-            totals = ProjectClientViews.FrozenTotals(totals, amounts);
-        }
-
         ProjectClientItemDto ItemOf(ProjectPlanItem item) =>
             new(item.Id, item.Text, item.Detail, settings.ShowHours ? item.Estimates.Sum(estimate => estimate.Hours) : null);
 
@@ -42,7 +37,8 @@ public static class ProjectClientView
                 // El precio de una fase opcional viaja siempre: el cliente lo necesita para aceptarla (D-10).
                 settings.ShowPhasePrices || entry.Optional ? entry.Phase.Price : null,
                 settings.ShowHours ? entry.Phase.Items.Sum(item => item.Estimates.Sum(estimate => estimate.Hours)) : null,
-                [.. entry.Phase.Items.Select(ItemOf)]))
+                [.. entry.Phase.Items.Select(ItemOf)],
+                settings.ShowSchedule ? entry.Phase.DurationBusinessDays : null))
             .ToList();
         var phaseNames = plan.Scope.Phases.ToDictionary(phase => phase.Id, phase => phase.Name);
 
@@ -79,8 +75,10 @@ public static class ProjectClientView
             plan.Scope.Exclusions,
             milestones,
             new ProjectClientSupportDto(support.Days, support.Price, amounts.Support?.TaxAmount ?? 0m),
-            new ProjectClientTotalsDto(totals.Base, totals.Tax, totals.Base + totals.Tax, totals.TotalWithOptional),
-            new ProjectClientViewSettingsDto(settings.ShowPhasePrices, settings.ShowHours),
+            new ProjectClientTotalsDto(
+                totals.Base, totals.Tax, totals.Base + totals.Tax, totals.TotalWithOptional,
+                settings.ShowSchedule ? plan.Scope.TotalBusinessDays(accepted) : null),
+            new ProjectClientViewSettingsDto(settings.ShowPhasePrices, settings.ShowHours, settings.ShowSchedule),
             quotation.Version);
     }
 }

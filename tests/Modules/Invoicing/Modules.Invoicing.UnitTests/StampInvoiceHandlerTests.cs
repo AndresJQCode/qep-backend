@@ -76,7 +76,6 @@ public sealed class StampInvoiceHandlerTests
         return new StampInvoiceHandler(
             new IssuerContext(TenantId),
             new NoModuleRegistry(),
-            InvoicingDoubles.Access(),
             [provider],
             invoices,
             unitOfWork,
@@ -113,6 +112,9 @@ public sealed class StampInvoiceHandlerTests
 
         public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IInvoicingTransaction>(new Transaction(this));
+
+        public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 

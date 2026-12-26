@@ -56,6 +56,34 @@ public static class ProjectInvoiceLines
         return Lines(bases, amounts);
     }
 
+    /// <summary>Un cobro de hito con la base de cada tasa congelada al aprobar (tarjeta 731): cada base se reparte entre los tipos de <b>su</b> tasa
+    /// por valor, y la exenta como en <see cref="OfAmounts"/>. El desglose que no suma la base gravada, o una tasa sin ningún tipo, es un dato roto.</summary>
+    public static IReadOnlyList<ProjectInvoiceLine> OfTaxedBases(
+        IReadOnlyList<ProjectInvoiceService> services, IReadOnlyList<ProjectTaxedBase> taxedBases, ProjectChargeAmounts amounts)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(taxedBases);
+        ArgumentNullException.ThrowIfNull(amounts);
+        if (taxedBases.Sum(value => value.Base) != amounts.TaxableBase)
+        {
+            throw new InvalidOperationException("The breakdown of the charge does not add up to its taxed base.");
+        }
+
+        var types = ByType(services);
+        var exempt = types.Where(service => service.TaxPercentage == 0).ToList();
+        EnsureServices(exempt, amounts.ExemptBase);
+        var bases = taxedBases.OrderByDescending(value => value.TaxPercentage)
+            .SelectMany(value =>
+            {
+                var ofRate = types.Where(service => service.TaxPercentage == value.TaxPercentage).ToList();
+                EnsureServices(ofRate, value.Base);
+                return Shared(ofRate, value.Base);
+            })
+            .Concat(Shared(exempt, amounts.ExemptBase))
+            .ToList();
+        return Lines(bases, amounts);
+    }
+
     // Una línea por tipo de servicio, en el orden fijo.
     private static List<ProjectInvoiceService> ByType(IReadOnlyList<ProjectInvoiceService> services) =>
         services
@@ -87,7 +115,8 @@ public static class ProjectInvoiceLines
         return services.Select((service, index) => (service, shares[index]));
     }
 
-    // Con dos tasas gravadas el cobro no dice cuánto va a cada una, pero su IVA sí. Con una o con tres o más, se reparte por valor.
+    // Sin desglose congelado: con dos tasas gravadas el cobro no dice cuánto va a cada una, pero su IVA sí. Con una o con tres o más, se
+    // reparte por valor.
     private static IEnumerable<(ProjectInvoiceService Service, decimal Base)> TaxedBases(
         List<ProjectInvoiceService> services, ProjectChargeAmounts amounts)
     {

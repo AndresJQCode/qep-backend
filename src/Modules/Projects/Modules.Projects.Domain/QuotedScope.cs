@@ -4,7 +4,14 @@ using System.Text.Json.Serialization;
 namespace Modules.Projects.Domain;
 
 /// <summary>Las horas de un rol en un ítem cotizado. Son horas, no precio: la rebanada de tiempo las compara con lo registrado.</summary>
-public sealed record QuotedEstimate(Guid RoleId, decimal Hours);
+public sealed record QuotedEstimate(Guid RoleId, decimal Hours)
+{
+    /// <summary>De horas a minutos: se suman las horas, se multiplica por 60 y se redondea <b>una sola vez</b>, con el medio alejándose de
+    /// cero. La comparten el tablero y la rentabilidad; redondear por rol daría otra cifra. Es un método y no una propiedad de
+    /// <see cref="QuotedItem"/> para que no entre al <c>jsonb</c>.</summary>
+    public static int MinutesOf(IEnumerable<QuotedEstimate> estimates) =>
+        (int)Math.Round(estimates.Sum(estimate => estimate.Hours) * 60m, 0, MidpointRounding.AwayFromZero);
+}
 
 public sealed record QuotedItem(Guid Id, string Text, string? Detail, Guid? ServiceTypeId, IReadOnlyList<QuotedEstimate> Estimates)
 {
@@ -18,6 +25,10 @@ public sealed record QuotedItem(Guid Id, string Text, string? Detail, Guid? Serv
         && Estimates.SequenceEqual(other.Estimates);
 
     public override int GetHashCode() => HashCode.Combine(Id, Text, Detail, ServiceTypeId, Estimates.Count);
+
+    /// <summary>Lo estimado de varios ítems en minutos: se juntan sus horas y se redondea una sola vez
+    /// (<see cref="QuotedEstimate.MinutesOf"/>).</summary>
+    public static int MinutesOf(IEnumerable<QuotedItem> items) => QuotedEstimate.MinutesOf(items.SelectMany(item => item.Estimates));
 }
 
 /// <summary><c>Accepted</c> vale verdadero en las fases obligatorias y, en las opcionales, si el cliente la aceptó al aprobar o el proyecto
@@ -71,6 +82,10 @@ public sealed record QuotedScope(
 
     [JsonIgnore]
     public IReadOnlyList<QuotedPhase> ExcludedOptionalPhases => Phases.Where(phase => phase.IsPendingOptional).ToList();
+
+    /// <summary>Lo estimado de lo que está en el proyecto: las fases incluidas y los ítems sueltos, con un solo redondeo. Es un método y no
+    /// una propiedad para que no entre al <c>jsonb</c>.</summary>
+    public int EstimatedMinutes() => QuotedItem.MinutesOf(IncludedPhases.SelectMany(phase => phase.Items).Concat(Items));
 
     /// <summary>Busca el ítem en las fases y después en los sueltos; <c>null</c> si no está.</summary>
     public QuotedItemLocation? Locate(Guid itemId)

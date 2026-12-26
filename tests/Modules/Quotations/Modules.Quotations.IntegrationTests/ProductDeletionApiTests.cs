@@ -151,6 +151,32 @@ public sealed class ProductDeletionApiTests
         Assert.Equal(world.Draft.Version + 1, draft.Version);
     }
 
+    // Spec 2026-11-26 §5: el borrador de un proyecto no pierde su línea al borrar el producto; se congela.
+    [Fact]
+    public async Task DeletingAProductKeepsAndFreezesTheLineOfAProjectDraft()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var world = await ArrangeAsync(factory, lease.Database.GetConnectionString());
+        var (version, code, name) = await ReadProductAsync(world.Client, world.TenantId, world.Deleted);
+        // Una cotización con plan es `kind = 'Project'` con etapa; aquí basta marcar el borrador que ya tiene líneas.
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE quotations.quotations SET kind = 'Project', project_stage = 'Pricing' WHERE id = @id",
+            ("id", world.Draft.Id));
+
+        var response = await DeleteProductAsync(world.Client, world.TenantId, world.Deleted, version);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(
+            1,
+            await CountAsync(
+                world.ConnectionString,
+                "SELECT count(*) FROM quotations.quotation_items "
+                + "WHERE quotation_id = @id AND variant_id = @variant AND product_code = @code AND product_name = @name",
+                ("id", world.Draft.Id), ("variant", world.Deleted), ("code", code), ("name", name)));
+    }
+
     [Fact]
     public async Task AStaleVersionTouchesNothing()
     {

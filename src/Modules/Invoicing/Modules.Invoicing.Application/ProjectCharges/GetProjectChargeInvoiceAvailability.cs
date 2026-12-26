@@ -11,7 +11,6 @@ public sealed record GetProjectChargeInvoiceAvailabilityQuery(Guid TenantId, Gui
 public sealed class GetProjectChargeInvoiceAvailabilityHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    InvoicingAccess access,
     ProjectChargeInvoiceReader reader)
     : IQueryHandler<GetProjectChargeInvoiceAvailabilityQuery, ProjectChargeInvoiceAvailabilityDto>
 {
@@ -19,9 +18,10 @@ public sealed class GetProjectChargeInvoiceAvailabilityHandler(
         GetProjectChargeInvoiceAvailabilityQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
+        await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
-        var reading = await reader.ReadAsync(query.TenantId, query.ProjectId, query.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
+        var reading = await reader.ReadAsync(key, cancellationToken);
         return new ProjectChargeInvoiceAvailabilityDto(
             reading.Missing.Count == 0,
             [.. reading.Missing.Select(value => new InvoiceMissingDto(value.Code, value.Reference, value.Label))],

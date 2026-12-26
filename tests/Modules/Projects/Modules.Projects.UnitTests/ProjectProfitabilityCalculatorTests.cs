@@ -86,10 +86,10 @@ public sealed class ProjectProfitabilityCalculatorTests
 
     private static ProjectCharge Charge(
         Project project, ProjectChargeStatus status, decimal amount, ProjectChargeKind kind = ProjectChargeKind.Milestone,
-        string currency = "COP", long number = 1, decimal advanceApplied = 0m)
+        string currency = "COP", long number = 1, decimal advanceApplied = 0m, string concept = "Cobro")
     {
         var charge = ProjectCharge.Mark(
-            Tenant, project.Id, number, kind, "Cobro", currency, new ProjectChargeAmounts(amount, amount, 0m, amount * 19m / 100m),
+            Tenant, project.Id, number, kind, concept, currency, new ProjectChargeAmounts(amount, amount, 0m, amount * 19m / 100m),
             kind == ProjectChargeKind.Milestone ? Guid.CreateVersion7() : null, null, Now);
         typeof(ProjectCharge).GetProperty(nameof(ProjectCharge.Status))!.SetValue(charge, status);
         typeof(ProjectCharge).GetProperty(nameof(ProjectCharge.AdvanceApplied))!.SetValue(charge, advanceApplied);
@@ -240,6 +240,143 @@ public sealed class ProjectProfitabilityCalculatorTests
     }
 
     [Fact]
+    public void TheRevenueSaysWhichChargesItComesFrom()
+    {
+        var project = Quotation();
+        var advance = Charge(project, ProjectChargeStatus.Paid, 4_000_000m, number: 1, concept: "Anticipo");
+        var hours = Charge(
+            project, ProjectChargeStatus.Confirmed, 0m, ProjectChargeKind.Executed, number: 2, concept: "Horas trabajadas");
+        var extra = Charge(
+            project, ProjectChargeStatus.Invoiced, 100_000m, ProjectChargeKind.OutOfScope, number: 3,
+            concept: "Fuera del alcance cotizado");
+        var voided = Charge(project, ProjectChargeStatus.Voided, 70_000m, number: 4);
+        var dollars = Charge(project, ProjectChargeStatus.Paid, 40m, currency: "USD", number: 5);
+
+        var result = Compute(project, [], Quoted, [dollars, voided, extra, hours, advance]);
+
+        Assert.Equal(
+            [
+                new RevenueCharge(advance.Id, 1, ProjectChargeKind.Milestone, "Anticipo", 4_000_000m),
+                new RevenueCharge(hours.Id, 2, ProjectChargeKind.Executed, "Horas trabajadas", 0m),
+                new RevenueCharge(extra.Id, 3, ProjectChargeKind.OutOfScope, "Fuera del alcance cotizado", 100_000m),
+            ],
+            result.RevenueCharges);
+        Assert.Equal(4_100_000m, result.Revenue);
+        Assert.Equal([new CurrencyRevenue("USD", 40m)], result.OtherCurrencyRevenue);
+    }
+
+    [Fact]
+    public void WithoutChargesTheRevenueListIsEmpty() => Assert.Empty(Compute(Quotation(), [], Quoted).RevenueCharges);
+
+    [Fact]
+    public void APhasePercentIsItsMarginOverItsValue()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        CostedHour[] hours = [Hour(story, Ana, 60)];
+
+        var pending = Phase(Compute(project, hours, Quoted), project, Build);
+        Move(project, story, StoryColumn.Done);
+        var done = Phase(Compute(project, hours, Quoted), project, Build);
+
+        Assert.Null(pending.MarginPercent);
+        Assert.Equal(((decimal?)835_000m, (decimal?)92.78m), (done.Margin, done.MarginPercent));
+    }
+
+    [Theory]
+    [InlineData(79_900, 0.13)]
+    [InlineData(80_100, -0.13)]
+    public void ThePhasePercentRoundsAwayFromZero(int hourlyCost, double expected)
+    {
+        _costs.Clear();
+        _costs.Add(ProjectRoleCost.Create(Tenant, Developer, "COP", January, hourlyCost, Now));
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        Move(project, story, StoryColumn.Done);
+        var quoted = new Dictionary<Guid, decimal?> { [Build] = 80_000m };
+
+        var build = Phase(Compute(project, [Hour(story, Ana, 60)], quoted), project, Build);
+
+        Assert.Equal((decimal?)(decimal)expected, build.MarginPercent);
+    }
+
+    [Fact]
+    public void APhaseWorthNothingHasNoPercent()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        Move(project, story, StoryColumn.Done);
+
+        var build = Phase(Compute(project, [Hour(story, Ana, 60, billable: false)]), project, Build);
+
+        Assert.Equal(((decimal?)0m, (decimal?)-65_000m, (decimal?)null), (build.Value, build.Margin, build.MarginPercent));
+    }
+
+    [Fact]
+    public void APhaseSaysHowManyMinutesItWentOver()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Discovery)[0];
+
+        var over = Phase(Compute(project, [Hour(story, Ana, 215)], Quoted), project, Discovery);
+        var exact = Phase(Compute(project, [Hour(story, Ana, 210)], Quoted), project, Discovery);
+        var untouched = Phase(Compute(project, [], Quoted), project, Discovery);
+
+        Assert.Equal((ProjectPhaseStatus.InProgress, (int?)5), (over.Status, over.MinutesOverEstimate));
+        Assert.Equal((int?)0, exact.MinutesOverEstimate);
+        Assert.Equal((int?)0, untouched.MinutesOverEstimate);
+    }
+
+    [Fact]
+    public void OutOfScopeHoursDoNotGoOverTheEstimate()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        var extra = project.AddStory("Extra", EpicOf(project, Build), Guid.CreateVersion7(), Responsible, Now);
+
+        var build = Phase(Compute(project, [Hour(story, Ana, 480), Hour(extra.Id, Ana, 60)], Quoted), project, Build);
+
+        Assert.Equal((480, (int?)480, (int?)0), (build.Minutes, build.EstimatedMinutes, build.MinutesOverEstimate));
+    }
+
+    [Fact]
+    public void APhaseWithoutAnEstimateHasNothingToGoOver()
+    {
+        var blank = Blank();
+        var note = blank.AddStory("Soporte", null, Guid.CreateVersion7(), Responsible, Now);
+
+        var loose = Assert.Single(Compute(blank, [Hour(note.Id, Ana, 30)]).Phases);
+
+        Assert.Null(loose.MinutesOverEstimate);
+    }
+
+    [Theory]
+    [InlineData(new ProjectChargeStatus[0], null)]
+    [InlineData(new[] { ProjectChargeStatus.Voided, ProjectChargeStatus.Voided }, null)]
+    [InlineData(new[] { ProjectChargeStatus.Draft }, ProjectChargeStatus.Draft)]
+    [InlineData(new[] { ProjectChargeStatus.Confirmed }, ProjectChargeStatus.Confirmed)]
+    [InlineData(new[] { ProjectChargeStatus.Invoiced }, ProjectChargeStatus.Invoiced)]
+    [InlineData(new[] { ProjectChargeStatus.Paid }, ProjectChargeStatus.Paid)]
+    [InlineData(new[] { ProjectChargeStatus.Paid, ProjectChargeStatus.Draft }, ProjectChargeStatus.Draft)]
+    [InlineData(new[] { ProjectChargeStatus.Confirmed, ProjectChargeStatus.Voided }, ProjectChargeStatus.Confirmed)]
+    public void TheOutOfScopeRowCarriesTheStateOfItsCharge(ProjectChargeStatus[] statuses, ProjectChargeStatus? expected)
+    {
+        var project = Quotation();
+        // En el orden de la tabla: cada cobro fuera del alcance tiene un número mayor que el anterior.
+        List<ProjectCharge> charges = statuses
+            .Select((status, index) => Charge(project, status, 100m, ProjectChargeKind.OutOfScope, number: index + 1))
+            .ToList();
+        charges.Add(Charge(project, ProjectChargeStatus.Paid, 100m, number: 99));
+
+        var inOrder = Compute(project, [], Quoted, charges);
+        charges.Reverse();
+        var reversed = Compute(project, [], Quoted, charges);
+
+        Assert.Equal(expected, inOrder.OutOfScope.ChargeStatus);
+        Assert.Equal(expected, reversed.OutOfScope.ChargeStatus);
+    }
+
+    [Fact]
     public void APhaseHasNoMarginUntilEveryStoryIsDone()
     {
         var project = Quotation();
@@ -366,6 +503,46 @@ public sealed class ProjectProfitabilityCalculatorTests
 
         Assert.Equal(("Desarrollo", (decimal?)150_000m, 97_500m, (decimal?)52_500m), (member.RoleName, member.ValueAtRate, member.Cost, member.Margin));
     }
+
+    // Una hora de cada persona, todas en la misma historia.
+    private static CostedHour[] AnHourOfEach(Project project, params Guid[] members) =>
+        members.Select(member => Hour(project.Stories[0].Id, member, 60)).ToArray();
+
+    [Fact]
+    public void TheMemberTotalsAddUpTheirRows()
+    {
+        var project = Quotation();
+
+        var result = Compute(
+            project, AnHourOfEach(project, Ana, Beto), Quoted, [Charge(project, ProjectChargeStatus.Paid, 1_000_000m)]);
+
+        Assert.Equal(new MemberTotals(190_000m, 85_000m), result.MemberTotals);
+        Assert.Equal(895_000m, result.Margin);
+    }
+
+    [Fact]
+    public void AMemberWithoutARateLeavesTheTotalsEmpty()
+    {
+        var project = Quotation();
+
+        var result = Compute(project, AnHourOfEach(project, Ana, Carla), Quoted);
+
+        Assert.Equal(new MemberTotals(null, null), result.MemberTotals);
+    }
+
+    [Fact]
+    public void AMemberWithoutACostOnlyLeavesTheMarginEmpty()
+    {
+        var project = Quotation();
+
+        var result = Compute(project, AnHourOfEach(project, Ana, Dora), Quoted);
+
+        Assert.Equal(new MemberTotals(180_000m, null), result.MemberTotals);
+    }
+
+    [Fact]
+    public void WithoutHoursTheMemberTotalsAreZero() =>
+        Assert.Equal(new MemberTotals(0m, 0m), Compute(Quotation(), [], Quoted).MemberTotals);
 
     [Fact]
     public void EveryTotalAddsUpByPhaseAndByMember()

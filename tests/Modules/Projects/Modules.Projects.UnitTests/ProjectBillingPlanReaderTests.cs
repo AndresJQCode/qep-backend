@@ -23,7 +23,7 @@ public sealed class ProjectBillingPlanReaderTests
             [
                 new ProjectsBillingMilestone(
                     Guid.CreateVersion7(), "Cierre", ProjectMilestoneTrigger.Closing, null, null, 100m,
-                    new ProjectsBillingAmounts(10m, 10m, 0m, 1.9m)),
+                    new ProjectsBillingAmounts(10m, 10m, 0m, 1.9m, null)),
             ],
             null, [], null, null);
 
@@ -80,7 +80,7 @@ public sealed class ProjectBillingPlanReaderTests
     {
         var executed = Quoted(Guid.CreateVersion7());
         _plans.Plans[executed.QuotationId!.Value] = Plan(ProjectBillingMode.Executed);
-        _plans.OptionalPhases[Phase] = new ProjectsBillingAmounts(2m, 2m, 0m, 0.38m);
+        _plans.OptionalPhases[Phase] = new ProjectsBillingAmounts(2m, 2m, 0m, 0.38m, null);
 
         Assert.Null(await Reader().PriceOptionalPhaseAsync(Tenant, executed, Phase, TestContext.Current.CancellationToken));
         Assert.Null(await Reader().PriceOptionalPhaseAsync(Tenant, Blank(), Phase, TestContext.Current.CancellationToken));

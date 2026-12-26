@@ -9,7 +9,7 @@ public sealed record ExportProjectQuotationPdfCommand(Guid TenantId, Guid Quotat
 /// <summary>
 /// El PDF de una cotización con plan (spec 2026-12-15 de precio, CA-6): lo que ve el cliente, para quien gestiona
 /// (<c>projects.manage</c>, no <c>quotations.quotation.read</c>: el permiso de las rutas de noviembre no protege precios de proyecto, y
-/// la guarda de plan prohíbe esa ruta a propósito). Sale en <c>Ready</c>, <c>Sent</c> y <c>Approved</c>; en otra etapa es
+/// la guarda de proyecto prohíbe esa ruta a propósito). Sale en <c>Ready</c>, <c>Sent</c> y <c>Approved</c>; en otra etapa es
 /// <c>stage_invalid</c>. El documento lo arma <see cref="QuotationPdfProvider"/> desde <see cref="ProjectClientView"/> y se regenera sólo
 /// cuando la versión cambió.
 /// </summary>

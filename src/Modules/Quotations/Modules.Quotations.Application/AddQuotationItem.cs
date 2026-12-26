@@ -13,7 +13,7 @@ public sealed class AddQuotationItemValidator : AbstractValidator<AddQuotationIt
     public AddQuotationItemValidator()
     {
         RuleFor(command => command.VariantId).NotEmpty();
-        RuleFor(command => command.Quantity).GreaterThan(0m);
+        RuleFor(command => command.Quantity).IsLineQuantity();
     }
 }
 
@@ -45,8 +45,7 @@ public sealed class AddQuotationItemHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
-        ProjectPlanGuard.EnsureNone(quotation);
-        ProjectScopeApplication.EnsureManualLines(quotation);
+        ProjectQuotationGuard.EnsureNotProject(quotation);
 
         // US-3/US-4: precio base, descuento por escala e impuesto del producto, resueltos
         // contra el catálogo del tenant para la cantidad pedida — y en la moneda de la

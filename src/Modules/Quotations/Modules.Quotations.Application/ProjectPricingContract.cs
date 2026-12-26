@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
 
 namespace Modules.Quotations.Application;
 
@@ -34,8 +35,10 @@ public sealed record SaveProjectPricingRequest(
     /// borrar el que ya se acordó. Por eso es un <see cref="JsonElement"/> y propiedad, no un <c>int?</c> ni un parámetro del
     /// constructor (mismo motivo que <c>CreateQuotationRequest.OperationCityId</c>): ausente y <c>null</c> llegarían iguales, y el
     /// exportador de OpenAPI responde 500 con un <see cref="JsonElement"/> por defecto en el constructor. Un valor que no es un
-    /// entero, fuera de rango o con un cobro fijo es 422 <c>validation.failed</c> en <c>cutDay</c>.
+    /// entero, fuera de rango o con un cobro fijo es 422 <c>validation.failed</c> en <c>cutDay</c>. <see cref="JsonFieldTypeAttribute"/>
+    /// es lo que hace que el OpenAPI lo publique como entero.
     /// </summary>
+    [JsonFieldType(typeof(int))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement CutDay { get; init; }
 
@@ -61,4 +64,9 @@ public sealed record ProjectMilestoneRequest(
     Guid? Id, string? Name, string? Trigger, Guid? PhaseId, DateOnly? Date, string? Unit, decimal? Amount);
 
 /// <summary>Lo que muestra al cliente la vista que se envía.</summary>
-public sealed record SaveProjectClientViewRequest(bool? ShowPhasePrices, bool? ShowHours);
+public sealed record SaveProjectClientViewRequest(bool? ShowPhasePrices, bool? ShowHours)
+{
+    /// <summary>Si el cliente ve la duración de cada fase y el total. Ausente o nulo conserva lo guardado (apagado si nunca se prendió):
+    /// un cliente anterior que no manda la clave no la apaga.</summary>
+    public bool? ShowSchedule { get; init; }
+}

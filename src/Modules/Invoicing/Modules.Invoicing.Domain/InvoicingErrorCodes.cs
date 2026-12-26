@@ -29,7 +29,7 @@ public static class InvoicingErrorCodes
     /// <summary>502: el proveedor contestó algo que no se entiende.</summary>
     public const string UnexpectedResponse = "invoicing.unexpected_response";
 
-    // Facturas. Son los mismos sufijos de los códigos que responden las rutas viejas del proveedor: esas rutas los traducen en Bootstrapper.
+    // Facturas.
 
     /// <summary>422: el pedido no está listo para facturar; <c>details.missing</c> trae todo lo que falta.</summary>
     public const string InvoiceNotReady = "invoicing.invoice.not_ready";

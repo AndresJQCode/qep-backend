@@ -56,14 +56,8 @@ internal sealed class InvoicingCallFailureRepository(InvoicingDbContext dbContex
         return (items, total);
     }
 
-    public async Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken)
-    {
-        var query = dbContext.CallFailures.AsNoTracking().Where(failure => failure.TenantId == tenantId && failure.Id == id);
-        if (providerKey is not null)
-        {
-            query = query.Where(failure => failure.ProviderKey == providerKey);
-        }
-
-        return await query.FirstOrDefaultAsync(cancellationToken);
-    }
+    public async Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        await dbContext.CallFailures.AsNoTracking()
+            .Where(failure => failure.TenantId == tenantId && failure.Id == id)
+            .FirstOrDefaultAsync(cancellationToken);
 }

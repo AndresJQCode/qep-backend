@@ -130,6 +130,26 @@ public sealed class ProjectProfitabilityHandlerTests
     }
 
     [Fact]
+    public async Task TheChargesTravelByName()
+    {
+        var project = Stored(1, out _);
+        _charges.Stored.Add(ProjectCharge.Mark(
+            Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Anticipo", "COP",
+            new ProjectChargeAmounts(100_000m, 0m, 100_000m, 0m), Guid.CreateVersion7(), null, Now));
+        _charges.Stored.Add(ProjectCharge.StartOutOfScopeDraft(
+            Tenant, project.Id, 2, "Fuera del alcance cotizado", "COP", null, Now));
+
+        var charged = await GetAsync(project.Id);
+        _charges.Stored.Clear();
+        var uncharged = await GetAsync(project.Id);
+
+        Assert.Equal("Milestone", Assert.Single(charged.RevenueCharges).Kind);
+        Assert.Equal("Draft", charged.OutOfScope.ChargeStatus);
+        Assert.Null(uncharged.OutOfScope.ChargeStatus);
+        Assert.Empty(uncharged.RevenueCharges);
+    }
+
+    [Fact]
     public async Task AnHourOfAStoryThatIsGoneIsLeftOutOfEverySum()
     {
         var project = Stored(1, out var members);

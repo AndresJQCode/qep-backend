@@ -23,7 +23,7 @@ internal sealed class SiigoOrderSource(IExternalOrderInvoicing invoicing, SiigoB
             return null;
         }
 
-        var party = await billedParty.ReadAsync(order.BilledParty, cancellationToken);
+        var party = await billedParty.ReadAsync(InvoicingBilledParties.Of(order.BilledParty), cancellationToken);
         return new SiigoInvoiceInput(
             order.OrderId,
             order.OrderNumber,

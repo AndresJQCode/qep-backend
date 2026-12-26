@@ -247,6 +247,11 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<SetFreightTaxRateCommand, CarrierSettingsDto>, SetFreightTaxRateHandler>();
         services.AddScoped<ICommandHandler<SetFreightChargeModesCommand, CarrierSettingsDto>, SetFreightChargeModesHandler>();
         services.AddScoped<IQueryHandler<GetShippingOptionsQuery, ShippingOptionsDto>, GetShippingOptionsHandler>();
+        // Spec 794: el alta única de la cotización de proyecto, y duplicar.
+        services.AddScoped<ProjectQuotationOpening>();
+        services.AddScoped<
+            ICommandHandler<DuplicateProjectQuotationCommand, ProjectQuotationDto>,
+            DuplicateProjectQuotationHandler>();
         // Spec 2026-12-15 §2: la cotización de proyecto con plan, en las rutas de Proyectos. A mano, como el resto: un handler que falte
         // compila, mapea su endpoint y responde 500. Los validadores entran con AddValidatorsFromAssemblyContaining de abajo.
         services.AddScoped<
@@ -306,6 +311,14 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
             ApprovePublicProjectQuotationHandler>();
+        // Las respuestas del cliente sin aprobar (spec 792); sus validadores entran con el escaneo del módulo.
+        services.AddScoped<PublicProjectClientResponses>();
+        services.AddScoped<
+            ICommandHandler<RequestPublicProjectQuotationChangesCommand, PublicProjectQuotationDto>,
+            RequestPublicProjectQuotationChangesHandler>();
+        services.AddScoped<
+            ICommandHandler<RejectPublicProjectQuotationCommand, PublicProjectQuotationDto>,
+            RejectPublicProjectQuotationHandler>();
         // El total que ve el cliente al marcar fases opcionales, sin escribir (tarjeta 529).
         services.AddScoped<
             IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>,
@@ -344,6 +357,9 @@ internal static class QuotationsRegistration
             IQueryHandler<GetProjectCommentFileDownloadQuery, ProjectCommentDownloadDto>,
             GetProjectCommentFileDownloadHandler>();
         services.AddScoped<ProjectQuotationComposer>();
+        // Spec 796: qué aviso del seguimiento toca hoy, y marcarlo y publicarlo una sola vez.
+        services.AddScoped<ProjectQuotationFollowUpReader>();
+        services.AddScoped<ProjectQuotationFollowUpNotifier>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;
     }
@@ -362,6 +378,8 @@ internal static class QuotationsRegistration
         services.AddScoped<IProjectQuotationEmail, ProjectQuotationEmailSender>();
         services.AddScoped<IProjectApprovalUrls, ProjectApprovalUrls>();
         services.AddScoped<IProjectQuotationBranding, ProjectQuotationBranding>();
+        // Spec 796: los días hábiles del aviso de «sin respuesta», sobre el calendario de Soporte y el país de Tenancy.
+        services.AddScoped<IQuotationsBusinessCalendar, QuotationsBusinessCalendar>();
 
         // Y entre `quotations` y `storage`, para el Excel de las exportaciones asíncronas.
         services.AddScoped<IExportFileStorage, ExportFileStorage>();

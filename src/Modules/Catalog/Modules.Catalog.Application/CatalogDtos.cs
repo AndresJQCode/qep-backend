@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
 
 namespace Modules.Catalog.Application;
 
@@ -483,7 +484,9 @@ public sealed record UpdateTaxRateRequest(
 
     // Propiedad y no parámetro del constructor: con `JsonElement MinimumBase = default` el esquema de OpenAPI
     // (JsonSchemaExporter) intentaba escribir ese valor por defecto y /openapi/v1.json entero respondía 500.
-    // Ausente queda en default (ValueKind Undefined), igual que antes.
+    // Ausente queda en default (ValueKind Undefined), igual que antes. JsonFieldType es lo que hace que el OpenAPI lo
+    // publique como número.
+    [JsonFieldType(typeof(decimal))]
     public JsonElement MinimumBase { get; init; }
 }
 

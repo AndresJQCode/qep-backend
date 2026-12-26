@@ -53,7 +53,7 @@ public sealed class AddProjectOptionalPhaseHandler(
     ITenantModules tenantModules,
     IClock clock,
     IProjectRepository projects,
-    IProjectsUnitOfWork unitOfWork,
+    ProjectHoursWriter hours,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller,
     ProjectBoardComposer composer,
@@ -87,6 +87,9 @@ public sealed class AddProjectOptionalPhaseHandler(
         var actorMemberId = await caller.FindAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         project.AddOptionalPhase(command.PhaseId, actorMemberId, now);
+        // El tablero de la respuesta necesita el estimado: uno que no se puede calcular lanza aquí, antes de guardar (tarjeta 812). Guardar para
+        // fallar después dejaría la fase agregada y otro error al reintentar. Sin tolerancia: es una escritura de este proyecto.
+        _ = project.QuotedScope!.EstimatedMinutes();
         // Se lee después de agregar para conservar los códigos de error. Un proyecto de cobro fijo sin monto es un dato roto: lanza y no se
         // guarda ni la fase ni el hito.
         var amounts = await planReader.PriceOptionalPhaseAsync(command.TenantId, project, command.PhaseId, cancellationToken);
@@ -111,7 +114,8 @@ public sealed class AddProjectOptionalPhaseHandler(
             "success",
             amounts is null ? ChangedFields : ChangedFieldsWithMilestone,
             now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // La fase sube el estimado: el nivel de consumo de horas puede bajar.
+        await hours.SaveAsync(command.TenantId, project.Id, now, cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }

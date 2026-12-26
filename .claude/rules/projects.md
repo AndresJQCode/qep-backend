@@ -4,8 +4,10 @@ paths:
   - "tests/Modules/Projects/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
+  - "src/Bootstrapper/ProjectNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectsPdfGateway.cs"
   - "src/Bootstrapper/ProjectsTenantLogo.cs"
+  - "src/Bootstrapper/ProjectsWorkCalendar.cs"
 ---
 
 # Proyectos
@@ -23,6 +25,17 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`QuotationCustomerNotFound`). La unidad de trabajo, que comprueba el cliente bajo candado, no sabe qué formulario la llamó y lanza el de
   cliente: `CreateProjectFromQuotationHandler` lo traduce. No agregues ahí una comprobación previa ni hagas que la unidad de trabajo elija la
   clave mirando `QuotationId`.
+- **Cambiar el nombre y el responsable** (tarjeta 800, spec `2026-12-25-project-update-800-design.md`). `Project.Update` no llama a
+  `EnsureNotPaused` a propósito. El responsable se valida sólo si cambia. Nadie copia el nombre en otra tabla, y quien copie el nombre o el
+  responsable tiene que decidir qué pasa al cambiarlo.
+- **El cobro facturado congela al responsable del proyecto, y a él le cuenta la venta el informe** (tarjeta 817, spec
+  `2026-12-25-project-charge-advisor-817-design.md`). `ProjectCharge.InvoicedResponsibleMemberId` lo asignan sólo `SetInvoice` (si el cobro estaba
+  `Confirmed`; corregir no lo toca) y `MarkInvoicedElectronically`, y lo sueltan `RemoveInvoice` y `ReleaseElectronicInvoice`. Se lee con
+  `IProjectRepository.FindResponsibleAsync`, justo antes de escribir (con el candado del cobro, o después de la llamada al proveedor y en cada
+  reintento): **no** uses el `Project` ya cargado, que `FindAsync` rastrea y sigue con el anterior. Puede ser `null` en un cobro facturado (un pod
+  viejo durante el despliegue), y el informe lo respalda con el responsable vigente. Un pod viejo que quita y vuelve a poner la factura puede dejar
+  al anterior: README, «De quién es la venta». `SetInvoice` devuelve los campos que cambiaron (tarjeta 818) y de ahí sale la auditoría
+  (`ProjectInvoiceFields.ContractNames`): facturar nombra los cinco y una corrección, sólo el número o la fecha, nunca al responsable.
 - **El dinero de un proyecto sale sólo por `IProjectsBillingPlanSource` y de lo congelado** (spec `2026-12-22-project-billing-plan-631-design.md`,
   tarjeta 631). Los hitos y el soporte se leen de `ProjectApproval`, que `Quotation.ApproveProject` congeló; nunca de `ProjectPricing.Milestones` ni
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
@@ -36,7 +49,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 673). El costo se redondea **por registro** y los totales suman lo redondeado: minutos, costo y minutos sin costo cuadran por fase más fuera
   del alcance y por persona; los márgenes no cuadran entre sí (total: lo cobrado; fase: su valor; persona: su tarifa) y no se «arreglan». El valor de
   una fase por cotización es la suma de sus ítems (`ListItemValuesAsync`, único consumidor `ProjectBillingPlanReader`; el adaptador no suma), no el
-  estimado ni la base de un hito. Lo cobrado y lo acordado salen de `ProjectChargeTotals`, el mismo del plan de cobro.
+  estimado ni la base de un hito. Lo cobrado y lo acordado salen de `ProjectChargeTotals`, el mismo del plan de cobro; `revenueCharges` sale de
+  `ProjectChargeTotals.BilledIn` y la suma de sus `value` es `revenue`.
 - **El costo de un rol no cuelga de `ProjectRole`** (spec `2026-12-23-project-role-cost-672-design.md`, tarjeta 672). Vive en `role_costs` con su
   propio repositorio y sus dos rutas con `projects.billing.manage` (no `CanSeeRates`, que es `projects.manage`); ninguna otra respuesta lo trae, ni
   con el permiso. Cuál rige en una fecha lo decide **sólo** `ProjectRoleCosts.InForce`: no en el SQL ni en un handler; sin costo no es 0 y no se toma
@@ -93,7 +107,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
   así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
   fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
-  quien registra; la lista muestra ese proyecto sin anticipo pendiente.
+  quien registra; la lista muestra ese proyecto sin anticipo pendiente. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
+  lee los `quoted_scope` en una consulta aparte y, ante un jsonb ilegible, relee proyecto por proyecto; el estimado que no se puede calcular lo aísla
+  `ProjectEstimate.MinutesOf`. Ese proyecto sale sin estimado y registrado, y su tablero sigue fallando: no vuelvas tolerante el converter ni el dominio.
+  La relectura de a una vive sólo en `ReadableRows` (`BuildingBlocks.Infrastructure`): no la copies. Las cotizaciones aprobadas sin proyecto pasan por
+  ahí también (`ListApprovedProjectPlansAsync`).
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
@@ -116,8 +134,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   factura electrónica de QEP: corregirla o quitarla es 422 `projects.charge.invoice_electronic`, y un cobro pagado da `projects.charge.paid` primero,
   también con factura electrónica (el pago se mira antes). Nunca deduzcas el origen de la forma del número ni preguntándole a Facturación (Projects
   no la referencia). La rebanada de la factura electrónica escribe `Electronic` por el agregado, no por SQL: las pruebas de hoy lo ponen por SQL
-  (`AnElectronicInvoiceIsNotTouchedByHand`) porque nada más lo escribe todavía. «Hoy» para rechazar una fecha de pago futura es el de la empresa
+  (`AnElectronicInvoiceIsNotTouchedByHand`). La marca la escribe `MarkInvoicedElectronically` al emitir (tarjeta 677). «Hoy» para rechazar una fecha de pago futura es el de la empresa
   (`ITenantClock`, pasado al agregado como `today`), nunca `DateTime.UtcNow`: a las 22:00 en Bogotá ya es mañana en UTC.
+- **Una factura electrónica viva frena anular el cobro, escribirle la factura a mano y anular su prefactura aceptada** (tarjetas 677 y 740): `ProjectInvoiceGate.LiveElectronicInvoices`,
+  que lee `IProjectChargeElectronicInvoices` (con el módulo apagado, vacío). `void`, `PUT …/invoice`, `…/pre-invoice/void` y `PUT …/payment` toman **antes** el candado del cobro
+  (`LockChargeInvoicingAsync`) y deciden dentro de la transacción; sin él, anular y emitir a la vez dejan las dos cosas. Marcar el cobro con la
+  factura ya emitida no mira el gate: la factura existe afuera. La prefactura vigente sin aceptar sí se anula: no respalda la factura (`CanVoidPreInvoice`).
 - **`DELETE …/invoice` lleva cuerpo (el motivo) y el parámetro lleva `[FromBody]` explícito.** Las minimal APIs no infieren el cuerpo de un
   `DELETE`: sin el atributo el host falla al armar la ruta. El motivo no viaja a la auditoría (sólo nombres de campos) y por eso se guarda en
   `invoice_removed_reason`; quitar la factura de un cobro pagado exige quitar antes el pago, y no se quita el pago «por debajo».
@@ -153,6 +175,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
+- **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
+  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas y los cuatro al líder de una
+  cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
+  y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
+  `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con
+  `RegisterProjectsOwnerAsync` (ninguna nace con `projects`): con `RegisterOwnerAsync`, la que espera «ningún aviso» pasa sin probar nada.
 
 - **Las tarifas de los roles de un proyecto salen congeladas del plan y se calculan al leer; el equipo vive en ajustes con versión propia** (spec
   `2026-12-22-project-team-645-design.md`, tarjeta 645). La tarifa cotizada llega por `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`, de
@@ -230,3 +258,44 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
   de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
   de servicio, IVA como lo calcula el proveedor desde la base, y si no da el del cobro la línea gravada mayor se parte; lo que aun así no cuadra no se tapa.
+- **La base de cada tasa gravada de un hito se congela al aprobar y no se rellena** (tarjeta 731, `ProjectCharge.TaxedBases`, columna `taxed_bases`):
+  con ella las líneas de la factura salen de `ProjectInvoiceLines.OfTaxedBases` y cuadran con cualquier número de tasas. Un cobro sin desglose
+  (`null`: aprobación anterior, soporte, fuera de alcance, horas o hito agregado) sigue por `OfAmounts`, y con tres tasas o más queda
+  `totals_mismatch` a la vista. No se reconstruye desde las líneas actuales.
+- **Los totales de cobros por moneda salen de `ProjectChargeTotals.ByCurrency`** (tarjeta 731), que usan el plan de cobro y la rentabilidad: un monto
+  de otra moneda no se suma ni se convierte.
+- **Quien usa un solo cobro sin cambiarlo lo lee con `IProjectChargeRepository.FindUntrackedAsync`** (tarjeta 739); `ListByProjectAsync` es para quien
+  necesita los demás cobros del proyecto. No aplica a los casos de uso que además escriben o recargan (borrador, detalle del cobro, envío de la
+  prefactura).
+- **El estimado de una historia sale de `Project.EstimatedMinutesOf`** (tarjeta 779), que lee la foto del alcance (`QuotedScope`) y no la
+  cotización. Las horas se vuelven minutos sólo en `QuotedEstimate.MinutesOf` (la comparten el tablero y la rentabilidad): suma, por 60, un solo
+  redondeo. Un ítem da una sola historia (`EachQuotedItemGivesItsEstimateToASingleStory`), así que el estimado no se reparte; partir una historia
+  obliga a decidir el reparto. **El total del proyecto no se obtiene sumando historias**: se suman las horas del alcance y se redondea una vez.
+- **Las fechas de una historia y el cronograma** (tarjeta 782): en el `PUT`, `startDate` ausente conserva y `null` borra, a diferencia de `dueDate`;
+  la regla «el inicio no puede ser posterior al fin» vive en `ProjectStory.StartsAfterDue`. `GET …/schedule` muestra a `projects.read` el nombre y la
+  fecha de los hitos por fecha y nunca un monto. Los días no laborables salen de `IProjectsWorkCalendar` (`ProjectsWorkCalendar`, sobre el calendario de
+  Soporte) y la ventana se recorta en `ProjectSchedule.NonWorkingWindow`.
+- **Guardar y proponer fechas del cronograma** (tarjeta 784): el lote pasa por `Project.RescheduleStories`, que revisa todas las filas antes de tocar
+  alguna y sube la versión una sola vez (ninguna si no cambia nada); no llames a `EditStory` en un bucle. Audita una entrada `projects.story.updated`
+  por historia que cambió. En el lote una fecha ausente borra, a diferencia del `PUT` de una historia. `suggest` no escribe, y su orden y sus filas
+  viven sólo en `ProjectScheduleSuggestion`: 0 minutos es sin estimado y la ventana es de cinco años desde `startsOn`, con 422 en `hoursPerDay` si no cabe.
+- **Dependencias y corrimiento** (spec `2026-12-25-project-story-dependencies-786-design.md`, tarjeta 786). La regla de choque vive sólo en
+  `ProjectScheduleShift.Clash` (la usan `dependencyConflict`, `conflicts` y el corrimiento): no compares fechas en otro sitio. El ciclo lo mira el
+  agregado (`Project.SetStoryDependencies`) y `projects.version` cubre la carrera; las foráneas de la tabla son `CASCADE` porque un pod viejo borra
+  historias sin conocerla. El `PUT …/schedule` no corre nada: guarda lo que recibe. En `preview` las filas del cuerpo son fijas; una historia hecha no
+  empuja a las que dependen de ella y una sin fechas corta la cadena. Para mostrar o recorrer dependencias usa `StoryDependencyGraph` (desde
+  Application, `Project.DependsOnByStory`), no `ProjectStory.Dependencies` contra un diccionario de historias: la carga va partida en consultas y con
+  una carrera llega una dependencia sin su historia.
+- **La línea base y el atraso** (spec `2026-12-25-project-schedule-baseline-788-design.md`, tarjeta 788). La línea base son columnas de `projects` y
+  `project_stories` y sólo la escribe `Project.SetScheduleBaseline`. El atraso no se guarda: se calcula al leer, y sólo en `ScheduleDelay`. El fin del
+  proyecto que se compara es `Project.StoriesEndOn`, sin los hitos de pago, en los dos lados; no lo cambies por el `endsOn` de la raíz, que un pago
+  posterior dejaría quieto. `baseline_ends_on` se guarda porque una historia borrada no puede mover lo acordado.
+- **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
+  handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
+  `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último
+  que se toma; leer antes pierde el aviso cuando dos registros sólo juntos cruzan. El nivel avisado no se guarda en `projects` (subiría la versión del
+  tablero), sino en `project_hours_notices`. Cuadra con Rentabilidad: `loggedMinutes` es `minutes - outOfScope.minutes` y cada épica es su fila de
+  `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez. La campana pregunta a
+  `IProjectNoticeRecipients` (adaptador `ProjectNoticeRecipients`: módulo Proyectos encendido, tarjeta 815, `projects.read` y membresía activa; tarjeta 812) antes de crear la
+  entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje). Guardar horas nunca falla por el alcance roto:
+  `ProjectHoursWriter` usa `ProjectEstimate.MinutesOf` y `FindHoursFactsAsync` devuelve `null` si no lo puede leer (tarjeta 812); sale sin aviso.

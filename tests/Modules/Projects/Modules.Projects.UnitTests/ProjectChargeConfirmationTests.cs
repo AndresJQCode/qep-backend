@@ -163,7 +163,7 @@ public sealed class ProjectChargeConfirmationTests
 
         Assert.Equal((100_000m, 42_500m, 8_075m), (charge.AdvanceApplied, charge.Base, charge.TaxAmount));
         Assert.Equal(advance, charge.AdvanceChargeId);
-        charge.Void("Se marcó por error", Now.AddHours(2));
+        charge.Void("Se marcó por error", InvoiceGates.Of(), Now.AddHours(2));
         Assert.Equal((100_000m, advance), (charge.AdvanceApplied, charge.AdvanceChargeId!.Value));
 
         var untouched = Draft();
@@ -206,7 +206,7 @@ public sealed class ProjectChargeConfirmationTests
             Tenant, ProjectId, 1, ProjectChargeKind.Milestone, "Hito", "COP", amounts, Guid.CreateVersion7(), null, Now);
         if (status is ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)
         {
-            charge.SetInvoice("FE-1", PeriodFrom, InvoiceGates.Of(preInvoice: false), Now);
+            charge.SetInvoice("FE-1", PeriodFrom, Guid.CreateVersion7(), InvoiceGates.Of(preInvoice: false), Now);
         }
 
         if (status == ProjectChargeStatus.Paid)

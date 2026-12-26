@@ -47,7 +47,7 @@ public sealed class ProjectPauseApiTests
         var pausedAt = board.GetProperty("pausedAt").GetDateTimeOffset();
         Assert.InRange(pausedAt, before.AddSeconds(-1), after.AddSeconds(1));
         Assert.Equal("Lina Líder", board.GetProperty("pausedByName").GetString());
-        Assert.Equal(["Resume"], ActionsOf(board));
+        Assert.Equal(["Update", "Resume"], ActionsOf(board));
         Assert.Equal(board.GetRawText(), (await opened.GetBoardAsync(lina)).GetRawText());
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.paused", opened.ProjectId.ToString()));
     }
@@ -74,7 +74,7 @@ public sealed class ProjectPauseApiTests
 
         var managerBoard = await JsonOfAsync(asManager);
         Assert.Equal("Paused", managerBoard.GetProperty("status").GetString());
-        Assert.Equal(["Resume"], ActionsOf(managerBoard));
+        Assert.Equal(["Update", "Resume"], ActionsOf(managerBoard));
         Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
         Assert.Empty(ActionsOf(await JsonOfAsync(asWorker)));
         var phases = (await JsonOfAsync(scope)).GetProperty("phases");
@@ -111,7 +111,7 @@ public sealed class ProjectPauseApiTests
 
         var managerBoard = await JsonOfAsync(asManager);
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], PausedActionsOf(managerBoard));
-        Assert.Equal(["Resume"], ActionsOf(managerBoard));
+        Assert.Equal(["Update", "Resume"], ActionsOf(managerBoard));
         var workerBoard = await JsonOfAsync(asWorker);
         Assert.Equal(["MoveStory", "EditStory", "LogTime"], PausedActionsOf(workerBoard));
         Assert.Empty(ActionsOf(workerBoard));
@@ -292,7 +292,7 @@ public sealed class ProjectPauseApiTests
         Assert.Equal(JsonValueKind.Null, board.GetProperty("pausedAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, board.GetProperty("pausedByName").ValueKind);
         Assert.Equal(3, board.GetProperty("version").GetInt64());
-        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(board));
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"], ActionsOf(board));
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.resumed", opened.ProjectId.ToString()));
 
         // Las siete escrituras, encadenando la versión que devuelve cada una.

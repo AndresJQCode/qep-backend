@@ -24,6 +24,10 @@ public sealed record ListPriceReviewsQuery(
     public const int DefaultPageSize = 25;
 
     public const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
 }
 
 public sealed class ListPriceReviewsValidator : AbstractValidator<ListPriceReviewsQuery>
@@ -33,7 +37,7 @@ public sealed class ListPriceReviewsValidator : AbstractValidator<ListPriceRevie
         RuleFor(query => query.State)
             .Must(state => ListPriceReviewsHandler.TryParseState(state, out _))
             .WithMessage("State must be all, due or held.");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.Page).InclusiveBetween(1, ListPriceReviewsQuery.MaxPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, ListPriceReviewsQuery.MaxPageSize);
     }
 }

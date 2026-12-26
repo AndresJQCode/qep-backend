@@ -153,6 +153,7 @@ public sealed class ProjectPersistenceTests
                     "Talleres de descubrimiento",
                     "Como coordinadora quiero agendar los talleres para validar el alcance.",
                     epicId,
+                    null,
                     new DateOnly(2027, 3, 15),
                     [new AcceptanceCriterionInput(null, "Agenda enviada al cliente", true), new AcceptanceCriterionInput(null, "Acta firmada", false)]),
                 Walter,
@@ -240,6 +241,203 @@ public sealed class ProjectPersistenceTests
             .ToListAsync(TestContext.Current.CancellationToken)).Single();
     }
 
+    private const string DependencyRowsOfAStory =
+        "SELECT count(*)::int AS \"Value\" FROM projects.project_story_dependencies WHERE story_id = {0} OR depends_on_story_id = {0}";
+
+    [Fact]
+    public async Task DependenciesRoundTripAndLeaveWithTheirStory()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveNewProjectAsync(factory);
+        Guid first, middle, last;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            first = project.AddStory("Primera", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            middle = project.AddStory("Del medio", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            last = project.AddStory("Última", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            project.SetStoryDependencies(middle, [first], Walter, DateTimeOffset.UtcNow);
+            project.SetStoryDependencies(last, [middle], Walter, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            Assert.Equal(
+                [first],
+                project.Stories.Single(story => story.Id == middle).Dependencies.Select(dependency => dependency.DependsOnStoryId));
+            Assert.Equal(
+                [middle],
+                project.Stories.Single(story => story.Id == last).Dependencies.Select(dependency => dependency.DependsOnStoryId));
+            project.RemoveStory(middle, false, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        Assert.Equal(0, await CountRowsAsync(factory, DependencyRowsOfAStory, middle));
+    }
+
+    [Fact]
+    public async Task AnOldPodDeletingAStoryTakesItsDependencies()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveNewProjectAsync(factory);
+        var deleted = saved.Stories[1].Id;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            project.SetStoryDependencies(deleted, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
+            project.SetStoryDependencies(saved.Stories[2].Id, [deleted], Walter, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        Assert.Equal(2, await CountRowsAsync(factory, DependencyRowsOfAStory, deleted));
+        // Lo que hace un pod viejo durante el rollout: borra la actividad y la historia sin conocer la tabla.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"DELETE FROM projects.project_story_activities WHERE story_id = '{deleted}'");
+        await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"DELETE FROM projects.project_stories WHERE id = '{deleted}'");
+
+        Assert.Equal(0, await CountRowsAsync(factory, DependencyRowsOfAStory, deleted));
+    }
+
+    [Fact]
+    public async Task ConcurrentDependencyChangesAre412()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveNewProjectAsync(factory);
+        Guid removable;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            removable = project.AddStory("Se borra", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            await CommitAsync(scope);
+        }
+
+        // La fila entra por SQL entre la lectura y el guardado. Con dos guardados del agregado chocaría antes el ordinal de la actividad de
+        // la misma historia, y la traducción de la llave primaria quedaría sin ejercitar.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            project.SetStoryDependencies(saved.Stories[1].Id, [saved.Stories[0].Id], Walter, DateTimeOffset.UtcNow);
+            await ProjectsQuotationSeed.ExecuteSqlAsync(
+                factory,
+                $"""
+                INSERT INTO projects.project_story_dependencies (story_id, depends_on_story_id, tenant_id)
+                VALUES ('{saved.Stories[1].Id}', '{saved.Stories[0].Id}', '{Tenant}')
+                """);
+
+            var twice = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(scope));
+
+            Assert.Equal("concurrency.conflict", twice.Code);
+        }
+
+        await using var third = factory.Services.CreateAsyncScope();
+        await using var fourth = factory.Services.CreateAsyncScope();
+        var deleting = await LoadAsync(third, saved.Id);
+        var depending = await LoadAsync(fourth, saved.Id);
+        deleting.RemoveStory(removable, false, DateTimeOffset.UtcNow);
+        depending.SetStoryDependencies(saved.Stories[2].Id, [removable], Walter, DateTimeOffset.UtcNow);
+        await CommitAsync(third);
+
+        var gone = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(fourth));
+
+        Assert.Equal("concurrency.conflict", gone.Code);
+    }
+
+    private static readonly DateTimeOffset BaselineSetAt = new(2026, 12, 25, 15, 30, 0, TimeSpan.Zero);
+
+    /// <summary>Un proyecto guardado cuya primera historia va del 1 al 5 de marzo de 2027.</summary>
+    private static async Task<Project> SaveScheduledProjectAsync(QepApiFactory factory)
+    {
+        var saved = await SaveNewProjectAsync(factory);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await LoadAsync(scope, saved.Id);
+        project.RescheduleStories(
+            [new StoryScheduleChange(saved.Stories[0].Id, new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 5))],
+            Walter,
+            DateTimeOffset.UtcNow);
+        await CommitAsync(scope);
+        return saved;
+    }
+
+    private static async Task SetBaselineAsync(QepApiFactory factory, Guid projectId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await LoadAsync(scope, projectId);
+        project.SetScheduleBaseline(Walter, BaselineSetAt);
+        await CommitAsync(scope);
+    }
+
+    [Fact]
+    public async Task TheBaselineRoundTrips()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveScheduledProjectAsync(factory);
+
+        await SetBaselineAsync(factory, saved.Id);
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var found = await LoadAsync(read, saved.Id);
+        Assert.Equal(new ScheduleBaseline(BaselineSetAt, Walter, new DateOnly(2027, 3, 5)), found.ScheduleBaseline);
+        var story = found.Stories.Single(value => value.Id == saved.Stories[0].Id);
+        Assert.Equal(new DateOnly(2027, 3, 1), story.BaselineStartDate);
+        Assert.Equal(new DateOnly(2027, 3, 5), story.BaselineDueDate);
+    }
+
+    [Fact]
+    public async Task AStoryWrittenByAnOldPodHasNoBaseline()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveScheduledProjectAsync(factory);
+        await SetBaselineAsync(factory, saved.Id);
+        var inserted = Guid.CreateVersion7();
+        // Lo que hace un pod viejo durante el rollout: inserta la historia sin conocer las columnas.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_stories
+                (id, tenant_id, project_id, number, title, "column", out_of_scope, activity_count, created_at, updated_at)
+            VALUES ('{inserted}', '{Tenant}', '{saved.Id}', 99, 'De un pod viejo', 'ToDo', true, 0, now(), now())
+            """);
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var found = await LoadAsync(read, saved.Id);
+        var story = found.Stories.Single(value => value.Id == inserted);
+        Assert.Null(story.BaselineStartDate);
+        Assert.Null(story.BaselineDueDate);
+        Assert.Equal(new DateOnly(2027, 3, 5), found.ScheduleBaseline?.EndsOn);
+    }
+
+    [Fact]
+    public async Task TwoBaselinesAtOnceAre412()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = await SaveScheduledProjectAsync(factory);
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstProject = await LoadAsync(first, saved.Id);
+        var secondProject = await LoadAsync(second, saved.Id);
+        firstProject.SetScheduleBaseline(Walter, BaselineSetAt);
+        secondProject.SetScheduleBaseline(Responsible, BaselineSetAt.AddMinutes(1));
+        await CommitAsync(first);
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(second));
+
+        Assert.Equal("concurrency.conflict", conflict.Code);
+    }
+
     [Fact]
     public async Task TheStoryCounterSurvivesADeletion()
     {
@@ -258,7 +456,7 @@ public sealed class ProjectPersistenceTests
             project.EditStory(
                 added.Id,
                 null,
-                new StoryEdit(added.Title, null, null, null, [new AcceptanceCriterionInput(null, "Cobro de prueba aprobado", false)]),
+                new StoryEdit(added.Title, null, null, null, null, [new AcceptanceCriterionInput(null, "Cobro de prueba aprobado", false)]),
                 Walter,
                 DateTimeOffset.UtcNow);
             await CommitAsync(scope);

@@ -356,6 +356,18 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
 
     public string? LastCucTerm { get; private set; }
 
+    /// <summary>Los ids que la búsqueda por nombre debe resolver. Vacío por defecto: la prueba que la ejerce los siembra.</summary>
+    public HashSet<Guid> IdsByName { get; } = [];
+
+    /// <summary>Cuántas veces se buscó por nombre: sin término no se consulta a Customers.</summary>
+    public int SearchByNameCalls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        SearchByNameCalls++;
+        return Task.FromResult<IReadOnlySet<Guid>>(IdsByName);
+    }
+
     public Task<IReadOnlySet<Guid>> SearchIdsByCucAsync(
         Guid tenantId, string term, CancellationToken cancellationToken)
     {
@@ -479,13 +491,33 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     /// que los distingue después del hecho.</summary>
     public List<QuotationHistoryEntry> HistoryEntries { get; } = [];
 
+    /// <summary>Las cotizaciones que el handler dio de alta.</summary>
+    public List<Quotation> Added { get; } = [];
+
+    /// <summary>Lo ya confirmado, además de la cotización base: cada prueba lo llena para que se encuentre por clave y
+    /// por id. Vacío, el doble responde como siempre.</summary>
+    public List<Quotation> Stored { get; } = [];
+
+    /// <summary>La copia que otra petición confirma justo después de la primera búsqueda por clave: la primera no la ve
+    /// y las siguientes sí.</summary>
+    public Quotation? AppearsAfterFirstKeyLookup { get; set; }
+
+    /// <summary>Cotizaciones de proyecto ya creadas por <paramref name="createdBy"/> en <paramref name="createdAt"/>.</summary>
+    public void StoreProjectPlans(Guid tenantId, MemberId createdBy, DateTimeOffset createdAt, int count) =>
+        Stored.AddRange(Enumerable.Range(0, count).Select(_ => Quotation.CreateProjectPlan(
+            QuotationId.New(), tenantId, "QUO-2026-0100", Guid.CreateVersion7(), createdBy,
+            new ProjectPlanHeader("Ya creada", "Pedido", createdBy.Value, null), "COP", false, [], createdBy, createdAt)));
+
     public Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<Quotation?>(quotation);
+        Task.FromResult<Quotation?>(ById(tenantId, quotationId));
 
     public Task<Quotation?> FindUntrackedAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<Quotation?>(quotation);
+        Task.FromResult<Quotation?>(ById(tenantId, quotationId));
+
+    private Quotation ById(Guid tenantId, QuotationId quotationId) =>
+        Stored.FirstOrDefault(stored => stored.TenantId == tenantId && stored.Id == quotationId) ?? quotation;
 
     public Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
@@ -493,7 +525,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.HasProjectPlan));
+        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind));
 
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
@@ -514,8 +546,29 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
                 : []);
 
     public Task<Quotation?> FindByExternalKeyAsync(
-        Guid tenantId, string externalKey, CancellationToken cancellationToken) =>
-        Task.FromResult<Quotation?>(null);
+        Guid tenantId, string externalKey, CancellationToken cancellationToken)
+    {
+        var found = Stored.FirstOrDefault(
+            stored => stored.TenantId == tenantId && stored.ExternalKey == externalKey);
+        if (AppearsAfterFirstKeyLookup is { } concurrent)
+        {
+            AppearsAfterFirstKeyLookup = null;
+            Stored.Add(concurrent);
+        }
+
+        return Task.FromResult(found);
+    }
+
+    public Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<DateTimeOffset>>(
+        [
+            .. Stored
+                .Where(stored => stored.TenantId == tenantId && stored.CreatedBy == createdBy
+                    && stored.ProjectStage != null && stored.CreatedAt > since)
+                .Select(stored => stored.CreatedAt)
+                .OrderByDescending(at => at),
+        ]);
 
     public Task<IReadOnlyDictionary<QuotationId, string>> FindNumbersAsync(
         Guid tenantId,
@@ -535,7 +588,6 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -544,9 +596,11 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -567,7 +621,6 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken) =>
@@ -582,13 +635,10 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
-    public void Add(Quotation quotation)
-    {
-    }
+    public void Add(Quotation quotation) => Added.Add(quotation);
 
     /// <summary>El PDF que el caso de uso escribio, o el que ya estaba: se puede sembrar antes
     /// de ejercitar para probar el camino en que no hace falta regenerarlo.</summary>
@@ -802,8 +852,7 @@ internal sealed record RecordedExportSearch(
     QuotationStatus? Status,
     DateTimeOffset? CreatedFrom,
     DateTimeOffset? CreatedBefore,
-    string? QuotationNumber,
-    QuotationKindFilter Kind = QuotationKindFilter.Standard);
+    string? QuotationNumber);
 
 /// <summary>Varias cotizaciones para el listado — <see cref="StubQuotationRepository"/> devuelve
 /// siempre una sola, y lo que verifica <c>ListQuotationsHandlerTests</c> es justamente cómo se
@@ -826,7 +875,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult(
-            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind, first.HasProjectPlan) : null);
+            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind) : null);
 
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,
@@ -837,22 +886,33 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
 
+    public Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<DateTimeOffset>>([]);
+
+    /// <summary>Los ids de cliente con que se pidió la última búsqueda de cotizaciones de proyecto.</summary>
+    public IReadOnlyCollection<Guid>? LastSearchClientIds { get; private set; }
+
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
         Guid tenantId,
         string? search,
+        IReadOnlyCollection<Guid>? searchClientIds,
         ProjectQuotationStage? stage,
         QuotationStatus? status,
         MemberId? leadId,
+        ProjectQuotationSort sort,
         int page,
         int pageSize,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+        CancellationToken cancellationToken)
+    {
+        LastSearchClientIds = searchClientIds;
+        return Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+    }
 
     public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
@@ -885,7 +945,6 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
@@ -893,7 +952,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         ExportCalls++;
         ExportCursors.Add(after);
         LastExportSearch = new RecordedExportSearch(
-            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
         IReadOnlyList<Quotation> rows = (clientIds is null
                 ? quotations
                 : quotations.Where(quotation => clientIds.Contains(quotation.ClientId)))
@@ -922,12 +981,11 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken)
     {
         AnyCalls++;
         LastExportSearch = new RecordedExportSearch(
-            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
         return Task.FromResult(clientIds is null
             ? quotations.Length > 0
             : quotations.Any(quotation => clientIds.Contains(quotation.ClientId)));
@@ -1397,7 +1455,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         bool? wholesaleApproved,
         int page,
         int pageSize,
@@ -1425,7 +1482,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         CancellationToken cancellationToken) =>
         Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
 
@@ -1503,7 +1559,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         CancellationToken cancellationToken)
     {
         AnyCalls++;
@@ -1526,7 +1581,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         OrderExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
@@ -1965,6 +2019,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt) =>
         ProjectApprovals.Add((quotation.Id.Value, quotation.Total, quotation.Currency));
 
+    /// <summary>Las respuestas del cliente publicadas (spec 792): la cotización y qué contestó.</summary>
+    public List<(Guid QuotationId, ProjectClientAnswer? Answer)> ProjectClientResponses { get; } = [];
+
+    public void PublishProjectClientResponded(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectClientResponses.Add((quotation.Id.Value, quotation.ProjectClientResponse?.Answer));
+
     /// <summary>Las cotizaciones eliminadas que se publicaron (<c>quotations.quotation.deleted.v1</c>), por id.</summary>
     public List<Guid> Deleted { get; } = [];
 
@@ -1985,6 +2045,16 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
 
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));
+
+    /// <summary>Los avisos del seguimiento (spec 796), con el líder que tenía la cotización al publicarlos.</summary>
+    public List<(ProjectFollowUpNotice Notice, Guid QuotationId, Guid LinkId, MemberId LeadId)> FollowUps { get; } = [];
+
+    public void PublishProjectAwaitingReply(
+        Quotation quotation, Guid linkId, DateTimeOffset sentAt, DateTimeOffset occurredAt) =>
+        FollowUps.Add((ProjectFollowUpNotice.AwaitingReply, quotation.Id.Value, linkId, quotation.AdvisorId));
+
+    public void PublishProjectExpiring(Quotation quotation, Guid linkId, DateTimeOffset occurredAt) =>
+        FollowUps.Add((ProjectFollowUpNotice.Expiring, quotation.Id.Value, linkId, quotation.AdvisorId));
 
     /// <summary>Las líneas de cada aprobación, tal como las arma el contrato del evento.</summary>
     public List<IReadOnlyList<WholesaleApprovedLineData>> WholesaleApproved { get; } = [];
@@ -2459,4 +2529,39 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
         Calls++;
         return Task.FromResult(assignees.Any(assignee => assignee.MemberId == memberId));
     }
+}
+
+/// <summary>Del repositorio de enlaces, sólo lo que lee el armado de la cotización de proyecto (spec 796): las aperturas que se le den,
+/// anotando qué cotizaciones se pidieron en cada consulta.</summary>
+internal sealed class StubProjectApprovalLinks(params (Guid QuotationId, ProjectQuotationViews Views)[] views)
+    : IProjectApprovalLinkRepository
+{
+    public List<IReadOnlyCollection<Guid>> ViewQueries { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ProjectQuotationViews>> ListViewsAsync(
+        Guid tenantId, IReadOnlyCollection<QuotationId> quotationIds, CancellationToken cancellationToken)
+    {
+        ViewQueries.Add([.. quotationIds.Select(id => id.Value)]);
+        IReadOnlyDictionary<Guid, ProjectQuotationViews> found = views
+            .Where(view => quotationIds.Any(id => id.Value == view.QuotationId))
+            .ToDictionary(view => view.QuotationId, view => view.Views);
+        return Task.FromResult(found);
+    }
+
+    public Task<ProjectApprovalLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<ProjectApprovalLink?> FindUntrackedByTokenHashAsync(
+        Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ProjectApprovalLink>> ListUnrevokedAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public void Add(ProjectApprovalLink link) => throw new NotSupportedException();
+
+    public Task RevokeAsync(Guid tenantId, Guid linkId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task RecordViewAsync(Guid tenantId, Guid linkId, DateTimeOffset viewedAt, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 }

@@ -11,7 +11,7 @@ namespace Modules.Quotations.Application;
 /// historial —"¿qué tocaron?"—. El texto es para leer, no para parsear: quien necesite el dato
 /// estructurado tiene la cotización y la auditoría transversal.
 ///
-/// En español neutro como el resto del copy que ve una persona, y **resumido**: la columna
+/// En español neutro como el resto del copy que ve una persona, y **resumido**: un resumen
 /// admite 500 caracteres y una fila de historial se lee de un vistazo, así que se enumera qué
 /// campos se tocaron y no sus valores viejos y nuevos, salvo donde el valor <em>es</em> la noticia
 /// (el cliente, la cantidad de una línea, la moneda).
@@ -23,14 +23,21 @@ namespace Modules.Quotations.Application;
 /// </summary>
 public static class QuotationChangeSummary
 {
-    /// <summary>El ancho de <c>quotation_history.details</c>. Un resumen que se pase se recorta
-    /// acá y no en PostgreSQL, que respondería con un 500 en vez de guardar la fila.</summary>
+    /// <summary>El tope de un resumen. La columna admite más (<see cref="QuotationHistoryEntry.DetailsMaxLength"/>) sólo por
+    /// el texto del cliente. Un resumen que se pase se recorta acá y no en PostgreSQL, que respondería con un 500 en vez de
+    /// guardar la fila.</summary>
     public const int MaxLength = 500;
 
     public static string Created(string? clientName, string currency) =>
         Trim(clientName is null
             ? $"Cotización creada en {currency}."
             : $"Cotización creada para {clientName}, en {currency}.");
+
+    /// <summary>La cotización de proyecto que nace de duplicar otra (spec 794): se creó, y el texto dice de cuál salió.</summary>
+    public static string ProjectDuplicated(string sourceNumber, string? clientName, string currency) =>
+        Trim(clientName is null
+            ? $"Cotización creada duplicando {sourceNumber}, en {currency}."
+            : $"Cotización creada duplicando {sourceNumber}, para {clientName}, en {currency}.");
 
     /// <summary>El borrador que crea un agente IA (spec 2026-10-29 §8.2): sin persona detrás, así que la fila no lleva miembro y el
     /// texto dice de dónde salió.</summary>
@@ -217,6 +224,14 @@ public static class QuotationChangeSummary
     public static string ProjectSendNotRestored() =>
         "No se pudo enviar la cotización: el proveedor de correo rechazó el mensaje y no pudimos restaurarla. Revisa su estado antes de reintentar.";
 
+    /// <summary>El cliente pidió cambios desde el enlace (spec 792). Su texto va entero: no pasa por el recorte a
+    /// <see cref="MaxLength"/> y cabe en <see cref="QuotationHistoryEntry.DetailsMaxLength"/>.</summary>
+    public static string ClientChangesRequested(string comment) => $"El cliente pidió cambios: {comment}";
+
+    /// <summary>El cliente rechazó la cotización desde el enlace (spec 792), con el motivo entero si lo dejó.</summary>
+    public static string ClientRejected(string? reason) =>
+        reason is null ? "El cliente rechazó la cotización." : $"El cliente rechazó la cotización: {reason}";
+
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 
     public static string ConvertedToOrder(string orderNumber) =>
@@ -340,38 +355,10 @@ public static class QuotationChangeSummary
         // consecuencia mucho más grande que el resto de la lista.
         if (before.Currency != after.Currency)
         {
-            // Un proyecto no se revaloriza: sus precios se borran o se vuelven a escribir, y eso lo cuenta
-            // ProjectChanged.
-            changes.Add(after.ProjectScope is null
-                ? $"moneda ({before.Currency} → {after.Currency}), con los precios de todas las líneas revalorizados"
-                : $"moneda ({before.Currency} → {after.Currency})");
+            changes.Add($"moneda ({before.Currency} → {after.Currency}), con los precios de todas las líneas revalorizados");
         }
 
         return changes.Count == 0 ? null : Trim($"Editó {string.Join(", ", changes)}.");
-    }
-
-    /// <summary>
-    /// Lo que cambió del alcance de un proyecto (spec 2026-11-26 §11), una frase por cosa: la estructura —servicio,
-    /// modo, fases e ítems— y el precio, que es la noticia. Nada en un documento <c>Standard</c>.
-    /// </summary>
-    public static IEnumerable<string> ProjectChanged(ProjectScope? before, ProjectScope? after)
-    {
-        if (before is null || after is null)
-        {
-            yield break;
-        }
-
-        var structureChanged = before.WithoutPrices() != after.WithoutPrices();
-        if (structureChanged)
-        {
-            yield return "Alcance actualizado.";
-        }
-
-        // Con la misma estructura, cualquier diferencia es de precios, aunque el total no se mueva.
-        if (before.Total != after.Total || (!structureChanged && before != after))
-        {
-            yield return "Precio del proyecto actualizado.";
-        }
     }
 
     // Spec 2026-10-17 §5.4: transportadora, modo, valor y contraentrega. El valor se dice porque es la
@@ -483,8 +470,7 @@ public sealed record QuotationHeaderSnapshot(
     string? CarrierName = null,
     FreightChargeMode? FreightChargeMode = null,
     decimal FreightAmount = 0m,
-    PaymentMode PaymentMode = PaymentMode.Prepaid,
-    ProjectScope? ProjectScope = null)
+    PaymentMode PaymentMode = PaymentMode.Prepaid)
 {
     /// <summary>Lo que el historial compara del envío. La tasa no va: no es una elección de quien edita. La contraentrega
     /// se compara aparte, con <see cref="PaymentMode"/>.</summary>
@@ -512,8 +498,7 @@ public sealed record QuotationHeaderSnapshot(
         quotation.CarrierName,
         quotation.FreightChargeMode,
         quotation.FreightAmount,
-        quotation.PaymentMode,
-        quotation.ProjectScope);
+        quotation.PaymentMode);
 
     private static string? Describe(QuotationParty? party) =>
         party is null

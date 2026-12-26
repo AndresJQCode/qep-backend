@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
-using Modules.Siigo.Application;
 
 namespace Bootstrapper.UnitTests;
 
@@ -70,6 +69,20 @@ public sealed class InvoicingBatchItemInvokerTests
             grantedPermission: "invoicing.invoice.issue");
 
         Assert.Equal(new InvoiceBatchItemOutcome.Failed(InvoicingErrorCodes.ConnectionUnavailable), outcome);
+    }
+
+    // El permiso anterior de Siigo ya no deja facturar la tanda de nadie (tarjeta 511).
+    [Fact]
+    public async Task ARequesterWithOnlyTheOldSiigoPermissionIsForbidden()
+    {
+        var outcome = await InvokeAsync(
+            permitted: true,
+            new ConflictingDispatcher(InvoicingErrorCodes.ConnectionUnavailable),
+            new OrderMarks(true),
+            [],
+            grantedPermission: "siigo.invoice.issue");
+
+        Assert.Equal(new InvoiceBatchItemOutcome.Failed("invoicing.batch.forbidden"), outcome);
     }
 
     // Una empresa sin Proveedor de facturación no frena la tanda: su pedido sale saltado con su código (CA-3).
@@ -346,7 +359,7 @@ public sealed class InvoicingBatchItemInvokerTests
         IRequestDispatcher dispatcher,
         OrderMarks orders,
         Invoice[] rows,
-        string grantedPermission = SiigoPermissions.InvoiceIssue)
+        string grantedPermission = "invoicing.invoice.issue")
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -355,8 +368,6 @@ public sealed class InvoicingBatchItemInvokerTests
         services.AddSingleton<IInvoiceRepository>(new Invoices(rows));
         services.AddSingleton<IInvoicingOrders>(orders);
         services.AddSingleton<IClock>(new FixedClock());
-        services.AddSingleton(new InvoicingAccess(
-            [new InvoicingAccessAlias(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssue)], []));
         await using var provider = services.BuildServiceProvider();
         var invoker = ActivatorUtilities.CreateInstance<InvoicingBatchItemInvoker>(provider, new Permissions(permitted, grantedPermission));
 
@@ -379,6 +390,9 @@ public sealed class InvoicingBatchItemInvokerTests
 
         public Task<bool> UnmarkInvoicedAsync(
             Guid tenantId, Guid orderId, string provider, string number, Guid memberId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
@@ -447,6 +461,18 @@ public sealed class InvoicingBatchItemInvokerTests
 
         public Task<IReadOnlyList<Invoice>> ListOpenByConnectionAsync(
             Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> ListAnnulledProjectChargeNumbersAsync(
+            Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
+            Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public void Add(Invoice invoice) => throw new NotSupportedException();

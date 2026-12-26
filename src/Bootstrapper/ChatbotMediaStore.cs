@@ -67,17 +67,14 @@ internal sealed class ChatbotMediaStore(
 
     public async Task<ChatbotMediaCompletion> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
     {
-        var result = await uploads.CompleteAsync(tenantId, fileId, OwnerType, tenantId, cancellationToken);
-        switch (result.Outcome)
+        var state = await uploads.CompleteAsync(
+            tenantId, fileId, OwnerType, tenantId,
+            new SystemUploadAnswers<ChatbotMediaState>(
+                ChatbotMediaState.Available, ChatbotMediaState.NotUploaded, ChatbotMediaState.Rejected, ChatbotMediaState.NotFound),
+            cancellationToken);
+        if (state != ChatbotMediaState.Available)
         {
-            case SystemUploadOutcome.Available:
-                break;
-            case SystemUploadOutcome.ObjectMissing:
-                return new ChatbotMediaCompletion(ChatbotMediaState.NotUploaded, null);
-            case SystemUploadOutcome.Rejected:
-                return new ChatbotMediaCompletion(ChatbotMediaState.Rejected, null);
-            default:
-                return new ChatbotMediaCompletion(ChatbotMediaState.NotFound, null);
+            return new ChatbotMediaCompletion(state, null);
         }
 
         var resource = await repository.GetAsync(new FileResourceId(fileId), cancellationToken);

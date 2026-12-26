@@ -2,6 +2,7 @@ using BuildingBlocks.Domain.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
 using Npgsql;
@@ -11,8 +12,8 @@ namespace Modules.Quotations.IntegrationTests;
 
 /// <summary>
 /// <c>AddProjectQuotations</c> (spec 2026-11-26 §5): las columnas son aditivas —lo que ya existe, y lo que inserte un pod
-/// viejo o un <c>INSERT</c> crudo, queda <c>Standard</c>—, los <c>CHECK</c> cierran los dos nombres y el alcance va y vuelve
-/// por el <c>jsonb</c>. Migra sólo Quotations sobre una base vacía, como <see cref="OrderDateMigrationTests"/>, y termina en
+/// viejo o un <c>INSERT</c> crudo, queda <c>Standard</c>—, los <c>CHECK</c> cierran los dos nombres y las columnas retiradas
+/// conservan lo guardado. Migra sólo Quotations sobre una base vacía, como <see cref="OrderDateMigrationTests"/>, y termina en
 /// la última migración.
 /// </summary>
 public sealed class ProjectQuotationsMigrationTests
@@ -23,6 +24,10 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforePricing = "AddProjectEstimationTask";
     private const string LastMigrationBeforeApproval = "AddProjectPlanPricing";
     private const string LastMigrationBeforeApprovalLinks = "AddProjectQuotationApproval";
+    private const string LastMigrationBeforePromisedOn = "AllowZeroMinimumUnits";
+    private const string LastMigrationBeforeClientResponse = "AddQuotationPromisedOn";
+    private const string LastMigrationBeforeChangeRequestCount = "AddProjectClientResponse";
+    private const string LastMigrationBeforeFollowUp = "AddApprovalLinkChangeRequestCount";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -84,79 +89,310 @@ public sealed class ProjectQuotationsMigrationTests
         await AssertCheckViolationAsync(connectionString, "UPDATE quotations.orders SET kind = 'Other'", "CK_orders_kind");
     }
 
+    // Tarjeta 756: las columnas retiradas conservan lo guardado aunque el documento se cargue y se guarde, y lo nuevo no las
+    // escribe.
     [Fact]
-    public async Task AProjectScopeRoundTripsThroughJsonb()
+    public async Task TheRetiredProjectColumnsAreKeptAndNeverWritten()
     {
         await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
-        var (quotation, order) = ConvertedProject();
         await using (var context = NewContext(connectionString))
         {
             await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-            context.Add(quotation);
-            context.Add(order);
+        }
+
+        const string scope = """{"items": [], "phases": [], "pricingMode": "Global"}""";
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(
+            connectionString,
+            $"UPDATE quotations.quotations SET kind = 'Project', project_pricing_mode = 'Global', project_scope = '{scope}'::jsonb; "
+            + $"UPDATE quotations.orders SET kind = 'Project', project_scope = '{scope}'::jsonb");
+
+        var (quotation, order) = ConvertedStandard(ProductKind.Physical, "COT-2026-0020", "PED-2026-0020");
+        await using (var context = NewContext(connectionString))
+        {
+            var oldQuotation = await context.Quotations.SingleAsync(
+                value => value.Id == new QuotationId(Guid.Parse(OldQuotation)), TestContext.Current.CancellationToken);
+            var oldOrder = await context.Orders.SingleAsync(
+                value => value.Id == new OrderId(Guid.Parse(OldOrder)), TestContext.Current.CancellationToken);
+            oldQuotation.Delete(new MemberId(Guid.Parse(MemberId)), Now);
+            oldOrder.UpdateNotes("Nota nueva", Now);
+            context.AddRange(quotation, order);
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var reading = NewContext(connectionString);
-        var reloaded = await reading.Quotations.SingleAsync(
-            value => value.Id == quotation.Id, TestContext.Current.CancellationToken);
-        var reloadedOrder = await reading.Orders.SingleAsync(
-            value => value.Id == order.Id, TestContext.Current.CancellationToken);
-
-        Assert.Equal(QuotationKind.Project, reloaded.Kind);
-        Assert.Equal(quotation.ProjectScope, reloaded.ProjectScope);
-        Assert.Equal(1_000_000m, reloaded.ProjectScope!.Total);
-        Assert.Equal(ProjectPricingMode.PerPhase, reloaded.ProjectPricingMode);
-        Assert.Equal(QuotationKind.Project, reloadedOrder.Kind);
-        Assert.Equal(quotation.ProjectScope, reloadedOrder.ProjectScope);
-        // Releer no es un cambio: sin comparador por valor, EF reescribiría el jsonb en cada guardado.
-        reading.ChangeTracker.DetectChanges();
-        Assert.False(reading.ChangeTracker.HasChanges());
         Assert.Equal(
-            "Project|PerPhase|PerPhase",
-            Assert.Single(await ListAsync(
+            new[] { $"{OldQuotation}|Project|Global|{scope}", $"{quotation.Id.Value}|Standard|-|-" },
+            await ListAsync(
                 connectionString,
-                "SELECT kind || '|' || project_pricing_mode || '|' || (project_scope ->> 'pricingMode') "
-                + "FROM quotations.quotations")));
-        // El total se deriva y no se guarda (spec §5).
+                "SELECT id::text || '|' || kind || '|' || coalesce(project_pricing_mode, '-') || '|' "
+                + "|| coalesce(project_scope::text, '-') FROM quotations.quotations ORDER BY created_at, quotation_number DESC"));
         Assert.Equal(
-            "globalPrice,items,phases,pricingMode,serviceVariantId",
-            Assert.Single(await ListAsync(
+            new[] { $"{OldOrder}|Project|{scope}|Nota nueva", $"{order.Id.Value}|Standard|-|-" },
+            await ListAsync(
                 connectionString,
-                "SELECT string_agg(key, ',' ORDER BY key) FROM quotations.quotations, "
-                + "jsonb_object_keys(project_scope) AS key")));
+                "SELECT id::text || '|' || kind || '|' || coalesce(project_scope::text, '-') || '|' || coalesce(notes, '-') "
+                + "FROM quotations.orders ORDER BY created_at"));
     }
 
-    // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas.
+    /// <summary><c>AddQuotationPromisedOn</c> (spec 777): sólo agrega una columna que la base calcula desde <c>project_plan</c>.
+    /// Lo que ya existía se lee igual, y lo que escriba en el <c>jsonb</c> un pod viejo, que no conoce la columna, también queda
+    /// en ella.</summary>
+    [Fact]
+    public async Task ThePromisedOnMigrationOnlyAddsAGeneratedColumn()
+    {
+        const string withoutDate = "01900000-0000-7000-8000-000000007103";
+        const string withoutDateOrder = "01900000-0000-7000-8000-000000007203";
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforePromisedOn}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(connectionString, Insert(withoutDate, withoutDateOrder));
+        foreach (var (id, promisedOn) in new[] { (NewQuotation, "\"2027-02-01\""), (withoutDate, "null") })
+        {
+            await ExecuteAsync(
+                connectionString,
+                "UPDATE quotations.quotations SET project_stage = 'Estimating', project_name = 'Portal de pacientes', "
+                + $"project_estimator_id = '{MemberId}', project_plan = "
+                + "'{\"name\":\"Portal de pacientes\",\"promisedOn\":" + promisedOn + ",\"stage\":\"Estimating\"}'::jsonb "
+                + $"WHERE id = '{id}'");
+        }
+
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || coalesce(project_stage, '-') || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        const string column =
+            "SELECT coalesce(project_promised_on, '-') FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(["-", "2027-02-01", "-"], await ListAsync(connectionString, column));
+        Assert.Equal(
+            ["ALWAYS"],
+            await ListAsync(
+                connectionString,
+                "SELECT is_generated FROM information_schema.columns WHERE table_schema = 'quotations' "
+                + "AND table_name = 'quotations' AND column_name = 'project_promised_on'"));
+
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_plan = jsonb_set(project_plan, '{promisedOn}', '\"2027-03-15\"') "
+            + $"WHERE id = '{NewQuotation}'");
+
+        Assert.Equal(["-", "2027-03-15", "-"], await ListAsync(connectionString, column));
+    }
+
+    /// <summary><c>AddProjectClientResponse</c> (spec 792): agrega una columna <c>jsonb</c> nula y ensancha el detalle del
+    /// historial. Ninguna fila cambia al subir. El <c>Down</c> quita la columna y recorta a 500 lo que ya no cabe, sin
+    /// fallar.</summary>
+    [Fact]
+    public async Task TheClientResponseMigrationOnlyAddsAColumnAndWidensTheHistory()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeClientResponse}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Ready', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', status = 'Sent', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Ready\",\"estimationTaskId\":null,\"estimationStartedAt\":null,"
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        var oldText = new string('a', 500);
+        await ExecuteAsync(
+            connectionString,
+            "INSERT INTO quotations.quotation_history (id, quotation_id, event_type, event_at, member_id, details, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{NewQuotation}', 'Edited', '{CreatedAt}', '{MemberId}', '{oldText}', '{CreatedAt}')");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || status || '|' || version::text || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        const string history = "SELECT event_type || '|' || details FROM quotations.quotation_history";
+        const string detailsWidth =
+            "SELECT character_maximum_length::text FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'quotation_history' AND column_name = 'details'";
+        const string responseColumn =
+            "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'quotations' AND column_name = 'project_client_response'";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal([$"Edited|{oldText}"], await ListAsync(connectionString, history));
+        Assert.Equal(["jsonb|YES"], await ListAsync(connectionString, responseColumn));
+        Assert.Equal(["2100"], await ListAsync(connectionString, detailsWidth));
+        Assert.Equal(
+            Enumerable.Repeat("-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_client_response::text, '-') FROM quotations.quotations ORDER BY id"));
+        await using (var reading = NewContext(connectionString))
+        {
+            var reloaded = await reading.Quotations.SingleAsync(
+                value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+            Assert.Null(reloaded.ProjectClientResponse);
+        }
+
+        var longText = new string('b', 2000);
+        await ExecuteAsync(connectionString, $"UPDATE quotations.quotation_history SET details = '{longText}'");
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Equal([$"Edited|{new string('b', 500)}"], await ListAsync(connectionString, history));
+        Assert.Equal(["500"], await ListAsync(connectionString, detailsWidth));
+        Assert.Empty(await ListAsync(connectionString, responseColumn));
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+    }
+
+    // Spec 813: el contador de pedidos de cambios llega en cero a los enlaces que ya existen y a los que inserte un pod viejo.
+    [Fact]
+    public async Task TheChangeRequestCountMigrationOnlyAddsACounterToTheLinks()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeChangeRequestCount}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        static string InsertLink(string hash) =>
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{OldQuotation}', '\\x{hash}'::bytea, 2, '{CreatedAt}')";
+        await ExecuteAsync(connectionString, InsertLink("0a0b"));
+        const string links =
+            "SELECT id::text || '|' || tenant_id::text || '|' || quotation_id::text || '|' || encode(token_hash, 'hex') || '|' "
+            + "|| quotation_version::text || '|' || created_at::text || '|' || coalesce(revoked_at::text, '-') || '|' "
+            + "|| coalesce(approved_at::text, '-') FROM quotations.project_approval_links ORDER BY token_hash";
+        const string counterColumn =
+            "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'project_approval_links' AND column_name = 'change_request_count'";
+        const string counters =
+            "SELECT change_request_count::text FROM quotations.project_approval_links ORDER BY token_hash";
+        var before = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, links));
+        Assert.Equal(["integer|NO"], await ListAsync(connectionString, counterColumn));
+        Assert.Equal(["0"], await ListAsync(connectionString, counters));
+        await ExecuteAsync(connectionString, InsertLink("0c0d"));
+        Assert.Equal(["0", "0"], await ListAsync(connectionString, counters));
+        var withBoth = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ListAsync(connectionString, counterColumn));
+        Assert.Equal(withBoth, await ListAsync(connectionString, links));
+    }
+
+    /// <summary><c>AddApprovalLinkFollowUp</c> (spec 796, CA-3): las aperturas y las marcas de aviso llegan en <c>NULL</c> y
+    /// <c>follow_up</c> en <c>false</c> a los enlaces que ya existen y a los que inserte un pod viejo, así que las cotizaciones de
+    /// antes no se avisan. El <c>Up</c> no toca ningún dato; el <c>Down</c> quita las columnas y deja las filas.</summary>
+    [Fact]
+    public async Task TheFollowUpMigrationOnlyAddsColumnsAndAnIndex()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeFollowUp}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        static string InsertLink(string hash) =>
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{OldQuotation}', '\\x{hash}'::bytea, 2, '{CreatedAt}')";
+        await ExecuteAsync(connectionString, InsertLink("0a0b"));
+        const string links =
+            "SELECT id::text || '|' || tenant_id::text || '|' || quotation_id::text || '|' || encode(token_hash, 'hex') || '|' "
+            + "|| quotation_version::text || '|' || created_at::text || '|' || coalesce(revoked_at::text, '-') || '|' "
+            + "|| coalesce(approved_at::text, '-') || '|' || change_request_count::text "
+            + "FROM quotations.project_approval_links ORDER BY token_hash";
+        const string columns =
+            "SELECT column_name || '|' || data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'project_approval_links' AND column_name IN "
+            + "('first_viewed_at', 'last_viewed_at', 'follow_up', 'awaiting_reply_notified_at', 'expiring_notified_at') "
+            + "ORDER BY column_name";
+        const string values =
+            "SELECT follow_up::text || '|' || coalesce(first_viewed_at::text, '-') || '|' || coalesce(last_viewed_at::text, '-') "
+            + "|| '|' || coalesce(awaiting_reply_notified_at::text, '-') || '|' || coalesce(expiring_notified_at::text, '-') "
+            + "FROM quotations.project_approval_links ORDER BY token_hash";
+        const string index =
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'quotations' "
+            + "AND indexname = 'IX_project_approval_links_follow_up'";
+        var before = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, links));
+        Assert.Equal(
+            [
+                "awaiting_reply_notified_at|timestamp with time zone|YES", "expiring_notified_at|timestamp with time zone|YES",
+                "first_viewed_at|timestamp with time zone|YES", "follow_up|boolean|NO",
+                "last_viewed_at|timestamp with time zone|YES"
+            ],
+            await ListAsync(connectionString, columns));
+        Assert.Equal(["false|-|-|-|-"], await ListAsync(connectionString, values));
+        await ExecuteAsync(connectionString, InsertLink("0c0d"));
+        Assert.Equal(["false|-|-|-|-", "false|-|-|-|-"], await ListAsync(connectionString, values));
+        var definition = Assert.Single(await ListAsync(connectionString, index));
+        Assert.Contains("(tenant_id, id)", definition, StringComparison.Ordinal);
+        Assert.Contains("WHERE (follow_up AND (revoked_at IS NULL) AND (approved_at IS NULL))", definition, StringComparison.Ordinal);
+        var withBoth = await ListAsync(connectionString, links);
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ListAsync(connectionString, columns));
+        Assert.Empty(await ListAsync(connectionString, index));
+        Assert.Equal(withBoth, await ListAsync(connectionString, links));
+    }
+
+    // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin
+    // líneas físicas tampoco.
     [Fact]
     public async Task AProjectNeverRequiresShippingInTheListQueries()
     {
         await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
-        var (converted, order) = ConvertedProject();
-        var empty = Draft(QuotationKind.Project, "COT-2026-0002");
-        var standard = Draft(QuotationKind.Standard, "COT-2026-0003");
-        var (standardQuotation, standardOrder) = ConvertedStandard();
+        var member = new MemberId(Guid.Parse(MemberId));
+        var plan = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0002", Guid.CreateVersion7(), member,
+            new ProjectPlanHeader("Portal", "Un portal de citas.", member.Value, new DateOnly(2027, 2, 1)),
+            "COP", customerVatSurplus: false, customerWithholdings: [], member, Now);
+        var standard = Draft("COT-2026-0003");
+        var (physicalQuotation, physicalOrder) = ConvertedStandard(ProductKind.Physical, "COT-2026-0004", "PED-2026-0002");
+        var (serviceQuotation, serviceOrder) = ConvertedStandard(ProductKind.Service, "COT-2026-0005", "PED-2026-0003");
         await using (var context = NewContext(connectionString))
         {
             await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-            context.AddRange(converted, order, empty, standard, standardQuotation, standardOrder);
+            context.AddRange(plan, standard, physicalQuotation, physicalOrder, serviceQuotation, serviceOrder);
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-            // La línea del pedido como física: la regla mira el tipo del documento y no sólo sus líneas.
-            await context.Database.ExecuteSqlRawAsync(
-                "UPDATE quotations.order_items SET kind = 'Physical'", TestContext.Current.CancellationToken);
         }
 
         await using var reading = NewContext(connectionString);
-        var quotations = await new QuotationRepository(reading).FindIdsRequiringShippingAsync(
-            converted.TenantId, [converted.Id, empty.Id, standard.Id], TestContext.Current.CancellationToken);
+        var quotations = await new QuotationRepository(reading, NullLogger<QuotationRepository>.Instance).FindIdsRequiringShippingAsync(
+            plan.TenantId, [plan.Id, standard.Id], TestContext.Current.CancellationToken);
         var orders = await new OrderRepository(reading).FindIdsRequiringShippingAsync(
-            order.TenantId, [order.Id, standardOrder.Id], TestContext.Current.CancellationToken);
+            physicalOrder.TenantId, [physicalOrder.Id, serviceOrder.Id], TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { standard.Id.Value }, quotations);
-        // El control positivo: la misma consulta sí devuelve el pedido estándar con línea física.
-        Assert.Equal(new[] { standardOrder.Id.Value }, orders);
+        // El control positivo: la misma consulta sí devuelve el pedido con línea física.
+        Assert.Equal(new[] { physicalOrder.Id.Value }, orders);
     }
 
     /// <summary><c>AddProjectQuotationPlan</c> (spec 2026-12-15 §2): sólo agrega. Lo que ya existía (una estándar y una de
@@ -244,8 +480,6 @@ public sealed class ProjectQuotationsMigrationTests
         Assert.Equal(ProjectQuotationStage.Estimating, reloaded.ProjectStage);
         Assert.Equal("Portal de pacientes", reloaded.ProjectName);
         Assert.Equal(new MemberId(estimator), reloaded.ProjectEstimatorId);
-        Assert.Null(reloaded.ProjectScope);
-        Assert.Null(reloaded.ProjectPricingMode);
         // Releer no es un cambio: sin comparador por valor, EF reescribiría el jsonb en cada guardado.
         reading.ChangeTracker.DetectChanges();
         Assert.False(reading.ChangeTracker.HasChanges());
@@ -331,7 +565,7 @@ public sealed class ProjectQuotationsMigrationTests
         }
 
         await using var reading = NewContext(connectionString);
-        var repository = new QuotationRepository(reading);
+        var repository = new QuotationRepository(reading, NullLogger<QuotationRepository>.Instance);
         var found = await repository.FindByEstimationTaskAsync(
             quotation.TenantId, taskId, TestContext.Current.CancellationToken);
         var elsewhere = await repository.FindByEstimationTaskAsync(
@@ -494,7 +728,10 @@ public sealed class ProjectQuotationsMigrationTests
             [
                 "id|uuid|NO", "tenant_id|uuid|NO", "quotation_id|uuid|NO", "token_hash|bytea|NO", "quotation_version|bigint|NO",
                 "created_at|timestamp with time zone|NO", "revoked_at|timestamp with time zone|YES",
-                "approved_at|timestamp with time zone|YES"
+                "approved_at|timestamp with time zone|YES", "change_request_count|integer|NO",
+                "awaiting_reply_notified_at|timestamp with time zone|YES", "expiring_notified_at|timestamp with time zone|YES",
+                "first_viewed_at|timestamp with time zone|YES", "follow_up|boolean|NO",
+                "last_viewed_at|timestamp with time zone|YES"
             ],
             await ListAsync(
                 connectionString,
@@ -507,17 +744,17 @@ public sealed class ProjectQuotationsMigrationTests
             connectionString,
             "SELECT indexname || '|' || indexdef FROM pg_indexes "
             + "WHERE schemaname = 'quotations' AND tablename = 'project_approval_links' AND indexname LIKE 'IX\\_%' ORDER BY indexname");
-        // Además de los dos del spec, EF crea el de la FK sobre quotation_id.
+        // Además de los dos del spec, EF crea el de la FK sobre quotation_id; el de seguimiento es del 796.
         Assert.Equal(
             [
-                "IX_project_approval_links_quotation_id", "IX_project_approval_links_tenant_quotation",
-                "IX_project_approval_links_token_hash"
+                "IX_project_approval_links_follow_up", "IX_project_approval_links_quotation_id",
+                "IX_project_approval_links_tenant_quotation", "IX_project_approval_links_token_hash"
             ],
             indexes.Select(index => index.Split('|')[0]));
-        Assert.Contains("CREATE INDEX", indexes[1], StringComparison.Ordinal);
-        Assert.Contains("(tenant_id, quotation_id)", indexes[1], StringComparison.Ordinal);
-        Assert.Contains("CREATE UNIQUE INDEX", indexes[2], StringComparison.Ordinal);
-        Assert.Contains("(token_hash)", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("CREATE INDEX", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("(tenant_id, quotation_id)", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("CREATE UNIQUE INDEX", indexes[3], StringComparison.Ordinal);
+        Assert.Contains("(token_hash)", indexes[3], StringComparison.Ordinal);
 
         // La FK borra en cascada: borrar la cotización se lleva sus enlaces.
         await ExecuteAsync(
@@ -716,21 +953,22 @@ public sealed class ProjectQuotationsMigrationTests
                 + "|| (SELECT count(*) FROM quotations.project_quotation_comment_files)")));
     }
 
-    private static (Quotation Quotation, Order Order) ConvertedStandard()
+    private static (Quotation Quotation, Order Order) ConvertedStandard(
+        ProductKind lineKind, string quotationNumber, string orderNumber)
     {
         var member = new MemberId(Guid.Parse(MemberId));
-        var quotation = Draft(QuotationKind.Standard, "COT-2026-0004");
+        var quotation = Draft(quotationNumber);
         quotation.AddItem(
-            QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 100_000m, 0m, 19, member, Now);
+            QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 100_000m, 0m, 19, member, Now, lineKind);
         quotation.ConvertToOrder(member, Now, QuotationProductSnapshot.None);
         var order = Order.FromQuotation(
-            OrderId.New(), quotation.TenantId, "PED-2026-0002", quotation, null, member, [], Now,
+            OrderId.New(), quotation.TenantId, orderNumber, quotation, null, member, [], Now,
             orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
 
         return (quotation, order);
     }
 
-    private static Quotation Draft(QuotationKind kind, string number) =>
+    private static Quotation Draft(string number) =>
         Quotation.Create(
             QuotationId.New(), Guid.Parse(TenantId), number, Guid.CreateVersion7(),
             new MemberId(Guid.Parse(MemberId)), new DateOnly(2026, 12, 31), paymentMethod: null, notes: null,
@@ -744,31 +982,7 @@ public sealed class ProjectQuotationsMigrationTests
                 Country = "CO",
             },
             "COP", customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None,
-            new MemberId(Guid.Parse(MemberId)), Now, kind);
-
-    private static (Quotation Quotation, Order Order) ConvertedProject()
-    {
-        var member = new MemberId(Guid.Parse(MemberId));
-        var quotation = Draft(QuotationKind.Project, "COT-2026-0001");
-        var service = new ProjectServiceLine(
-            Guid.CreateVersion7(), Guid.CreateVersion7(), 19, ProductKind.Service, SalesUnit.Service);
-        var scope = ProjectScope.Create(
-            service.VariantId, ProjectPricingMode.PerPhase, null,
-            [
-                new ProjectPhase(Guid.CreateVersion7(), "Descubrimiento", 600_000m,
-                    [new ProjectItem(Guid.CreateVersion7(), "Talleres con el equipo de ventas")]),
-                new ProjectPhase(Guid.CreateVersion7(), "Construcción", 400_000m,
-                    [new ProjectItem(Guid.CreateVersion7(), "Integración \"a la medida\" — fase 2")]),
-            ],
-            []);
-        quotation.ReplaceProjectScope(scope, service, member, Now);
-        quotation.ConvertToOrder(member, Now, QuotationProductSnapshot.None);
-        var order = Order.FromQuotation(
-            OrderId.New(), quotation.TenantId, "PED-2026-0001", quotation, null, member, [], Now,
-            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
-
-        return (quotation, order);
-    }
+            new MemberId(Guid.Parse(MemberId)), Now);
 
     // Las columnas obligatorias de las dos tablas antes de AddProjectQuotations, sin kind: lo que escriben un pod viejo y
     // los INSERT crudos del repositorio.

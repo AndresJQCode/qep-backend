@@ -41,24 +41,15 @@ internal sealed class LeaveAttachmentStore(IStorageSystemUploads uploads) : ILea
     }
 
     public async Task<LeaveAttachmentFile> CompleteAsync(
-        Guid tenantId, Guid employeeId, Guid fileId, CancellationToken cancellationToken)
-    {
-        var result = await uploads.CompleteAsync(tenantId, fileId, OwnerType, employeeId, cancellationToken);
-        switch (result.Outcome)
-        {
-            case SystemUploadOutcome.Available:
-                // Lo guardado, no lo declarado: el nombre que vale es el que Storage verificó.
-                return await uploads.FindAvailableAsync(tenantId, fileId, OwnerType, employeeId, cancellationToken) is { } info
-                    ? new LeaveAttachmentFile(LeaveAttachmentState.Available, info.Name, info.CreatedAt)
-                    : new LeaveAttachmentFile(LeaveAttachmentState.NotFound, null, null);
-            case SystemUploadOutcome.ObjectMissing:
-                return new LeaveAttachmentFile(LeaveAttachmentState.NotUploaded, null, null);
-            case SystemUploadOutcome.Rejected:
-                return new LeaveAttachmentFile(LeaveAttachmentState.Rejected, null, null);
-            default:
-                return new LeaveAttachmentFile(LeaveAttachmentState.NotFound, null, null);
-        }
-    }
+        Guid tenantId, Guid employeeId, Guid fileId, CancellationToken cancellationToken) =>
+        // Lo guardado, no lo declarado: el nombre que vale es el que Storage verificó.
+        await uploads.CompleteWithFileAsync(
+            tenantId, fileId, OwnerType, employeeId,
+            info => new LeaveAttachmentFile(LeaveAttachmentState.Available, info.Name, info.CreatedAt),
+            new LeaveAttachmentFile(LeaveAttachmentState.NotUploaded, null, null),
+            new LeaveAttachmentFile(LeaveAttachmentState.Rejected, null, null),
+            new LeaveAttachmentFile(LeaveAttachmentState.NotFound, null, null),
+            cancellationToken);
 
     // Se comprueba primero que es un soporte disponible de ese empleado: la URL firmada de Storage sólo exige un dueño de sistema.
     public async Task<Uri?> CreateDownloadUrlAsync(

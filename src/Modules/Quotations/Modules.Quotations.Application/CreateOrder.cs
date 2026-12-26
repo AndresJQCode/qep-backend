@@ -79,7 +79,7 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleForEach(draft => draft.Items).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
-            item.RuleFor(line => line.Quantity).GreaterThan(0m);
+            item.RuleFor(line => line.Quantity).IsLineQuantity();
         });
         RuleFor(draft => draft.Items)
             .Must(items => items.Select(line => line.VariantId).Distinct().Count() == items.Count)
@@ -88,7 +88,7 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleForEach(draft => draft.Gifts).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
-            gift.RuleFor(line => line.Quantity).GreaterThan(0m);
+            gift.RuleFor(line => line.Quantity).IsLineQuantity();
         }).When(draft => draft.Gifts is not null);
         RuleFor(draft => draft.Gifts)
             .Must(gifts => gifts!.Select(line => line.VariantId).Distinct().Count() == gifts!.Count)
@@ -98,7 +98,7 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleForEach(draft => draft.PaymentProofs).ChildRules(proof =>
         {
             proof.RuleFor(value => value.FileId).NotEmpty().When(_ => requireFileIds);
-            proof.RuleFor(value => value.Amount).GreaterThan(0m);
+            proof.RuleFor(value => value.Amount).IsPaymentProofAmount();
         });
         // Un archivo, un adjunto (spec 2026-09-15, D16): dos copias públicas del mismo archivo y Storage
         // sólo registra una.

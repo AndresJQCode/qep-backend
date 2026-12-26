@@ -262,6 +262,88 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
     }
 
     [Fact]
+    public async Task AFlushedPeriodIsGoneWhenTheTransactionIsDropped()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+
+        await InScopeAsync(async provider =>
+        {
+            var unitOfWork = provider.GetRequiredService<IPayrollUnitOfWork>();
+            await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+            var periods = provider.GetRequiredService<IPayrollPeriodRepository>();
+            periods.Add(period);
+            await unitOfWork.FlushAsync(Ct);
+            // Sent, so the same transaction already reads it.
+            Assert.Single(await periods.ListAsync(tenant, _world.CompanyId, Ct));
+        });
+
+        Assert.Null(await LoadAsync(tenant, period.Id));
+    }
+
+    [Fact]
+    public async Task SavingAfterAFlushConfirmsIt()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+
+        await InScopeAsync(async provider =>
+        {
+            var unitOfWork = provider.GetRequiredService<IPayrollUnitOfWork>();
+            await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+            provider.GetRequiredService<IPayrollPeriodRepository>().Add(period);
+            await unitOfWork.FlushAsync(Ct);
+            await unitOfWork.SaveChangesAsync(Ct);
+        });
+
+        Assert.NotNull(await LoadAsync(tenant, period.Id));
+    }
+
+    [Fact]
+    public async Task FlushingWithoutATransactionIsRejected()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IPayrollPeriodRepository>().Add(period);
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetRequiredService<IPayrollUnitOfWork>().FlushAsync(Ct));
+        });
+
+        Assert.Null(await LoadAsync(tenant, period.Id));
+    }
+
+    [Fact]
+    public async Task AFlushedDuplicateIsPeriodAlreadyExists()
+    {
+        var tenant = Guid.NewGuid();
+        await AddAsync(NewPeriod(tenant));
+        var otherTenantPeriod = NewPeriod(Guid.NewGuid());
+
+        await InScopeAsync(async provider =>
+        {
+            var unitOfWork = provider.GetRequiredService<IPayrollUnitOfWork>();
+            var periods = provider.GetRequiredService<IPayrollPeriodRepository>();
+            await using (await unitOfWork.BeginTransactionAsync(Ct))
+            {
+                periods.Add(NewPeriod(tenant));
+                var exception = await Assert.ThrowsAsync<ResourceConflictException>(() => unitOfWork.FlushAsync(Ct));
+                Assert.Equal(PayrollErrorCodes.PeriodAlreadyExists, exception.Code);
+            }
+
+            // Once the transaction and what is pending are dropped, the same scope reads and saves again.
+            unitOfWork.DiscardPendingChanges();
+            Assert.Single(await periods.ListAsync(tenant, _world.CompanyId, Ct));
+            periods.Add(otherTenantPeriod);
+            await unitOfWork.SaveChangesAsync(Ct);
+        });
+
+        Assert.NotNull(await LoadAsync(otherTenantPeriod.TenantId, otherTenantPeriod.Id));
+    }
+
+    [Fact]
     public async Task AStaleVersionIsAConcurrencyConflict()
     {
         var tenant = Guid.NewGuid();

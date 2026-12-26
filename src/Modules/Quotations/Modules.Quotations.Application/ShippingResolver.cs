@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks.Domain.Taxes;
 using FluentValidation;
 using Modules.Quotations.Domain;
@@ -184,13 +185,6 @@ internal sealed class ShippingRequestValidator : AbstractValidator<ShippingReque
 {
     private static readonly string[] ModeNames = Enum.GetNames<FreightChargeMode>();
 
-    private static readonly ShippingRequestValidator Rules = new();
-
-    /// <summary>Si el bloque, presente o no, pasa estas reglas. Lo preguntan los documentos de proyecto, que ignoran el
-    /// envío del cuerpo (spec 2026-11-26 §6.5 y §12-C): sólo cuando no pasaría hace falta saber el tipo del documento
-    /// antes de validar.</summary>
-    public static bool Accepts(ShippingRequest? shipping) => shipping is null || Rules.Validate(shipping).IsValid;
-
     public ShippingRequestValidator()
     {
         RuleFor(shipping => shipping.FreightChargeMode)
@@ -202,6 +196,8 @@ internal sealed class ShippingRequestValidator : AbstractValidator<ShippingReque
         RuleFor(shipping => shipping.FreightAmount)
             .GreaterThanOrEqualTo(0m)
             .Must(amount => decimal.Round(amount, 2) == amount)
-            .WithMessage("The freight amount can have at most two decimals.");
+            .WithMessage("The freight amount can have at most two decimals.")
+            .LessThanOrEqualTo(ShippingDetails.MaxFreightAmount)
+            .WithMessage($"The freight amount cannot exceed {ShippingDetails.MaxFreightAmount.ToString(CultureInfo.InvariantCulture)}.");
     }
 }
