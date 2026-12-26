@@ -75,6 +75,8 @@ public static class ProjectsInfrastructureExtensions
             services.AddHostedService<ProjectsMilestoneDueWorker>();
             // Spec 2026-12-23 (tarjeta 653): al terminar el día de corte nace el borrador del cobro por horas.
             services.AddHostedService<ProjectsBillingCutWorker>();
+            // Tarjeta 806: avisa al responsable siete días antes de que venza el plazo de soporte.
+            services.AddHostedService<ProjectsSupportEndingWorker>();
         }
 
         return services;

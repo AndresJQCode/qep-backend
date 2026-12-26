@@ -1,4 +1,5 @@
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
@@ -59,6 +60,49 @@ public interface IProjectSupportEventPublisher
 /// <summary>Un cierre cuyo plazo de soporte está por vencer y que todavía no se avisó.</summary>
 internal sealed record ProjectSupportEnding(
     Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
+
+/// <summary>
+/// De una página de cierres sin avisar, los que tienen el plazo de soporte por vencer (tarjeta 806). Una lectura de planes en lote
+/// (<see cref="ProjectBillingPlanReader.ReadManyAsync"/>) para toda la página, nunca una por proyecto. «Hoy» es el de la zona de la empresa
+/// (<see cref="ITenantClock"/>) evaluado en el instante que pasa quien llama. Un proyecto cuya cotización no tiene plan, o tiene uno ilegible,
+/// queda fuera: el lector de planes lo registra con su id. Es sólo lectura: no decide ni escribe nada.
+/// </summary>
+public sealed class ProjectSupportEndingReader(ProjectBillingPlanReader planReader, ITenantClock tenantClock)
+{
+    internal async Task<IReadOnlyList<ProjectSupportEnding>> ListEndingAsync(
+        Guid tenantId,
+        DateTimeOffset now,
+        IReadOnlyList<ProjectSupportProject> page,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (page.Count == 0)
+        {
+            return [];
+        }
+
+        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
+        var today = new TenantCalendar(now, calendar.TimeZone).Today;
+        var plans = await planReader.ReadManyAsync(
+            tenantId,
+            page.Select(project => new ProjectBillingRef(project.Id, project.Name, project.QuotationId)).ToList(),
+            cancellationToken);
+
+        var ending = new List<ProjectSupportEnding>();
+        foreach (var project in page)
+        {
+            if (plans.TryGetValue(project.Id, out var plan)
+                && SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn) is { } term
+                && term.IsEndingOn(today))
+            {
+                ending.Add(new ProjectSupportEnding(
+                    project.Id, project.Name, project.ResponsibleMemberId, project.ClosingId, term.EndsOn!.Value));
+            }
+        }
+
+        return ending;
+    }
+}
 
 /// <summary>
 /// El <b>único</b> que marca y publica el aviso del plazo de soporte que vence (tarjeta 806). La marca y el evento van en la misma transacción y
