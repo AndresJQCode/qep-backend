@@ -1101,4 +1101,137 @@ public sealed class ProjectReadsHandlerTests
 
         Assert.Equal(calls, charges.LiveMilestoneCalls);
     }
+
+    private static ProjectsBillingMilestone Milestone(string name, ProjectMilestoneTrigger trigger, Guid? phaseId = null) => new(
+        Guid.CreateVersion7(), name, trigger, phaseId, null, null, new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null));
+
+    private static FakeProjectsBillingPlanSource PlanOf(params ProjectsBillingMilestone[] milestones) => new()
+    {
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [.. milestones], null, [], null, null, 0),
+    };
+
+    private static ProjectCharge Confirmed(Project project, Guid milestoneId) => ProjectCharge.Mark(
+        Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Entrega", "COP", new ProjectChargeAmounts(100m, 100m, 0m, 19m),
+        milestoneId, null, DeliveredAt, null);
+
+    // Spec 2026-12-27 (tarjeta 859): el diálogo «Registrar entrega» nombra lo que quedará cobrable, sin projects.billing.manage. El contador
+    // protege que se pregunte una sola vez y sólo cuando cambia la respuesta.
+    [Theory]
+    [InlineData("Uncharged", "Entrega de Descubrimiento", 1)]
+    [InlineData("Confirmed", "", 1)]
+    [InlineData("VoidedAfterMarked", "Entrega de Descubrimiento", 1)]
+    [InlineData("VoidedWithoutCharging", "", 1)]
+    [InlineData("StoryOpen", "", 0)]
+    [InlineData("Delivered", "", 0)]
+    [InlineData("Paused", "", 0)]
+    [InlineData("Cancelled", "", 0)]
+    [InlineData("WithoutManage", "", 0)]
+    [InlineData("WithoutADeliveryMilestone", "", 0)]
+    public async Task TheBoardNamesWhatDeliveringThePhaseWouldCharge(string state, string expected, int calls)
+    {
+        var project = WithDonePhases("Descubrimiento");
+        var milestone = state == "WithoutADeliveryMilestone"
+            ? Milestone("Anticipo", ProjectMilestoneTrigger.Approval)
+            : Milestone("Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, project.Epics[0].SourcePhaseId);
+        var charges = new FakeProjectChargeRepository();
+        switch (state)
+        {
+            case "Confirmed":
+                charges.Add(Confirmed(project, milestone.Id));
+                break;
+            case "VoidedAfterMarked":
+                var charge = Confirmed(project, milestone.Id);
+                charge.Void("Se marcó por error", InvoiceGates.Of(), DeliveredAt.AddMinutes(1));
+                charges.Add(charge);
+                break;
+            case "VoidedWithoutCharging":
+                charges.Add(ProjectCharge.BornVoided(
+                    Tenant, project.Id, 1, "Entrega", "COP", new ProjectChargeAmounts(100m, 100m, 0m, 19m), milestone.Id, null,
+                    "No se cobra", DeliveredAt));
+                break;
+            case "StoryOpen":
+                project.MoveStory(project.Stories[0].Id, StoryColumn.InProgress, false, MemberId, DeliveredAt);
+                break;
+            case "Delivered":
+                Deliver(project, project.Epics[0]);
+                break;
+            case "Paused":
+                project.Pause(MemberId, DeliveredAt);
+                break;
+            case "Cancelled":
+                project.Cancel("Sin presupuesto", MemberId, DeliveredAt);
+                break;
+        }
+
+        var permission = state == "WithoutManage" ? ProjectsPermissions.Work : ProjectsPermissions.Manage;
+
+        var board = await DeliveryBoardAsync(project, PlanOf(milestone), charges, ProjectsPermissions.Read, permission);
+
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), Assert.Single(board.Epics).DeliveryMilestones);
+        Assert.Equal(calls, charges.LatestOfMilestonesCalls);
+    }
+
+    [Fact]
+    public async Task APhaseWithSeveralMilestonesNamesTheOnesLeftToCharge()
+    {
+        var project = WithDonePhases("Descubrimiento");
+        var phaseId = project.Epics[0].SourcePhaseId;
+        var first = Milestone("Primera parte", ProjectMilestoneTrigger.PhaseDelivery, phaseId);
+        var plans = PlanOf(first, Milestone("Segunda parte", ProjectMilestoneTrigger.PhaseDelivery, phaseId));
+        var charges = new FakeProjectChargeRepository();
+        async Task<IReadOnlyList<string>> NamedAsync() => Assert.Single(
+            (await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, ProjectsPermissions.Manage)).Epics)
+            .DeliveryMilestones;
+
+        Assert.Equal(["Primera parte", "Segunda parte"], await NamedAsync());
+
+        charges.Add(Confirmed(project, first.Id));
+
+        Assert.Equal(["Segunda parte"], await NamedAsync());
+    }
+
+    [Fact]
+    public async Task ClosingAndEveryDeliveryAreAskedTogether()
+    {
+        var project = WithDonePhases("Uno", "Dos", "Tres");
+        var plans = PlanOf(
+            [
+                .. project.Epics.Select(epic =>
+                    Milestone($"Entrega de {epic.Name}", ProjectMilestoneTrigger.PhaseDelivery, epic.SourcePhaseId)),
+                Milestone("Saldo final", ProjectMilestoneTrigger.Closing),
+            ]);
+        var charges = new FakeProjectChargeRepository();
+
+        var board = await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        Assert.Equal(
+            ["Entrega de Uno", "Entrega de Dos", "Entrega de Tres"],
+            board.Epics.SelectMany(epic => epic.DeliveryMilestones));
+        Assert.All(board.Epics, epic => Assert.Equal([$"Entrega de {epic.Name}"], epic.DeliveryMilestones));
+        Assert.Equal(["Saldo final"], board.ClosingMilestones);
+        Assert.Equal(1, charges.LatestOfMilestonesCalls);
+
+        project.Pause(MemberId, DeliveredAt);
+        var paused = await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        Assert.All(paused.Epics, epic => Assert.Empty(epic.DeliveryMilestones));
+        Assert.Equal(["Saldo final"], paused.ClosingMilestones);
+    }
+
+    [Fact]
+    public async Task AnEpicWithoutAQuotedPhaseNamesNoMilestone()
+    {
+        var project = WithDonePhases();
+        var epic = project.AddEpic("Extra", DeliveredAt);
+        var story = project.AddStory("Ajuste", epic.Id, Guid.CreateVersion7(), MemberId, DeliveredAt);
+        project.MoveStory(story.Id, StoryColumn.Done, false, MemberId, DeliveredAt);
+        var plans = PlanOf(Milestone("Entrega sin fase", ProjectMilestoneTrigger.PhaseDelivery));
+
+        var board = await DeliveryBoardAsync(
+            project, plans, new FakeProjectChargeRepository(), ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        var shown = Assert.Single(board.Epics);
+        Assert.Equal(["RecordDelivery"], shown.AllowedActions);
+        Assert.Empty(shown.DeliveryMilestones);
+    }
 }

@@ -211,6 +211,12 @@ public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int It
 /// ítems), y ahí el <c>POST</c> da 422; si se puede entregar lo dice <c>AllowedActions</c>. La pantalla no sabe de qué fase nació cada historia, y una cotizada cuenta aunque esté en otra épica: sin esto,
 /// una fase con todas sus tarjetas hechas se quedaría sin <c>RecordDelivery</c> sin decir por qué (BFF). Viaja siempre, con cualquier permiso y
 /// estado del proyecto: no es dinero ni una acción.</param>
+/// <param name="DeliveryMilestones">Los nombres, en el orden del plan, de los hitos que registrar ahora la entrega de la fase dejaría cobrables
+/// (tarjeta 859). Los obliga el diálogo «Registrar entrega», que tiene que nombrar lo que va a quedar cobrable: el plan y los cobros están en
+/// «Cobros», que pide <c>projects.billing.manage</c>, y quien entrega puede no tenerlo (BFF). Sólo nombres, porque el tablero no muestra dinero; es
+/// una lista porque una fase puede tener varios hitos. Viaja siempre, nunca <c>null</c>. <c>[]</c> no significa que la fase no tenga hito: también
+/// viene vacía si <c>AllowedActions</c> no ofrece <c>RecordDelivery</c> (fase entregada o con historias abiertas, proyecto pausado o terminado,
+/// sin <c>projects.manage</c>) y si sus hitos ya están cobrados o anulados sin cobrarse.</param>
 public sealed record ProjectEpicDto(
     Guid Id,
     string Name,
@@ -221,7 +227,8 @@ public sealed record ProjectEpicDto(
     string? HoursStatus,
     ProjectEpicDeliveryDto? Delivery,
     IReadOnlyList<string> AllowedActions,
-    IReadOnlyList<Guid> DeliveryOpenStoryIds);
+    IReadOnlyList<Guid> DeliveryOpenStoryIds,
+    IReadOnlyList<string> DeliveryMilestones);
 
 /// <summary>La entrega de una fase (tarjeta 802). No trae montos: el tablero no muestra dinero.</summary>
 /// <param name="AcceptedOn">El día en que el cliente aceptó.</param>
