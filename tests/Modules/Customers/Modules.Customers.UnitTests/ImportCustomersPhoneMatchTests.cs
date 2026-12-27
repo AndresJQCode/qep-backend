@@ -1,8 +1,8 @@
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
-using Modules.Customers.Infrastructure.Phones;
 using Modules.Tenancy.Domain;
 using static Modules.Customers.UnitTests.CustomerWriteDoubles;
+using static Modules.Customers.UnitTests.ImportCustomersTestBed;
 using Bed = Modules.Customers.UnitTests.ImportCustomersTestBed;
 
 namespace Modules.Customers.UnitTests;
@@ -15,8 +15,6 @@ public sealed class ImportCustomersPhoneMatchTests
     private static readonly Guid RateA = Guid.Parse("01900000-0000-7000-8000-00000000a001");
     private static readonly Guid RateB = Guid.Parse("01900000-0000-7000-8000-00000000a002");
 
-    private static readonly LibPhoneNumberNormalizer Phones = new();
-
     private static Bed NewBed(params Customer[] existing) => new(Phones, existing)
     {
         TaxRates = new CustomerWriteDoubles.TaxRates(Rate(RateA, "Compras"), Rate(RateB, "Servicios")),
@@ -24,67 +22,6 @@ public sealed class ImportCustomersPhoneMatchTests
 
     private static CustomerTaxRateRef Rate(Guid id, string name) =>
         new(id, name, CustomerImportColumns.Retefuente, Customer.ColombiaCountryCode, 2.5m, IsActive: true, Withholds: true);
-
-    private static Customer Stored(
-        string cuc,
-        string name = "Ana",
-        string phone = "3001234567",
-        string? number = "1010",
-        IdentificationType type = IdentificationType.Cc,
-        string? email = null,
-        string? businessName = null,
-        bool vatSurplus = false,
-        string country = "CO") =>
-        Customer.Create(
-            CustomerId.New(), CustomerWriteDoubles.Tenant, cuc, name, businessName, null,
-            number is null ? null : new CustomerIdentification { Type = type, Number = number }, null,
-            new CustomerContactInfo
-            {
-                Phone = phone,
-                Email = email,
-                Address = "Calle 1",
-                Country = country,
-                CityId = country == "CO" ? CustomerWriteDoubles.CityId : null,
-                CityName = country == "CO" ? null : "Madrid",
-            },
-            new CustomerCommercialInfo { VatSurplus = vatSurplus }, CustomerWriteDoubles.Now, Phones);
-
-    /// <summary>Por defecto, la fila mínima: nombre y teléfono.</summary>
-    private static ExcelCustomerRow Row(
-        int rowNumber,
-        string name = "Ana",
-        string phone = "3001234567",
-        string? type = null,
-        string? number = null,
-        string? cuc = null,
-        string? businessName = null,
-        string? email = null,
-        string? address = null,
-        string? department = null,
-        string? city = null,
-        string? retefuente = null,
-        string? vatSurplus = null,
-        string? company = null,
-        string? tags = null) =>
-        new(rowNumber, cuc, name, businessName, type, number, phone, email, address, department, city, null, retefuente,
-            vatSurplus, company, tags);
-
-    private static Tag SeedTag(Bed bed, Customer customer, string name)
-    {
-        var tag = Tag.Create(TagId.New(), CustomerWriteDoubles.Tenant, name, TagColor.Gray, CustomerWriteDoubles.Now);
-        bed.Tags.Add(tag);
-        bed.Tags.AddAssignment(CustomerTagAssignment.Create(
-            customer.Id, tag.Id, CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomerWriteDoubles.Now));
-        return tag;
-    }
-
-    private static IEnumerable<string> TagsOf(Bed bed, Customer customer) =>
-        bed.Tags.Assignments.Where(assignment => assignment.CustomerId == customer.Id)
-            .Select(assignment => bed.Tags.Tags.Single(tag => tag.Id == assignment.TagId).Name)
-            .Order(StringComparer.Ordinal);
-
-    private static ImportRowError ErrorOf(ImportCustomersResponse response, int rowNumber) =>
-        Assert.Single(response.Errors, error => error.RowNumber == rowNumber);
 
     [Fact]
     public async Task ARowWithNamePhoneAndTagUpdatesTheCustomerWithThatPhone()
@@ -429,6 +366,316 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Empty(bed.Repository.Added);
     }
 
+    private static void SeedTagsUpToTheLimit(Bed bed, Customer customer)
+    {
+        for (var index = 0; index < CustomerTagAssignment.MaxPerCustomer; index++)
+        {
+            SeedTag(bed, customer, $"Previa {index}");
+        }
+    }
+
+    [Theory]
+    [InlineData("CLI08000001")]
+    [InlineData(null)]
+    public async Task ARowOverTheTagLimitDoesNotLendItsDocument(string? cucOfTheRejectedRow)
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+        SeedTagsUpToTheLimit(bed, customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", cuc: cucOfTheRejectedRow, tags: "Extra"),
+            FullRow(3, "Ana Maria", "2020"));
+
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 2).Code);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal(("Ana Maria", "2020"), (customer.Name, customer.IdentificationNumber));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ARowIsJudgedWithTheCountryThePreviousOneWrites()
+    {
+        var customer = Stored("CLI08000001", phone: "+34600111222", number: null, country: "ES");
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, type: "CC", number: "1010", cuc: "CLI08000001", department: "Atlantico", city: "Barranquilla"),
+            Row(3, type: "CC", number: "2020", cuc: "CLI08000001"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "updated"], response.Imported.Select(row => row.Action));
+        Assert.Equal(("CO", "2020"), (customer.Country, customer.IdentificationNumber));
+    }
+
+    [Fact]
+    public async Task ALegalEntityMovedToColombiaByAPreviousRowNeedsItsNit()
+    {
+        var customer = Stored(
+            "CLI08000001", "Iberica", "+34600111222", "B1234567", IdentificationType.Nif, country: "ES",
+            personType: PersonType.Juridica);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Iberica", type: "NIT", number: "900111222", cuc: "CLI08000001", department: "Atlantico", city: "Barranquilla"),
+            Row(3, "Iberica", type: "PASAPORTE", number: "AB123", cuc: "CLI08000001"));
+
+        Assert.Equal("customers.import.row.person_type_requires_nit", ErrorOf(response, 3).Code);
+        Assert.Equal(2, Assert.Single(response.Imported).RowNumber);
+        Assert.Equal((IdentificationType.Nit, "900111222"), (customer.IdentificationType, customer.IdentificationNumber));
+    }
+
+    [Fact]
+    public async Task ARowWithThePhoneACucRowReplacedIsANewCustomer()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001"),
+            FullRow(3, "Beto", "2020"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal(("Ana Dos", "3009999999", null), (customer.Name, customer.Phone, customer.IdentificationNumber));
+        Assert.Equal("Beto", Assert.Single(bed.Repository.Added).Name);
+    }
+
+    [Fact]
+    public async Task ARowWithTheReplacedPhoneAndWithoutCreationDataGetsTheErrorsOfANewCustomer()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001"),
+            Row(3, "Beto"));
+
+        Assert.Equal(AltaCodes, response.Errors.Select(error => error.Code).Order(StringComparer.Ordinal));
+        Assert.All(response.Errors, error => Assert.Equal(3, error.RowNumber));
+        Assert.Equal("Ana Dos", customer.Name);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // Guarda: la fila que se rechaza no le cambia el teléfono a nadie.
+    [Fact]
+    public async Task ACucRowOverTheTagLimitDoesNotReplaceThePhone()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+        SeedTagsUpToTheLimit(bed, customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001", tags: "Extra"),
+            Row(3, "Ana Tres"));
+
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 2).Code);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal(("Ana Tres", "3001234567"), (customer.Name, customer.Phone));
+    }
+
+    // Guarda: el mismo número escrito de otra forma sigue siendo el suyo.
+    [Fact]
+    public async Task ACucRowThatWritesTheSamePhoneInAnotherFormatDoesNotReplaceIt()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "+57 300 123 4567", cuc: "CLI08000001"),
+            Row(3, "Ana Tres"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "updated"], response.Imported.Select(row => row.Action));
+        Assert.Equal("Ana Tres", customer.Name);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // Una fila que su empresa rechaza no se escribe: ni su documento ni su teléfono cuentan para las que siguen.
+    [Theory]
+    [InlineData("CLI08000001", "3001234567", "1010")]
+    [InlineData("CLI08000001", "3009999999", null)]
+    [InlineData(null, "3001234567", "1010")]
+    public async Task ARowWhoseCompanyFailsDoesNotLendItsDocumentNorItsPhone(string? cuc, string phone, string? number)
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", phone, type: number is null ? null : "CC", number: number, cuc: cuc, company: "999999999"),
+            FullRow(3, "Ana Maria", "2020"));
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal(("Ana Maria", "2020"), (customer.Name, customer.IdentificationNumber));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ARowRejectedAsAnotherPersonIsJudgedAgain()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var company = Stored("CLI08000002", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        customer.LinkToCompany(company, false, CustomerWriteDoubles.Now);
+        company.Deactivate(CustomerWriteDoubles.Now);
+        var bed = NewBed(customer, company);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", cuc: "CLI08000001", company: "999999999"),
+            FullRow(3, "Ana Maria", "2020") with { CompanyIdentificationNumber = "900111111" });
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Equal(3, Assert.Single(response.Imported).RowNumber);
+        Assert.Equal("updated", response.Imported[0].Action);
+        Assert.Equal(("Ana Maria", "2020"), (customer.Name, customer.IdentificationNumber));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ARejectionPassesTheTurnToTheNextRowWithTheSamePhone()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", company: "999999999"),
+            FullRow(3, "Beto", "2020"),
+            FullRow(4, "Caro", "3030"));
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Equal(["updated", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal(("Beto", "2020"), (customer.Name, customer.IdentificationNumber));
+        Assert.Equal("Caro", Assert.Single(bed.Repository.Added).Name);
+    }
+
+    // El ejemplo sin salida perfecta: cada una de las dos filas cambia cómo se juzga la otra; la primera agota sus regresos.
+    [Fact]
+    public async Task RowsThatDependOnEachOtherEndWithOneErrorEach()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var company = Stored("CLI08000002", "Verde", "3007777777", "900111111", IdentificationType.Cc);
+        var bed = NewBed(customer, company);
+        SeedTagsUpToTheLimit(bed, customer);
+        var version = customer.Version;
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", cuc: "CLI08000001", company: "900111111"),
+            FullRow(3, "Beto", "900111111") with { IdentificationType = "NIT", Tags = "Extra" });
+
+        Assert.Equal("customers.import.row.company_ambiguous", ErrorOf(response, 2).Code);
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 3).Code);
+        Assert.Equal(2, response.Errors.Count);
+        Assert.Empty(response.Imported);
+        Assert.Equal(("Ana", null, version), (customer.Name, customer.IdentificationNumber, customer.Version));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // Con la empresa que no existe, ninguna fila se escribe; el plan lo resuelve sin una pasada por fila.
+    [Fact]
+    public async Task ManyRowsWithTheSamePhoneAndAnUnknownCompanyAreAllRejected()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var version = customer.Version;
+        var bed = NewBed(customer);
+        var rows = Enumerable.Range(2, 2000)
+            .Select(rowNumber => FullRow(rowNumber, "Beto", $"{5000000 + rowNumber}") with { CompanyIdentificationNumber = "999999999" })
+            .ToArray();
+
+        var response = await bed.ImportAsync(rows);
+
+        Assert.Equal(rows.Select(row => row.RowNumber), response.Errors.Select(error => error.RowNumber));
+        Assert.All(response.Errors, error => Assert.Equal("customers.import.row.company_not_found", error.Code));
+        Assert.Equal(("Ana", null, version), (customer.Name, customer.IdentificationNumber, customer.Version));
+        Assert.Empty(response.Imported);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // X tiene contactos, así que la fila que lo actualiza no puede llevar «Empresa»: todas las de su teléfono son de él y salen
+    // con su error, sin tumbar a las que no tienen problema.
+    [Fact]
+    public async Task RowsThatTakeTurnsOnACustomerWithContactsAreRowErrors()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var contact = Stored("CLI08000002", "Luis", "3006666666", "2020");
+        contact.LinkToCompany(customer, false, CustomerWriteDoubles.Now);
+        var company = Stored("CLI08000003", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var version = customer.Version;
+        var bed = NewBed(customer, contact, company);
+        var rows = Enumerable.Range(2, 150)
+            .Select(rowNumber => FullRow(rowNumber, "Beto", $"{5000000 + rowNumber}") with { CompanyIdentificationNumber = "900111111" })
+            .Append(FullRow(152, "Caro", "3030") with { Phone = "3008888888" })
+            .Append(FullRow(153, "Dani", "4040") with { Phone = "3009999999", CompanyIdentificationNumber = "900111111" })
+            .ToArray();
+
+        var response = await bed.ImportAsync(rows);
+
+        Assert.Equal(Enumerable.Range(2, 150), response.Errors.Select(error => error.RowNumber));
+        Assert.All(response.Errors, error => Assert.Equal("customers.import.row.has_contacts", error.Code));
+        Assert.Equal(["created", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal(company.Id, Assert.Single(bed.Repository.Added, added => added.Name == "Dani").CompanyId);
+        Assert.Equal(("Ana", version), (customer.Name, customer.Version));
+    }
+
+    [Fact]
+    public async Task APlanThatRunsOutOfPassesWritesWhatItHad()
+    {
+        var company = Stored("CLI08000001", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var bed = new Bed(Phones, company) { Limits = new CustomerImportLimits(10_000, MaxPlanPasses: 2) };
+
+        var response = await bed.ImportAsync(
+            FullRow(2, "Ana", "1010") with { Phone = "3001110001", CompanyIdentificationNumber = "999999999" },
+            FullRow(3, "Beto", "2020") with { Phone = "3001110002", CompanyIdentificationNumber = "900111111" },
+            FullRow(4, "Caro", "3030") with { Phone = "3001110003" });
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        var error = ErrorOf(response, 3);
+        Assert.Equal(("customers.import.row.too_many_dependent_rows", "companyIdentificationNumber"), (error.Code, error.Field));
+        Assert.Equal("created", Assert.Single(response.Imported).Action);
+        Assert.Equal("Caro", Assert.Single(bed.Repository.Added).Name);
+    }
+
+    [Fact]
+    public async Task ARowThatFailsByTagsAfterARejectionDoesNotHideACompany()
+    {
+        var customer = Stored("CLI08000001", "Verde SAS", number: "900111111", type: IdentificationType.Nit);
+        var bed = NewBed(customer);
+        for (var index = 0; index < CustomerTagAssignment.MaxPerCustomer - 1; index++)
+        {
+            SeedTag(bed, customer, $"Previa {index}");
+        }
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", cuc: "CLI08000001", company: "999999999", tags: "Nueva"),
+            Row(3, "Verde SAS", cuc: "CLI08000001", tags: "Otra"),
+            Row(4, "Verde SAS", type: "NIT", number: "900999999", cuc: "CLI08000001", tags: "Nueva"),
+            FullRow(5, "Ana", "1010") with { Phone = "3009999999", CompanyIdentificationNumber = "900111111" });
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 4).Code);
+        Assert.Equal([3, 5], response.Imported.Select(row => row.RowNumber));
+        Assert.Equal(customer.Id, Assert.Single(bed.Repository.Added).CompanyId);
+        Assert.Equal("900111111", customer.IdentificationNumber);
+        Assert.Equal(CustomerTagAssignment.MaxPerCustomer, TagsOf(bed, customer).Count());
+    }
+
+    // El documento se vuelve a consultar con los bloqueos tomados: el que apareció mientras se esperaban es de otro cliente.
+    [Fact]
+    public async Task ADocumentTakenWhileWaitingForTheLocksIsTaken()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var company = Stored("CLI08000002", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var bed = NewBed(customer, company);
+        bed.Repository.AfterNumberLookup = () =>
+            bed.Repository.Known.Add(Stored("CLI08000009", "Otro", "3005555555", "2020"));
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001"),
+            FullRow(3, "Beto", "2020") with { CompanyIdentificationNumber = "900111111" });
+
+        Assert.Equal("customers.import.row.identification_taken", ErrorOf(response, 3).Code);
+        Assert.Empty(bed.Repository.Added);
+    }
+
     [Fact]
     public async Task ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer()
     {
@@ -452,9 +699,6 @@ public sealed class ImportCustomersPhoneMatchTests
         "customers.import.row.identification_number_required",
         "customers.import.row.identification_type_required",
     ];
-
-    private static ExcelCustomerRow FullRow(int rowNumber, string name, string number) =>
-        Row(rowNumber, name, type: "CC", number: number, department: "Atlantico", city: "Barranquilla");
 
     private static void ChangePhone(Customer customer, string phone) =>
         customer.Update(

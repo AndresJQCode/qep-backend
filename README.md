@@ -2911,12 +2911,38 @@ vuelve a subir.
     etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].cuc` va en `null`.
   - **Documento distinto al que el cliente tiene o va a recibir de una fila anterior del archivo:** es otra persona y se crea un
     cliente; si la fila no trae lo que exige un alta, salen los errores de un alta. Lo mismo si el cliente cambió de teléfono
-    mientras corría la importación.
+    mientras corría la importación, o si una fila anterior con `Cuc` se lo cambia.
   - **Varios clientes:** error de fila `customers.import.row.phone_ambiguous`, campo `Phone`; se agrega el `Cuc` del que se
     quiere actualizar. Las demás filas se importan.
   - **Ninguno, o teléfono que no se puede normalizar:** crea, como siempre.
-  - Errores propios de estas filas: `customers.import.row.customer_inactive` con campo `Phone` (se inactivó durante la
-    importación) e `identification_type_invalid` cuando el documento no vale en el país del cliente.
+  - Error propio de estas filas: `customers.import.row.customer_inactive` con campo `Phone` (se inactivó durante la
+    importación).
+- **Lo que el dominio no admite es error de su fila** (tarjeta 854) y las demás se importan:
+  - `Razon Social` de más de 160 caracteres (sin contar espacios a los lados): `customers.import.row.business_name_too_long`,
+    campo `BusinessName`.
+  - `Email` que no es una dirección (`a@b`, con espacios): `customers.import.row.email_invalid`, con la misma comprobación del
+    dominio.
+  - Documento que no vale para el país o el tipo de persona con que quedaría el cliente, con `Cuc` o por teléfono, campo
+    `IdentificationType`: `identification_type_invalid` (el país no admite ese tipo), `person_type_requires_nit` (jurídica
+    que queda en Colombia), `person_type_requires_ced_jur` (jurídica en Costa Rica sin `CED_JUR`) o
+    `ced_jur_requires_juridica` (persona natural con `CED_JUR`), todos con el prefijo `customers.import.row.`.
+  - `Nombre` de más de 120 caracteres cuando la fila crea la primera dirección del cliente (lo crea o completa a un incompleto,
+    con dirección y ciudad): `customers.import.row.name_too_long`, campo `Name`. En las demás filas el tope es 160.
+  - Celda `Etiquetas` de más de 840 caracteres: `customers.import.row.tag_limit_per_customer`, campo `Tags`.
+- **Una fila rechazada en el plan no cuenta para las demás** (tarjeta 854): no les deja su documento, su país, su teléfono ni
+  sus etiquetas. «Empresa» se busca por cliente y no por fila, así que varias filas del mismo cliente no la vuelven ambigua, y
+  un cliente del archivo que es empresa de otro se rechaza como empresa sólo si se rechazaron todas sus filas. Excepciones:
+  - `duplicate_in_file` se decide antes que el plan y cuenta también filas que luego se rechazan.
+  - Las filas cuyos clientes se nombran en ciclo como «Empresa» se rechazan todas (`company_is_contact`).
+  - Cuando filas con «Empresa» dependen unas de otras sin solución, o el archivo necesita más de 100 pasadas, no se cae: se
+    escribe lo que ya es válido y las que quedaron sin decidir salen con su último error o con
+    `customers.import.row.too_many_dependent_rows`, campo `companyIdentificationNumber`. Volver a importarlas las resuelve o
+    les da su error definitivo.
+  - **Límite conocido, aceptado por el owner el 2026-12-26:** si una fila cualquiera se rechaza por «Empresa», otra que también
+    trae «Empresa» puede quedar rechazada de más, y entonces una fila posterior con el mismo teléfono y otro documento se escribe
+    sobre el cliente que lo tenía, en vez de crear otro.
+  - **Otro límite conocido, también aceptado:** un contacto de una empresa inactiva en dos filas (la primera le cambia la
+    empresa, la segunda nombra a la inactiva) todavía responde 422 para todo el archivo.
 - **`Etiquetas`** (spec 2026-11-17): varios nombres separados por `;` (`Evento macel; VIP`). Cada nombre casa sin distinguir
   mayúsculas con las etiquetas del tenant; la que no existe **se crea**, en gris y en tipo oración (`evento MACEL` →
   `Evento macel`, `TagNameFormat.SentenceCase`); la que existe conserva su nombre. La celda **suma y nunca quita**: en una fila

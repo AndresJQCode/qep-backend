@@ -224,10 +224,12 @@ public sealed record CustomerContactInfo
     // Comprobacion estructural, no una expresion regular: la sintaxis completa de RFC 5322 no se
     // valida con un patron sin abrir la puerta al backtracking catastrofico, y lo unico que hace
     // falta aca es rechazar lo que evidentemente no es una direccion. La validacion por campo la
-    // hace CustomerWriteRules con EmailAddress(); esta es la red del dominio, que corre igual si
-    // alguien construye el agregado sin pasar por el validador. Copiado a proposito de
-    // CompanyContactInfo: son dos modulos, y compartirlo los acoplaria por una utilidad.
-    internal static bool IsPlausibleEmail(string value)
+    // hace CustomerWriteRules con EmailAddress() y, en la importacion, ExcelCustomerRowRules con esta misma
+    // funcion (por eso es publica: una fila que el dominio rechazaria tiene que salir como error de fila,
+    // no tumbar el archivo); esta es la red del dominio, que corre igual si alguien construye el agregado
+    // sin pasar por el validador. Copiado a proposito de CompanyContactInfo: son dos modulos, y
+    // compartirlo los acoplaria por una utilidad.
+    public static bool IsPlausibleEmail(string value)
     {
         if (value.Any(char.IsWhiteSpace))
         {

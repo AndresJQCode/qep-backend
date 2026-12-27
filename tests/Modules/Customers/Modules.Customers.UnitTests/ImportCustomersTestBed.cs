@@ -1,5 +1,6 @@
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
+using Modules.Customers.Infrastructure.Phones;
 using static Modules.Customers.UnitTests.CustomerWriteDoubles;
 
 namespace Modules.Customers.UnitTests;
@@ -13,6 +14,75 @@ internal sealed class ImportCustomersTestBed
         new(CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomersPermissions.CustomerImport);
 
     private readonly IPhoneNumberNormalizer phoneNormalizer;
+
+    /// <summary>El normalizador real, para las pruebas donde el formato o el país de un teléfono importan.</summary>
+    public static readonly LibPhoneNumberNormalizer Phones = new();
+
+    public static Customer Stored(
+        string cuc,
+        string name = "Ana",
+        string phone = "3001234567",
+        string? number = "1010",
+        IdentificationType type = IdentificationType.Cc,
+        string? email = null,
+        string? businessName = null,
+        bool vatSurplus = false,
+        string country = "CO",
+        PersonType? personType = null) =>
+        Customer.Create(
+            CustomerId.New(), CustomerWriteDoubles.Tenant, cuc, name, businessName, null,
+            number is null ? null : new CustomerIdentification { Type = type, Number = number }, personType,
+            new CustomerContactInfo
+            {
+                Phone = phone,
+                Email = email,
+                Address = "Calle 1",
+                Country = country,
+                CityId = country == "CO" ? CustomerWriteDoubles.CityId : null,
+                CityName = country == "CO" ? null : "Madrid",
+            },
+            new CustomerCommercialInfo { VatSurplus = vatSurplus }, CustomerWriteDoubles.Now, Phones);
+
+    /// <summary>Por defecto, la fila mínima: nombre y teléfono.</summary>
+    public static ExcelCustomerRow Row(
+        int rowNumber,
+        string name = "Ana",
+        string phone = "3001234567",
+        string? type = null,
+        string? number = null,
+        string? cuc = null,
+        string? businessName = null,
+        string? email = null,
+        string? address = null,
+        string? department = null,
+        string? city = null,
+        string? retefuente = null,
+        string? vatSurplus = null,
+        string? company = null,
+        string? tags = null) =>
+        new(rowNumber, cuc, name, businessName, type, number, phone, email, address, department, city, null, retefuente,
+            vatSurplus, company, tags);
+
+    /// <summary>La fila que trae lo que exige un alta: documento y ciudad.</summary>
+    public static ExcelCustomerRow FullRow(int rowNumber, string name, string number) =>
+        Row(rowNumber, name, type: "CC", number: number, department: "Atlantico", city: "Barranquilla");
+
+    public static Tag SeedTag(ImportCustomersTestBed bed, Customer customer, string name)
+    {
+        var tag = Tag.Create(TagId.New(), CustomerWriteDoubles.Tenant, name, TagColor.Gray, CustomerWriteDoubles.Now);
+        bed.Tags.Add(tag);
+        bed.Tags.AddAssignment(CustomerTagAssignment.Create(
+            customer.Id, tag.Id, CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomerWriteDoubles.Now));
+        return tag;
+    }
+
+    public static IEnumerable<string> TagsOf(ImportCustomersTestBed bed, Customer customer) =>
+        bed.Tags.Assignments.Where(assignment => assignment.CustomerId == customer.Id)
+            .Select(assignment => bed.Tags.Tags.Single(tag => tag.Id == assignment.TagId).Name)
+            .Order(StringComparer.Ordinal);
+
+    public static ImportRowError ErrorOf(ImportCustomersResponse response, int rowNumber) =>
+        Assert.Single(response.Errors, error => error.RowNumber == rowNumber);
 
     public ImportCustomersTestBed(params Customer[] existing)
         : this(new PlusNormalizer(), existing)
@@ -42,6 +112,8 @@ internal sealed class ImportCustomersTestBed
 
     public CustomerWriteDoubles.TaxRates TaxRates { get; init; } = new();
 
+    public CustomerImportLimits Limits { get; init; } = new(10_000);
+
     public IEnumerable<string> CompanyChanges =>
         Audit.Human.Where(entry => entry.Action == CustomerAuditActions.CompanyChanged).Select(entry => entry.ResourceId);
 
@@ -54,7 +126,7 @@ internal sealed class ImportCustomersTestBed
     {
         var handler = new ImportCustomersHandler(
             Repository, Directory, Tags, new Classifications([]), new ColombiaGeography(), TaxRates, Cucs, new StubImporter(rows),
-            Work, Audit, Importer, new FixedClock(), Tenants, phoneNormalizer, new CustomerImportLimits(10_000));
+            Work, Audit, Importer, new FixedClock(), Tenants, phoneNormalizer, Limits);
         return await handler.HandleAsync(
             new ImportCustomersCommand(CustomerWriteDoubles.Tenant, fileName, 10, new MemoryStream([1])), CancellationToken.None);
     }
