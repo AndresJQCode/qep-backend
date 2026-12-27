@@ -38,7 +38,7 @@ public sealed class ProjectSupportEndingReaderTests
     private async Task<IReadOnlyList<ProjectSupportEnding>> ListAsync(DateTimeOffset now, params ProjectSupportProject[] page) =>
         (await ReadAsync(now, page)).Ending;
 
-    private static ProjectSupportWindow Window(ProjectSupportProject project, string from, string until) =>
+    private static ProjectSupportNoticeWindow Window(ProjectSupportProject project, string from, string until) =>
         new(project.Id, project.ClosingId, new SupportNoticeWindow(Date(from), Date(until)));
 
     private static DateOnly Date(string value) => DateOnly.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -72,7 +72,7 @@ public sealed class ProjectSupportEndingReaderTests
             [
                 Window(soon, "2026-12-26", "2027-01-02"),
                 Window(later, "2027-01-18", "2027-01-25"),
-                new ProjectSupportWindow(without.Id, without.ClosingId, null),
+                new ProjectSupportNoticeWindow(without.Id, without.ClosingId, null),
                 Window(over, "2026-12-18", "2026-12-25"),
             ],
             page.Windows);

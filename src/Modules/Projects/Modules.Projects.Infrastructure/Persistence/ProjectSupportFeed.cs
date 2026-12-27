@@ -30,7 +30,7 @@ internal sealed class ProjectSupportFeed(ProjectsDbContext dbContext) : IProject
                 && closings.Any(change => change.ProjectId == project.Id)
                 && !dbContext.SupportNoticeMarks.Any(mark => mark.TenantId == tenantId
                     && mark.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault())
-                && !dbContext.SupportWindows.Any(window => window.TenantId == tenantId
+                && !dbContext.SupportNoticeWindows.Any(window => window.TenantId == tenantId
                     && window.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault()
                     && (window.NotifyFrom == null || today < window.NotifyFrom || window.NotifyUntil < today)))
             .PageAfter(afterProjectId, take)

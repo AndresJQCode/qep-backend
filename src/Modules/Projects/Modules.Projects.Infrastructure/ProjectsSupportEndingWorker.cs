@@ -70,7 +70,7 @@ internal sealed partial class ProjectsSupportEndingWorker(
     {
         var feed = services.GetRequiredService<IProjectSupportFeed>();
         var reader = services.GetRequiredService<ProjectSupportEndingReader>();
-        var windows = services.GetRequiredService<IProjectSupportWindowStore>();
+        var windows = services.GetRequiredService<IProjectSupportNoticeWindowStore>();
         // Una sola vez por empresa y corrida: la consulta y el lector miran el mismo día.
         var today = await reader.TodayAsync(tenantId, now, cancellationToken);
         return await ProjectDueSweep.RunTenantAsync(

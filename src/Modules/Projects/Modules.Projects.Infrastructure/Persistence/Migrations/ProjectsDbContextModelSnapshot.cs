@@ -1696,7 +1696,7 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_support_notices", "projects");
                 });
 
-            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportWindowRow", b =>
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeWindowRow", b =>
                 {
                     b.Property<Guid>("ClosingId")
                         .HasColumnType("uuid")
@@ -1726,7 +1726,7 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProjectId");
 
-                    b.ToTable("project_support_windows", "projects");
+                    b.ToTable("project_support_notice_windows", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectsOutboxMessage", b =>
@@ -2023,7 +2023,7 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportWindowRow", b =>
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeWindowRow", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
                         .WithMany()

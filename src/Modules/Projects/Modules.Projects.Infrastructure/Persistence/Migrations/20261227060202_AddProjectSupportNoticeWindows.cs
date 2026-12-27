@@ -6,13 +6,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Modules.Projects.Infrastructure.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class AddProjectSupportWindows : Migration
+    public partial class AddProjectSupportNoticeWindows : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
-                name: "project_support_windows",
+                name: "project_support_notice_windows",
                 schema: "projects",
                 columns: table => new
                 {
@@ -25,9 +25,9 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_project_support_windows", x => x.closing_id);
+                    table.PrimaryKey("PK_project_support_notice_windows", x => x.closing_id);
                     table.ForeignKey(
-                        name: "FK_project_support_windows_projects_project_id",
+                        name: "FK_project_support_notice_windows_projects_project_id",
                         column: x => x.project_id,
                         principalSchema: "projects",
                         principalTable: "projects",
@@ -36,9 +36,9 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_project_support_windows_project_id",
+                name: "IX_project_support_notice_windows_project_id",
                 schema: "projects",
-                table: "project_support_windows",
+                table: "project_support_notice_windows",
                 column: "project_id");
         }
 
@@ -46,7 +46,7 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "project_support_windows",
+                name: "project_support_notice_windows",
                 schema: "projects");
         }
     }

@@ -2,9 +2,9 @@ namespace Modules.Projects.Infrastructure.Persistence;
 
 /// <summary>La ventana del aviso de un cierre (tarjeta 848): entre qué fechas puede avisar que su plazo de soporte está por vencer. Es sólo el
 /// filtro del barrido: no es la fuente de <c>endsOn</c> ni significa «avisado». Una fila por cierre, que se inserta una vez y no se actualiza;
-/// sólo la escribe <c>ProjectSupportWindowStore</c> por SQL. <see cref="ClosingId"/> es el <c>Id</c> de la fila <c>Closed</c> de
+/// sólo la escribe <c>ProjectSupportNoticeWindowStore</c> por SQL. <see cref="ClosingId"/> es el <c>Id</c> de la fila <c>Closed</c> de
 /// <c>project_status_changes</c>.</summary>
-internal sealed class ProjectSupportWindowRow
+internal sealed class ProjectSupportNoticeWindowRow
 {
     public Guid ClosingId { get; set; }
 

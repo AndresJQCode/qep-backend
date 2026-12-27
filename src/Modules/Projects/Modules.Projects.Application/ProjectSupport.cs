@@ -40,11 +40,11 @@ public interface IProjectSupportFeed
 
 /// <summary>Dónde se guarda la ventana del aviso de cada cierre leído (tarjeta 848), que es con lo que el feed deja de traer los que hoy no pueden
 /// avisar. No es la marca: guardar una ventana no dice que se avisó.</summary>
-public interface IProjectSupportWindowStore
+public interface IProjectSupportNoticeWindowStore
 {
     /// <summary>Guarda las ventanas que falten; una que ya está no se toca.</summary>
     Task RecordAsync(
-        Guid tenantId, IReadOnlyList<ProjectSupportWindow> windows, DateTimeOffset now, CancellationToken cancellationToken);
+        Guid tenantId, IReadOnlyList<ProjectSupportNoticeWindow> windows, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>La marca de que un cierre ya avisó. Una por cierre, nunca por proyecto ni por fecha: reabrir y volver a cerrar es otro cierre.</summary>
@@ -71,12 +71,12 @@ public interface IProjectSupportEventPublisher
 internal sealed record ProjectSupportEnding(
     Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
 
-/// <summary>La ventana del aviso de un cierre leído. <see cref="Window"/> es <c>null</c> si el cierre no tiene plazo de soporte.</summary>
-public sealed record ProjectSupportWindow(Guid ProjectId, Guid ClosingId, SupportNoticeWindow? Window);
+/// <summary>La ventana del aviso de un cierre leído. <see cref="Dates"/> es <c>null</c> si el cierre no tiene plazo de soporte.</summary>
+public sealed record ProjectSupportNoticeWindow(Guid ProjectId, Guid ClosingId, SupportNoticeWindow? Dates);
 
 /// <summary>Lo que salió de una página: los cierres por avisar y la ventana de cada uno cuyo plan se pudo leer.</summary>
 internal sealed record ProjectSupportPage(
-    IReadOnlyList<ProjectSupportEnding> Ending, IReadOnlyList<ProjectSupportWindow> Windows);
+    IReadOnlyList<ProjectSupportEnding> Ending, IReadOnlyList<ProjectSupportNoticeWindow> Windows);
 
 /// <summary>
 /// De una página de cierres sin avisar, los que tienen el plazo de soporte por vencer (tarjeta 806) y la ventana del aviso de cada uno (tarjeta
@@ -111,7 +111,7 @@ public sealed class ProjectSupportEndingReader(ProjectBillingPlanReader planRead
             cancellationToken);
 
         var ending = new List<ProjectSupportEnding>();
-        var windows = new List<ProjectSupportWindow>();
+        var windows = new List<ProjectSupportNoticeWindow>();
         foreach (var project in page)
         {
             if (!plans.TryGetValue(project.Id, out var plan))
@@ -120,7 +120,7 @@ public sealed class ProjectSupportEndingReader(ProjectBillingPlanReader planRead
             }
 
             var term = SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn);
-            windows.Add(new ProjectSupportWindow(project.Id, project.ClosingId, term?.NoticeWindow));
+            windows.Add(new ProjectSupportNoticeWindow(project.Id, project.ClosingId, term?.NoticeWindow));
             if (term is not null && term.IsEndingOn(today))
             {
                 ending.Add(new ProjectSupportEnding(
