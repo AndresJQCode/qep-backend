@@ -8520,7 +8520,8 @@ hasta `through`, también las que hoy no se pueden valorar, y sube la `Version` 
 
 **Mientras está abierto, el borrador no guarda montos ni líneas: se calculan al leer** (`ProjectChargeDraftReader` y `ChargeDraftCalculator`); en la base sus montos valen
 `0`. El detalle trae `charge`, `currency`, `billingCompany`, `lines[]` (valor redondeado por registro, `rateSource`, `late`, `included`),
-`unpriceable[]` (`NoRole`, `NoRate`, `NoServiceType`; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
+`unpriceable[]` (cada una con `reason`, que es `NoRole`, `NoRate` o `NoServiceType`, y `excluded`, `true` si está desmarcada en el borrador, tarjeta
+881; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
 sin épica sólo si hay algo que mostrar) y `taxes[]`. El IVA es el del producto del tipo de servicio si la empresa cobra IVA y su país lo discrimina en
 esa moneda; con cotización manda el «cobra IVA» que ésta congeló. Un cobro de hito o soporte responde las cuatro listas vacías. `GET …/billing`
 suma `billingCompany`, `billingAccount` y las acciones `EditBillingSettings`, `ChooseBillingCompany` y `CreateChargeDraft`. `POST …/void` sobre un
@@ -8551,7 +8552,8 @@ el cobro y se confirma; desde ahí sigue el camino de un hito: factura y pago. B
 
 Orden común: 403, `422 validation.failed`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `412 concurrency.conflict`,
 `422 projects.charge.not_draft` y las reglas propias. `excludedEntryIds` es la lista **completa** (vacía vuelve a marcar todo); ausente, con un id
-vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `note`
+vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. También acepta
+una hora sin precio: quien guarda debe reenviar las de `unpriceable[]` con `excluded: true`, o su exclusión se pierde (tarjeta 881). `note`
 (tarjeta 668) es la nota para el cliente, hasta 500 caracteres recortados: ausente o `null` conserva la guardada y vacía la borra (422 en `note`). `confirm`
 también responde `422 projects.charge.company_required` y `422 projects.billing.company_invalid` (la empresa se borró en ese instante).
 
