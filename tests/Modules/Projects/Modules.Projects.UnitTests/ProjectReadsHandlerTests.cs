@@ -913,15 +913,9 @@ public sealed class ProjectReadsHandlerTests
             epic.Id, new DateOnly(2026, 12, 19), "Marta Ruiz", "Acta firmada", recordedBy, new DateOnly(2026, 12, 20), DeliveredAt);
 
     // Un hito por entrega de cada fase del proyecto.
-    private static FakeProjectsBillingPlanSource DeliveryPlans(Project project) => new()
-    {
-        DefaultPlan = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "COP", false,
-            [.. project.Epics.Select(epic => new ProjectsBillingMilestone(
-                Guid.CreateVersion7(), $"Entrega de {epic.Name}", ProjectMilestoneTrigger.PhaseDelivery, epic.SourcePhaseId, null, null,
-                new ProjectsBillingAmounts(100m, 100m, 0m, 19m, null)))],
-            null, [], null, null, 0),
-    };
+    private static FakeProjectsBillingPlanSource DeliveryPlans(Project project) => PlanOf(
+        [.. project.Epics.Select(epic =>
+            Milestone($"Entrega de {epic.Name}", ProjectMilestoneTrigger.PhaseDelivery, epic.SourcePhaseId))]);
 
     private async Task<ProjectBoardDto> DeliveryBoardAsync(
         Project project, FakeProjectsBillingPlanSource plans, FakeProjectChargeRepository charges, params string[] permissions)
@@ -1195,11 +1189,7 @@ public sealed class ProjectReadsHandlerTests
     {
         var project = WithDonePhases("Uno", "Dos", "Tres");
         var plans = PlanOf(
-            [
-                .. project.Epics.Select(epic =>
-                    Milestone($"Entrega de {epic.Name}", ProjectMilestoneTrigger.PhaseDelivery, epic.SourcePhaseId)),
-                Milestone("Saldo final", ProjectMilestoneTrigger.Closing),
-            ]);
+            [.. DeliveryPlans(project).DefaultPlan!.Milestones, Milestone("Saldo final", ProjectMilestoneTrigger.Closing)]);
         var charges = new FakeProjectChargeRepository();
 
         var board = await DeliveryBoardAsync(project, plans, charges, ProjectsPermissions.Read, ProjectsPermissions.Manage);

@@ -385,10 +385,7 @@ public sealed class ProjectBoardComposer(
         }
 
         var closing = ProjectPlanMilestones.OfClosing(plan);
-        var deliveries = project.Epics
-            .Where(epic => epic.SourcePhaseId is not null && OffersRecordDelivery(project, epic))
-            .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
-            .ToList();
+        var deliveries = PhaseMilestonesOf(project, plan, epic => OffersRecordDelivery(project, epic));
         var ids = closing.Concat(deliveries.SelectMany(epic => epic.Milestones)).Select(milestone => milestone.Id).ToList();
         if (ids.Count == 0)
         {
@@ -444,11 +441,7 @@ public sealed class ProjectBoardComposer(
             return new HashSet<Guid>();
         }
 
-        var milestonesByEpic = project.Epics
-            .Where(epic => epic.IsDelivered && epic.SourcePhaseId is not null)
-            .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
-            .Where(epic => epic.Milestones.Count > 0)
-            .ToList();
+        var milestonesByEpic = PhaseMilestonesOf(project, plan, epic => epic.IsDelivered);
         if (milestonesByEpic.Count == 0)
         {
             return new HashSet<Guid>();
@@ -464,6 +457,14 @@ public sealed class ProjectBoardComposer(
             .Select(epic => epic.Id)
             .ToHashSet();
     }
+
+    // Las épicas de una fase que cumplen la condición y tienen algún hito por entrega, con esos hitos.
+    private static List<(Guid Id, IReadOnlyList<ProjectsBillingMilestone> Milestones)> PhaseMilestonesOf(
+        Project project, ProjectsBillingPlan plan, Func<ProjectEpic, bool> predicate) => project.Epics
+        .Where(epic => epic.SourcePhaseId is not null && predicate(epic))
+        .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
+        .Where(epic => epic.Milestones.Count > 0)
+        .ToList();
 
     private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)
     {
