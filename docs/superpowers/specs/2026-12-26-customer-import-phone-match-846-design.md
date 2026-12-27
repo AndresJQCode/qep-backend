@@ -136,9 +136,9 @@ par no es un documento: la fila coincide y sale con el error de siempre (`identi
 
 **Varias filas hacia el mismo cliente.** Hoy dos filas con el mismo CUC y sin documento se aplican en orden, gana la última y las etiquetas se
 suman una vez; con el mismo documento, la segunda es `duplicate_in_file`. Por teléfono es igual, y también si una llega por CUC y otra por
-teléfono. Las coincidencias se calculan contra la base antes de escribir, no contra lo que cambie una fila anterior. Una excepción evita perder
-una persona: si el cliente no tenía documento, el primero que le asigne una fila cuenta como guardado para las siguientes, así que otra fila con
-el mismo teléfono y otro documento es D2 y crea. Dos filas nuevas con el mismo teléfono y sin cliente previo siguen creando dos.
+teléfono. `Match` compara sólo contra lo guardado en la base. Lo que las filas anteriores del archivo le escriben a un cliente lo mira
+`LoadUpdateTargetsAsync` (§2.6), que sabe cuáles se van a escribir: una fila rechazada o que sólo suma etiquetas no asigna documento, y una
+fila con CUC sí. Dos filas nuevas con el mismo teléfono y sin cliente previo siguen creando dos.
 
 ### 2.4 Las reglas de campo
 
@@ -151,7 +151,7 @@ public static ExcelCustomerRowRules ForExistingCustomer { get; } =
 ```
 
 `ValidateRowsAsync` recibe el resultado de `Match`: con entrada usa `ForExistingCustomer`; sin entrada, las reglas con la política del tenant.
-La fila con entrada pasa también por estas últimas y guarda si las cumple en `CandidateRow.MeetsCreationRules`. Ésa es la definición de «los datos
+La fila con entrada pasa también por estas últimas y guarda sus errores en `CandidateRow.CreationErrors`; sin errores, cumple. Ésa es la definición de «los datos
 que exige un alta»: la política del tenant más las reglas de fila, evaluadas **sobre la fila sola**. El tipo de persona no cuenta: la
 importación no lo exige (`ImportIgnoresOnCustomerSave`).
 
@@ -160,7 +160,8 @@ importación no lo exige (`ImportIgnoresOnCustomerSave`).
 
 ### 2.5 `CandidateRow`
 
-Se suman al final `ExcelRowPhoneMatch? PhoneMatch = null`, `bool MeetsCreationRules = true` y `bool TagsOnly = false`. Con `TagsOnly`:
+Se suman `IReadOnlyList<ImportRowError> CreationErrors` y, al final, `ExcelRowPhoneMatch? PhoneMatch = null` y `bool TagsOnly = false`.
+`AsNewCustomer()` quita `TargetId` y `PhoneMatch`. Con `TagsOnly`:
 
 - `AsTagsOnly()` deja `Type` y `Number` en `null`: la fila no va a escribir su documento, y el plan de empresas no puede tomarlo como el número
   que ese cliente tendrá.
@@ -179,9 +180,13 @@ nameof(ExcelCustomerRow.Phone), ToRowData(...))`.
 
 1. **Inactivo o fusionado entre la consulta y la carga:** `customer_inactive`, el código que ya existe, con `Field = Phone` cuando la fila llegó
    por teléfono (`Cuc` cuando llegó por CUC). Un fusionado siempre está inactivo.
-2. **Incompleto y sin `MeetsCreationRules`:** `AsTagsOnly()` y sigue, sin los chequeos de abajo.
-3. Documento guardado con letras y jurídica sin NIT: los dos chequeos de hoy, también para los que se van a completar.
-4. **Documento no permitido en el país** (sólo filas por teléfono): si el documento que quedaría (`fila ?? guardado`) no vale en el país que
+2. **La coincidencia se vuelve a mirar** (sólo filas por teléfono). Si el `PhoneE164` del cliente cargado ya no es el de la fila, o la fila trae
+   un documento distinto del que el cliente va a tener (el último que le escribe una fila anterior del archivo o, si ninguna, el guardado), la
+   fila deja de apuntar a él: con `CreationErrors`, salen esos errores; sin ellos sigue como alta, y su documento se vuelve a comprobar contra
+   la base (`identification_taken`).
+3. **Incompleto y sin los datos del alta:** `AsTagsOnly()` y sigue, sin los chequeos de abajo.
+4. Documento guardado con letras y jurídica sin NIT: los dos chequeos de hoy, también para los que se van a completar.
+5. **Documento no permitido en el país** (sólo filas por teléfono): si el documento que quedaría (`fila ?? guardado`) no vale en el país que
    quedaría (`IdentificationType.IsAllowedFor`), sale `customers.import.row.identification_type_invalid`, campo `IdentificationType`. Sin esto,
    `Update` o `Complete` lanzan `DocumentTypeNotAllowed` y tumban el archivo; pasa con un cliente extranjero y una fila con CC sin ciudad.
 
@@ -325,7 +330,6 @@ visible para `TU`: `PlusNormalizer` antepone `+57` a todo y no distingue formato
    - `APhoneWithTwoOwnersIsAmbiguousEvenWithTheDocumentOfOne`.
    - `ADifferentDocumentIsAnotherPerson`, teoría: otro número u otro tipo, sin entrada; el mismo número con otros signos, coincide.
    - `AnOwnerWithoutADocumentIsMatchedAndHalfAPairIsNotADocument`.
-   - `ASecondDocumentForAnOwnerWithoutOneIsAnotherPerson`: dos filas, mismo teléfono, CC `1010` y CC `2020`: la primera apunta y la segunda no.
 
    GREEN: `CustomerPhoneOwner` y `ExcelCustomerPhoneMatcher`.
 2. **La consulta** (CA4). RED (no compila) en `CustomerImportPhoneMatchApiTests`, integración:
@@ -354,6 +358,11 @@ visible para `TU`: `PlusNormalizer` antepone `+57` a todo y no distingue formato
      `identification_type_required`, `identification_number_required`, `department_required` y `city_required`.
    - `ThePhonesOfTheFileAreLookedUpOnce`: tres filas, una consulta con los tres números; con todas las filas con CUC, ninguna. El número de
      consultas es un requisito de la tarjeta, como en `ANumberIsLookedUpOnceForTheWholeFile`.
+   - `ADocumentWrittenByARowWithACucIsNotOverwrittenByAPhoneRow`, `APhoneRowWithAnotherDocumentAndWithoutCreationDataGetsTheErrorsOfANewCustomer`,
+     `ASecondDocumentForACustomerWithoutOneIsAnotherPerson` y `ARejectedRowDoesNotLendItsDocumentToTheNextOne`: el documento que asignan las
+     filas anteriores.
+   - `ARowWhoseCustomerChangedPhoneMeanwhileIsANewCustomer` y `ARowWithTheDocumentOfACustomerThatChangedPhoneMeanwhileIsTaken`: la
+     coincidencia vuelta a mirar con el cliente cargado.
 
    GREEN: `MatchPhonesAsync`, `ValidateRowsAsync` con las coincidencias, `ResolvePhoneTargets` y `CandidateRow.PhoneMatch`.
 5. **Varias filas, extranjeros y carreras.** RED en la misma clase:
@@ -382,7 +391,9 @@ visible para `TU`: `PlusNormalizer` antepone `+57` a todo y no distingue formato
    - `CompletingByPhoneKeepsWhatBlankCellsDoNotSend`: un incompleto con correo se completa con una fila sin correo y lo conserva.
    - `CompletingReservesOneCucPerCustomer`: una fila nueva y dos que completan al mismo incompleto: se reservan 2, y los CUC son distintos.
 
-   GREEN: `MeetsCreationRules`, `TagsOnly`, la rama `Complete`, el conteo de CUC y `ImportedCustomerRow.Cuc` nulo.
+   - `ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer`: la fila siguiente, con otro documento y todos los datos, lo completa.
+
+   GREEN: `CreationErrors`, `TagsOnly`, la rama `Complete`, el conteo de CUC y `ImportedCustomerRow.Cuc` nulo.
 7. **De punta a punta** (CA1, CA2, CA6 a CA8). En `CustomerImportPhoneMatchApiTests`, integración; confirma lo que las unitarias no ven (EF,
    restricciones y JSON), así que puede nacer en verde y se declara así:
    - `ImportingByPhoneAddsTheTagToTheExistingCustomer`: cliente con etiqueta y teléfono `310 935 2187`, fila `+57 310 935 2187`: el listado sigue

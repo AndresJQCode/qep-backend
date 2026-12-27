@@ -52,7 +52,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   nombre y celular.
 - **La importación por Excel resuelve el teléfono antes de validar las filas** (tarjeta 846): de ahí sale si a una fila sin CUC se le
   exigen los datos de un alta. `ExcelCustomerPhoneMatcher` decide a quién apunta (varios dueños es error de fila; documento distinto es
-  otra persona). Un incompleto reconocido así se completa (`Complete`) o sólo se etiqueta: **nunca pasa por `Update`**, que lanza y
+  otra persona). `Match` compara sólo contra la base: lo que las filas anteriores le escriben a un cliente, y si sigue teniendo ese
+  teléfono, se mira en `LoadUpdateTargetsAsync`, con el cliente cargado y sólo con las filas que se escriben. Un incompleto reconocido así se completa (`Complete`) o sólo se etiqueta: **nunca pasa por `Update`**, que lanza y
   tumbaría el archivo entero. En esas filas una celda vacía conserva lo guardado; en una fila con CUC sigue borrando.
 - **`PosCustomerLookupTests.TheIdentificationTypesMatchTheCustomersModule` compara Pos con `AllowedFor("CO")`, igual que la importación de clientes por Excel y la de contratos de
   servicio.** Ensanchar Customers no ensancha a ninguno de ellos; si el owner lo quiere, es una decisión aparte.

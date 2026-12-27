@@ -311,9 +311,8 @@ public sealed class ImportCustomersPhoneMatchTests
     public async Task ACustomerDeactivatedMeanwhileIsARowErrorOnThePhone()
     {
         var customer = Stored("CLI08000001");
-        customer.Deactivate(CustomerWriteDoubles.Now);
         var bed = NewBed(customer);
-        bed.Repository.IncludeInactiveInPhoneLookup = true;
+        bed.Repository.AfterPhoneLookup = () => customer.Deactivate(CustomerWriteDoubles.Now);
 
         var response = await bed.ImportAsync(Row(2, "Ana Maria"));
 
@@ -322,6 +321,154 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Equal("Phone", error.Field);
         Assert.Equal("Ana", customer.Name);
     }
+
+    // El teléfono cambió entre la consulta y la carga: la fila ya no es de ese cliente y sigue como alta.
+    [Fact]
+    public async Task ARowWhoseCustomerChangedPhoneMeanwhileIsANewCustomer()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+        bed.Repository.AfterPhoneLookup = () => ChangePhone(customer, "3009999999");
+
+        var response = await bed.ImportAsync(
+            FullRow(2, "Beto", "2020"),
+            Row(3, "Caro"));
+
+        Assert.Equal("created", Assert.Single(response.Imported).Action);
+        Assert.Equal("Beto", Assert.Single(bed.Repository.Added).Name);
+        Assert.Equal("Ana", customer.Name);
+        Assert.Equal(AltaCodes, response.Errors.Select(error => error.Code).Order(StringComparer.Ordinal));
+        Assert.All(response.Errors, error => Assert.Equal(3, error.RowNumber));
+    }
+
+    [Fact]
+    public async Task ARowWithTheDocumentOfACustomerThatChangedPhoneMeanwhileIsTaken()
+    {
+        var customer = Stored("CLI08000001");
+        var bed = NewBed(customer);
+        bed.Repository.AfterPhoneLookup = () => ChangePhone(customer, "3009999999");
+
+        var response = await bed.ImportAsync(FullRow(2, "Beto", "1010"));
+
+        Assert.Equal("customers.import.row.identification_taken", ErrorOf(response, 2).Code);
+        Assert.Empty(bed.Repository.Added);
+        Assert.Equal("Ana", customer.Name);
+    }
+
+    // Lo que una fila anterior le escribe al cliente cuenta como su documento para las siguientes.
+    [Fact]
+    public async Task ADocumentWrittenByARowWithACucIsNotOverwrittenByAPhoneRow()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", cuc: "CLI08000001"),
+            FullRow(3, "Beto", "2020"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal(("Ana", "1010"), (customer.Name, customer.IdentificationNumber));
+        Assert.Equal("2020", Assert.Single(bed.Repository.Added).IdentificationNumber);
+    }
+
+    [Fact]
+    public async Task APhoneRowWithAnotherDocumentAndWithoutCreationDataGetsTheErrorsOfANewCustomer()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", cuc: "CLI08000001"),
+            Row(3, "Beto", type: "CC", number: "2020", tags: "VIP"));
+
+        Assert.Equal(
+            [
+                (3, "customers.import.row.city_required", "City"),
+                (3, "customers.import.row.department_required", "Department"),
+            ],
+            response.Errors.Select(error => (error.RowNumber, error.Code, error.Field!))
+                .OrderBy(error => error.Code, StringComparer.Ordinal));
+        Assert.Equal(("Ana", "1010"), (customer.Name, customer.IdentificationNumber));
+        Assert.Empty(bed.Repository.Added);
+        Assert.Empty(bed.Tags.Assignments);
+    }
+
+    [Fact]
+    public async Task ASecondDocumentForACustomerWithoutOneIsAnotherPerson()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010"),
+            FullRow(3, "Beto", "2020"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal("1010", customer.IdentificationNumber);
+        Assert.Equal("Beto", Assert.Single(bed.Repository.Added).Name);
+    }
+
+    // Una fila que no se escribe no le asigna documento a nadie.
+    [Fact]
+    public async Task ARejectedRowDoesNotLendItsDocumentToTheNextOne()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "cedula", number: "1010"),
+            FullRow(3, "Ana Maria", "1010"));
+
+        Assert.Equal("customers.import.row.identification_type_invalid", ErrorOf(response, 2).Code);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal(("Ana Maria", "1010"), (customer.Name, customer.IdentificationNumber));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer()
+    {
+        var customer = FromWhatsApp();
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Laura", type: "CC", number: "1010", tags: "VIP"),
+            CompleteRow(3, number: "2020"));
+
+        Assert.Empty(response.Errors);
+        Assert.Empty(bed.Repository.Added);
+        Assert.True(customer.IsComplete);
+        Assert.Equal("2020", customer.IdentificationNumber);
+    }
+
+    private static readonly string[] AltaCodes =
+    [
+        "customers.import.row.city_required",
+        "customers.import.row.department_required",
+        "customers.import.row.identification_number_required",
+        "customers.import.row.identification_type_required",
+    ];
+
+    private static ExcelCustomerRow FullRow(int rowNumber, string name, string number) =>
+        Row(rowNumber, name, type: "CC", number: number, department: "Atlantico", city: "Barranquilla");
+
+    private static void ChangePhone(Customer customer, string phone) =>
+        customer.Update(
+            customer.Name, customer.BusinessName,
+            customer is { IdentificationType: { } type, IdentificationNumber: { } number }
+                ? new CustomerIdentification { Type = type, Number = number }
+                : null,
+            customer.PersonType,
+            new CustomerContactInfo
+            {
+                Phone = phone,
+                Address = customer.Address,
+                Country = "CO",
+                CityId = customer.CityId,
+            },
+            new CustomerCommercialInfo(), null, CustomerWriteDoubles.Now, Phones);
 
     // Como lo deja el primer mensaje de WhatsApp: nombre, teléfono y BSUID.
     private static Customer FromWhatsApp() =>

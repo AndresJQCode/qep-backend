@@ -85,15 +85,4 @@ public sealed class ExcelCustomerPhoneMatcherTests
         Assert.Equal(withDocument.Id, matches[2].TargetId);
         Assert.Equal(withDocument.Id, matches[3].TargetId);
     }
-
-    [Fact]
-    public void ASecondDocumentForAnOwnerWithoutOneIsAnotherPerson()
-    {
-        var owner = Owner();
-
-        var matches = Match([Row(2, "3001234567", "CC", "1010"), Row(3, "3001234567", "CC", "2020")], owner);
-
-        Assert.Equal(owner.Id, matches[2].TargetId);
-        Assert.False(matches.ContainsKey(3));
-    }
 }

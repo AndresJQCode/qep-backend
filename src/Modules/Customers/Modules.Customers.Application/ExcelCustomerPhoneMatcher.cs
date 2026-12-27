@@ -39,8 +39,8 @@ public static class ExcelCustomerPhoneMatcher
 
     /// <summary>
     /// Sin dueños la fila no tiene entrada; con varios es ambigua, traiga o no documento; con uno apunta a él, salvo que la
-    /// fila traiga un documento distinto del suyo (es otra persona). Si el cliente no tenía documento, el primero que le
-    /// asigna una fila cuenta como guardado para las siguientes del archivo.
+    /// fila traiga un documento distinto del que tiene guardado (es otra persona). Se compara sólo contra lo guardado: lo que
+    /// las filas anteriores del archivo le escriben lo mira el handler, que sabe cuáles se van a escribir.
     /// </summary>
     public static IReadOnlyDictionary<int, ExcelRowPhoneMatch> Match(
         IReadOnlyList<ExcelCustomerRow> rows,
@@ -48,7 +48,6 @@ public static class ExcelCustomerPhoneMatcher
         IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>> ownersByPhone)
     {
         var matches = new Dictionary<int, ExcelRowPhoneMatch>();
-        var assignedDocuments = new Dictionary<CustomerId, (string Type, string Number)>();
         foreach (var row in rows)
         {
             if (!phonesByRow.TryGetValue(row.RowNumber, out var phone)
@@ -65,21 +64,11 @@ public static class ExcelCustomerPhoneMatcher
             }
 
             var owner = owners[0];
-            if (DocumentOf(row) is { } document)
+            if (DocumentOf(row) is { } document
+                && owner is { IdentificationType: { } type, IdentificationNumber: { } number }
+                && !SameDocument((type.ToWireValue(), number), document))
             {
-                (string Type, string Number)? stored =
-                    owner is { IdentificationType: { } type, IdentificationNumber: { } number }
-                        ? (type.ToWireValue(), number)
-                        : assignedDocuments.TryGetValue(owner.Id, out var assigned) ? assigned : null;
-                if (stored is { } current && !SameDocument(current, document))
-                {
-                    continue;
-                }
-
-                if (stored is null)
-                {
-                    assignedDocuments[owner.Id] = document;
-                }
+                continue;
             }
 
             matches[row.RowNumber] = new ExcelRowPhoneMatch(phone, owner.Id);
@@ -94,8 +83,8 @@ public static class ExcelCustomerPhoneMatcher
             ? (row.IdentificationType.Trim(), row.IdentificationNumber)
             : null;
 
-    // El tipo se compara como texto porque la fila todavía no está validada.
-    private static bool SameDocument((string Type, string Number) left, (string Type, string Number) right) =>
+    // El tipo se compara como texto porque aquí la fila todavía no está validada.
+    internal static bool SameDocument((string Type, string Number) left, (string Type, string Number) right) =>
         string.Equals(left.Type, right.Type, StringComparison.OrdinalIgnoreCase)
         && CustomerIdentificationNumbers.Normalize(left.Number) == CustomerIdentificationNumbers.Normalize(right.Number);
 }

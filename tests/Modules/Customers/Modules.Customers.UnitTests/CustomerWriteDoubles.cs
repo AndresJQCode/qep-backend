@@ -478,24 +478,25 @@ internal static class CustomerWriteDoubles
         /// archivo.</summary>
         public List<IReadOnlyCollection<string>> PhoneOwnerLookups { get; } = [];
 
-        /// <summary>Para simular la carrera en que un cliente se inactiva entre la búsqueda por teléfono y la lectura de la
-        /// fila.</summary>
-        public bool IncludeInactiveInPhoneLookup { get; set; }
+        /// <summary>Para simular la carrera en que un cliente cambia (se inactiva, cambia de teléfono) entre la búsqueda por
+        /// teléfono y la lectura de la fila.</summary>
+        public Action? AfterPhoneLookup { get; set; }
 
         public Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
             Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken)
         {
             PhoneOwnerLookups.Add(phonesE164);
-            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>>(
-                Everyone(tenantId)
+            var owners = Everyone(tenantId)
                     .Where(item => item.PhoneE164 is not null && phonesE164.Contains(item.PhoneE164)
-                        && (IncludeInactiveInPhoneLookup || item.IsActive) && item.MergedIntoId is null)
+                        && item.IsActive && item.MergedIntoId is null)
                     .GroupBy(item => item.PhoneE164!)
                     .ToDictionary(
                         group => group.Key,
                         group => (IReadOnlyList<CustomerPhoneOwner>)group
                             .Select(item => new CustomerPhoneOwner(item.Id, item.IdentificationType, item.IdentificationNumber))
-                            .ToArray()));
+                            .ToArray());
+            AfterPhoneLookup?.Invoke();
+            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>>(owners);
         }
 
         public Task<IReadOnlySet<string>> FindExistingPhonesE164Async(Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>

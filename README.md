@@ -2909,7 +2909,9 @@ vuelve a subir.
     ciudad. En una fila con `Cuc` esas reglas no cambian.
   - **Cliente incompleto:** si la fila trae lo que exige un alta queda completo, con su CUC; si no, sólo se le suman las
     etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].cuc` va en `null`.
-  - **Documento distinto al guardado:** es otra persona y se crea un cliente.
+  - **Documento distinto al que el cliente tiene o va a recibir de una fila anterior del archivo:** es otra persona y se crea un
+    cliente; si la fila no trae lo que exige un alta, salen los errores de un alta. Lo mismo si el cliente cambió de teléfono
+    mientras corría la importación.
   - **Varios clientes:** error de fila `customers.import.row.phone_ambiguous`, campo `Phone`; se agrega el `Cuc` del que se
     quiere actualizar. Las demás filas se importan.
   - **Ninguno, o teléfono que no se puede normalizar:** crea, como siempre.

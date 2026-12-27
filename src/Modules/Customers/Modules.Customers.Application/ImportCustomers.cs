@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Identification;
 using FluentValidation;
+using FluentValidation.Results;
 using Modules.Customers.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -440,13 +441,7 @@ public sealed class ImportCustomersHandler(
             }
             else
             {
-                errors.AddRange(validation.Errors.Select(failure =>
-                    new ImportRowError(
-                        row.RowNumber,
-                        failure.ErrorCode,
-                        failure.ErrorMessage,
-                        failure.PropertyName,
-                        ToRowData(row))));
+                errors.AddRange(ToRowErrors(validation, row));
             }
         }
 
@@ -541,10 +536,10 @@ public sealed class ImportCustomersHandler(
                 withholdingTaxRateIds,
                 null,
                 row,
-                phoneMatches.GetValueOrDefault(row.RowNumber),
                 // Lo que exige un alta (la política del tenant más las reglas de fila), sobre la fila sola: decide si completa a
-                // un cliente incompleto. Sin coincidencia por teléfono la fila ya pasó esas reglas.
-                MeetsCreationRules: !phoneMatches.ContainsKey(row.RowNumber) || rowValidator.Validate(row).IsValid));
+                // un cliente incompleto y qué errores salen si al final crea. Sin coincidencia por teléfono ya pasó esas reglas.
+                phoneMatches.ContainsKey(row.RowNumber) ? ToRowErrors(rowValidator.Validate(row), row) : [],
+                phoneMatches.GetValueOrDefault(row.RowNumber)));
         }
 
         return (candidates, errors);
@@ -824,6 +819,9 @@ public sealed class ImportCustomersHandler(
     {
         var eligible = new List<CandidateRow>(candidates.Count);
         var loaded = new Dictionary<CustomerId, Customer>();
+        // El documento que una fila anterior le va a escribir a cada cliente, y las filas por teléfono que pasan a crear.
+        var assigned = new Dictionary<CustomerId, CustomerIdentification>();
+        var turnedNew = new HashSet<int>();
         foreach (var candidate in candidates)
         {
             if (candidate.TargetId is not { } targetId)
@@ -851,6 +849,25 @@ public sealed class ImportCustomersHandler(
                         : "The customer with that phone is inactive and cannot be edited.",
                     candidate.PhoneMatch is null ? nameof(ExcelCustomerRow.Cuc) : nameof(ExcelCustomerRow.Phone),
                     ToRowData(candidate.SourceRow)));
+                continue;
+            }
+
+            // La coincidencia se vuelve a mirar con el cliente cargado (tarjeta 846): si ya no tiene ese teléfono, o la fila trae
+            // un documento distinto del que él va a tener, es otra persona y la fila sigue como alta.
+            if (candidate.PhoneMatch is { } match
+                && (customer.PhoneE164 != match.PhoneE164
+                    || IsAnotherDocument(candidate, assigned.GetValueOrDefault(targetId) ?? StoredIdentification(customer))))
+            {
+                if (candidate.MeetsCreationRules)
+                {
+                    eligible.Add(candidate.AsNewCustomer());
+                    turnedNew.Add(candidate.RowNumber);
+                }
+                else
+                {
+                    errors.AddRange(candidate.CreationErrors);
+                }
+
                 continue;
             }
 
@@ -910,6 +927,19 @@ public sealed class ImportCustomersHandler(
 
             loaded[targetId] = customer;
             eligible.Add(candidate);
+            if (ToIdentification(candidate) is { } written)
+            {
+                assigned[targetId] = written;
+            }
+        }
+
+        if (turnedNew.Count > 0)
+        {
+            // Como alta, su documento ya no puede ser «el suyo»: se comprueba como el de cualquier fila que crea.
+            var free = await RemoveExistingIdentificationsAsync(
+                tenantId, [.. eligible.Where(candidate => turnedNew.Contains(candidate.RowNumber))], errors, cancellationToken);
+            turnedNew.ExceptWith(free.Select(candidate => candidate.RowNumber));
+            eligible.RemoveAll(candidate => turnedNew.Contains(candidate.RowNumber));
         }
 
         return (eligible, loaded);
@@ -1452,10 +1482,18 @@ public sealed class ImportCustomersHandler(
 
     // Documento vacio en la fila = no enviado: conserva el guardado (ni lo borra ni lo exige).
     private static CustomerIdentification? MergedIdentification(CandidateRow row, Customer customer) =>
-        ToIdentification(row)
-            ?? (customer is { IdentificationType: { } storedType, IdentificationNumber: { } storedNumber }
-                ? new CustomerIdentification { Type = storedType, Number = storedNumber }
-                : null);
+        ToIdentification(row) ?? StoredIdentification(customer);
+
+    private static CustomerIdentification? StoredIdentification(Customer customer) =>
+        customer is { IdentificationType: { } type, IdentificationNumber: { } number }
+            ? new CustomerIdentification { Type = type, Number = number }
+            : null;
+
+    private static bool IsAnotherDocument(CandidateRow row, CustomerIdentification? current) =>
+        current is not null
+        && ToIdentification(row) is { } document
+        && !ExcelCustomerPhoneMatcher.SameDocument(
+            (document.Type.ToWireValue(), document.Number), (current.Type.ToWireValue(), current.Number));
 
     private static CustomerContactInfo MergedContact(CandidateRow row, Customer customer) =>
         // La importacion masiva es **solo colombiana**: sus columnas son Departamento y Ciudad, resueltas contra DIVIPOLA por
@@ -1537,6 +1575,12 @@ public sealed class ImportCustomersHandler(
     /// adjuntarla a un error de campo obligatorio (donde esa misma columna es justamente la que
     /// esta vacia). El resto de las columnas viaja tal cual, nulo incluido.
     /// </summary>
+    private static List<ImportRowError> ToRowErrors(ValidationResult validation, ExcelCustomerRow row) =>
+    [
+        .. validation.Errors.Select(failure => new ImportRowError(
+            row.RowNumber, failure.ErrorCode, failure.ErrorMessage, failure.PropertyName, ToRowData(row)))
+    ];
+
     private static CustomerImportRowData ToRowData(ExcelCustomerRow row) => new(
         row.Cuc,
         row.Name ?? string.Empty,
@@ -1616,11 +1660,17 @@ public sealed class ImportCustomersHandler(
         IReadOnlyList<Guid> WithholdingTaxRateIds,
         CustomerId? TargetId,
         ExcelCustomerRow SourceRow,
+        IReadOnlyList<ImportRowError> CreationErrors,
         ExcelRowPhoneMatch? PhoneMatch = null,
-        bool MeetsCreationRules = true,
         bool TagsOnly = false)
     {
         public CandidateRow WithTargetId(CustomerId targetId) => this with { TargetId = targetId };
+
+        /// <summary>La fila trae lo que exige un alta.</summary>
+        public bool MeetsCreationRules => CreationErrors.Count == 0;
+
+        /// <summary>La fila que al final no era del cliente de su teléfono: sigue como cualquier alta.</summary>
+        public CandidateRow AsNewCustomer() => this with { TargetId = null, PhoneMatch = null };
 
         /// <summary>La fila que sólo suma etiquetas no escribe su documento (el plan de empresas no puede tomarlo como el que
         /// ese cliente va a tener) ni vincula su «Empresa».</summary>
