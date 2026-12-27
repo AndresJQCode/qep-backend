@@ -24,9 +24,13 @@ public sealed class SuggestProjectScheduleValidator : AbstractValidator<SuggestP
 }
 
 /// <summary>Las fechas propuestas y las historias que quedaron con un día por no tener estimado. <c>changes</c> tiene la forma del cuerpo del
-/// <c>PUT …/schedule</c> para que la pantalla la mande tal cual.</summary>
+/// <c>PUT …/schedule</c> para que la pantalla la mande tal cual. <c>conflicts</c> (tarjeta 872) trae los choques que quedarían con historias que
+/// ya tenían fechas, que la propuesta no mueve: la pantalla la aplica sin pasar por <c>preview</c> y sin esto no tendría cómo avisarlos. Viaja
+/// siempre, vacío sin ninguno.</summary>
 public sealed record ProjectScheduleSuggestionDto(
-    IReadOnlyList<ProjectScheduleChangeDto> Changes, IReadOnlyList<Guid> WithoutEstimate);
+    IReadOnlyList<ProjectScheduleChangeDto> Changes,
+    IReadOnlyList<Guid> WithoutEstimate,
+    IReadOnlyList<ProjectScheduleConflictDto> Conflicts);
 
 /// <summary>Las fechas propuestas de una historia: siempre las dos.</summary>
 public sealed record ProjectScheduleChangeDto(Guid StoryId, DateOnly StartDate, DateOnly DueDate);
@@ -60,7 +64,7 @@ public sealed class SuggestProjectScheduleHandler(
             ?? throw ProjectsNotFound.Project(query.ProjectId);
         if (ProjectScheduleSuggestion.CandidatesOf(project).Count == 0)
         {
-            return new ProjectScheduleSuggestionDto([], []);
+            return new ProjectScheduleSuggestionDto([], [], []);
         }
 
         // El validador ya garantizó la fecha.
@@ -75,6 +79,9 @@ public sealed class SuggestProjectScheduleHandler(
             proposal.Changes
                 .Select(change => new ProjectScheduleChangeDto(change.StoryId, change.StartDate!.Value, change.DueDate!.Value))
                 .ToList(),
-            proposal.WithoutEstimate);
+            proposal.WithoutEstimate,
+            proposal.Conflicts
+                .Select(conflict => new ProjectScheduleConflictDto(conflict.StoryId, conflict.DependsOnStoryId))
+                .ToList());
     }
 }

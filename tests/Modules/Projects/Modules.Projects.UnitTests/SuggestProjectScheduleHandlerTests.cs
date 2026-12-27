@@ -92,9 +92,24 @@ public sealed class SuggestProjectScheduleHandlerTests
 
             Assert.Empty(suggestion.Changes);
             Assert.Empty(suggestion.WithoutEstimate);
+            Assert.Empty(suggestion.Conflicts);
         }
 
         Assert.Empty(_calendar.Calls);
+    }
+
+    [Fact]
+    public async Task TheConflictsLeftByTheProposalTravel()
+    {
+        var project = Quoted(2);
+        var (undated, dated) = (project.Stories[0].Id, project.Stories[1].Id);
+        project.RescheduleStories([new StoryScheduleChange(dated, new DateOnly(2026, 12, 28), null)], MemberId, Noon);
+        project.SetStoryDependencies(dated, [undated], MemberId, Noon);
+
+        var suggestion = await HandleAsync(Query(project));
+
+        Assert.Equal([new ProjectScheduleConflictDto(dated, undated)], suggestion.Conflicts);
+        Assert.Equal([undated], suggestion.Changes.Select(change => change.StoryId));
     }
 
     [Fact]

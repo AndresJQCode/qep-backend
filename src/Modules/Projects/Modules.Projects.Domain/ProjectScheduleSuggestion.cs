@@ -1,13 +1,15 @@
 namespace Modules.Projects.Domain;
 
-/// <summary>Las fechas propuestas, en el orden en que se armaron, y las historias que se propusieron con un día por no tener estimado.</summary>
-public sealed record ProjectScheduleProposal(IReadOnlyList<StoryScheduleChange> Changes, IReadOnlyList<Guid> WithoutEstimate);
+/// <summary>Las fechas propuestas, en el orden en que se armaron (una anterior sale antes que la que depende de ella), las historias que se
+/// propusieron con un día por no tener estimado y los choques que quedarían con historias que ya tenían fechas.</summary>
+public sealed record ProjectScheduleProposal(
+    IReadOnlyList<StoryScheduleChange> Changes, IReadOnlyList<Guid> WithoutEstimate, IReadOnlyList<StoryDependencyConflict> Conflicts);
 
 /// <summary>
 /// Propuesta de fechas del cronograma (spec 2026-12-25, tarjeta 784) para las historias sin fechas. Cada responsable es una fila, sea cual sea la
 /// épica; las historias sin responsable hacen una fila por épica, y las que no tienen ninguno de los dos, otra. Dentro de una fila van una tras otra
-/// en días hábiles, desde el día que se pide; las que ya tienen fechas no la corren. No lee relojes ni calendarios: quien llama le entrega los días
-/// no laborables de <see cref="CalendarWindow"/>.
+/// en días hábiles, desde el día que se pide; las que ya tienen fechas no la corren. Una historia empieza además después del fin de las que
+/// ella depende (tarjeta 872). No lee relojes ni calendarios: quien llama le entrega los días no laborables de <see cref="CalendarWindow"/>.
 /// </summary>
 public static class ProjectScheduleSuggestion
 {
@@ -34,7 +36,10 @@ public static class ProjectScheduleSuggestion
                 : startsOn.AddYears(ProjectSchedule.HorizonYears));
 
     /// <summary>Propone las fechas de <see cref="CandidatesOf"/>. Cada historia dura sus minutos estimados entre las horas por día, hacia arriba; sin
-    /// estimado (nada o cero minutos), un día. Lo que no cabe en la ventana es <c>validation.failed</c> en <c>HoursPerDay</c>.</summary>
+    /// estimado (nada o cero minutos), un día. Se recorren en orden de dependencias y, dentro de él, en el de <see cref="CandidatesOf"/>. Cada una
+    /// empieza en el mayor entre el siguiente día libre de su fila y el primer día hábil después del fin más tardío de sus anteriores (una hecha no
+    /// cuenta); el hueco que deja la espera no se rellena. Las que ya tienen fechas no se mueven: si la propuesta las deja en choque, viajan en
+    /// <c>Conflicts</c>. Lo que no cabe en la ventana es <c>validation.failed</c> en <c>HoursPerDay</c>.</summary>
     public static ProjectScheduleProposal Propose(
         Project project, DateOnly startsOn, int hoursPerDay, IReadOnlyCollection<DateOnly> nonWorkingDays)
     {
@@ -42,13 +47,15 @@ public static class ProjectScheduleSuggestion
         ArgumentNullException.ThrowIfNull(nonWorkingDays);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hoursPerDay);
 
-        var workingDays = ProjectSchedule.WorkingDaysOf(CalendarWindow(startsOn), nonWorkingDays.ToHashSet());
+        var workingDays = ProjectSchedule.WorkingDaysOf(CalendarWindow(startsOn), nonWorkingDays.ToHashSet()).ToArray();
+        var graph = new StoryDependencyGraph(project.Stories);
+        var dates = project.Stories.ToDictionary(story => story.Id, ProjectScheduleShift.DatesOf);
         var minutesPerDay = hoursPerDay * 60L;
         // La posición, en workingDays, del siguiente día libre de cada fila.
         var lines = new Dictionary<(Guid? Assignee, Guid? Epic), long>();
         var changes = new List<StoryScheduleChange>();
         var withoutEstimate = new List<Guid>();
-        foreach (var story in CandidatesOf(project))
+        foreach (var story in graph.InDependencyOrder(CandidatesOf(project)))
         {
             var line = story.AssigneeMemberId is { } assignee ? (assignee, (Guid?)null) : ((Guid?)null, story.EpicId);
             var minutes = project.EstimatedMinutesOf(story) ?? 0;
@@ -63,28 +70,50 @@ public static class ProjectScheduleSuggestion
             }
 
             var first = lines.GetValueOrDefault(line);
-            var last = first + days - 1;
-            if (last >= workingDays.Count)
+            var latest = ProjectScheduleShift.LatestPreviousOf(graph.PreviousOf(story), dates);
+            ProjectStory? pushedBy = null;
+            if (latest is not null)
             {
-                throw DoesNotFit();
+                long after = ProjectSchedule.CountWorkingDaysThrough(workingDays, ProjectScheduleShift.EndOf(dates[latest.Id])!.Value);
+                if (after > first)
+                {
+                    first = after;
+                    pushedBy = latest;
+                }
             }
 
-            changes.Add(new StoryScheduleChange(story.Id, workingDays[(int)first], workingDays[(int)last]));
+            var last = first + days - 1;
+            if (last >= workingDays.Length)
+            {
+                // Si la empuja una fecha guardada, casi siempre esa fecha es el error: se nombra en vez de mandar a cambiar la de inicio.
+                throw pushedBy is { StartDate: not null } or { DueDate: not null }
+                    ? DoesNotFitAfter(story, pushedBy)
+                    : DoesNotFit();
+            }
+
+            var change = new StoryScheduleChange(story.Id, workingDays[(int)first], workingDays[(int)last]);
+            changes.Add(change);
+            dates[story.Id] = change;
             lines[line] = last + 1;
         }
 
-        return new ProjectScheduleProposal(changes, withoutEstimate);
+        var conflicts = ProjectScheduleShift.ConflictsTouching(
+            project, dates, changes.Select(change => change.StoryId).ToHashSet());
+        return new ProjectScheduleProposal(changes, withoutEstimate, conflicts);
     }
 
     private static ProjectsDomainException DoesNotFit() =>
+        DoesNotFit(
+            "El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día, revisa los estimados o elige una fecha de inicio anterior.");
+
+    private static ProjectsDomainException DoesNotFitAfter(ProjectStory story, ProjectStory previous) =>
+        DoesNotFit(
+            $"{story.Key} no se puede proponer después de {previous.Key}: no cabe en los cinco años siguientes a la fecha de inicio. "
+            + $"Revisa las fechas de {previous.Key}.");
+
+    private static ProjectsDomainException DoesNotFit(string message) =>
         new(
             ProjectsErrorCodes.ValidationFailed,
             "The proposed work does not fit in the calendar window.",
-            new Dictionary<string, string[]>(StringComparer.Ordinal)
-            {
-                ["HoursPerDay"] =
-                [
-                    "El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día, revisa los estimados o elige una fecha de inicio anterior.",
-                ],
-            });
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["HoursPerDay"] = [message] });
 }
