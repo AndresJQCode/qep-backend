@@ -53,8 +53,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La importación por Excel resuelve el teléfono antes de validar las filas** (tarjeta 846): de ahí sale si a una fila sin CUC se le
   exigen los datos de un alta. `ExcelCustomerPhoneMatcher` decide a quién apunta (varios dueños es error de fila; documento distinto es
   otra persona). `Match` compara sólo contra la base: lo que las filas anteriores le escriben a un cliente, y si sigue teniendo ese
-  teléfono, se mira en `LoadUpdateTargetsAsync`, con el cliente cargado y sólo con las filas que se escriben. Un incompleto reconocido así se completa (`Complete`) o sólo se etiqueta: **nunca pasa por `Update`**, que lanza y
+  teléfono, se mira en `SweepRows`, que corre dentro de `PlanRows` sólo con las filas que se escriben (tarjeta 854). Un incompleto
+  reconocido así se completa (`Complete`) o sólo se etiqueta: **nunca pasa por `Update`**, que lanza y
   tumbaría el archivo entero. En esas filas una celda vacía conserva lo guardado; en una fila con CUC sigue borrando.
+- **La importación por Excel decide todo el archivo en memoria antes de escribir** (tarjeta 854). Lo que una fila le deja a la
+  siguiente (documento, país, teléfono) vive en `PlannedCustomer`: un dato nuevo que condicione a las filas posteriores va ahí,
+  no en el `Customer` cargado, que no se muta al decidir. Dentro de `PlanRows` no se consulta la base: lo que haga falta se lee
+  en `LoadFactsAsync`, una vez y después de los bloqueos. Una comprobación nueva que pueda hacer lanzar al dominio se adelanta
+  en `SweepRows` como error de fila, **nunca con un `try/catch`** por fila ni por archivo. `PlanRows` repite el recorrido cuando
+  la empresa rechaza filas, con dos topes (`PassesThatJudgeAgain` y `MaxPlanPasses`) porque corre con los bloqueos tomados: no
+  los quites, y el plan sale sólo de una pasada sin rechazos.
 - **`PosCustomerLookupTests.TheIdentificationTypesMatchTheCustomersModule` compara Pos con `AllowedFor("CO")`, igual que la importación de clientes por Excel y la de contratos de
   servicio.** Ensanchar Customers no ensancha a ninguno de ellos; si el owner lo quiere, es una decisión aparte.
 - **`MergeForStore` toma el país de la solicitud junto con su documento cuando el cliente no tiene documento** (la dirección sale de la solicitud y el teléfono conserva su E.164

@@ -2911,12 +2911,27 @@ vuelve a subir.
     etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].cuc` va en `null`.
   - **Documento distinto al que el cliente tiene o va a recibir de una fila anterior del archivo:** es otra persona y se crea un
     cliente; si la fila no trae lo que exige un alta, salen los errores de un alta. Lo mismo si el cliente cambió de teléfono
-    mientras corría la importación.
+    mientras corría la importación, o si una fila anterior con `Cuc` se lo cambia.
   - **Varios clientes:** error de fila `customers.import.row.phone_ambiguous`, campo `Phone`; se agrega el `Cuc` del que se
     quiere actualizar. Las demás filas se importan.
   - **Ninguno, o teléfono que no se puede normalizar:** crea, como siempre.
-  - Errores propios de estas filas: `customers.import.row.customer_inactive` con campo `Phone` (se inactivó durante la
-    importación) e `identification_type_invalid` cuando el documento no vale en el país del cliente.
+  - Error propio de estas filas: `customers.import.row.customer_inactive` con campo `Phone` (se inactivó durante la
+    importación).
+- **Lo que el dominio no admite es error de su fila** (tarjeta 854) y las demás se importan:
+  - `Razon Social` de más de 160 caracteres (sin contar espacios a los lados): `customers.import.row.business_name_too_long`,
+    campo `BusinessName`.
+  - `Email` que no es una dirección (`a@b`, con espacios): `customers.import.row.email_invalid`, con la misma comprobación del
+    dominio.
+  - Documento que no vale para el país o el tipo de persona con que quedaría el cliente, con `Cuc` o por teléfono:
+    `customers.import.row.identification_type_invalid`, o `customers.import.row.person_type_requires_nit` para una jurídica
+    que queda en Colombia; los dos con campo `IdentificationType`.
+- **Una fila rechazada no cuenta para las demás** (tarjeta 854): no les deja su documento, su país, su teléfono ni sus
+  etiquetas, se haya rechazado por lo que sea. «Empresa» se busca por cliente y no por fila, así que varias filas del mismo
+  cliente no la vuelven ambigua, y un cliente del archivo que es empresa de otro se rechaza como empresa sólo si se rechazaron
+  todas sus filas. Si las filas dependen unas de otras en una cadena muy larga, desde la pasada 21 las rechazadas ya no vuelven
+  a juzgarse (una nueva importación puede resolver alguna), y si a la pasada 100 todavía hay rechazos el archivo se rechaza
+  entero con 422 `customers.import.too_many_dependent_rows`, sin escribir nada: hay que corregir las filas con «Empresa» o
+  dividir el archivo.
 - **`Etiquetas`** (spec 2026-11-17): varios nombres separados por `;` (`Evento macel; VIP`). Cada nombre casa sin distinguir
   mayúsculas con las etiquetas del tenant; la que no existe **se crea**, en gris y en tipo oración (`evento MACEL` →
   `Evento macel`, `TagNameFormat.SentenceCase`); la que existe conserva su nombre. La celda **suma y nunca quita**: en una fila
