@@ -329,25 +329,19 @@ public sealed class ImportCustomersHandler(
                     command.TenantId, LockIdsFor(candidates, ownersByNumber), cancellationToken);
             }
 
-            // Orden: (1) leer de la base todo lo que se necesita para decidir, (2) descartar las filas que ya no pueden escribirse,
-            // (3) decidir qué vínculos valen, mirando todas las filas a la vez, (4) escribir todos los clientes, (5) recién entonces
-            // vincular. Una fila sólo se escribe si todo lo suyo —incluida su empresa— ya está decidido, así ninguna queda a medias.
+            // Orden: (1) leer de la base todo lo que se necesita para decidir, (2) decidir en memoria qué filas se escriben, (3)
+            // escribir todos los clientes, (4) recién entonces vincular. Una fila sólo se escribe si todo lo suyo —incluida su
+            // empresa— ya está decidido, así ninguna queda a medias.
             var facts = await LoadFactsAsync(
                 command.TenantId, candidates, ownersByNumber, documentOwners, cancellationToken);
-            // Las etiquetas se deciden en el recorrido, antes que los vínculos de empresa: una fila que cae por etiquetas no
-            // puede ser la empresa de otra fila del archivo, y el plan de empresas ya trabaja sólo con filas que se van a escribir.
-            var sweep = SweepRows(candidates, facts);
-            errors.AddRange(sweep.Errors);
-            var (writable, links) = PlanCompanyLinks(sweep.Accepted, facts, errors);
-            // El plan de empresas puede sacar filas que el recorrido ya aceptó: sus etiquetas no se escriben (la fila tampoco).
-            var writtenRows = writable.Select(candidate => candidate.RowNumber).ToHashSet();
-            var tagPlan = sweep.Tags.Where(entry => writtenRows.Contains(entry.RowNumber)).ToList();
+            var plan = PlanRows(candidates, facts, cancellationToken);
+            errors.AddRange(plan.Errors);
             var written = await CreateOrUpdateCustomersAsync(
-                command.TenantId, writable, facts.Loaded, parsed.WithholdingColumns ?? CustomerImportColumns.WithholdingTypes, now,
-                cancellationToken);
+                command.TenantId, plan.Accepted, facts.Loaded, parsed.WithholdingColumns ?? CustomerImportColumns.WithholdingTypes,
+                now, cancellationToken);
             imported = written.Imported;
-            var companyChanged = ApplyCompanyLinks(links, written.CustomersByRow, now);
-            var tagsCreated = ApplyTags(command.TenantId, tagPlan, written.CustomersByRow, now);
+            var companyChanged = ApplyCompanyLinks(plan.Links, written.CustomersByRow, now);
+            var tagsCreated = ApplyTags(command.TenantId, plan.Tags, written.CustomersByRow, now);
 
             // Un solo evento por el import completo, no uno por cliente: mil clientes importados de
             // una vez no deben dejar mil filas en el outbox. Los conteos van en el resourceId porque
@@ -897,26 +891,124 @@ public sealed class ImportCustomersHandler(
     /// <summary>Lo que un cliente va a tener con las filas aceptadas hasta aquí.</summary>
     private sealed record PlannedCustomer(CustomerIdentification? Document, string Country, string? PhoneE164);
 
-    /// <summary>Lo que dejó el recorrido: las filas que se escriben, los errores de las que no y las etiquetas de cada una.</summary>
-    private sealed record RowSweep(List<CandidateRow> Accepted, List<ImportRowError> Errors, List<TagPlanRow> Tags);
+    /// <summary>Una fila aceptada que le cambia al cliente el documento, el país o el teléfono.</summary>
+    private sealed record RowChange(int RowNumber, CustomerId Customer, string? NumberBefore, string? NumberAfter);
+
+    /// <summary>Lo que dejó el recorrido: las filas que se escriben, los errores de las que no, las etiquetas de cada una, lo que
+    /// van a tener los clientes y qué filas lo cambiaron.</summary>
+    private sealed record RowSweep(
+        List<CandidateRow> Accepted,
+        List<ImportRowError> Errors,
+        List<TagPlanRow> Tags,
+        IReadOnlyDictionary<CustomerId, PlannedCustomer> Planned,
+        List<RowChange> Changes);
+
+    /// <summary>Qué filas se escriben, con sus etiquetas y sus vínculos, y los errores de las demás.</summary>
+    private sealed record WritePlan(
+        List<CandidateRow> Accepted, List<TagPlanRow> Tags, List<CompanyLink> Links, List<ImportRowError> Errors);
+
+    /// <summary>
+    /// Decide en memoria qué filas se escriben. El tope de etiquetas depende sólo de las filas anteriores y cabe en el
+    /// recorrido; la empresa puede estar más abajo, así que las filas que ella rechaza se retiran y se recorre de nuevo, para que
+    /// una fila rechazada no le deje nada a ninguna otra (tarjeta 854).
+    /// <para>
+    /// Termina: en cada pasada que no es la última, la menor fila recién rechazada queda retirada para siempre, porque sólo
+    /// vuelven filas posteriores a otra recién rechazada. No se consulta la base aquí.
+    /// </para>
+    /// </summary>
+    private WritePlan PlanRows(List<CandidateRow> candidates, ImportFacts facts, CancellationToken cancellationToken)
+    {
+        // La fila original: conserva TargetId y PhoneMatch.
+        var byRow = candidates.ToDictionary(row => row.RowNumber);
+        var withdrawn = new SortedDictionary<int, ImportRowError>();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var sweep = SweepRows(candidates, withdrawn.Keys, facts);
+            var (links, rejections) = PlanCompanyLinks(sweep, facts);
+            if (rejections.Count == 0)
+            {
+                // Los errores del recorrido valen sólo en la última pasada: en las anteriores pudieron salir de una fila que
+                // después se rechazó.
+                return new WritePlan(sweep.Accepted, sweep.Tags, links, [.. sweep.Errors, .. withdrawn.Values]);
+            }
+
+            foreach (var rejection in rejections)
+            {
+                withdrawn.Add(rejection.RowNumber, rejection);
+            }
+
+            // Vuelven a juzgarse las retiradas posteriores que se decidieron con un cambio que ya no va a ocurrir.
+            var rejectedRows = rejections.Select(rejection => rejection.RowNumber).ToHashSet();
+            var (byCustomer, byNumber) = IndexUndone(sweep.Changes.Where(change => rejectedRows.Contains(change.RowNumber)));
+            foreach (var rowNumber in withdrawn.Keys.Where(number => LeansOn(byRow[number], byCustomer, byNumber)).ToArray())
+            {
+                withdrawn.Remove(rowNumber);
+            }
+        }
+    }
+
+    // La primera fila que iba a cambiar a cada cliente y cada número, para no recorrer los cambios por cada fila.
+    private static (Dictionary<CustomerId, int> ByCustomer, Dictionary<string, int> ByNumber) IndexUndone(
+        IEnumerable<RowChange> undone)
+    {
+        var byCustomer = new Dictionary<CustomerId, int>();
+        var byNumber = new Dictionary<string, int>();
+        foreach (var change in undone.OrderBy(change => change.RowNumber))
+        {
+            byCustomer.TryAdd(change.Customer, change.RowNumber);
+            if (change.NumberBefore == change.NumberAfter)
+            {
+                continue;
+            }
+
+            if (change.NumberBefore is { } before)
+            {
+                byNumber.TryAdd(before, change.RowNumber);
+            }
+
+            if (change.NumberAfter is { } after)
+            {
+                byNumber.TryAdd(after, change.RowNumber);
+            }
+        }
+
+        return (byCustomer, byNumber);
+    }
+
+    // Una fila se decidió con un cambio anterior si llegó por teléfono al cliente cambiado (pudo parecer otra persona) o si su
+    // «Empresa» es un número que ese cambio le escondió o le inventó.
+    private static bool LeansOn(
+        CandidateRow row, Dictionary<CustomerId, int> changedCustomers, Dictionary<string, int> changedNumbers) =>
+        (row is { PhoneMatch: not null, TargetId: { } target }
+            && changedCustomers.TryGetValue(target, out var customerChangedAt) && customerChangedAt < row.RowNumber)
+        || (row.CompanyNumber is { } company
+            && changedNumbers.TryGetValue(company, out var numberChangedAt) && numberChangedAt < row.RowNumber);
 
     /// <summary>
     /// Recorre las filas en el orden del archivo y decide cada una completa antes de pasar a la siguiente: un inactivo, un
     /// documento que el cliente no admite o un tope de etiquetas la rechazan, y una fila rechazada no le deja nada a las que
-    /// siguen. Va antes de decidir las empresas porque un cliente que no se escribe no puede ser contacto ni empresa de nadie.
+    /// siguen. Las retiradas por su empresa no se miran. Va antes de decidir las empresas porque un cliente que no se escribe no
+    /// puede ser contacto ni empresa de nadie.
     /// </summary>
-    private RowSweep SweepRows(List<CandidateRow> candidates, ImportFacts facts)
+    private RowSweep SweepRows(List<CandidateRow> candidates, IReadOnlyCollection<int> withdrawn, ImportFacts facts)
     {
         var accepted = new List<CandidateRow>(candidates.Count);
         var errors = new List<ImportRowError>();
         var tagPlan = new List<TagPlanRow>();
         var tagTally = new TagTally(facts);
         var planned = new Dictionary<CustomerId, PlannedCustomer>();
+        var changes = new List<RowChange>();
         foreach (var candidate in candidates)
         {
+            if (withdrawn.Contains(candidate.RowNumber))
+            {
+                continue;
+            }
+
             var row = candidate;
             // Lo que esta fila le deja planeado a su cliente, sólo si al final se acepta.
-            (CustomerId Id, PlannedCustomer Next)? writes = null;
+            (CustomerId Id, PlannedCustomer Current, PlannedCustomer Next)? writes = null;
             if (candidate.TargetId is { } targetId)
             {
                 var customer = facts.Loaded[targetId];
@@ -1006,7 +1098,7 @@ public sealed class ImportCustomersHandler(
                     var phone = candidate.PhoneMatch is null && facts.ReachedByPhone.Contains(targetId)
                         ? phoneNormalizer.ToE164(candidate.Phone, country)
                         : current.PhoneE164;
-                    writes = (targetId, new PlannedCustomer(document, country, phone));
+                    writes = (targetId, current, new PlannedCustomer(document, country, phone));
                 }
             }
 
@@ -1019,13 +1111,24 @@ public sealed class ImportCustomersHandler(
             if (writes is { } write)
             {
                 planned[write.Id] = write.Next;
+                if (Changed(write.Current, write.Next))
+                {
+                    changes.Add(new RowChange(
+                        row.RowNumber, write.Id, write.Current.Document?.Number, write.Next.Document?.Number));
+                }
             }
 
             accepted.Add(row);
         }
 
-        return new RowSweep(accepted, errors, tagPlan);
+        return new RowSweep(accepted, errors, tagPlan, planned, changes);
     }
+
+    private static bool Changed(PlannedCustomer current, PlannedCustomer next) =>
+        current.Document?.Type != next.Document?.Type
+        || current.Document?.Number != next.Document?.Number
+        || current.Country != next.Country
+        || current.PhoneE164 != next.PhoneE164;
 
     private static ImportRowError IdentificationTaken(CandidateRow row) => new(
         row.RowNumber,
@@ -1222,57 +1325,61 @@ public sealed class ImportCustomersHandler(
     /// <summary>Una fila con su empresa decidida: la empresa es otra fila de este archivo, o un cliente que ya existía.</summary>
     private sealed record CompanyLink(CandidateRow Contact, CandidateRow? CompanyRow, Customer? CompanyEntity);
 
+    /// <summary>El cliente del archivo al que pertenece una fila: el que ya existe, o el que crea la propia fila.</summary>
+    private readonly record struct FileCustomer(CustomerId? Id, int NewRow)
+    {
+        public static FileCustomer Of(CandidateRow row) => row.TargetId is { } id ? new(id, 0) : new(null, row.RowNumber);
+    }
+
     /// <summary>
     /// Spec 2026-11-10 §4.8. Decide, mirando **todas** las filas a la vez y sin escribir nada, qué filas con «Empresa» quedan
-    /// vinculadas. Las reglas son las de <see cref="Customer.LinkToCompany"/>, en su mismo orden (ella las vuelve a hacer al
+    /// vinculadas. La unidad es el cliente y no la fila: varias filas del mismo no lo vuelven ambiguo (tarjeta 854). Las reglas son las de <see cref="Customer.LinkToCompany"/>, en su mismo orden (ella las vuelve a hacer al
     /// aplicar el vínculo): una fila se rechaza por su empresa con un error de fila, y una fila rechazada no se escribe.
     ///
     /// Dos pasadas, para que el resultado no dependa del orden de las filas:
     /// (A) cada fila resuelve su empresa por el número, primero entre las filas del archivo y luego entre los clientes del
     /// tenant sin fusionar, y comprueba las reglas contra el estado ya bloqueado;
     /// (B) las que pasaron la A son «contactos en potencia»: quien nombre a uno de ellos como empresa rompe «un solo nivel» y se
-    /// rechaza (A→B y B→A se rechazan las dos, y en C→X, Z→C sólo Z). Quien nombre a una fila que la A rechazó, que no se va a
-    /// escribir, tampoco puede quedar vinculada a ella.
+    /// rechaza (A→B y B→A se rechazan las dos, y en C→X, Z→C sólo Z). Quien nombre a un cliente del archivo al que la A le
+    /// rechazó todas las filas, que no se va a escribir, tampoco puede quedar vinculado a él.
     /// </summary>
-    private static (List<CandidateRow> Writable, List<CompanyLink> Links) PlanCompanyLinks(
-        List<CandidateRow> eligible,
-        ImportFacts facts,
-        List<ImportRowError> errors)
+    private static (List<CompanyLink> Links, List<ImportRowError> Rejections) PlanCompanyLinks(RowSweep sweep, ImportFacts facts)
     {
         var loaded = facts.Loaded;
-        var withCell = eligible.Where(candidate => candidate.CompanyNumber is not null).ToArray();
+        var rejections = new List<ImportRowError>();
+        var withCell = sweep.Accepted.Where(candidate => candidate.CompanyNumber is not null).ToArray();
         if (withCell.Length == 0)
         {
-            return (eligible, []);
+            return ([], rejections);
         }
 
-        // El documento con el que cada fila va a quedar: el de la fila o, en una actualización sin documento, el guardado.
+        // El documento con el que cada cliente va a quedar: el planeado; el guardado si ninguna fila se lo toca; el de la fila si
+        // es nuevo.
         string? NumberOf(CandidateRow candidate) =>
-            candidate.Number
-            ?? (candidate.TargetId is { } id && loaded.TryGetValue(id, out var stored) ? stored.IdentificationNumber : null);
+            candidate.TargetId is not { } id ? candidate.Number
+            : sweep.Planned.TryGetValue(id, out var planned) ? planned.Document?.Number
+            : loaded[id].IdentificationNumber;
 
-        var rowsByNumber = eligible
-            .Select(candidate => (Number: NumberOf(candidate), Row: candidate))
+        var rowsByCustomer = sweep.Accepted.ToLookup(FileCustomer.Of);
+        var customersByNumber = sweep.Accepted
+            .Select(candidate => (Number: NumberOf(candidate), Customer: FileCustomer.Of(candidate)))
             .Where(pair => pair.Number is not null)
-            .GroupBy(pair => pair.Number!)
-            .ToDictionary(group => group.Key, group => group.Select(pair => pair.Row).ToList());
+            .Distinct()
+            .ToLookup(pair => pair.Number!, pair => pair.Customer);
 
         // Un cliente que el archivo actualiza se ve por el documento que va a tener, no por el que tiene en la base (el archivo
         // puede cambiárselo): por eso el dueño guardado de un número no cuenta como «otro cliente» si su fila está en el archivo.
-        var inTheFile = eligible.Where(candidate => candidate.TargetId.HasValue).Select(candidate => candidate.TargetId!.Value).ToHashSet();
+        var inTheFile = sweep.Accepted.Select(candidate => candidate.TargetId).OfType<CustomerId>().ToHashSet();
 
         List<CustomerId> OutsideTheFile(string number) =>
             facts.CompanyOwners.TryGetValue(number, out var owners) ? [.. owners.Where(id => !inTheFile.Contains(id))] : [];
 
-        var rejected = new HashSet<int>();
-        void Reject(CandidateRow row, string suffix, string message)
-        {
-            rejected.Add(row.RowNumber);
-            errors.Add(new ImportRowError(
+        void Reject(CandidateRow row, string suffix, string message) =>
+            rejections.Add(new ImportRowError(
                 row.RowNumber, "customers.import.row." + suffix, message, CompanyField, ToRowData(row.SourceRow)));
-        }
 
-        var tentative = new List<CompanyLink>();
+        // Cada vínculo que pasa la A, con el cliente del archivo que es su empresa cuando lo es.
+        var tentative = new List<(CompanyLink Link, FileCustomer? FileCompany)>();
         foreach (var row in withCell)
         {
             var key = row.CompanyNumber!;
@@ -1282,15 +1389,15 @@ public sealed class ImportCustomersHandler(
                 continue;
             }
 
-            var sameFile = rowsByNumber.GetValueOrDefault(key) ?? [];
+            var sameFile = customersByNumber[key].ToArray();
             var elsewhere = OutsideTheFile(key);
-            if (sameFile.Count + elsewhere.Count == 0)
+            if (sameFile.Length + elsewhere.Count == 0)
             {
                 Reject(row, "company_not_found", "No customer in this tenant or in this file has that document number.");
                 continue;
             }
 
-            if (sameFile.Count + elsewhere.Count > 1)
+            if (sameFile.Length + elsewhere.Count > 1)
             {
                 Reject(row, "company_ambiguous", "More than one customer has that document number, so the company is ambiguous.");
                 continue;
@@ -1299,13 +1406,17 @@ public sealed class ImportCustomersHandler(
             var current = row.TargetId is { } targetId ? loaded[targetId] : null;
             var hasContacts = row.TargetId is { } contactId && facts.ContactCounts.ContainsKey(contactId.Value);
 
-            if (sameFile.Count == 1)
+            if (sameFile.Length == 1)
             {
-                var companyRow = sameFile[0];
-                var companyNow = companyRow.TargetId is { } companyTarget ? loaded[companyTarget] : null;
-                if (current?.CompanyId is { } linkedTo && linkedTo == companyRow.TargetId)
+                var fileCompany = sameFile[0];
+                var companyNow = fileCompany.Id is { } companyTarget ? loaded[companyTarget] : null;
+                // La que ya existe se vincula por su entidad; la nueva, por la fila que la crea.
+                var link = companyNow is null
+                    ? new CompanyLink(row, rowsByCustomer[fileCompany].First(), null)
+                    : new CompanyLink(row, null, companyNow);
+                if (current?.CompanyId is { } linkedTo && linkedTo == fileCompany.Id)
                 {
-                    tentative.Add(new CompanyLink(row, companyRow, null));
+                    tentative.Add((link, fileCompany));
                 }
                 else if (companyNow?.CompanyId is not null)
                 {
@@ -1318,7 +1429,7 @@ public sealed class ImportCustomersHandler(
                 }
                 else
                 {
-                    tentative.Add(new CompanyLink(row, companyRow, null));
+                    tentative.Add((link, fileCompany));
                 }
 
                 continue;
@@ -1336,7 +1447,7 @@ public sealed class ImportCustomersHandler(
             }
             else if (current?.CompanyId == companyId)
             {
-                tentative.Add(new CompanyLink(row, null, company));
+                tentative.Add((new CompanyLink(row, null, company), null));
             }
             else if (!company.IsActive)
             {
@@ -1352,24 +1463,25 @@ public sealed class ImportCustomersHandler(
             }
             else
             {
-                tentative.Add(new CompanyLink(row, null, company));
+                tentative.Add((new CompanyLink(row, null, company), null));
             }
         }
 
-        var rejectedByRule = rejected.ToHashSet();
-        var contactsToBe = tentative.Select(link => link.Contact.RowNumber).ToHashSet();
+        var rejectedByRule = rejections.Select(rejection => rejection.RowNumber).ToHashSet();
+        var contactsToBe = tentative.Select(entry => FileCustomer.Of(entry.Link.Contact)).ToHashSet();
         var links = new List<CompanyLink>(tentative.Count);
-        foreach (var link in tentative)
+        foreach (var (link, fileCompany) in tentative)
         {
-            if (link.CompanyRow is { } companyRow)
+            if (fileCompany is { } company)
             {
-                if (rejectedByRule.Contains(companyRow.RowNumber))
+                // Se rechazó sólo si se rechazaron todas sus filas: con una en pie, el cliente se escribe igual.
+                if (rowsByCustomer[company].All(companyRow => rejectedByRule.Contains(companyRow.RowNumber)))
                 {
                     Reject(link.Contact, "company_not_found", "The row of that company in this file was rejected, so it will not exist.");
                     continue;
                 }
 
-                if (contactsToBe.Contains(companyRow.RowNumber))
+                if (contactsToBe.Contains(company))
                 {
                     Reject(link.Contact, "company_is_contact", "A contact cannot be the company of another customer.");
                     continue;
@@ -1379,7 +1491,7 @@ public sealed class ImportCustomersHandler(
             links.Add(link);
         }
 
-        return ([.. eligible.Where(candidate => !rejected.Contains(candidate.RowNumber))], links);
+        return (links, rejections);
     }
 
     /// <summary>

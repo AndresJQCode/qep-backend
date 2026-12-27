@@ -410,6 +410,72 @@ public sealed class ImportCustomersCompanyTests
         Assert.Equal(0, response.ImportedCount);
     }
 
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("NIT", "900111111")]
+    public async Task TwoRowsOfTheSameCustomerAreOneCompany(string typeOfTheFirst, string numberOfTheFirst)
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(company);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", numberOfTheFirst, cuc: "CLI08000001", type: typeOfTheFirst),
+            Row(3, "Verde SAS", "", cuc: "CLI08000001", type: ""),
+            Row(4, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(company.Id, Created(bed, "Ana").CompanyId);
+    }
+
+    [Fact]
+    public async Task ACompanyThatAnotherOfItsRowsMakesAContactIsNotACompany()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var parent = Existing("CLI08000002", "Grupo SAS", "900222222");
+        var bed = new Bed(company, parent);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", "", "900222222", cuc: "CLI08000001", type: ""),
+            Row(3, "Verde SAS", "", cuc: "CLI08000001", type: ""),
+            Row(4, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_is_contact", Assert.Single(response.Errors).Code);
+        Assert.Equal([2, 3], response.Imported.Select(row => row.RowNumber));
+        Assert.Equal(parent.Id, company.CompanyId);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ANumberMovedByARejectedRowStillFindsItsCompany()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "800111111");
+        var bed = new Bed(company);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", "801111111", "999999999", cuc: "CLI08000001"),
+            Row(3, "Ana", "1010", "800111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_not_found", Assert.Single(response.Errors).Code);
+        Assert.Equal(company.Id, Created(bed, "Ana").CompanyId);
+        Assert.Equal("800111111", company.IdentificationNumber);
+    }
+
+    [Fact]
+    public async Task ATagSharedWithARejectedRowIsStillAssigned()
+    {
+        var customer = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", "", "999999999", cuc: "CLI08000001", type: "", tags: "Nueva"),
+            Row(3, "Verde SAS", "", cuc: "CLI08000001", type: "", tags: "Nueva"));
+
+        Assert.Equal("customers.import.row.company_not_found", Assert.Single(response.Errors).Code);
+        var tag = Assert.Single(bed.Tags.Tags);
+        var assignment = Assert.Single(bed.Tags.Assignments);
+        Assert.Equal(("Nueva", customer.Id, tag.Id), (tag.Name, assignment.CustomerId, assignment.TagId));
+    }
+
     [Fact]
     public async Task AFileWithoutAnyCompanyCellNeitherLocksNorOpensATransaction()
     {
