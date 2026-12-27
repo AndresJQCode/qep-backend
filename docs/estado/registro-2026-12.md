@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-27 — **Cotización de proyecto: quien gestiona proyectos elige la empresa facturadora y su cuenta sin permiso para leer empresas (`GET …/billing-options`).**
+  Sin migración; rama `feature/project-quotation-billing-options-880`, tarjeta https://trello.com/c/eOcT0img.
 - 2026-12-27 — **Pruebas: `test-feature.ps1` corre con 4 hilos la integración que no declara su tope; la prueba de los scripts ya no detiene procesos ajenos.**
   Sin migración; rama `chore/test-feature-thread-cap-861`, tarjeta https://trello.com/c/yra3gSCS.
 - 2026-12-27 — **Proyectos: el tablero nombra los hitos que quedarán cobrables al entregar cada fase (`deliveryMilestones`), también para quien no tiene permiso de cobros.**
