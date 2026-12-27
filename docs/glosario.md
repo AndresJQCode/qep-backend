@@ -169,6 +169,9 @@ Cobros acordados de un proyecto y cada uno de ellos.
 **Plantilla de alcance** (`ScopeTemplate`):
 Fases, ítems y horas reutilizables, sin precios.
 
+**Plazo de soporte** (`SupportTerm`):
+Días cotizados de soporte, contados desde el cierre.
+
 **Por cotización** (`Fixed`):
 Forma de cobro que sigue el **Plan de pagos**.
 
