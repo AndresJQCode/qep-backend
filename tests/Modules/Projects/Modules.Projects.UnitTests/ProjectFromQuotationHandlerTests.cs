@@ -27,7 +27,8 @@ public sealed class ProjectFromQuotationHandlerTests
         bool hasPlan = true,
         bool approved = true,
         string? customerName = "Verde Esencial S.A.S.",
-        string? planName = "Portal de pacientes") => new(
+        string? planName = "Portal de pacientes",
+        ProjectsQuotationItem[]? loose = null) => new(
         QuotationId,
         "COT-0001",
         ClientId,
@@ -43,7 +44,7 @@ public sealed class ProjectFromQuotationHandlerTests
                     new ProjectsQuotationPhase(ExtraPhase, "App móvil", true, [Item("App")]),
                     new ProjectsQuotationPhase(SkippedPhase, "Integraciones", true, [Item("Conector")]),
                 ],
-                [Item("Capacitación")],
+                loose ?? [Item("Capacitación")],
                 string.Empty,
                 string.Empty)
             : null,
@@ -117,6 +118,32 @@ public sealed class ProjectFromQuotationHandlerTests
         var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
 
         Assert.Equal("COT-0001", preview.Name);
+    }
+
+    [Fact]
+    public async Task ThePreviewListsTheLooseItemsInTheirOrder()
+    {
+        var (training, manual) = (Item("Capacitación"), Item("Manual"));
+        _quotations.Facts[QuotationId] = Facts(loose: [training, manual]);
+
+        var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
+
+        Assert.Equal(
+            [(training.Id, "Capacitación"), (manual.Id, "Manual")],
+            preview.LooseStories.Select(story => (story.ItemId, story.Title)));
+        Assert.DoesNotContain(
+            preview.Epics.SelectMany(epic => epic.Stories), story => story.ItemId == training.Id || story.ItemId == manual.Id);
+    }
+
+    [Fact]
+    public async Task ThePreviewWithoutLooseItemsHasAnEmptyList()
+    {
+        _quotations.Facts[QuotationId] = Facts(loose: []);
+
+        var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
+
+        Assert.NotNull(preview.LooseStories);
+        Assert.Empty(preview.LooseStories);
     }
 
     [Fact]

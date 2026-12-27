@@ -70,7 +70,8 @@ public sealed record QuotationWithoutProjectDto(Guid Id, string Number, string N
 /// Lo que la pantalla de crear muestra antes de confirmar: las épicas y las historias que nacerán y las fases opcionales que el cliente no
 /// aceptó (no son épica). <c>LeadMemberId</c> es el líder de la cotización sólo si puede ser responsable (<c>projects.work</c> o
 /// <c>projects.manage</c>), para preseleccionarlo; <c>null</c> si no, y la pantalla deja el selector vacío. Los ítems sueltos (fuera de
-/// toda fase) no se muestran acá: el contrato no tiene dónde, pero sí nacen como historias sin épica.
+/// toda fase) viajan aparte, en <c>LooseStories</c>, porque nacen como historias sin épica; la pantalla los necesita para no mostrar menos
+/// historias de las que se crean (BFF). Viaja siempre, vacía sin ninguno (tarjeta 872).
 /// </summary>
 /// <param name="Name">El nombre del plan de la cotización, que Quotations exige. Sin nombre de plan la vista previa usa el número de la
 /// cotización (<c>facts.Name ?? facts.Number</c>): es una red defensiva y no un caso de la pantalla, porque la compuerta
@@ -81,7 +82,8 @@ public sealed record ProjectPreviewDto(
     string CustomerName,
     Guid? LeadMemberId,
     IReadOnlyList<ProjectPreviewEpicDto> Epics,
-    IReadOnlyList<ProjectPreviewPhaseDto> ExcludedOptionalPhases);
+    IReadOnlyList<ProjectPreviewPhaseDto> ExcludedOptionalPhases,
+    IReadOnlyList<ProjectPreviewStoryDto> LooseStories);
 
 public sealed record ProjectPreviewEpicDto(Guid PhaseId, string Name, IReadOnlyList<ProjectPreviewStoryDto> Stories);
 
