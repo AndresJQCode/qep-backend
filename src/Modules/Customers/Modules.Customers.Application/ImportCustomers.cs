@@ -1569,18 +1569,18 @@ public sealed class ImportCustomersHandler(
         !string.IsNullOrWhiteSpace(raw)
         && string.Equals(raw.Trim(), "Si", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Los campos crudos de la fila, texto tal cual vino del Excel — nulo se vuelve cadena vacia
-    /// solo en las columnas que <see cref="CustomerImportRowData"/> declara no-nulas, para poder
-    /// adjuntarla a un error de campo obligatorio (donde esa misma columna es justamente la que
-    /// esta vacia). El resto de las columnas viaja tal cual, nulo incluido.
-    /// </summary>
     private static List<ImportRowError> ToRowErrors(ValidationResult validation, ExcelCustomerRow row) =>
     [
         .. validation.Errors.Select(failure => new ImportRowError(
             row.RowNumber, failure.ErrorCode, failure.ErrorMessage, failure.PropertyName, ToRowData(row)))
     ];
 
+    /// <summary>
+    /// Los campos crudos de la fila, texto tal cual vino del Excel — nulo se vuelve cadena vacia
+    /// solo en las columnas que <see cref="CustomerImportRowData"/> declara no-nulas, para poder
+    /// adjuntarla a un error de campo obligatorio (donde esa misma columna es justamente la que
+    /// esta vacia). El resto de las columnas viaja tal cual, nulo incluido.
+    /// </summary>
     private static CustomerImportRowData ToRowData(ExcelCustomerRow row) => new(
         row.Cuc,
         row.Name ?? string.Empty,
