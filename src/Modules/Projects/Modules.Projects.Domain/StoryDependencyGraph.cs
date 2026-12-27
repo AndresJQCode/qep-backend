@@ -31,9 +31,6 @@ internal sealed class StoryDependencyGraph
         }
     }
 
-    /// <summary>Las que dependen directamente de <paramref name="storyId"/>.</summary>
-    public IEnumerable<Guid> DependentsOf(Guid storyId) => _dependents[storyId];
-
     /// <summary>Las historias de <paramref name="roots"/> y todas las que dependen de ellas, directa o indirectamente. Con cola y sin
     /// recursión.</summary>
     public HashSet<Guid> WithDependents(IEnumerable<Guid> roots)
