@@ -7924,7 +7924,9 @@ se guarda en qué épica nació.
 Cada épica del tablero trae `delivery: { acceptedOn, acceptedByName, note, recordedByName } | null` (`recordedByName` es `null` si la registró
 alguien sin membresía) y su `allowedActions`: `RecordDelivery` o `RevertDelivery`, con `projects.manage` y el proyecto activo.
 `RevertDelivery` no se ofrece con un cobro vivo. Trae además `deliveryOpenStoryIds`: los ids de las historias sin hacer que detienen su entrega,
-estén en la épica que estén; vacía si la fase está entregada o nada la detiene. Viaja siempre, con cualquier permiso y estado del proyecto.
+estén en la épica que estén. Vacía no significa que se pueda entregar: también viene vacía si la fase está entregada o si no cuenta ninguna historia
+(una épica sin historias, una fase de la cotización sin ítems), y ahí el `POST` responde `422`; si se puede entregar lo dice `allowedActions`. Viaja
+siempre, con cualquier permiso y estado del proyecto.
 
 **Migración:** `Projects` `AddEpicDelivery`, aditiva: el `Up` sólo agrega cinco columnas nulas a `projects.project_epics` (`delivery_accepted_on`,
 `delivery_accepted_by_name`, `delivery_note`, `delivery_recorded_by_member_id` y `delivery_recorded_at`); no toca ninguna fila y el `Down` las quita.

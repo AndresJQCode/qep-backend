@@ -73,7 +73,7 @@ private string? StoriesBlockingDelivery(ProjectEpic epic);   // ya existe
 private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope, ProjectStory? existing);
 ```
 
-`IsBornIn` usa `QuotedScope?.FindPhase(epic.SourcePhaseId)` y busca `story.SourceItemId` en los `Items` de esa fase.
+`IsBornIn` usa `QuotedScope?.Locate(story.SourceItemId)` y compara el id de la fase del ítem con `epic.SourcePhaseId`; falsa si falta cualquiera de los dos.
 
 ### 2.3 Qué historias cuentan para entregar
 
@@ -96,7 +96,7 @@ creó en el proyecto (`SourcePhaseId` nulo), cuentan todas las suyas, como hoy. 
 
 Los mensajes de `projects.epic.stories_open` (en inglés, como todos los del dominio, y sin mapa `errors`):
 
-- Hay abiertas: `The epic has stories that are not done: HU-2, HU-5.`, por número y con `ProjectStory.Key`. Nombra también las que están en otra épica.
+- Hay abiertas: `Stories that count for this delivery are not done: HU-2, HU-5.`, por número y con `ProjectStory.Key`. Nombra también las que están en otra épica.
 - Ninguna cuenta, en una fase cotizada: `The quoted phase has no quoted stories to deliver.`, el de hoy.
 - Ninguna cuenta, en una épica creada en el proyecto: `The epic has no stories to deliver.`, el de hoy.
 
@@ -127,7 +127,7 @@ IReadOnlyList<Guid> DeliveryOpenStoryIds
 ```
 
 Son los ids de `OpenStoriesOfDelivery`. La pantalla ya tiene esas historias en el mismo tablero, con su clave, título y épica. Viaja siempre, con cualquier
-permiso y estado del proyecto (no es dinero ni una acción), y va vacía si la fase está entregada o si nada la detiene. Es la regla «backend for frontend» de
+permiso y estado del proyecto (no es dinero ni una acción), y va vacía si la fase está entregada, si nada de lo que cuenta está abierto y también si no cuenta ninguna historia (una épica sin historias, una fase de la foto sin ítems), que no se entrega: si se puede entregar lo dice `allowedActions`, no la lista vacía. Es la regla «backend for frontend» de
 `CLAUDE.md`: lo que la pantalla no puede calcular va en un campo, y el motivo se escribe en el DTO. No agrega consultas.
 
 ### 2.6 Concurrencia y datos ya guardados
@@ -221,7 +221,7 @@ Cada paso es un commit, con la prueba primero.
 1. **Cuentan las historias de la fase, estén donde estén (CA-1).** `ProjectEpicDeliveryTests`:
    - `AQuotedStoryMovedOutStillHoldsItsPhase`, teoría con destino «otra épica» y «sin épica»: «Talleres» hecha y «Mapa» abierta y movida. `CanDeliverEpic`
      es `false`, `OpenStoriesOfDelivery` trae sólo «Mapa», y `DeliverEpic` lanza `projects.epic.stories_open` con
-     `The epic has stories that are not done: HU-2.`, sin `FieldErrors`, sin mover la versión y con `Delivery` nula. Hecha «Mapa» donde está, se entrega.
+     `Stories that count for this delivery are not done: HU-2.`, sin `FieldErrors`, sin mover la versión y con `Delivery` nula. Hecha «Mapa» donde está, se entrega.
    - `APhaseWhoseStoriesAreDoneElsewhereIsDelivered`: las dos en otra épica y hechas, y la fase vacía → se entrega.
    - `AForeignQuotedStoryInsideHoldsBothPhases`: dos fases, todo hecho salvo una de la segunda, que está metida en la primera → ninguna se entrega; al
      terminarla, las dos.
