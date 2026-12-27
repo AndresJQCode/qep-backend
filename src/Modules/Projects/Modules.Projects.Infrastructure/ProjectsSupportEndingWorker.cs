@@ -33,6 +33,9 @@ internal sealed partial class ProjectsSupportEndingWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifying the ending support term of project {ProjectId} failed with {ExceptionType}; it is tried again on the next tick.")]
     private static partial void LogProjectFailed(ILogger logger, Guid projectId, string exceptionType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Saving the support notice windows of tenant {TenantId} failed with {ExceptionType}; those closings are read again on the next tick.")]
+    private static partial void LogWindowsFailed(ILogger logger, Guid tenantId, string exceptionType);
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         PeriodicLoop.RunAsync(
             PeriodicSchedule.Immediately(
@@ -83,7 +86,16 @@ internal sealed partial class ProjectsSupportEndingWorker(
             async (page, token) =>
             {
                 var read = await reader.ReadPageAsync(tenantId, today, page, token);
-                await windows.RecordAsync(tenantId, read.Windows, now, token);
+                // La ventana sólo ahorra lecturas: si no se puede guardar, los avisos de la página salen igual y esos cierres se releen.
+                try
+                {
+                    await windows.RecordAsync(tenantId, read.Windows, now, token);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    LogWindowsFailed(logger, tenantId, exception.GetType().Name);
+                }
+
                 return read.Ending;
             },
             (provider, due, token) => provider.GetRequiredService<ProjectSupportNoticeWriter>().NotifyEndingAsync(tenantId, due, now, token),

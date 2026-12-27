@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Infrastructure;
+using Modules.Projects.Infrastructure.Persistence;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
@@ -326,6 +328,98 @@ public sealed class ProjectsSupportEndingWorkerTests
         await SetBillingModeAsync("Fixed");
         Assert.Equal(1, await RunAsync(factory, WithinTheWindow.AddMinutes(15)));
         Assert.Single(await EventsAsync(factory));
+    }
+
+    // El almacén de verdad, salvo mientras Failing: ahí lanza un error de la base por el mismo DbContext que usa el barrido.
+    private sealed class SwitchableWindowStore(ProjectsDbContext dbContext, WindowStoreSwitch state) : IProjectSupportNoticeWindowStore
+    {
+        public async Task RecordAsync(
+            Guid tenantId, IReadOnlyList<ProjectSupportNoticeWindow> windows, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            // Sin ventanas (la página vacía del final) el de verdad no va a la base, así que ahí no hay qué falle.
+            if (state.Failing && windows.Count > 0)
+            {
+                await dbContext.Database.ExecuteSqlRawAsync("SELECT 1 / 0", cancellationToken);
+            }
+
+            await new ProjectSupportNoticeWindowStore(dbContext).RecordAsync(tenantId, windows, now, cancellationToken);
+        }
+    }
+
+    private sealed class WindowStoreSwitch
+    {
+        public bool Failing { get; set; } = true;
+    }
+
+    private static Action<IServiceCollection> WithSwitchableWindowStore(WindowStoreSwitch state) => services =>
+    {
+        services.AddSingleton(state);
+        services.AddScoped<IProjectSupportNoticeWindowStore, SwitchableWindowStore>();
+    };
+
+    // Dos cierres del mismo día: uno de 30 días, que el 10 de febrero está por vencer, y uno sin días de soporte, que no puede avisar.
+    private static async Task<(Guid Ending, Guid Without)> CloseOneEndingAndOneWithoutSupportAsync(QepApiFactory factory, Setup setup)
+    {
+        var ending = await CreateProjectAsync(factory, setup);
+        var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed, supportDays: 0);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = quotation.Id, name = "Sin soporte", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var without = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await CloseAsync(factory, setup, ending);
+        await CloseAsync(factory, setup, without);
+        return (ending, without);
+    }
+
+    private static async Task<int> RunAsync(
+        QepApiFactory factory, DateTimeOffset now, CapturingLogger<ProjectsSupportEndingWorker> logger, int? pageSize = null)
+    {
+        var worker = ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(factory.Services, logger);
+        worker.PageSize = pageSize ?? worker.PageSize;
+        return await worker.RunOnceAsync(now, Ct);
+    }
+
+    [Fact]
+    public async Task AFailureSavingTheWindowsStillNotifiesAndTheyAreSavedOnTheNextRun()
+    {
+        var store = new WindowStoreSwitch();
+        var (database, factory) = await OpenAsync(configureServices: WithSwitchableWindowStore(store));
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var (ending, without) = await CloseOneEndingAndOneWithoutSupportAsync(factory, setup);
+        var logger = new CapturingLogger<ProjectsSupportEndingWorker>();
+
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow, logger));
+
+        Assert.Equal(ending, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+        Assert.Contains(TenantId, Assert.Single(logger.Errors), StringComparison.Ordinal);
+        Assert.Equal([without], await PendingAsync(factory, "2026-02-10"));
+
+        store.Failing = false;
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow.AddMinutes(15), logger));
+
+        Assert.Empty(await PendingAsync(factory, "2026-02-10"));
+        Assert.Single(logger.Errors);
+    }
+
+    // Con páginas de un proyecto, la segunda se lee con el mismo DbContext en el que falló el guardado de la primera.
+    [Fact]
+    public async Task AFailureSavingTheWindowsDoesNotStopTheNextPages()
+    {
+        var (database, factory) = await OpenAsync(configureServices: WithSwitchableWindowStore(new WindowStoreSwitch()));
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var (ending, _) = await CloseOneEndingAndOneWithoutSupportAsync(factory, setup);
+        var logger = new CapturingLogger<ProjectsSupportEndingWorker>();
+
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow, logger, pageSize: 1));
+
+        Assert.Equal(ending, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+        Assert.Equal(2, logger.Errors.Count);
     }
 
     // La red del cierre: un plazo corto que se cerró sin dejar su aviso (un pod viejo) lo recoge el barrido.
