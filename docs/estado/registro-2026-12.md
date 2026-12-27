@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-26 — **Clientes: importar por Excel una fila sin CUC ya no duplica al cliente que tiene ese teléfono: lo actualiza y le suma las etiquetas.**
+  Sin migración; rama `feat/customer-import-phone-match-846`, tarjeta https://trello.com/c/aQjCnPdB.
 - 2026-12-26 — **Clientes: la lista se puede filtrar por etiquetas, y el Excel exportado trae los mismos clientes que se ven, también con Departamento, Ciudad y Ficha.**
   Sin migración; desplegar antes que el frontend de la 845; rama `feat/customer-tag-filter-844`, tarjeta https://trello.com/c/lPvbbtMs.
 - 2026-12-26 — **Cotizaciones de proyecto: el detalle también dice si la vigencia ya pasó (`expired`), como la lista, aunque el barrido no haya corrido.**

@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Identification;
 using FluentValidation;
+using FluentValidation.Results;
 using Modules.Customers.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -43,6 +44,10 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
     /// </summary>
     public static IReadOnlyList<string> IdentificationTypes => DocumentTypesByCountry.AllowedFor("CO");
 
+    /// <summary>La fila que apunta a un cliente que ya existe: vacío es «no se envía»; medio par sigue siendo un error.</summary>
+    public static ExcelCustomerRowRules ForExistingCustomer { get; } =
+        new(new CustomerFieldPolicy(new FieldRequirement(false, false), new FieldRequirement(false, false)));
+
     /// <summary>Sin politica del tenant rige la de siempre: documento y ciudad obligatorios.</summary>
     public ExcelCustomerRowRules() : this(CustomerFieldPolicy.Default)
     {
@@ -54,8 +59,8 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
         var documentRequired = policy.Document.OnCustomerSave;
         var cityRequired = policy.City.OnCustomerSave;
 
-        // Opcional a proposito: vacio significa "esta fila crea un cliente"; con un valor,
-        // "esta fila actualiza el cliente con ese CUC" (ImportCustomersHandler resuelve cual).
+        // Opcional a proposito: vacio significa "esta fila crea un cliente", salvo que su telefono sea de uno que ya existe
+        // (tarjeta 846); con un valor, "esta fila actualiza el cliente con ese CUC" (ImportCustomersHandler resuelve cual).
         // El resto de las reglas de esta clase NO se condicionan por Cuc — una fila de
         // actualizacion tiene que traer el registro completo igual que el PUT de un cliente,
         // porque Customer.Update reemplaza todo lo que no viene.
@@ -279,9 +284,12 @@ public sealed class ImportCustomersHandler(
                 "The file has the expected columns but no data rows.");
         }
 
-        var (candidates, errors) = await ValidateRowsAsync(command.TenantId, parsed.Rows, cancellationToken);
+        // Antes de validar: una fila que apunta por teléfono a un cliente que ya existe no exige los datos del alta.
+        var phoneMatches = await MatchPhonesAsync(command.TenantId, parsed.Rows, cancellationToken);
+        var (candidates, errors) = await ValidateRowsAsync(command.TenantId, parsed.Rows, phoneMatches, cancellationToken);
         candidates = await ResolveCucTargetsAsync(
             command.TenantId, candidates, errors, cancellationToken);
+        candidates = ResolvePhoneTargets(candidates, errors);
         candidates = await RemoveExistingIdentificationsAsync(
             command.TenantId, candidates, errors, cancellationToken);
 
@@ -380,6 +388,21 @@ public sealed class ImportCustomersHandler(
         _ => "completed_with_errors"
     };
 
+    /// <summary>A quién apunta por su teléfono cada fila sin CUC, con una sola consulta para todo el archivo.</summary>
+    private async Task<IReadOnlyDictionary<int, ExcelRowPhoneMatch>> MatchPhonesAsync(
+        Guid tenantId, IReadOnlyList<ExcelCustomerRow> rows, CancellationToken cancellationToken)
+    {
+        var phonesByRow = ExcelCustomerPhoneMatcher.PhonesByRow(rows, phoneNormalizer);
+        if (phonesByRow.Count == 0)
+        {
+            return new Dictionary<int, ExcelRowPhoneMatch>();
+        }
+
+        var owners = await customerRepository.FindActiveOwnersByPhoneE164Async(
+            tenantId, phonesByRow.Values.Distinct().ToArray(), cancellationToken);
+        return ExcelCustomerPhoneMatcher.Match(rows, phonesByRow, owners);
+    }
+
     /// <summary>
     /// El primer paso de la fila: campos obligatorios/longitudes/formato con
     /// <see cref="ExcelCustomerRowRules"/>, resolver Departamento+Ciudad y Clasificacion contra la
@@ -392,6 +415,7 @@ public sealed class ImportCustomersHandler(
     private async Task<(List<CandidateRow> Candidates, List<ImportRowError> Errors)> ValidateRowsAsync(
         Guid tenantId,
         IReadOnlyList<ExcelCustomerRow> rows,
+        IReadOnlyDictionary<int, ExcelRowPhoneMatch> phoneMatches,
         CancellationToken cancellationToken)
     {
         var errors = new List<ImportRowError>();
@@ -409,20 +433,15 @@ public sealed class ImportCustomersHandler(
         var fieldValidRows = new List<ExcelCustomerRow>();
         foreach (var row in rows)
         {
-            var validation = rowValidator.Validate(row);
+            var validator = phoneMatches.ContainsKey(row.RowNumber) ? ExcelCustomerRowRules.ForExistingCustomer : rowValidator;
+            var validation = validator.Validate(row);
             if (validation.IsValid)
             {
                 fieldValidRows.Add(row);
             }
             else
             {
-                errors.AddRange(validation.Errors.Select(failure =>
-                    new ImportRowError(
-                        row.RowNumber,
-                        failure.ErrorCode,
-                        failure.ErrorMessage,
-                        failure.PropertyName,
-                        ToRowData(row))));
+                errors.AddRange(ToRowErrors(validation, row));
             }
         }
 
@@ -516,7 +535,11 @@ public sealed class ImportCustomersHandler(
                 ParseSiNo(row.VatSurplus),
                 withholdingTaxRateIds,
                 null,
-                row));
+                row,
+                // Lo que exige un alta (la política del tenant más las reglas de fila), sobre la fila sola: decide si completa a
+                // un cliente incompleto y qué errores salen si al final crea. Sin coincidencia por teléfono ya pasó esas reglas.
+                phoneMatches.ContainsKey(row.RowNumber) ? ToRowErrors(rowValidator.Validate(row), row) : [],
+                phoneMatches.GetValueOrDefault(row.RowNumber)));
         }
 
         return (candidates, errors);
@@ -673,6 +696,35 @@ public sealed class ImportCustomersHandler(
         return resolved;
     }
 
+    /// <summary>Las filas reconocidas por teléfono toman su cliente; las de un número que es de varios fallan sin escribir
+    /// nada de ellas.</summary>
+    private static List<CandidateRow> ResolvePhoneTargets(List<CandidateRow> candidates, List<ImportRowError> errors)
+    {
+        var resolved = new List<CandidateRow>(candidates.Count);
+        foreach (var candidate in candidates)
+        {
+            if (candidate.PhoneMatch is not { } match)
+            {
+                resolved.Add(candidate);
+            }
+            else if (match.TargetId is { } targetId)
+            {
+                resolved.Add(candidate.WithTargetId(targetId));
+            }
+            else
+            {
+                errors.Add(new ImportRowError(
+                    candidate.RowNumber,
+                    "customers.import.row.phone_ambiguous",
+                    "More than one active customer has that phone. Add the Cuc of the one to update.",
+                    nameof(ExcelCustomerRow.Phone),
+                    ToRowData(candidate.SourceRow)));
+            }
+        }
+
+        return resolved;
+    }
+
     /// <summary>De los clientes que resolvieron un CUC, los fusionados con el CUC del que quedó (dos consultas batch, no una
     /// por fila). El que quedó siempre es completo (<c>survivor_incomplete</c>), así que trae CUC; si faltara, el campo va
     /// en null y la fila igual falla como fusionada.</summary>
@@ -755,7 +807,7 @@ public sealed class ImportCustomersHandler(
     }
 
     /// <summary>
-    /// Carga (ya con los bloqueos tomados, si los hay) el cliente que cada fila con Cuc actualiza, y saca de la lista las filas
+    /// Carga (ya con los bloqueos tomados, si los hay) el cliente al que apunta cada fila (por CUC o por teléfono), y saca de la lista las filas
     /// que no se pueden escribir: un inactivo, o una jurídica que la fila querría pasar a otro documento que no es NIT. Va antes
     /// de decidir las empresas porque un cliente que no se escribe no puede ser contacto ni empresa de nadie.
     /// </summary>
@@ -767,6 +819,9 @@ public sealed class ImportCustomersHandler(
     {
         var eligible = new List<CandidateRow>(candidates.Count);
         var loaded = new Dictionary<CustomerId, Customer>();
+        // El documento que una fila anterior le va a escribir a cada cliente, y las filas por teléfono que pasan a crear.
+        var assigned = new Dictionary<CustomerId, CustomerIdentification>();
+        var turnedNew = new HashSet<int>();
         foreach (var candidate in candidates)
         {
             if (candidate.TargetId is not { } targetId)
@@ -777,7 +832,7 @@ public sealed class ImportCustomersHandler(
 
             var customer = await customerRepository.FindAsync(tenantId, targetId, cancellationToken)
                 ?? throw new InvalidOperationException(
-                    $"Customer '{targetId}' resolved by Cuc suffix was not found when applying the update.");
+                    $"Customer '{targetId}' resolved by Cuc or phone was not found when applying the update.");
 
             // Un fusionado ya salió como customer_merged en ResolveCucTargetsAsync (spec 2026-10-24 §3.3).
             // Mismo chequeo que UpdateCustomerHandler hace via Customer.Update, pero
@@ -786,12 +841,44 @@ public sealed class ImportCustomersHandler(
             // abortaria el import entero por una sola fila en vez de reportarla como error.
             if (!customer.IsActive)
             {
+                // El mensaje y la celda nombran aquello por lo que la fila llegó a ese cliente.
+                var (reachedBy, field) = candidate.PhoneMatch is null
+                    ? ("Cuc", nameof(ExcelCustomerRow.Cuc))
+                    : ("phone", nameof(ExcelCustomerRow.Phone));
                 errors.Add(new ImportRowError(
                     candidate.RowNumber,
                     "customers.import.row.customer_inactive",
-                    "The customer with that Cuc is inactive and cannot be edited.",
-                    nameof(ExcelCustomerRow.Cuc),
+                    $"The customer with that {reachedBy} is inactive and cannot be edited.",
+                    field,
                     ToRowData(candidate.SourceRow)));
+                continue;
+            }
+
+            // La coincidencia se vuelve a mirar con el cliente cargado (tarjeta 846): si ya no tiene ese teléfono, o la fila trae
+            // un documento distinto del que él va a tener, es otra persona y la fila sigue como alta.
+            if (candidate.PhoneMatch is { } match
+                && (customer.PhoneE164 != match.PhoneE164
+                    || IsAnotherDocument(candidate, assigned.GetValueOrDefault(targetId) ?? StoredIdentification(customer))))
+            {
+                if (candidate.MeetsCreationRules)
+                {
+                    eligible.Add(candidate.AsNewCustomer());
+                    turnedNew.Add(candidate.RowNumber);
+                }
+                else
+                {
+                    errors.AddRange(candidate.CreationErrors);
+                }
+
+                continue;
+            }
+
+            // Un incompleto (sólo se llega a él por teléfono: no tiene CUC) se completa si la fila trae lo que exige un alta; si
+            // no, sólo se le suman las etiquetas, y no corren los chequeos de lo que no se va a escribir (tarjeta 846, D1).
+            if (!customer.IsComplete && !candidate.MeetsCreationRules)
+            {
+                loaded[targetId] = customer;
+                eligible.Add(candidate.AsTagsOnly());
                 continue;
             }
 
@@ -824,19 +911,47 @@ public sealed class ImportCustomersHandler(
                 continue;
             }
 
+            // Sólo en filas por teléfono (tarjeta 846): el documento que quedaría tiene que valer en el país que quedaría. Update
+            // lanzaría DocumentTypeNotAllowed y, sin try/catch por fila, tumbaría el archivo (p. ej. un extranjero y una CC sin
+            // ciudad).
+            if (candidate.PhoneMatch is not null
+                && MergedIdentification(candidate, customer) is { } resulting
+                && !resulting.Type.IsAllowedFor(MergedCountry(candidate, customer)))
+            {
+                errors.Add(new ImportRowError(
+                    candidate.RowNumber,
+                    "customers.import.row.identification_type_invalid",
+                    "The identification type is not allowed for the country of the customer.",
+                    nameof(ExcelCustomerRow.IdentificationType),
+                    ToRowData(candidate.SourceRow)));
+                continue;
+            }
+
             loaded[targetId] = customer;
             eligible.Add(candidate);
+            if (ToIdentification(candidate) is { } written)
+            {
+                assigned[targetId] = written;
+            }
+        }
+
+        if (turnedNew.Count > 0)
+        {
+            // Como alta, su documento ya no puede ser «el suyo»: se comprueba como el de cualquier fila que crea.
+            var free = await RemoveExistingIdentificationsAsync(
+                tenantId, [.. eligible.Where(candidate => turnedNew.Contains(candidate.RowNumber))], errors, cancellationToken);
+            turnedNew.ExceptWith(free.Select(candidate => candidate.RowNumber));
+            eligible.RemoveAll(candidate => turnedNew.Contains(candidate.RowNumber));
         }
 
         return (eligible, loaded);
     }
 
     /// <summary>
-    /// Con las filas que quedaron realmente validas: las que no tienen <c>TargetId</c> crean
-    /// (reservan su bloque de CUCs de una sola vez con
-    /// <see cref="ICucGenerator.NextBatchAsync"/>, asignados en el mismo orden en que las filas
-    /// aparecen en el archivo) y las que si tienen actualizan ese cliente
-    /// (<see cref="Customer.Update"/>, mismo reemplazo total que usa el PUT de un cliente). Un
+    /// Con las filas que quedaron realmente validas: las que no tienen <c>TargetId</c> crean y las que si tienen actualizan
+    /// ese cliente (<see cref="Customer.Update"/>, mismo reemplazo total que usa el PUT de un cliente), lo completan si era
+    /// incompleto (<see cref="Customer.Complete"/>) o sólo le suman etiquetas. Los CUC de las que crean y de las que
+    /// completan salen de un solo bloque (<see cref="ICucGenerator.NextBatchAsync"/>), en el orden del archivo. Un
     /// solo recorrido en orden de archivo para que <c>imported</c> salga en ese mismo orden sin
     /// importar la mezcla de creaciones y actualizaciones. Devuelve también el cliente de cada fila, para vincular después.
     /// </summary>
@@ -855,16 +970,35 @@ public sealed class ImportCustomersHandler(
             return (imported, customersByRow);
         }
 
+        // Un CUC por cada fila que crea y por cada incompleto que se completa: dos filas que completan al mismo toman uno solo.
         var createCount = candidates.Count(candidate => candidate.TargetId is null);
-        var nextSequence = createCount > 0
-            ? await cucGenerator.NextBatchAsync(tenantId, createCount, cancellationToken)
+        var completeCount = candidates
+            .Where(candidate => candidate.TargetId is { } id && !candidate.TagsOnly && !loaded[id].IsComplete)
+            .Select(candidate => candidate.TargetId)
+            .Distinct()
+            .Count();
+        var cucCount = createCount + completeCount;
+        var nextSequence = cucCount > 0
+            ? await cucGenerator.NextBatchAsync(tenantId, cucCount, cancellationToken)
             : 0L;
+
+        // Los consecutivos del bloque se consumen en el orden del archivo.
+        string NextCuc(CandidateRow row, ClientClassification? rowClassification) => CucFormatter.Build(
+            rowClassification?.Prefix,
+            row.City?.DepartmentDivipolaCode ?? CucFormatter.ForeignDepartmentCode,
+            nextSequence++);
 
         foreach (var candidate in candidates)
         {
             if (candidate.TargetId is { } targetId)
             {
                 var customer = loaded[targetId];
+                if (candidate.TagsOnly)
+                {
+                    imported.Add(new ImportedCustomerRow(candidate.RowNumber, customer.Cuc, candidate.Name, "updated"));
+                    customersByRow[candidate.RowNumber] = customer;
+                    continue;
+                }
 
                 // Una celda de clasificacion vacia en una actualizacion conserva la que el cliente ya tiene: la columna es
                 // opcional desde el 2026-10-19 y reimportar un archivo sin ella no puede borrarla ni quitarle el prefijo al
@@ -876,70 +1010,51 @@ public sealed class ImportCustomersHandler(
                         tenantId, currentClassificationId, cancellationToken);
                 }
 
-                // La fila actualiza el domicilio del cliente (address, ciudad) y el resto de la
-                // ficha; la libreta de envio no se toca, mismo criterio que UpdateCustomerHandler
-                // (spec 2026-09-18).
-                customer.Update(
-                    candidate.Name,
-                    candidate.BusinessName,
-                    // Documento vacio en una actualizacion = no enviado: conserva el guardado (ni lo borra ni lo exige).
-                    ToIdentification(candidate)
-                        ?? (customer is { IdentificationType: { } storedType, IdentificationNumber: { } storedNumber }
-                            ? new CustomerIdentification { Type = storedType, Number = storedNumber }
-                            : null),
-                    // La planilla no trae tipo de persona: reimportar no borra el que ya tenía (spec 2026-10-26).
-                    customer.PersonType,
-                    // La importacion masiva es **solo colombiana**: sus columnas son Departamento y
-                    // Ciudad, resueltas contra DIVIPOLA por FindCityByNameAsync, y la plantilla
-                    // valida la ciudad con una lista cerrada que depende del departamento elegido.
-                    // Un cliente de afuera se da de alta por el formulario, no por Excel.
-                    new CustomerContactInfo
-                    {
-                        Phone = candidate.Phone,
-                        Email = candidate.Email,
-                        // La celda vacía es «no se envía», como el documento y la ciudad: desde que Direccion es opcional en el Excel,
-                        // un archivo de Cuc + nombre + celular (para etiquetar, por ejemplo) no puede borrar domicilios.
-                        Address = candidate.Address ?? customer.Address,
-                        // Sin departamento ni ciudad en la fila se conserva el carril de ciudad guardado (pais, CityId, CityName).
-                        Country = candidate.City is null ? customer.Country ?? Customer.ColombiaCountryCode : Customer.ColombiaCountryCode,
-                        CityId = candidate.City is null ? customer.CityId : candidate.City.CityId,
-                        CityName = candidate.City is null ? customer.CityName : null,
-                        // La region va con el CityName: si la fila no trae ciudad se conserva el carril entero, y con ciudad (siempre
-                        // colombiana aqui) la region se descarta.
-                        RegionId = candidate.City is null ? customer.RegionId : null,
-                        RegionName = candidate.City is null ? customer.RegionName : null
-                    },
-                    new CustomerCommercialInfo
-                    {
-                        ClassificationId = classification?.Id,
-                        VatSurplus = candidate.VatSurplus
-                    },
-                    classification?.Prefix,
-                    now,
-                    phoneNormalizer);
+                var contact = MergedContact(candidate, customer);
+                // Se mira al escribir: si dos filas completan al mismo incompleto, la primera completa y la segunda actualiza.
+                if (customer.IsComplete)
+                {
+                    // La fila actualiza el domicilio del cliente (address, ciudad) y el resto de la
+                    // ficha; la libreta de envio no se toca, mismo criterio que UpdateCustomerHandler
+                    // (spec 2026-09-18).
+                    customer.Update(
+                        candidate.Name,
+                        MergedBusinessName(candidate, customer),
+                        MergedIdentification(candidate, customer),
+                        // La planilla no trae tipo de persona: reimportar no borra el que ya tenía (spec 2026-10-26).
+                        customer.PersonType,
+                        contact,
+                        MergedCommercialInfo(candidate, customer, classification),
+                        classification?.Prefix,
+                        now,
+                        phoneNormalizer);
+                }
+                else
+                {
+                    // Como el PUT sobre un incompleto (UpdateCustomerHandler): emite el CUC y siembra la libreta. Sin evento
+                    // customers.customer.completed por cliente: la importación audita el archivo entero.
+                    customer.Complete(
+                        NextCuc(candidate, classification),
+                        candidate.Name,
+                        MergedBusinessName(candidate, customer),
+                        CustomerMapping.ToFirstAddress(candidate.Name, contact.Address, candidate.City, contact.Phone),
+                        MergedIdentification(candidate, customer),
+                        customer.PersonType,
+                        contact,
+                        MergedCommercialInfo(candidate, customer, classification),
+                        now,
+                        phoneNormalizer);
+                }
 
-                // Celda vacia = sin tasa de ese tipo. Una columna que el archivo no trae (armado antes de que existiera, o
-                // con solo una de las dos) conserva las tasas de ese tipo que el cliente ya tiene.
-                customer.SetWithholdingTaxRates(
-                    [
-                        .. candidate.WithholdingTaxRateIds,
-                        .. await KeptWithholdingsAsync(tenantId, customer, withholdingColumns, cancellationToken)
-                    ],
-                    now);
+                await ApplyWithholdingsAsync(tenantId, customer, candidate, withholdingColumns, now, cancellationToken);
 
                 imported.Add(new ImportedCustomerRow(
-                    // Update exige una ficha completa (EnsureComplete), y una completa siempre tiene CUC.
-                    candidate.RowNumber, customer.Cuc!, candidate.Name, "updated"));
+                    candidate.RowNumber, customer.Cuc, candidate.Name, "updated"));
                 customersByRow[candidate.RowNumber] = customer;
                 continue;
             }
 
-            var sequence = nextSequence;
-            nextSequence++;
-            var cuc = CucFormatter.Build(
-                candidate.Classification?.Prefix,
-                candidate.City?.DepartmentDivipolaCode ?? CucFormatter.ForeignDepartmentCode,
-                sequence);
+            var cuc = NextCuc(candidate, candidate.Classification);
 
             var newCustomer = Customer.Create(
                 CustomerId.New(),
@@ -1360,6 +1475,88 @@ public sealed class ImportCustomersHandler(
         return changed;
     }
 
+    // Lo que una fila escribe sobre un cliente que ya existe. Una celda vacía de documento, dirección y ciudad es «no se envía» en
+    // toda fila; en una reconocida por teléfono (tarjeta 846) también lo son Email, Razon Social, Excedente Iva y Retefuente.
+    private static bool KeepsStored(CandidateRow row, string? cell) => row.PhoneMatch is not null && string.IsNullOrWhiteSpace(cell);
+
+    private static string? MergedBusinessName(CandidateRow row, Customer customer) =>
+        KeepsStored(row, row.SourceRow.BusinessName) ? customer.BusinessName : row.BusinessName;
+
+    // Documento vacio en la fila = no enviado: conserva el guardado (ni lo borra ni lo exige).
+    private static CustomerIdentification? MergedIdentification(CandidateRow row, Customer customer) =>
+        ToIdentification(row) ?? StoredIdentification(customer);
+
+    private static CustomerIdentification? StoredIdentification(Customer customer) =>
+        customer is { IdentificationType: { } type, IdentificationNumber: { } number }
+            ? new CustomerIdentification { Type = type, Number = number }
+            : null;
+
+    private static bool IsAnotherDocument(CandidateRow row, CustomerIdentification? current) =>
+        current is not null
+        && ToIdentification(row) is { } document
+        && !ExcelCustomerPhoneMatcher.SameDocument(
+            (document.Type.ToWireValue(), document.Number), (current.Type.ToWireValue(), current.Number));
+
+    private static CustomerContactInfo MergedContact(CandidateRow row, Customer customer) =>
+        // La importacion masiva es **solo colombiana**: sus columnas son Departamento y Ciudad, resueltas contra DIVIPOLA por
+        // FindCityByNameAsync, y la plantilla valida la ciudad con una lista cerrada que depende del departamento elegido. Un
+        // cliente de afuera se da de alta por el formulario, no por Excel.
+        new()
+        {
+            // Update recalcula phone_e164 con el país del cliente: un número colombiano escrito sin indicativo dejaría sin
+            // teléfono normalizado a un extranjero reconocido por él, así que ahí se escribe el E.164 con que coincidió.
+            Phone = row.PhoneMatch is { } match && MergedCountry(row, customer) != Customer.ColombiaCountryCode
+                ? match.PhoneE164
+                : row.Phone,
+            Email = KeepsStored(row, row.Email) ? customer.Email : row.Email,
+            // La celda vacía es «no se envía», como el documento y la ciudad: desde que Direccion es opcional en el Excel,
+            // un archivo de Cuc + nombre + celular (para etiquetar, por ejemplo) no puede borrar domicilios.
+            Address = row.Address ?? customer.Address,
+            // Sin departamento ni ciudad en la fila se conserva el carril de ciudad guardado (pais, CityId, CityName).
+            Country = MergedCountry(row, customer),
+            CityId = row.City is null ? customer.CityId : row.City.CityId,
+            CityName = row.City is null ? customer.CityName : null,
+            // La region va con el CityName: si la fila no trae ciudad se conserva el carril entero, y con ciudad (siempre
+            // colombiana aqui) la region se descarta.
+            RegionId = row.City is null ? customer.RegionId : null,
+            RegionName = row.City is null ? customer.RegionName : null
+        };
+
+    private static string MergedCountry(CandidateRow row, Customer customer) =>
+        row.City is null ? customer.Country ?? Customer.ColombiaCountryCode : Customer.ColombiaCountryCode;
+
+    // «Excedente Iva» vacío y «No» llegan igual en VatSurplus: se mira la celda original.
+    private static CustomerCommercialInfo MergedCommercialInfo(
+        CandidateRow row, Customer customer, ClientClassification? classification) =>
+        new()
+        {
+            ClassificationId = classification?.Id,
+            VatSurplus = KeepsStored(row, row.SourceRow.VatSurplus) ? customer.VatSurplus : row.VatSurplus
+        };
+
+    // Celda vacia = sin tasa de ese tipo. Una columna que el archivo no trae (armado antes de que existiera, o con solo una de
+    // las dos) conserva las tasas de ese tipo que el cliente ya tiene. En una fila por teléfono la celda vacía no toca ninguna.
+    private async Task ApplyWithholdingsAsync(
+        Guid tenantId,
+        Customer customer,
+        CandidateRow row,
+        IReadOnlyCollection<string> withholdingColumns,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (KeepsStored(row, row.SourceRow.Retefuente))
+        {
+            return;
+        }
+
+        customer.SetWithholdingTaxRates(
+            [
+                .. row.WithholdingTaxRateIds,
+                .. await KeptWithholdingsAsync(tenantId, customer, withholdingColumns, cancellationToken)
+            ],
+            now);
+    }
+
     private static CustomerIdentification? ToIdentification(CandidateRow candidate) =>
         candidate.Type is { } type && candidate.Number is { } number
             ? new CustomerIdentification { Type = type, Number = number }
@@ -1371,6 +1568,12 @@ public sealed class ImportCustomersHandler(
     private static bool ParseSiNo(string? raw) =>
         !string.IsNullOrWhiteSpace(raw)
         && string.Equals(raw.Trim(), "Si", StringComparison.OrdinalIgnoreCase);
+
+    private static List<ImportRowError> ToRowErrors(ValidationResult validation, ExcelCustomerRow row) =>
+    [
+        .. validation.Errors.Select(failure => new ImportRowError(
+            row.RowNumber, failure.ErrorCode, failure.ErrorMessage, failure.PropertyName, ToRowData(row)))
+    ];
 
     /// <summary>
     /// Los campos crudos de la fila, texto tal cual vino del Excel — nulo se vuelve cadena vacia
@@ -1438,9 +1641,9 @@ public sealed class ImportCustomersHandler(
     // `SourceRow`: la fila cruda de origen, guardada solo para poder adjuntar
     // `CustomerImportRowData` a un `identification_taken` — el unico error que se detecta
     // despues de que la fila ya paso a candidata.
-    // `Cuc`: el valor crudo de la columna Cuc, recortado — null si la fila crea. `TargetId` lo
-    // llena `ResolveCucTargetsAsync` una vez que matchea contra un cliente existente; hasta
-    // entonces viaja null aunque `Cuc` no lo sea.
+    // `Cuc`: el valor crudo de la columna Cuc, recortado — null si la fila no lo trae. `TargetId` lo llenan
+    // `ResolveCucTargetsAsync` (por CUC) o `ResolvePhoneTargets` (por el `PhoneMatch`); hasta entonces viaja null, y en una fila
+    // que crea se queda así.
     private sealed record CandidateRow(
         int RowNumber,
         string? Cuc,
@@ -1456,13 +1659,28 @@ public sealed class ImportCustomersHandler(
         bool VatSurplus,
         IReadOnlyList<Guid> WithholdingTaxRateIds,
         CustomerId? TargetId,
-        ExcelCustomerRow SourceRow)
+        ExcelCustomerRow SourceRow,
+        IReadOnlyList<ImportRowError> CreationErrors,
+        ExcelRowPhoneMatch? PhoneMatch = null,
+        bool TagsOnly = false)
     {
         public CandidateRow WithTargetId(CustomerId targetId) => this with { TargetId = targetId };
 
+        /// <summary>La fila trae lo que exige un alta.</summary>
+        public bool MeetsCreationRules => CreationErrors.Count == 0;
+
+        /// <summary>La fila que al final no era del cliente de su teléfono: sigue como cualquier alta.</summary>
+        public CandidateRow AsNewCustomer() => this with { TargetId = null, PhoneMatch = null };
+
+        /// <summary>La fila que sólo suma etiquetas no escribe su documento (el plan de empresas no puede tomarlo como el que
+        /// ese cliente va a tener) ni vincula su «Empresa».</summary>
+        public CandidateRow AsTagsOnly() => this with { TagsOnly = true, Type = null, Number = null };
+
         /// <summary>El número de la columna «Empresa», recortado; null si la celda venía vacía o el archivo no trae la columna.</summary>
         public string? CompanyNumber =>
-            string.IsNullOrWhiteSpace(SourceRow.CompanyIdentificationNumber) ? null : SourceRow.CompanyIdentificationNumber.Trim();
+            TagsOnly || string.IsNullOrWhiteSpace(SourceRow.CompanyIdentificationNumber)
+                ? null
+                : SourceRow.CompanyIdentificationNumber.Trim();
 
         /// <summary>Los nombres de la celda «Etiquetas», con la misma lectura que el validador de la fila.</summary>
         public IReadOnlyList<string> TagNames => ExcelTagCell.Parse(SourceRow.Tags);

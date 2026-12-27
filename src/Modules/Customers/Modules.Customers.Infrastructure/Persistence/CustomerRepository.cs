@@ -698,6 +698,36 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
             .Take(take)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+        Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken)
+    {
+        if (phonesE164.Count == 0)
+        {
+            return new Dictionary<string, IReadOnlyList<CustomerPhoneOwner>>();
+        }
+
+        var owners = await dbContext.Customers
+            .AsNoTracking()
+            .Where(customer => customer.TenantId == tenantId && customer.PhoneE164 != null && phonesE164.Contains(customer.PhoneE164)
+                && customer.IsActive && customer.MergedIntoId == null)
+            .Select(customer => new
+            {
+                Phone = customer.PhoneE164!,
+                customer.Id,
+                customer.IdentificationType,
+                customer.IdentificationNumber
+            })
+            .ToListAsync(cancellationToken);
+
+        return owners
+            .GroupBy(owner => owner.Phone)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<CustomerPhoneOwner>)group
+                    .Select(owner => new CustomerPhoneOwner(owner.Id, owner.IdentificationType, owner.IdentificationNumber))
+                    .ToArray());
+    }
+
     public async Task<IReadOnlySet<string>> FindExistingPhonesE164Async(
         Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken)
     {

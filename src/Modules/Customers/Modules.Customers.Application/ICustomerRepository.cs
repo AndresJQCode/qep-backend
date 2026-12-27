@@ -201,6 +201,14 @@ public interface ICustomerRepository
     Task<Customer?> FindOldestByPhoneE164Async(Guid tenantId, string phoneE164, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Tarjeta 846: todos los clientes activos y sin fusionar de cada teléfono E.164, con su documento, en una sola consulta
+    /// batch. Un número sin coincidencia no aparece. La usa la importación, que necesita saber si el teléfono es de uno o de
+    /// varios. Sin tracking y sin cargar entidades.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+        Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Tienda pública, «Tomar»: <b>todos</b> los clientes activos y sin fusionar con ese <c>phone_e164</c> (el teléfono no es único),
     /// del más viejo al más nuevo y luego por id, hasta <paramref name="take"/>. Sin tracking. A diferencia de
     /// <see cref="FindOldestByPhoneE164Async"/> no devuelve fusionados ni inactivos: la bandeja sugiere a quien se puede tomar.
@@ -263,3 +271,7 @@ public interface ICustomerRepository
 
     void Add(Customer customer);
 }
+
+/// <summary>Tarjeta 846: un cliente activo y sin fusionar que tiene un teléfono, con lo que la importación necesita para saber si
+/// la fila es suya. Sin documento, los dos van en null.</summary>
+public sealed record CustomerPhoneOwner(CustomerId Id, IdentificationType? IdentificationType, string? IdentificationNumber);

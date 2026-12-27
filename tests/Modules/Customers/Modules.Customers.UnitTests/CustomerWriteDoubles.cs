@@ -474,6 +474,26 @@ internal static class CustomerWriteDoubles
         public Task<IReadOnlyList<Customer>> ListByPhoneE164Async(Guid tenantId, string phoneE164, int take, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+        /// <summary>Para simular la carrera en que un cliente cambia (se inactiva, cambia de teléfono) entre la búsqueda por
+        /// teléfono y la lectura de la fila.</summary>
+        public Action? AfterPhoneLookup { get; set; }
+
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+            Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken)
+        {
+            var owners = Everyone(tenantId)
+                    .Where(item => item.PhoneE164 is not null && phonesE164.Contains(item.PhoneE164)
+                        && item.IsActive && item.MergedIntoId is null)
+                    .GroupBy(item => item.PhoneE164!)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => (IReadOnlyList<CustomerPhoneOwner>)group
+                            .Select(item => new CustomerPhoneOwner(item.Id, item.IdentificationType, item.IdentificationNumber))
+                            .ToArray());
+            AfterPhoneLookup?.Invoke();
+            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>>(owners);
+        }
+
         public Task<IReadOnlySet<string>> FindExistingPhonesE164Async(Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 

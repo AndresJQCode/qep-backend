@@ -464,8 +464,10 @@ public sealed record UpdateCustomerRequest(
 /// <c>Action</c> es <c>"created"</c> o <c>"updated"</c> — mismo estilo de string-enum que
 /// <see cref="ImportCustomersResponse.Status"/>, para no agregar un segundo shape de respuesta
 /// solo para distinguir los dos casos que <c>ImportCustomersHandler</c> ahora produce.
+/// <c>Cuc</c> va en <c>null</c> cuando la fila sólo sumó etiquetas a un cliente incompleto reconocido por su teléfono (tarjeta
+/// 846): sigue sin CUC. <c>Name</c> es el de la fila.
 /// </summary>
-public sealed record ImportedCustomerRow(int RowNumber, string Cuc, string Name, string Action);
+public sealed record ImportedCustomerRow(int RowNumber, string? Cuc, string Name, string Action);
 
 /// <summary>
 /// Los campos crudos de una fila del Excel, texto tal cual la persona lo tipeo (recortado,
