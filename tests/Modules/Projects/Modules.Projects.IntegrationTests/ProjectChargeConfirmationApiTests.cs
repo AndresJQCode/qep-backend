@@ -82,17 +82,7 @@ public sealed class ProjectChargeConfirmationApiTests
         var id = await DraftIdAsync(client, ready.Project);
         await SetLinesAsync(client, ready.Project, id, 1, ready.Entry);
 
-        using var manager = CreateManager(factory);
-        using var rates = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
-        {
-            roles = new[]
-            {
-                new { id = DevelopmentRole, name = "Desarrollo", archived = false, rates = new[] { new { currency = "USD", hourlyRate = 35m } } },
-                new { id = DesignRole, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m }, new { currency = "USD", hourlyRate = 28m } } },
-                new { id = SupportRole, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
-            },
-        });
-        Assert.Equal(HttpStatusCode.OK, rates.StatusCode);
+        await PutRolesWithDollarRatesAsync(factory, developmentInPesos: false);
         var withoutRate = await ChargeAsync(client, ready.Project, id);
 
         Assert.Empty(withoutRate.GetProperty("lines").EnumerateArray());
