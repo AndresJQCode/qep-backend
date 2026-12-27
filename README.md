@@ -8151,6 +8151,30 @@ en `CASCADE`) y su índice; no borra ni pisa datos. El `Down` la borra. La tabla
 conoce la tabla ni el evento: lo que cierre lo recoge el barrido de un pod nuevo. Tampoco sabe leer una fila con el `kind` nuevo: la lista de la
 campana de ese responsable falla en ese pod hasta que se retire (también en un rollback posterior al primer aviso).
 
+**Qué relee el barrido** (tarjeta 848, spec `docs/superpowers/specs/2026-12-27-support-sweep-reread-848-design.md`). La primera vez que lee el plan
+de un cierre guarda su **ventana del aviso**: del primer al último día en que puede avisar (sin fechas si tiene cero días de soporte). Desde ahí
+sólo vuelve a leerlo si «hoy», en la zona de la empresa, cae dentro. Es un filtro: quién avisa lo sigue decidiendo el plazo calculado con el plan
+leído.
+
+| Caso | Qué pasa |
+| --- | --- |
+| Cero días, plazo vencido o ventana sin empezar | No se relee; el de la ventana sin empezar vuelve solo cuando se abre |
+| Proceso apagado varios días | La consulta compara con el hoy de la vuelta: si sigue en la ventana, avisa |
+| Reabrir y volver a cerrar | Es otro cierre: no hereda ventana ni marca y se lee de nuevo |
+| Se reabre entre leer la página y guardar la ventana | Queda la ventana de un cierre que ya no es el vigente; no estorba |
+| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda; al volver, como la fila anterior |
+| La empresa cambia de zona | Las fechas son de calendario y no se recalculan; si «hoy» retrocede al último día, el cierre vuelve a salir |
+| Dos réplicas | Calculan la misma ventana y la segunda no inserta; el aviso único lo sigue dando la marca |
+| Falla al avisar | El cierre sale en la corrida siguiente |
+| Falla al guardar las ventanas | Falla la empresa en esa corrida, se registra y se repite en la siguiente |
+| Plan ausente o ilegible | No se guarda ventana: se relee en cada corrida, con su error en el registro, y avisa si se repara a tiempo |
+
+**Migración `AddProjectSupportWindows`:** aditiva. Su `Up` sólo crea `projects.project_support_windows` (una fila por cierre leído, FK al proyecto
+en `CASCADE`) y su índice; no borra, no pisa ni rellena datos. El `Down` la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue y rollback.** La primera corrida lee una vez todos los cierres sin avisar y guarda sus ventanas. Un pod viejo no conoce la tabla:
+relee todo y avisa con su marca; lo que cierre queda sin fila y lo lee un pod nuevo. En un rollback la tabla sobra sin estorbar.
+
 ### Proyectos (cambiar el nombre y el responsable)
 
 Tarjeta 800 (spec `docs/superpowers/specs/2026-12-25-project-update-800-design.md`). No hay migración: son columnas que ya existían.
