@@ -814,8 +814,12 @@ public sealed class ImportCustomersHandler(
         return stillValid;
     }
 
-    /// <summary>Lo que se lee de la base para decidir qué filas se escriben, una sola vez y ya con los bloqueos tomados, si los
-    /// hay.</summary>
+    /// <summary>
+    /// Lo que se lee de la base para decidir qué filas se escriben, una sola vez y ya con los bloqueos tomados, si los hay. Antes
+    /// de ellos sólo se consultó a quién apunta cada teléfono, CUC, documento y número de «Empresa», para saber a quién bloquear:
+    /// aquí se vuelve a mirar lo que decide (el teléfono, en <c>SweepRows</c> con el cliente cargado; el documento de las filas
+    /// por teléfono; y quién sigue teniendo cada número de «Empresa»).
+    /// </summary>
     private sealed record ImportFacts(
         // Los clientes que el archivo actualiza, con seguimiento de EF: son los que se escriben.
         IReadOnlyDictionary<CustomerId, Customer> Loaded,
@@ -1781,13 +1785,6 @@ public sealed class ImportCustomersHandler(
         return new ProbeVerdicts(errors, fitting, returning);
     }
 
-    /// <summary>
-    /// Los vínculos, después de que todos los clientes del archivo existen (los nuevos ya están en el contexto y los que se
-    /// actualizan ya llevan sus cambios). Todo lo que podía fallar lo decidió <see cref="PlanCompanyLinks"/> con los
-    /// bloqueos puestos, así que aquí <see cref="Customer.LinkToCompany"/> no debería lanzar; si lo hiciera, la excepción
-    /// sube, no se confirma la transacción y no queda nada escrito.
-    /// </summary>
-    /// <returns>Cuántos vínculos cambiaron, para el evento de la importación.</returns>
     // El mismo Field que el validador de la fila (PropertyName): un solo nombre por columna para que el frontend resalte la celda.
     private const string TagsField = nameof(ExcelCustomerRow.Tags);
 
@@ -1918,6 +1915,13 @@ public sealed class ImportCustomersHandler(
     /// <summary>Lo que una fila suma: etiquetas existentes que el cliente aún no tiene y nombres de etiquetas por crear.</summary>
     private sealed record TagPlanRow(int RowNumber, IReadOnlyList<TagId> ToAssign, IReadOnlyList<string> ToCreate);
 
+    /// <summary>
+    /// Los vínculos, después de que todos los clientes del archivo existen (los nuevos ya están en el contexto y los que se
+    /// actualizan ya llevan sus cambios). Todo lo que podía fallar lo decidió <see cref="PlanCompanyLinks"/> con los
+    /// bloqueos puestos, así que aquí <see cref="Customer.LinkToCompany"/> no debería lanzar; si lo hiciera, la excepción
+    /// sube, no se confirma la transacción y no queda nada escrito.
+    /// </summary>
+    /// <returns>Cuántos vínculos cambiaron, para el evento de la importación.</returns>
     private static int ApplyCompanyLinks(
         List<CompanyLink> links, Dictionary<int, Customer> customersByRow, DateTimeOffset now)
     {

@@ -2922,16 +2922,22 @@ vuelve a subir.
     campo `BusinessName`.
   - `Email` que no es una dirección (`a@b`, con espacios): `customers.import.row.email_invalid`, con la misma comprobación del
     dominio.
-  - Documento que no vale para el país o el tipo de persona con que quedaría el cliente, con `Cuc` o por teléfono:
-    `customers.import.row.identification_type_invalid`, o `customers.import.row.person_type_requires_nit` para una jurídica
-    que queda en Colombia; los dos con campo `IdentificationType`.
-- **Una fila rechazada no cuenta para las demás** (tarjeta 854): no les deja su documento, su país, su teléfono ni sus
-  etiquetas, se haya rechazado por lo que sea. «Empresa» se busca por cliente y no por fila, así que varias filas del mismo
-  cliente no la vuelven ambigua, y un cliente del archivo que es empresa de otro se rechaza como empresa sólo si se rechazaron
-  todas sus filas. Si las filas dependen unas de otras en una cadena muy larga, desde la pasada 21 las rechazadas ya no vuelven
-  a juzgarse (una nueva importación puede resolver alguna), y si a la pasada 100 todavía hay rechazos el archivo se rechaza
-  entero con 422 `customers.import.too_many_dependent_rows`, sin escribir nada: hay que corregir las filas con «Empresa» o
-  dividir el archivo.
+  - Documento que no vale para el país o el tipo de persona con que quedaría el cliente, con `Cuc` o por teléfono, campo
+    `IdentificationType`: `identification_type_invalid` (el país no admite ese tipo), `person_type_requires_nit` (jurídica
+    que queda en Colombia), `person_type_requires_ced_jur` (jurídica en Costa Rica sin `CED_JUR`) o
+    `ced_jur_requires_juridica` (persona natural con `CED_JUR`), todos con el prefijo `customers.import.row.`.
+  - `Nombre` de más de 120 caracteres cuando la fila crea la primera dirección del cliente (lo crea o completa a un incompleto,
+    con dirección y ciudad): `customers.import.row.name_too_long`, campo `Name`. En las demás filas el tope es 160.
+  - Celda `Etiquetas` de más de 840 caracteres: `customers.import.row.tag_limit_per_customer`, campo `Tags`.
+- **Una fila rechazada en el plan no cuenta para las demás** (tarjeta 854): no les deja su documento, su país, su teléfono ni
+  sus etiquetas. «Empresa» se busca por cliente y no por fila, así que varias filas del mismo cliente no la vuelven ambigua, y
+  un cliente del archivo que es empresa de otro se rechaza como empresa sólo si se rechazaron todas sus filas. Excepciones:
+  - `duplicate_in_file` se decide antes que el plan y cuenta también filas que luego se rechazan.
+  - Las filas cuyos clientes se nombran en ciclo como «Empresa» se rechazan todas (`company_is_contact`).
+  - Cuando filas con «Empresa» dependen unas de otras sin solución, o el archivo necesita más de 100 pasadas, no se cae: se
+    escribe lo que ya es válido y las que quedaron sin decidir salen con su último error o con
+    `customers.import.row.too_many_dependent_rows`, campo `companyIdentificationNumber`. Volver a importarlas las resuelve o
+    les da su error definitivo.
 - **`Etiquetas`** (spec 2026-11-17): varios nombres separados por `;` (`Evento macel; VIP`). Cada nombre casa sin distinguir
   mayúsculas con las etiquetas del tenant; la que no existe **se crea**, en gris y en tipo oración (`evento MACEL` →
   `Evento macel`, `TagNameFormat.SentenceCase`); la que existe conserva su nombre. La celda **suma y nunca quita**: en una fila
