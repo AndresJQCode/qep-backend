@@ -18,7 +18,8 @@ internal sealed class StoreBillingAccounts(IQuotationCompanyLookup lookup, IComp
         Guid tenantId, string? currency, CancellationToken cancellationToken)
     {
         // La regla (sólo empresas activas, orden sin cultura) es la de ActiveBillingAccountOptions, compartida con el editor del
-        // agente. La tienda además ofrece cada empresa sin cuenta (spec 2026-11-17 §4.3); el agente no, porque su cuenta exige banco.
+        // agente y la cotización de proyecto. La tienda además ofrece cada empresa sin cuenta (spec 2026-11-17 §4.3), como la
+        // cotización de proyecto; el agente no, porque su cuenta exige banco.
         var options = await ActiveBillingAccountOptions.ListAsync(
             companies, tenantId, currency, cancellationToken, includeWithoutAccount: true);
         return
