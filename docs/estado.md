@@ -15,6 +15,9 @@ cita este archivo está en `origin/main`. Ramas del backend sin mergear: `featur
 mergeó a `develop` el 2026-12-03. Para comprobarlo de nuevo, en cada repo:
 `git log --oneline origin/main..origin/develop` y `git branch -a --no-merged origin/main`.
 
+**`main` local al 2026-12-26.** El `main` del Mac del owner (`67a7b8ac7`, sin push) tiene `develop` hasta `6659b774f`: lo
+que abajo dice «en `develop` sin push» y es anterior a las tarjetas 802 y 804 ya está ahí. No está en `origin/main` ni desplegado.
+
 **Despliegues (no se ven en git).** Producción corre el backend `17b100f12` (build `20261127.4`, igual a `origin/main`),
 leído el 2026-12-02 en `GET https://qep-api.qcode.co/api/v1/version`, que es la fuente para comprobarlo. Este archivo no
 registró ese despliegue, así que donde dice «sin despliegue registrado» sobre algo de `main`, ya está desplegado; falta
@@ -505,73 +508,14 @@ Registro.
 
 ## Pruebas automáticas sin correr
 
-Trabajos que llegaron a `main` sin que corrieran sus pruebas (casi siempre por orden del owner). No hay reporte completo
-posterior al del 2026-11-25 (`TestResults\report.md` del checkout principal, fuera de git). Corren uno a la vez.
+El 2026-12-26 corrió todo sobre `6659b774f`: 39 proyectos de unitarias y arquitectura en verde y los 37 de integración.
+No fue un solo reporte en verde: cuatro fallas y WMS, cuyo proceso se cayó a la mitad, se repitieron aparte y pasaron
+(dos con la corrección de pruebas `d7d767b12`). Lo que decía aquí de trabajos anteriores queda cubierto. Falta:
 
-- **Cotizaciones de proyecto** (`8603d6e9a`): integración completa de Quotations y Tenancy (`test-feature.ps1` quedó en
-  verde sobre `67946f756`, antes del addendum).
-- **Anulación de facturas de Siigo** (`70363e0d5`): `SiigoInvoiceBatchApiTests`, `SiigoInvoiceApiTests`,
-  `SiigoInvoiceAnnulmentApiTests` completa y las de la última corrección de tandas.
-- **Roles por tenant** (`5fdf11863`): `TenantRoleSeedingTests`, `TenantRoleSeedStoreTests`, `MembershipRoleUsageTests`,
-  `RoleApiTests`, `MembershipApiTests`, `ArchitectureTests` y las integraciones de ServiceContracts, Support, Loans,
-  Audit, Notifications, Wholesale, Ai y Hr.
-- **Teléfono con indicativo** (`da98b8e20`): ninguna prueba ni `test-feature.ps1`.
-- **Perfiles de facturación y entrega editable** (`d65658756`): unitarias de la rama y `.\scripts\test-feature.ps1 -Base 96463c08e`.
-- **Reajuste de precio de contratos** (`9e57559cc`) y su seguimiento (`fe01048d7`): `.\scripts\test-feature.ps1 -Base 3906398e6`
-  e integraciones de ServiceContracts, `InAppBillingTests`, `BillingEmailTemplatesTests` y `ArchitectureTests`.
-- **RRHH: cargo y lugar** (`4a4d5eec6`): suite completa (aviso «Cambio transversal»). **Cumpleaños** (`bc2502615`): todas.
-- **Número de documento numérico** (`cd5cbcabc`, `931c795d0`): suite completa (aviso «Cambio transversal»; 9 módulos
-  sin integración en el nivel rápido). `test-feature.ps1` quedó en verde sobre `11a128f34`; las correcciones sólo
-  corrieron unitarias de Customers y Quotations.
-- **Código postal en la entrega** (`1dfaaf3c4`): integración, `test-feature.ps1` y revisión de código.
-- **Regalo en el pedido** (`230d8f6af`): integración completa de Quotations (se colgó en
-  `WhatsAppChannelApiTests.ChannelsForOrdersAreFilteredByDocumentAndReadableWithOrderManage`) y `ArchitectureTests`.
-- **Avisos de asignación de Soporte** (`1f91890ad`): `SupportAssigneeEventsApiTests` (nunca corrió),
-  `SupportTaskNoticeSettingsApiTests`, `SupportTaskNoticeReaderTests`, `TaskNoticeEscalationTests`,
-  `InAppSupportTaskTests`, `InAppNotificationEndpointsTests`, `MembershipPhoneApiTests`, `HrMemberPhonesTests`,
-  `TaskNoticeTemplateProvisioningApiTests`, `ValkeyAppMemberPresenceTests` y `ArchitectureTests`.
-- **Tareas internas** (`6d7f0bd66`): `SupportLayerTests`, `SupportEndpointPoliciesTests`, `SupportTaskAccessApiTests`,
-  `SupportInternalTasksBackfillTests`, integración completa de Soporte (sobre todo `AnInternalTaskIsNeverHealedNorAlerted`),
-  Notifications y Tenancy.
-- **Campana** (`b7aaf8a73`): el resto de `Messaging.IntegrationTests`; primeros candidatos a fallar: `InAppExportsTests`,
-  `InAppNotificationEndpointsTests`, `InAppWholesaleTests`, `ConversationAssignedOutboxTests`,
-  `SupportUnassignedAlertSettingsApiTests`, `UnassignedAlertWorkerTests`, `InAppRetentionTests`, `OverdueDigestEventTests`.
-- **Agenda de citas** (2026-11-22): todas las de Scheduling, `ArchitectureTests`, Mensajería, Clientes (fusión y
-  borrado), Pipeline (fusión), `Bootstrapper.UnitTests`, Tenancy y Authorization.
-- **Agentes IA** (`b73f6b4c`): `CopilotThreadsHandlersTests`, `CopilotRetentionSweeperTests`, `CopilotAnswerTextTests`,
-  `CopilotSettingsHandlersTests`, `ConnectionSlotsLockTests`, `BotDelegationAdaptersTests`; integración de Ai,
-  Automations y Messaging, y filtrada `CustomerMergeAcrossModulesApiTests`, `CustomerDeletionAcrossModulesTests`,
-  `StoreSettingsApiTests`, `SeedStartupTests`, `TenantModulesApiTests`, `OperatorConsoleApiTests`.
-- **Shopify: reglas de empresa, productos y onboarding** (`ead8cc25`): Companies, Quotations, Store, Shopify, Pos,
-  Catalog, Storage, Integrations, Bootstrapper y `ArchitectureTests`.
-- **Shopify: sincronizar ediciones** (`11e3f26c`): integración completa de Shopify y Quotations.
-- **ReteICA por empresa** (`d4e4c39e`): integración de Companies, Store, Shopify, Reporting, Pos y Quotations.
-- **Marcar cotización como enviada** (`a004b612`): `MarkQuotationSentHandlerTests` y `QuotationMarkSentApiTests` (con
-  `$env:Seed__Enabled = "false"`).
-- **Monitoreo de webhooks** (2026-11-16): las pruebas nuevas (lista en el Registro).
-- **Mayorista** fase 2 (`f61772db`, `76c473e0`), fase 3 (`50e8ca9a`; la ruta del savepoint por producto nunca corrió
-  contra Postgres, está en `~Linked`), categorías (`485587383`), listas que ocultan (`9df675975`) y compras fase 1
-  (`e352beac`): integración completa de Wholesale, Purchases, Suppliers, Tenancy, Identity, Notifications y Catalog.
-- **Plantilla con imagen en el encabezado** (`785a42fc`, `3a0df4d2`): `TemplateHeaderImageApiTests`,
-  `TemplateManagement*ApiTests`, `SendTemplateApiTests`, `CampaignDispatchTests`, `ExternalSendApiTests`,
-  `MessageTemplatePersistenceTests`, `TemplateHeaderImageReleaseTests`, `SystemOwnedFilesApiTests`,
-  `TemplateHeaderImageSweepTests`.
-- **Abrir la conversación de un cliente** (`40b5d800`): las 7 de `OpenCustomerConversationApiTests` (sin RED),
-  `ArchitectureTests`, integración de Messaging y la revisión fuerte de la rama.
-- **Soporte** fases 2 a 4b, PIN, documentos legales y variables: ninguna corrida (filtros en cada plan; primero
-  `CompositionRootTests` y el trío de CORS de `SupportPublicSurfaceApiTests`).
-- **Réplicas y Valkey** (`a81b5747`): desde el Bloque B de optimizaciones, ninguna (lista priorizada en el README).
-- **Chatbots: multimedia** (`05e2ee3fb`): integración completa de Storage, Automations y Messaging.
-- **Sinónimos de ciudades** (`32ec08b5`, `e2a8f9a7`): las escritas desde SC-10.
-- **Categorías: administración y acceso rápido del POS** (`bd2637b13`): unitarias, arquitectura e integración de Catalog,
-  POS y Bootstrapper.
-- **RRHH fase 1** (`bef130da7`): integración de Storage, Tenancy y Geography.
-- **Retenciones por UVT** (`5447ba56`): integración completa de Quotations.
-- **Catálogo** (`76fecea8`, `6fb4baf4`): integración completa de Catalog.
-- **Clases de integración de contactos de empresa** (`014c2872`): Customers, POS, Reporting, Quotations, Messaging
-  (campañas) y Automations.
-- **Fallas sin comparar contra `develop`:** `ForwardedHeadersApiTests` (4, Tenancy; también en el reporte del
-  2026-11-25) y las dos de `ArchitectureTests` (`ConfigurationExampleTests`, `MultiReplicaInventoryTests`).
+- **Entrega de fase (802) y cierre de proyecto (804),** en `develop`: integración de Projects, Quotations y
+  Notifications. Va con la 806 en la tarjeta 809 (https://trello.com/c/lAJvDrRN).
+- **Revisión de código, no pruebas:** código postal en la entrega (`1dfaaf3c4`) y abrir la conversación de un cliente
+  (`40b5d800`).
 
 ## Al desplegar lo que está en `main` sin despliegue registrado
 
