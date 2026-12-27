@@ -846,7 +846,9 @@ public sealed class ImportCustomersHandler(
                 errors.Add(new ImportRowError(
                     candidate.RowNumber,
                     "customers.import.row.customer_inactive",
-                    "The customer is inactive and cannot be edited.",
+                    candidate.PhoneMatch is null
+                        ? "The customer with that Cuc is inactive and cannot be edited."
+                        : "The customer with that phone is inactive and cannot be edited.",
                     candidate.PhoneMatch is null ? nameof(ExcelCustomerRow.Cuc) : nameof(ExcelCustomerRow.Phone),
                     ToRowData(candidate.SourceRow)));
                 continue;
