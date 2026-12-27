@@ -242,16 +242,6 @@ public sealed class CustomerExportApiTests
         return columns;
     }
 
-    private static async Task<Guid> SeedIncompleteAsync(QepApiFactory factory)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var directory = scope.ServiceProvider.GetRequiredService<ICustomerWhatsAppDirectory>();
-        return (await directory.EnsureAsync(
-            Guid.Parse(TenantId),
-            new WhatsAppContact("CO.1349120865530274", "+573001234567", "Laura Pérez", null),
-            TestContext.Current.CancellationToken)).CustomerId;
-    }
-
     [Fact]
     public async Task ExportWithoutReadPermissionIsForbidden()
     {
@@ -419,39 +409,20 @@ public sealed class CustomerExportApiTests
         await CreateCustomerAsync(client, north.CityId, classification.Id, "Gama del Norte", "900.333.333-3");
         await SeedIncompleteAsync(factory);
 
-        async Task SameAsTheListAsync(string query, params string[] expected)
-        {
-            var listed = await ListAsync(client, query);
-            Assert.Equal(expected, listed.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
-            Assert.Equal(expected, await ExportedNamesAsync(client, storage, query));
-        }
-
-        await SameAsTheListAsync($"?departmentIds={north.DepartmentId}", "Alfa del Norte", "Gama del Norte");
-        await SameAsTheListAsync($"?cityIds={south.CityId}", "Beta del Sur");
-        await SameAsTheListAsync(
-            $"?departmentIds={north.DepartmentId}&departmentIds={south.DepartmentId}&cityIds={south.CityId}", "Beta del Sur");
-        await SameAsTheListAsync("?isComplete=true", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
-        await SameAsTheListAsync("?isComplete=false", "Laura Pérez");
-    }
-
-    [Fact]
-    public async Task TheExportRejectsAnUnknownIsCompleteOnItsKey()
-    {
-        await using var database = await StartDatabaseAsync();
-        var storage = new CapturingExportStorage();
-        using var factory = Factory(database, storage);
-        using var client = CreateManager(factory);
-        await SeedTenantAsync(factory);
-        var city = await EnsureCityAsync(client);
-        var classification = await CreateClassificationAsync(client);
-        await CreateCustomerAsync(client, city.CityId, classification.Id, "Verde Esencial S.A.S.", "900.123.456-1");
-
-        var response = await client.PostAsync(
+        // Antes de la primera exportación que sale bien, para que «ningún archivo» hable sólo de esta petición.
+        var unknown = await client.PostAsync(
             ExportUrl() + "?isComplete=yes", content: null, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("isComplete", await ValidationFieldsAsync(response), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+        Assert.Contains("isComplete", await ValidationFieldsAsync(unknown), StringComparer.OrdinalIgnoreCase);
         Assert.Null(storage.Content);
+
+        await SameAsTheListAsync(client, storage, $"?departmentIds={north.DepartmentId}", "Alfa del Norte", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, $"?cityIds={south.CityId}", "Beta del Sur");
+        await SameAsTheListAsync(
+            client, storage,
+            $"?departmentIds={north.DepartmentId}&departmentIds={south.DepartmentId}&cityIds={south.CityId}", "Beta del Sur");
+        await SameAsTheListAsync(client, storage, "?isComplete=true", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, "?isComplete=false", "Laura Pérez");
     }
 
     // Spec 844 CA3 y CA5: con etiquetas, el Excel trae a los mismos clientes que la grilla, sin repetir y con la regla de contactos.
@@ -461,15 +432,7 @@ public sealed class CustomerExportApiTests
         await using var database = await StartDatabaseAsync();
         var storage = new CapturingExportStorage();
         using var factory = Factory(database, storage);
-        using var client = CreateClient(
-            factory,
-            SubjectId,
-            TenantId,
-            CustomersPermissions.CustomerRead,
-            CustomersPermissions.CustomerManage,
-            CustomersPermissions.TagManage,
-            CustomersPermissions.ClassificationRead,
-            CustomersPermissions.ClassificationManage);
+        using var client = CreateTagger(factory);
         await SeedTenantAsync(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var (north, south) = (cities[0], cities[1]);
@@ -494,16 +457,10 @@ public sealed class CustomerExportApiTests
         (await client.DeleteAsync($"{CustomersUrl()}/tags/{deleted}", TestContext.Current.CancellationToken))
             .EnsureSuccessStatusCode();
 
-        async Task SameAsTheListAsync(string query, params string[] expected)
-        {
-            var listed = await ListAsync(client, query);
-            Assert.Equal(expected, listed.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
-            Assert.Equal(expected, await ExportedNamesAsync(client, storage, query));
-        }
-
-        await SameAsTheListAsync($"?tagIds={wholesale}&tagIds={fair}", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
-        await SameAsTheListAsync($"?tagIds={fair}&departmentIds={north.DepartmentId}", "Gama del Norte");
-        await SameAsTheListAsync($"?tagIds={onPerson}", "Laura Pérez");
+        await SameAsTheListAsync(
+            client, storage, $"?tagIds={wholesale}&tagIds={fair}", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, $"?tagIds={fair}&departmentIds={north.DepartmentId}", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, $"?tagIds={onPerson}", "Laura Pérez");
 
         foreach (var query in new[] { $"?tagIds={onPerson}&contacts=exclude", $"?tagIds={deleted}" })
         {
@@ -511,6 +468,15 @@ public sealed class CustomerExportApiTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
             Assert.Equal("customers.export.empty", await ProblemCodeAsync(empty));
         }
+    }
+
+    // La lista y el Excel traen, con ese query, exactamente a esos clientes.
+    private static async Task SameAsTheListAsync(
+        HttpClient client, CapturingExportStorage storage, string query, params string[] expected)
+    {
+        var listed = await ListAsync(client, query);
+        Assert.Equal(expected, listed.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(expected, await ExportedNamesAsync(client, storage, query));
     }
 
     // Los nombres de la columna «Nombre» del Excel que deja la exportación con ese query, en orden alfabético.

@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Customers.Application;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
@@ -9,17 +8,6 @@ namespace Modules.Customers.IntegrationTests;
 public sealed class CustomerTagFilterApiTests
 {
     private sealed record Arranged(HttpClient Client, CityFixture North, CityFixture South, Guid ClassificationId);
-
-    private static HttpClient CreateTagger(QepApiFactory factory, string subjectId = SubjectId, string tenantId = TenantId) =>
-        CreateClient(
-            factory,
-            subjectId,
-            tenantId,
-            CustomersPermissions.CustomerRead,
-            CustomersPermissions.CustomerManage,
-            CustomersPermissions.TagManage,
-            CustomersPermissions.ClassificationRead,
-            CustomersPermissions.ClassificationManage);
 
     private static async Task<Arranged> ArrangeAsync(QepApiFactory factory)
     {
@@ -73,15 +61,7 @@ public sealed class CustomerTagFilterApiTests
         var taggedNorth = await CreateAsync(arranged, "Alfa del Norte", 1);
         var taggedSouth = await CreateAsync(arranged, "Beta del Sur", 2, arranged.South);
         await CreateAsync(arranged, "Gama del Norte", 3);
-        Guid taggedIncomplete;
-        await using (var scope = lease.Factory.Services.CreateAsyncScope())
-        {
-            var directory = scope.ServiceProvider.GetRequiredService<ICustomerWhatsAppDirectory>();
-            taggedIncomplete = (await directory.EnsureAsync(
-                Guid.Parse(TenantId),
-                new WhatsAppContact("CO.1349120865530274", "+573001234567", "Laura Pérez", null),
-                TestContext.Current.CancellationToken)).CustomerId;
-        }
+        var taggedIncomplete = await SeedIncompleteAsync(lease.Factory);
 
         foreach (var id in new[] { taggedNorth.Id, taggedSouth.Id, taggedIncomplete })
         {

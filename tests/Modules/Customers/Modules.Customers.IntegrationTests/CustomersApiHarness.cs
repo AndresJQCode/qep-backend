@@ -364,6 +364,29 @@ internal static class CustomersApiHarness
             $"{CustomersUrl(tenantId)}/{customerId}/tags", new { tagIds }, TestContext.Current.CancellationToken))
         .EnsureSuccessStatusCode();
 
+    /// <summary>Un gestor de clientes que además administra etiquetas.</summary>
+    public static HttpClient CreateTagger(QepApiFactory factory, string subjectId = SubjectId, string tenantId = TenantId) =>
+        CreateClient(
+            factory,
+            subjectId,
+            tenantId,
+            CustomersPermissions.CustomerRead,
+            CustomersPermissions.CustomerManage,
+            CustomersPermissions.TagManage,
+            CustomersPermissions.ClassificationRead,
+            CustomersPermissions.ClassificationManage);
+
+    /// <summary>Un cliente incompleto, como el que deja el primer mensaje de WhatsApp.</summary>
+    public static async Task<Guid> SeedIncompleteAsync(QepApiFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ICustomerWhatsAppDirectory>();
+        return (await directory.EnsureAsync(
+            Guid.Parse(TenantId),
+            new WhatsAppContact("CO.1349120865530274", "+573001234567", "Laura Pérez", null),
+            TestContext.Current.CancellationToken)).CustomerId;
+    }
+
     public static HttpClient CreateImporter(QepApiFactory factory) =>
         CreateClient(
             factory,
