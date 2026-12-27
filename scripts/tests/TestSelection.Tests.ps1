@@ -320,6 +320,24 @@ $dockerThreads = Get-SuiteTestArguments -Base $base -Hang @() -Threads @("--", "
 Assert-Equal "suite con hilos y Docker" "test,p.csproj,--no-build,--,xUnit.MaxParallelThreads=2" ($dockerThreads -join ",")
 $dockerPlain = Get-SuiteTestArguments -Base $base -Hang @() -Threads @() -Containers $docker
 Assert-Equal "suite sin hilos y Docker" "test,p.csproj,--no-build" ($dockerPlain -join ",")
+$filtered = Get-SuiteTestArguments -Base $base -Threads @("--", "xUnit.MaxParallelThreads=4") -Containers $kiri -Filter "FullyQualifiedName~.A."
+Assert-Equal "suite con filtro: entre el motor y los hilos" "test,p.csproj,--no-build,-e,DOCKER_HOST=npipe://./pipe/kiri,--filter,FullyQualifiedName~.A.,--,xUnit.MaxParallelThreads=4" ($filtered -join ",")
+
+# Cada paso del plan de test-feature: el tope de 4 hilos es sólo para la integración que no declara el suyo.
+function StepArgs([string]$project, [string]$filter, [hashtable]$testSources) {
+    (Get-StepTestArguments -Step (Step $project $filter) -Base $base -TestSources $testSources -Containers $kiri) -join ","
+}
+$engineOnly = "test,p.csproj,--no-build,-e,DOCKER_HOST=npipe://./pipe/kiri"
+$onlyFiltered = "$engineOnly,--filter,FullyQualifiedName~.A."
+$capped = "$onlyFiltered,--,xUnit.MaxParallelThreads=4"
+$filterA = "FullyQualifiedName~.A."
+$otherDir = "tests/Modules/Pipeline/Modules.Pipeline.IntegrationTests"
+Assert-Equal "paso: integracion sin tope propio" $capped (StepArgs $int $filterA @{ "$dir/A.cs" = $plain })
+Assert-Equal "paso: integracion que declara su tope" $onlyFiltered (StepArgs $int $filterA @{ "$dir/A.cs" = $plain; "$dir/Assembly.cs" = $declared })
+Assert-Equal "paso: el tope de otro proyecto no cuenta" $capped (StepArgs $int $filterA @{ "$dir/A.cs" = $plain; "$otherDir/Assembly.cs" = $declared })
+Assert-Equal "paso: unitarias sin tope" $engineOnly (StepArgs $unit "" @{})
+Assert-Equal "paso: arquitectura sin tope" $engineOnly (StepArgs $arch "" @{})
+Assert-Equal "paso: Bootstrapper.UnitTests sin tope" $engineOnly (StepArgs $boot "" @{})
 
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green

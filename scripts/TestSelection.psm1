@@ -204,9 +204,26 @@ function Get-ThreadArguments {
 # al final: `dotnet test` pasa lo que sigue a «--» al ejecutor de pruebas y descarta un `-e DOCKER_HOST=...` que llegue
 # después, y Testcontainers cae a Docker Desktop sin avisar.
 function Get-SuiteTestArguments {
-    param([string[]]$Base, [string[]]$Hang = @(), [string[]]$Threads = @(), $Containers)
+    param([string[]]$Base, [string[]]$Hang = @(), [string[]]$Threads = @(), $Containers, [string]$Filter = "")
 
-    return @($Base) + @($Hang) + @($Containers.TestArguments) + @($Threads)
+    $filtering = @()
+    if ($Filter) { $filtering = @("--filter", $Filter) }
+    return @($Base) + @($Hang) + @($Containers.TestArguments) + $filtering + @($Threads)
+}
+
+# Los argumentos de `dotnet test` de un paso del nivel rápido. A la integración que no declara su tope se le manda
+# $MaxThreads: sin tope xUnit usa un hilo por procesador y los hosts saturan la máquina. Los demás pasos no lo reciben,
+# y para mirar la declaración sólo cuentan las fuentes de la carpeta de ese proyecto.
+function Get-StepTestArguments {
+    param($Step, [string[]]$Base, [hashtable]$TestSources, $Containers, [int]$MaxThreads = 4)
+
+    $threads = @()
+    if ($Step.Project -like "*.IntegrationTests.csproj") {
+        $dir = $Step.Project.Substring(0, $Step.Project.LastIndexOf('/'))
+        $sources = @($TestSources.Keys | Where-Object { $_.StartsWith("$dir/") } | ForEach-Object { $TestSources[$_] })
+        $threads = @(Get-ThreadArguments -Sources $sources -MaxThreads $MaxThreads -Explicit $false)
+    }
+    return Get-SuiteTestArguments -Base $Base -Threads $threads -Containers $Containers -Filter $Step.Filter
 }
 
 # Sólo la API que corre desde los bin de este checkout bloquea su compilación. La de otro worktree tiene sus propios
@@ -413,4 +430,4 @@ function Test-EngineResponds {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
