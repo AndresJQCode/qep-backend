@@ -43,7 +43,8 @@ public sealed class ProjectQuotationHandlerTests
         IQuotationAdvisorLookup? advisors = null,
         IQuotationProjectLookup? projects = null,
         ProjectRoleFacts[]? roles = null,
-        IProjectApprovalLinkRepository? links = null) =>
+        IProjectApprovalLinkRepository? links = null,
+        ITenantClock? clock = null) =>
         new(
             Customer(),
             advisors ?? new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
@@ -53,7 +54,8 @@ public sealed class ProjectQuotationHandlerTests
             context,
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
             projects ?? new StubQuotationProjectLookup(),
-            links ?? new StubProjectApprovalLinks());
+            links ?? new StubProjectApprovalLinks(),
+            clock ?? new FixedTenantClock(Now));
 
     [Fact]
     public async Task TheDetailCarriesTheProjectIdOfItsProjectOrNull()
@@ -380,7 +382,8 @@ public sealed class ProjectQuotationHandlerTests
                 context,
                 new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
                 new StubQuotationProjectLookup(),
-                new StubProjectApprovalLinks()));
+                new StubProjectApprovalLinks(),
+                new FixedTenantClock(Now)));
 
     [Fact]
     public async Task AnotherReaderCannotEditTheScope()
@@ -1574,6 +1577,40 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal((sentAt, due), (rows[1].SentAt, rows[1].ValidUntil));
     }
 
+    // Spec 847: el detalle dice lo mismo que la fila, con el día de la empresa. A las 03:00 UTC del 2, en Bogotá todavía es el 1
+    // (el día de la vigencia, que aún vale) y en Tokio ya es el 2 (enviada y vencida antes de que corra el barrido).
+    [Theory]
+    [InlineData("America/Bogota", false)]
+    [InlineData("Asia/Tokyo", true)]
+    public async Task TheDetailExpiresWithTheCalendarOfTheTenant(string timeZone, bool expired)
+    {
+        var clock = new FixedTenantClock(new DateTimeOffset(2027, 2, 2, 3, 0, 0, TimeSpan.Zero), timeZone);
+        var sent = new ProjectPricingFixtures().PricedQuotation();
+        Seed(sent, nameof(Quotation.Status), QuotationStatus.Sent);
+        Seed(sent, nameof(Quotation.ValidUntil), new DateOnly(2027, 2, 1));
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        var detail = await GetAsync(sent, context, clock: clock);
+        var row = Assert.Single(await ListRowsAsync(context, clock, sent));
+
+        Assert.Equal(("Sent", expired), (detail.Status, detail.Expired));
+        Assert.Equal(expired, row.Expired);
+    }
+
+    [Theory]
+    [InlineData(QuotationStatus.Expired, true)]
+    [InlineData(QuotationStatus.Draft, false)]
+    public async Task TheDetailOfASweptQuotationIsExpiredAndADraftIsNot(QuotationStatus status, bool expired)
+    {
+        var quotation = new ProjectPricingFixtures().PricedQuotation();
+        Seed(quotation, nameof(Quotation.Status), status);
+        Seed(quotation, nameof(Quotation.ValidUntil), new DateOnly(2020, 1, 1));
+
+        var detail = await GetAsync(quotation, new StubExecutionContext(SubjectId, TenantId));
+
+        Assert.Equal(expired, detail.Expired);
+    }
+
     private static void Seed(Quotation quotation, string property, object value) =>
         typeof(Quotation).GetProperty(property)!.SetValue(quotation, value);
 
@@ -1612,9 +1649,10 @@ public sealed class ProjectQuotationHandlerTests
     }
 
     private static async Task<ProjectQuotationDto> GetAsync(
-        Quotation quotation, IExecutionContext context, ProjectRoleFacts[]? roles = null) =>
+        Quotation quotation, IExecutionContext context, ProjectRoleFacts[]? roles = null, ITenantClock? clock = null) =>
         await new GetProjectQuotationHandler(
-            new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated, NewComposer(context, roles: roles))
+            new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated,
+            NewComposer(context, roles: roles, clock: clock))
             .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
 
     // --- Tarifa por moneda (spec 2026-12-22, tarjeta 713) ---

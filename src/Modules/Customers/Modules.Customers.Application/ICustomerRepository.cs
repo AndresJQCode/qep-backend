@@ -11,39 +11,33 @@ public interface ICustomerRepository
     /// pagina: sin el no puede dibujar cuantas paginas hay, y contarlo en el cliente exigiria
     /// traerse todo — que es lo contrario de paginar.
     ///
-    /// <c>name</c>/<c>identificationNumber</c>/<c>cuc</c> son tres filtros independientes
+    /// <c>Name</c>/<c>IdentificationNumber</c>/<c>Cuc</c> son tres filtros independientes
     /// (CLI-FILTROS-01): cada uno filtra su propia columna con ILIKE, y se combinan con AND
-    /// cuando el llamador manda mas de uno. <c>search</c> es el criterio OR original —sobre los
+    /// cuando el llamador manda mas de uno. <c>Search</c> es el criterio OR original —sobre los
     /// mismos tres campos y el telefono— que el combobox de clientes de <c>quotes</c> todavia
     /// necesita. El telefono se compara solo por los digitos del termino contra <c>PhoneE164</c>,
     /// y solo desde seis digitos: un fragmento mas corto aparece en casi cualquier numero.
     ///
-    /// <c>phone</c> es una cuarta caja al nivel de las otras tres (AND): compara solo los digitos del
+    /// <c>Phone</c> es una cuarta caja al nivel de las otras tres (AND): compara solo los digitos del
     /// valor contra <c>PhoneE164</c>, sin el minimo de seis, porque quien llena el campo Telefono ya
     /// dijo que busca un telefono. Sin ningun digito no filtra.
     ///
-    /// <c>includeContacts</c> en <c>false</c> deja fuera a los clientes que son contacto de una empresa (spec 2026-11-10 §5); el
-    /// handler lo decide a partir de <c>contacts</c> y de si hubo una búsqueda. Además, <c>search</c> y <c>name</c> también
-    /// comparan la razón social, y la relevancia la suma.
+    /// <c>IncludeContacts</c> en <c>false</c> deja fuera a los clientes que son contacto de una empresa (spec 2026-11-10 §5); se
+    /// decide a partir de <c>contacts</c> y de si hubo una búsqueda. Además, <c>Search</c> y <c>Name</c> también comparan la razón
+    /// social, y la relevancia la suma.
     ///
-    /// <c>cityIds</c> filtra por ciudad exacta (no ILIKE: son ids). <c>null</c> es "sin filtro";
-    /// una coleccion vacia es "no matchear ninguna fila" — la usa <c>ListCustomersHandler</c>
-    /// cuando el filtro de Departamento ya resolvio que ningun id de ciudad aplica. El filtro de
-    /// Departamento en si no llega hasta aca: <c>Customer</c> no guarda departamento, asi que el
-    /// handler ya lo tradujo a ids de ciudad antes de llamar a este metodo.
+    /// <c>CityIds</c> filtra por ciudad exacta (no ILIKE: son ids). <c>null</c> es "sin filtro";
+    /// una coleccion vacia es "no matchear ninguna fila" — pasa cuando el filtro de Departamento
+    /// ya resolvio que ningun id de ciudad aplica. El filtro de Departamento en si no llega hasta
+    /// aca: <c>Customer</c> no guarda departamento, asi que ya viene traducido a ids de ciudad.
+    ///
+    /// <c>TagIds</c> deja a los clientes con al menos una de esas etiquetas; <c>null</c> es "sin filtro".
     /// </summary>
     Task<(IReadOnlyList<Customer> Items, int Total)> SearchAsync(
         Guid tenantId,
-        string? search,
-        string? name,
-        string? identificationNumber,
-        string? cuc,
-        string? phone,
-        IReadOnlyCollection<Guid>? cityIds,
-        bool? isComplete,
+        CustomerListCriteria criteria,
         int page,
         int pageSize,
-        bool includeContacts,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -68,14 +62,9 @@ public interface ICustomerRepository
     /// </summary>
     Task<IReadOnlyList<Customer>> ListForExportAsync(
         Guid tenantId,
-        string? search,
-        string? name,
-        string? identificationNumber,
-        string? cuc,
-        string? phone,
+        CustomerListCriteria criteria,
         int skip,
         int take,
-        bool includeContacts,
         CancellationToken cancellationToken);
 
     Task<Customer?> FindAsync(
@@ -212,6 +201,14 @@ public interface ICustomerRepository
     Task<Customer?> FindOldestByPhoneE164Async(Guid tenantId, string phoneE164, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Tarjeta 846: todos los clientes activos y sin fusionar de cada teléfono E.164, con su documento, en una sola consulta
+    /// batch. Un número sin coincidencia no aparece. La usa la importación, que necesita saber si el teléfono es de uno o de
+    /// varios. Sin tracking y sin cargar entidades.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+        Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Tienda pública, «Tomar»: <b>todos</b> los clientes activos y sin fusionar con ese <c>phone_e164</c> (el teléfono no es único),
     /// del más viejo al más nuevo y luego por id, hasta <paramref name="take"/>. Sin tracking. A diferencia de
     /// <see cref="FindOldestByPhoneE164Async"/> no devuelve fusionados ni inactivos: la bandeja sugiere a quien se puede tomar.
@@ -274,3 +271,7 @@ public interface ICustomerRepository
 
     void Add(Customer customer);
 }
+
+/// <summary>Tarjeta 846: un cliente activo y sin fusionar que tiene un teléfono, con lo que la importación necesita para saber si
+/// la fila es suya. Sin documento, los dos van en null.</summary>
+public sealed record CustomerPhoneOwner(CustomerId Id, IdentificationType? IdentificationType, string? IdentificationNumber);

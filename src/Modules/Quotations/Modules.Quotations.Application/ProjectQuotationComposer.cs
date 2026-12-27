@@ -19,7 +19,8 @@ public sealed class ProjectQuotationComposer(
     IExecutionContext executionContext,
     IQuotationCompanyLookup companies,
     IQuotationProjectLookup projects,
-    IProjectApprovalLinkRepository links)
+    IProjectApprovalLinkRepository links,
+    ITenantClock tenantClock)
 {
     public async Task<ProjectQuotationDto> ComposeAsync(
         Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
@@ -45,6 +46,8 @@ public sealed class ProjectQuotationComposer(
         // El proyecto es un hecho de Projects: se pregunta siempre, sin mirar el estado de la cotización, para que el enlace siga si éste cambia.
         var projectId = await projects.FindProjectIdAsync(tenantId, quotation.Id.Value, cancellationToken);
         var views = (await links.ListViewsAsync(tenantId, [quotation.Id], cancellationToken)).GetValueOrDefault(quotation.Id.Value);
+        // El «hoy» del detalle lo pone el compositor, con el calendario de la empresa: así ningún handler puede olvidarlo ni pasar uno en UTC.
+        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
 
         return new ProjectQuotationDto(
             quotation.Id.Value,
@@ -69,6 +72,7 @@ public sealed class ProjectQuotationComposer(
             quotation.CreatedAt,
             quotation.UpdatedAt,
             quotation.Version,
+            quotation.IsPastValidity(calendar.Today),
             tasksAvailable ? plan.EstimationTaskId : null,
             ApprovalOf(quotation, people),
             quotation.SentAt,

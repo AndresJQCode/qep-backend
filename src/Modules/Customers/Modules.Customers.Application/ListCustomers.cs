@@ -5,52 +5,12 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Customers.Application;
 
-/// <summary>
-/// <c>Name</c>/<c>IdentificationNumber</c>/<c>Cuc</c> son las tres cajas separadas del listado
-/// (CLI-FILTROS-01), cada una filtrando su propio campo con ILIKE — se combinan con AND cuando
-/// se llena mas de una. <c>Search</c> es el criterio combinado de un solo termino (OR entre
-/// nombre, identificacion, CUC y telefono; el telefono por sus digitos, desde seis): existe
-/// porque el combobox de clientes de <c>quotes</c> (<c>useQuoteCustomerOptions</c>) necesita un
-/// unico cuadro de texto libre, no tres. Los dos criterios son independientes y se
-/// pueden combinar (Search Y ademas Name/IdentificationNumber/Cuc), aunque en la practica cada
-/// consumidor usa solo uno de los dos.
-///
-/// <c>Phone</c> es una cuarta caja al nivel de esas tres (AND): solo los digitos del valor contra el
-/// telefono normalizado, sin el minimo de seis de <c>Search</c> — quien llena el campo Telefono ya
-/// dijo que busca un telefono. Sin ningun digito el filtro no aplica.
-///
-/// <c>Contacts</c> (spec 2026-11-10 §5) es <c>include</c> o <c>exclude</c>: sin el, los contactos de una empresa aparecen solo
-/// cuando hay una busqueda (<see cref="CustomerContactsRule"/>). <c>Search</c> y <c>Name</c> tambien comparan la razon social.
-/// </summary>
+/// <summary>Una página del listado con los filtros de <see cref="CustomerListFilter"/>.</summary>
 public sealed record ListCustomersQuery(
     Guid TenantId,
-    string? Search,
-    string? Name,
-    string? IdentificationNumber,
-    string? Cuc,
-    IReadOnlyCollection<Guid>? DepartmentIds,
-    IReadOnlyCollection<Guid>? CityIds,
+    CustomerListFilter Filter,
     int Page,
-    int PageSize,
-    string? IsComplete = null,
-    string? Phone = null,
-    string? Contacts = null) : IQuery<CustomerPage>;
-
-/// <summary>Spec 2026-10-10 §5.2 (P2): <c>isComplete</c> llega como texto para que un valor raro sea 422 con su
-/// clave y no un 400 del binding.</summary>
-public sealed class ListCustomersValidator : AbstractValidator<ListCustomersQuery>
-{
-    public ListCustomersValidator()
-    {
-        RuleFor(query => query.IsComplete)
-            .Must(value => value is null || bool.TryParse(value, out _))
-            .WithMessage("isComplete debe ser true o false.");
-
-        RuleFor(query => query.Contacts)
-            .Must(value => CustomerContactsRule.TryParse(value, out _))
-            .WithMessage(CustomerContactsRule.Message);
-    }
-}
+    int PageSize) : IQuery<CustomerPage>;
 
 /// <summary>Una pagina de clientes con el total que la UI necesita para paginar.</summary>
 public sealed record CustomerPage(
@@ -96,7 +56,7 @@ public sealed class ListCustomersHandler(
     ICustomerTaxRateLookup taxRateLookup,
     ICustomerCompanyDirectory companyDirectory,
     IExecutionContext executionContext,
-    IValidator<ListCustomersQuery> validator)
+    IValidator<CustomerListFilter> validator)
     : IQueryHandler<ListCustomersQuery, CustomerPage>
 {
     public async Task<CustomerPage> HandleAsync(
@@ -105,58 +65,18 @@ public sealed class ListCustomersHandler(
     {
         CustomersAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, CustomersPermissions.CustomerRead);
-        await validator.ValidateAndThrowAsync(query, cancellationToken);
-        bool? isComplete = query.IsComplete is null ? null : bool.Parse(query.IsComplete);
-
-        var contactsFilter = CustomerContactsRule.ParseOrThrow(query.Contacts);
-        var includeContacts = CustomerContactsRule.IncludeContacts(
-            contactsFilter, query.Search, query.Name, query.IdentificationNumber, query.Cuc, query.Phone);
+        await validator.ValidateAndThrowAsync(query.Filter, cancellationToken);
+        var criteria = await CustomerListing.ResolveAsync(query.Filter, geographyLookup, cancellationToken);
 
         var page = CustomerPaging.NormalizePage(query.Page);
         var pageSize = CustomerPaging.NormalizePageSize(query.PageSize);
-        var cityIds = await ResolveCityIdsAsync(query.DepartmentIds, query.CityIds, cancellationToken);
 
         var (customers, total) = await repository.SearchAsync(
-            query.TenantId,
-            query.Search,
-            query.Name,
-            query.IdentificationNumber,
-            query.Cuc,
-            query.Phone,
-            cityIds,
-            isComplete,
-            page,
-            pageSize,
-            includeContacts,
-            cancellationToken);
+            query.TenantId, criteria, page, pageSize, cancellationToken);
 
         var items = await ToDtosAsync(query.TenantId, customers, cancellationToken);
 
         return new CustomerPage(items, total, page, pageSize);
-    }
-
-    // `null` significa "sin filtro de ciudad"; una coleccion (incluso vacia) significa "filtrar
-    // por estos ids exactos". Departamento y Ciudad son dos filtros independientes que se
-    // combinan con AND: si vienen los dos, el resultado es la interseccion (la ciudad tiene que
-    // estar en el departamento elegido Y en la lista de ciudades elegida). `Customer` solo
-    // guarda `CityId`, nunca el departamento, asi que Departamento se resuelve aca a los ids de
-    // ciudad que realmente representa antes de llegar al repositorio.
-    private async Task<IReadOnlyCollection<Guid>?> ResolveCityIdsAsync(
-        IReadOnlyCollection<Guid>? departmentIds,
-        IReadOnlyCollection<Guid>? cityIds,
-        CancellationToken cancellationToken)
-    {
-        if (departmentIds is not { Count: > 0 })
-        {
-            return cityIds is { Count: > 0 } ? cityIds : null;
-        }
-
-        var cityIdsInDepartments = await geographyLookup.ListCityIdsByDepartmentsAsync(
-            departmentIds, cancellationToken);
-
-        return cityIds is { Count: > 0 }
-            ? cityIds.Intersect(cityIdsInDepartments).ToArray()
-            : cityIdsInDepartments;
     }
 
     // Resuelve las ciudades y las clasificaciones distintas de la pagina con una sola consulta en

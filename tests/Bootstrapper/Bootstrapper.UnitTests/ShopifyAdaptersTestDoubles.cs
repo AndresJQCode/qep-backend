@@ -293,6 +293,10 @@ internal sealed class FakeCustomerRepository(params Customer[] seeded) : ICustom
     public Task<IReadOnlyList<Customer>> ListByPhoneE164Async(Guid tenantId, string phoneE164, int take, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Customer>>([]);
 
+    public Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+        Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<IReadOnlySet<string>> FindExistingPhonesE164Async(Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 
@@ -312,16 +316,16 @@ internal sealed class FakeCustomerRepository(params Customer[] seeded) : ICustom
     }
 
     public Task<(IReadOnlyList<Customer> Items, int Total)> SearchAsync(
-        Guid tenantId, string? search, string? name, string? identificationNumber, string? cuc, string? phone, IReadOnlyCollection<Guid>? cityIds,
-        bool? isComplete, int page, int pageSize, bool includeContacts, CancellationToken cancellationToken) => throw new NotSupportedException();
+        Guid tenantId, CustomerListCriteria criteria, int page, int pageSize, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<IReadOnlyList<Customer>> SearchSelectableAsync(
         Guid tenantId, string? search, int take, bool includeIncompleteWithoutDocument, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<Customer>> ListForExportAsync(
-        Guid tenantId, string? search, string? name, string? identificationNumber, string? cuc, string? phone, int skip, int take, bool includeContacts,
-        CancellationToken cancellationToken) => throw new NotSupportedException();
+        Guid tenantId, CustomerListCriteria criteria, int skip, int take, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<bool> AnyWithClassificationAsync(
         Guid tenantId, ClientClassificationId classificationId, CancellationToken cancellationToken) => throw new NotSupportedException();

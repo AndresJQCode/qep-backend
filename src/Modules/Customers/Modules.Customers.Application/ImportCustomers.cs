@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Identification;
 using FluentValidation;
+using FluentValidation.Results;
 using Modules.Customers.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -43,6 +44,10 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
     /// </summary>
     public static IReadOnlyList<string> IdentificationTypes => DocumentTypesByCountry.AllowedFor("CO");
 
+    /// <summary>La fila que apunta a un cliente que ya existe: vacío es «no se envía»; medio par sigue siendo un error.</summary>
+    public static ExcelCustomerRowRules ForExistingCustomer { get; } =
+        new(new CustomerFieldPolicy(new FieldRequirement(false, false), new FieldRequirement(false, false)));
+
     /// <summary>Sin politica del tenant rige la de siempre: documento y ciudad obligatorios.</summary>
     public ExcelCustomerRowRules() : this(CustomerFieldPolicy.Default)
     {
@@ -54,8 +59,8 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
         var documentRequired = policy.Document.OnCustomerSave;
         var cityRequired = policy.City.OnCustomerSave;
 
-        // Opcional a proposito: vacio significa "esta fila crea un cliente"; con un valor,
-        // "esta fila actualiza el cliente con ese CUC" (ImportCustomersHandler resuelve cual).
+        // Opcional a proposito: vacio significa "esta fila crea un cliente", salvo que su telefono sea de uno que ya existe
+        // (tarjeta 846); con un valor, "esta fila actualiza el cliente con ese CUC" (ImportCustomersHandler resuelve cual).
         // El resto de las reglas de esta clase NO se condicionan por Cuc — una fila de
         // actualizacion tiene que traer el registro completo igual que el PUT de un cliente,
         // porque Customer.Update reemplaza todo lo que no viene.
@@ -73,6 +78,14 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
             .MaximumLength(Customer.NameMaxLength)
                 .WithErrorCode("customers.import.row.name_too_long")
                 .WithMessage($"The customer name cannot exceed {Customer.NameMaxLength} characters.");
+
+        // Se mide como el dominio, recortada (Customer.NormalizeBusinessName): con MaximumLength se rechazarían espacios
+        // sobrantes que hoy entran. Sin esta regla, la fila lanzaba en el dominio y tumbaba el archivo.
+        RuleFor(row => row.BusinessName)
+            .Must(value => value!.Trim().Length <= Customer.NameMaxLength)
+                .WithErrorCode("customers.import.row.business_name_too_long")
+                .WithMessage($"The customer business name cannot exceed {Customer.NameMaxLength} characters.")
+            .When(row => !string.IsNullOrWhiteSpace(row.BusinessName));
 
         // Dos RuleFor separados y no uno encadenado (NotEmpty().Must().When(...)): el When() de
         // FluentValidation, sin ApplyConditionTo.AllValidators explicito, puede terminar
@@ -151,12 +164,12 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
                     $"The address cannot exceed {CustomerContactInfo.AddressMaxLength} characters.");
 
         // El correo es opcional, igual que en el formulario (CustomerContactInfo): una celda vacia
-        // no rechaza la fila; si viene, tiene que ser una direccion.
+        // no rechaza la fila; si viene, tiene que ser una direccion, con la misma comprobacion del dominio.
         RuleFor(row => row.Email)
             .MaximumLength(CustomerContactInfo.EmailMaxLength)
                 .WithErrorCode("customers.import.row.email_too_long")
                 .WithMessage($"The email cannot exceed {CustomerContactInfo.EmailMaxLength} characters.")
-            .EmailAddress()
+            .Must(value => CustomerContactInfo.IsPlausibleEmail(value!.Trim()))
                 .WithErrorCode("customers.import.row.email_invalid")
                 .WithMessage("The email is not a valid address.")
             .When(row => !string.IsNullOrWhiteSpace(row.Email));
@@ -183,13 +196,21 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
         // La celda «Etiquetas» (spec 2026-11-17) se lee con ExcelTagCell, la misma lectura del handler: cada nombre con el largo
         // de una etiqueta, y nunca más de las que un cliente puede tener. Lo que depende de la base (las que el cliente ya tiene,
         // el tope del tenant) lo decide el handler, también como error de fila.
+        // La celda que no cabe ni se parte: la regla del largo va aparte y las otras dos corren sólo si cabe.
+        RuleFor(row => row.Tags)
+            .Must(_ => false)
+                .WithErrorCode("customers.import.row.tag_limit_per_customer")
+                .WithMessage($"The tags cell cannot exceed {ExcelTagCell.MaxLength} characters.")
+            .When(row => !TagCellFits(row));
+
         RuleFor(row => row.Tags)
             .Must(cell => ExcelTagCell.Parse(cell).All(name => name.Length <= Tag.NameMaxLength))
                 .WithErrorCode("customers.import.row.tag_name_too_long")
                 .WithMessage($"A tag name cannot exceed {Tag.NameMaxLength} characters.")
             .Must(cell => ExcelTagCell.Parse(cell).Count <= CustomerTagAssignment.MaxPerCustomer)
                 .WithErrorCode("customers.import.row.tag_limit_per_customer")
-                .WithMessage($"A customer cannot have more than {CustomerTagAssignment.MaxPerCustomer} tags.");
+                .WithMessage($"A customer cannot have more than {CustomerTagAssignment.MaxPerCustomer} tags.")
+            .When(TagCellFits);
 
         RuleFor(row => row.VatSurplus)
             .Must(BeSiOrNoOrEmpty)
@@ -198,6 +219,8 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
     }
 
     private static bool IsUpdate(ExcelCustomerRow row) => !string.IsNullOrWhiteSpace(row.Cuc);
+
+    private static bool TagCellFits(ExcelCustomerRow row) => row.Tags is null || row.Tags.Length <= ExcelTagCell.MaxLength;
 
     private static bool IsBlank(string? value) => string.IsNullOrWhiteSpace(value);
 
@@ -279,9 +302,12 @@ public sealed class ImportCustomersHandler(
                 "The file has the expected columns but no data rows.");
         }
 
-        var (candidates, errors) = await ValidateRowsAsync(command.TenantId, parsed.Rows, cancellationToken);
+        // Antes de validar: una fila que apunta por teléfono a un cliente que ya existe no exige los datos del alta.
+        var phoneMatches = await MatchPhonesAsync(command.TenantId, parsed.Rows, cancellationToken);
+        var (candidates, errors) = await ValidateRowsAsync(command.TenantId, parsed.Rows, phoneMatches, cancellationToken);
         candidates = await ResolveCucTargetsAsync(
             command.TenantId, candidates, errors, cancellationToken);
+        candidates = ResolvePhoneTargets(candidates, errors);
         candidates = await RemoveExistingIdentificationsAsync(
             command.TenantId, candidates, errors, cancellationToken);
 
@@ -297,6 +323,8 @@ public sealed class ImportCustomersHandler(
             var companyNumbers = candidates
                 .Select(candidate => candidate.CompanyNumber)
                 .OfType<string>()
+                // Más largo que un documento no es de nadie: ni se consulta (CompanyView lo rechaza como no encontrado).
+                .Where(number => number.Length <= CustomerIdentification.NumberMaxLength)
                 .Distinct()
                 .ToArray();
             IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> ownersByNumber =
@@ -313,25 +341,18 @@ public sealed class ImportCustomersHandler(
                     command.TenantId, LockIdsFor(candidates, ownersByNumber), cancellationToken);
             }
 
-            // Orden: (1) cargar los clientes que se actualizan y descartar los que ya no pueden escribirse, (2) decidir qué
-            // vínculos valen, mirando todas las filas a la vez, (3) escribir todos los clientes, (4) recién entonces vincular. Una
-            // fila sólo se escribe si todo lo suyo —incluida su empresa— ya está decidido, así ninguna queda a medias.
-            var (eligible, loaded) = await LoadUpdateTargetsAsync(
-                command.TenantId, candidates, errors, cancellationToken);
-            // Las etiquetas se deciden antes que los vínculos de empresa: una fila que cae por etiquetas no puede ser la empresa
-            // de otra fila del archivo, y el plan de empresas ya trabaja sólo con filas que se van a escribir.
-            var (taggable, tagPlan) = await PlanTagsAsync(command.TenantId, eligible, errors, cancellationToken);
-            var (writable, links) = await PlanCompanyLinksAsync(
-                command.TenantId, taggable, loaded, ownersByNumber, errors, cancellationToken);
-            // El plan de empresas puede sacar filas que el de etiquetas ya aceptó: sus etiquetas no se escriben (la fila tampoco).
-            var writtenRows = writable.Select(candidate => candidate.RowNumber).ToHashSet();
-            tagPlan = tagPlan.Where(entry => writtenRows.Contains(entry.RowNumber)).ToList();
+            // Orden: (1) leer de la base todo lo que se necesita para decidir, (2) decidir en memoria qué filas se escriben, (3)
+            // escribir todos los clientes, (4) recién entonces vincular. Una fila sólo se escribe si todo lo suyo —incluida su
+            // empresa— ya está decidido, así ninguna queda a medias.
+            var facts = await LoadFactsAsync(command.TenantId, candidates, ownersByNumber, cancellationToken);
+            var plan = PlanRows(candidates, facts, cancellationToken);
+            errors.AddRange(plan.Errors);
             var written = await CreateOrUpdateCustomersAsync(
-                command.TenantId, writable, loaded, parsed.WithholdingColumns ?? CustomerImportColumns.WithholdingTypes, now,
-                cancellationToken);
+                command.TenantId, plan.Accepted, facts.Loaded, parsed.WithholdingColumns ?? CustomerImportColumns.WithholdingTypes,
+                now, cancellationToken);
             imported = written.Imported;
-            var companyChanged = ApplyCompanyLinks(links, written.CustomersByRow, now);
-            var tagsCreated = ApplyTags(command.TenantId, tagPlan, written.CustomersByRow, now);
+            var companyChanged = ApplyCompanyLinks(plan.Links, written.CustomersByRow, now);
+            var tagsCreated = ApplyTags(command.TenantId, plan.Tags, written.CustomersByRow, now);
 
             // Un solo evento por el import completo, no uno por cliente: mil clientes importados de
             // una vez no deben dejar mil filas en el outbox. Los conteos van en el resourceId porque
@@ -380,6 +401,21 @@ public sealed class ImportCustomersHandler(
         _ => "completed_with_errors"
     };
 
+    /// <summary>A quién apunta por su teléfono cada fila sin CUC, con una sola consulta para todo el archivo.</summary>
+    private async Task<IReadOnlyDictionary<int, ExcelRowPhoneMatch>> MatchPhonesAsync(
+        Guid tenantId, IReadOnlyList<ExcelCustomerRow> rows, CancellationToken cancellationToken)
+    {
+        var phonesByRow = ExcelCustomerPhoneMatcher.PhonesByRow(rows, phoneNormalizer);
+        if (phonesByRow.Count == 0)
+        {
+            return new Dictionary<int, ExcelRowPhoneMatch>();
+        }
+
+        var owners = await customerRepository.FindActiveOwnersByPhoneE164Async(
+            tenantId, phonesByRow.Values.Distinct().ToArray(), cancellationToken);
+        return ExcelCustomerPhoneMatcher.Match(rows, phonesByRow, owners);
+    }
+
     /// <summary>
     /// El primer paso de la fila: campos obligatorios/longitudes/formato con
     /// <see cref="ExcelCustomerRowRules"/>, resolver Departamento+Ciudad y Clasificacion contra la
@@ -392,6 +428,7 @@ public sealed class ImportCustomersHandler(
     private async Task<(List<CandidateRow> Candidates, List<ImportRowError> Errors)> ValidateRowsAsync(
         Guid tenantId,
         IReadOnlyList<ExcelCustomerRow> rows,
+        IReadOnlyDictionary<int, ExcelRowPhoneMatch> phoneMatches,
         CancellationToken cancellationToken)
     {
         var errors = new List<ImportRowError>();
@@ -409,20 +446,15 @@ public sealed class ImportCustomersHandler(
         var fieldValidRows = new List<ExcelCustomerRow>();
         foreach (var row in rows)
         {
-            var validation = rowValidator.Validate(row);
+            var validator = phoneMatches.ContainsKey(row.RowNumber) ? ExcelCustomerRowRules.ForExistingCustomer : rowValidator;
+            var validation = validator.Validate(row);
             if (validation.IsValid)
             {
                 fieldValidRows.Add(row);
             }
             else
             {
-                errors.AddRange(validation.Errors.Select(failure =>
-                    new ImportRowError(
-                        row.RowNumber,
-                        failure.ErrorCode,
-                        failure.ErrorMessage,
-                        failure.PropertyName,
-                        ToRowData(row))));
+                errors.AddRange(ToRowErrors(validation, row));
             }
         }
 
@@ -516,7 +548,11 @@ public sealed class ImportCustomersHandler(
                 ParseSiNo(row.VatSurplus),
                 withholdingTaxRateIds,
                 null,
-                row));
+                row,
+                // Lo que exige un alta (la política del tenant más las reglas de fila), sobre la fila sola: decide si completa a
+                // un cliente incompleto y qué errores salen si al final crea. Sin coincidencia por teléfono ya pasó esas reglas.
+                phoneMatches.ContainsKey(row.RowNumber) ? ToRowErrors(rowValidator.Validate(row), row) : [],
+                phoneMatches.GetValueOrDefault(row.RowNumber)));
         }
 
         return (candidates, errors);
@@ -673,6 +709,35 @@ public sealed class ImportCustomersHandler(
         return resolved;
     }
 
+    /// <summary>Las filas reconocidas por teléfono toman su cliente; las de un número que es de varios fallan sin escribir
+    /// nada de ellas.</summary>
+    private static List<CandidateRow> ResolvePhoneTargets(List<CandidateRow> candidates, List<ImportRowError> errors)
+    {
+        var resolved = new List<CandidateRow>(candidates.Count);
+        foreach (var candidate in candidates)
+        {
+            if (candidate.PhoneMatch is not { } match)
+            {
+                resolved.Add(candidate);
+            }
+            else if (match.TargetId is { } targetId)
+            {
+                resolved.Add(candidate.WithTargetId(targetId));
+            }
+            else
+            {
+                errors.Add(new ImportRowError(
+                    candidate.RowNumber,
+                    "customers.import.row.phone_ambiguous",
+                    "More than one active customer has that phone. Add the Cuc of the one to update.",
+                    nameof(ExcelCustomerRow.Phone),
+                    ToRowData(candidate.SourceRow)));
+            }
+        }
+
+        return resolved;
+    }
+
     /// <summary>De los clientes que resolvieron un CUC, los fusionados con el CUC del que quedó (dos consultas batch, no una
     /// por fila). El que quedó siempre es completo (<c>survivor_incomplete</c>), así que trae CUC; si faltara, el campo va
     /// en null y la fila igual falla como fusionada.</summary>
@@ -738,12 +803,7 @@ public sealed class ImportCustomersHandler(
                 existing.TryGetValue((type, number), out var ownerId) &&
                 ownerId != candidate.TargetId)
             {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.identification_taken",
-                    "Another customer in this tenant already uses that identification.",
-                    nameof(ExcelCustomerRow.IdentificationNumber),
-                    ToRowData(candidate.SourceRow)));
+                errors.Add(IdentificationTaken(candidate));
             }
             else
             {
@@ -755,95 +815,480 @@ public sealed class ImportCustomersHandler(
     }
 
     /// <summary>
-    /// Carga (ya con los bloqueos tomados, si los hay) el cliente que cada fila con Cuc actualiza, y saca de la lista las filas
-    /// que no se pueden escribir: un inactivo, o una jurídica que la fila querría pasar a otro documento que no es NIT. Va antes
-    /// de decidir las empresas porque un cliente que no se escribe no puede ser contacto ni empresa de nadie.
+    /// Lo que se lee de la base para decidir qué filas se escriben, una sola vez y ya con los bloqueos tomados, si los hay. Antes
+    /// de ellos sólo se consultó a quién apunta cada teléfono, CUC, documento y número de «Empresa», para saber a quién bloquear:
+    /// aquí se vuelve a mirar lo que decide (el teléfono, en <c>SweepRows</c> con el cliente cargado; el documento de las filas
+    /// por teléfono; y quién sigue teniendo cada número de «Empresa»).
     /// </summary>
-    private async Task<(List<CandidateRow> Eligible, Dictionary<CustomerId, Customer> Loaded)> LoadUpdateTargetsAsync(
+    private sealed record ImportFacts(
+        // Los clientes que el archivo actualiza, con seguimiento de EF: son los que se escriben.
+        IReadOnlyDictionary<CustomerId, Customer> Loaded,
+        IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> DocumentOwners,
+        // Los que alguna fila reconoció por teléfono: sólo de ellos importa qué teléfono les queda.
+        IReadOnlySet<CustomerId> ReachedByPhone,
+        IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> CompanyOwners,
+        IReadOnlyDictionary<CustomerId, Customer> Companies,
+        IReadOnlyDictionary<Guid, int> ContactCounts,
+        IReadOnlyDictionary<string, Tag> TagsByName,
+        IReadOnlyDictionary<CustomerId, IReadOnlySet<TagId>> StoredTags,
+        int TenantTagCount);
+
+    /// <summary>Las etiquetas y los contactos se consultan sólo si alguna fila trae esa celda.</summary>
+    private async Task<ImportFacts> LoadFactsAsync(
         Guid tenantId,
         List<CandidateRow> candidates,
-        List<ImportRowError> errors,
+        IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> companyOwners,
         CancellationToken cancellationToken)
     {
-        var eligible = new List<CandidateRow>(candidates.Count);
+        // Lo que se consultó antes de los bloqueos sirve para saber a quién bloquear, no para decidir. La fila por teléfono que
+        // resulta ser otra persona crea un cliente: sus documentos se preguntan de nuevo (en las demás, la red es el índice único).
+        var phoneDocuments = candidates
+            .Where(candidate => candidate.PhoneMatch is not null && candidate.Type is not null && candidate.Number is not null)
+            .Select(candidate => (candidate.Type!.Value, candidate.Number!))
+            .ToArray();
+        IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> documentOwners =
+            phoneDocuments.Length == 0
+                ? new Dictionary<(IdentificationType Type, string Number), CustomerId>()
+                : await customerRepository.FindExistingIdentificationsAsync(tenantId, phoneDocuments, cancellationToken);
+
+        // Uno por cliente distinto: FindManyAsync no sirve aquí, porque lee sin seguimiento.
         var loaded = new Dictionary<CustomerId, Customer>();
-        foreach (var candidate in candidates)
+        foreach (var targetId in candidates.Select(candidate => candidate.TargetId).OfType<CustomerId>().Distinct())
         {
-            if (candidate.TargetId is not { } targetId)
-            {
-                eligible.Add(candidate);
-                continue;
-            }
-
-            var customer = await customerRepository.FindAsync(tenantId, targetId, cancellationToken)
+            loaded[targetId] = await customerRepository.FindAsync(tenantId, targetId, cancellationToken)
                 ?? throw new InvalidOperationException(
-                    $"Customer '{targetId}' resolved by Cuc suffix was not found when applying the update.");
-
-            // Un fusionado ya salió como customer_merged en ResolveCucTargetsAsync (spec 2026-10-24 §3.3).
-            // Mismo chequeo que UpdateCustomerHandler hace via Customer.Update, pero
-            // adelantado: Update() lanza CustomersDomainException si el cliente esta
-            // inactivo, y esta funcion no tiene un try/catch por fila — dejarlo pasar
-            // abortaria el import entero por una sola fila en vez de reportarla como error.
-            if (!customer.IsActive)
-            {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.customer_inactive",
-                    "The customer with that Cuc is inactive and cannot be edited.",
-                    nameof(ExcelCustomerRow.Cuc),
-                    ToRowData(candidate.SourceRow)));
-                continue;
-            }
-
-            // Documento vacío en la fila = conserva el guardado, y Update lo vuelve a validar. Un NIT/CC/CE con letras guardado
-            // antes de la regla numérica lo rechazaría y, sin try/catch por fila, tumbaría el archivo entero sin decir qué fila.
-            // Se adelanta para reportar sólo esa fila: la persona no envió el número, así que el error nombra la fila.
-            if (ToIdentification(candidate) is null
-                && customer is { IdentificationType: { } storedType, IdentificationNumber: { } storedNumber }
-                && !DocumentNumberFormat.IsValidFor(storedType.ToWireValue(), storedNumber))
-            {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.identification_number_not_numeric",
-                    DocumentNumberFormat.NumericTypesMessage,
-                    nameof(ExcelCustomerRow.IdentificationNumber),
-                    ToRowData(candidate.SourceRow)));
-                continue;
-            }
-
-            // Una jurídica se identifica con NIT: Update lanzaría la excepción de dominio y, como arriba,
-            // no hay try/catch por fila — se adelanta para reportar sólo esa fila (spec 2026-10-26).
-            if (customer.PersonType == PersonType.Juridica && (candidate.Type ?? customer.IdentificationType) is { } rowType && rowType != IdentificationType.Nit)
-            {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.person_type_requires_nit",
-                    "The customer is a legal entity and is identified by its NIT.",
-                    nameof(ExcelCustomerRow.IdentificationType),
-                    ToRowData(candidate.SourceRow)));
-                continue;
-            }
-
-            loaded[targetId] = customer;
-            eligible.Add(candidate);
+                    $"Customer '{targetId}' resolved by Cuc or phone was not found when applying the update.");
         }
 
-        return (eligible, loaded);
+        IReadOnlyDictionary<CustomerId, Customer> companies = new Dictionary<CustomerId, Customer>();
+        IReadOnlyDictionary<Guid, int> contactCounts = new Dictionary<Guid, int>();
+        var withCompanyCell = candidates.Where(candidate => candidate.CompanyNumber is not null).ToArray();
+        if (withCompanyCell.Length > 0)
+        {
+            var companyIds = companyOwners.Values.SelectMany(owners => owners).Distinct().ToArray();
+            if (companyIds.Length > 0)
+            {
+                companies = await customerRepository.FindManyAsync(tenantId, companyIds, cancellationToken);
+                // Con los bloqueos tomados, sólo es dueño quien todavía tiene ese número exacto.
+                companyOwners = companyOwners.ToDictionary(
+                    pair => pair.Key,
+                    pair => (IReadOnlyList<CustomerId>)pair.Value
+                        .Where(id => companies.TryGetValue(id, out var company) && company.IdentificationNumber == pair.Key)
+                        .ToArray());
+            }
+
+            // Una consulta para todos los clientes existentes que una fila quiere volver contactos.
+            var contactTargets = withCompanyCell
+                .Where(candidate => candidate.TargetId.HasValue)
+                .Select(candidate => candidate.TargetId!.Value.Value)
+                .Distinct()
+                .ToArray();
+            if (contactTargets.Length > 0)
+            {
+                contactCounts = await companyDirectory.CountContactsAsync(tenantId, contactTargets, cancellationToken);
+            }
+        }
+
+        var tagsByName = new Dictionary<string, Tag>(StringComparer.OrdinalIgnoreCase);
+        var storedTags = new Dictionary<CustomerId, IReadOnlySet<TagId>>();
+        var tenantTagCount = 0;
+        var withTagCell = candidates.Where(candidate => candidate.TagNames.Count > 0).ToArray();
+        if (withTagCell.Length > 0)
+        {
+            tagsByName = (await tags.ListAsync(tenantId, cancellationToken))
+                .Select(item => item.Tag)
+                .ToDictionary(tag => tag.Name, StringComparer.OrdinalIgnoreCase);
+            var targets = withTagCell.Select(candidate => candidate.TargetId).OfType<CustomerId>().Distinct().ToArray();
+            storedTags = (await tags.ListForCustomersAsync(tenantId, targets, cancellationToken))
+                .GroupBy(row => row.Customer)
+                .ToDictionary(group => group.Key, group => (IReadOnlySet<TagId>)group.Select(row => row.Tag.Id).ToHashSet());
+            tenantTagCount = await tags.CountAsync(tenantId, cancellationToken);
+        }
+
+        var reachedByPhone = candidates
+            .Where(candidate => candidate.PhoneMatch is not null)
+            .Select(candidate => candidate.TargetId)
+            .OfType<CustomerId>()
+            .ToHashSet();
+
+        return new ImportFacts(
+            loaded, documentOwners, reachedByPhone, companyOwners, companies, contactCounts, tagsByName, storedTags,
+            tenantTagCount);
     }
 
+    /// <summary>Lo que un cliente va a tener con las filas aceptadas hasta aquí.</summary>
+    private sealed record PlannedCustomer(CustomerIdentification? Document, string Country, string? PhoneE164, bool IsComplete);
+
+    /// <summary>Una fila apartada que pasó el recorrido en su posición, y el número con que quedaría su cliente si se
+    /// escribiera.</summary>
+    private sealed record Probe(CandidateRow Row, string? Number);
+
+    /// <summary>Lo que dejó el recorrido: las filas que se escriben, los errores de las que no, las etiquetas de cada una, lo que
+    /// van a tener los clientes y las apartadas que todavía caben.</summary>
+    private sealed record RowSweep(
+        List<CandidateRow> Accepted,
+        List<ImportRowError> Errors,
+        List<TagPlanRow> Tags,
+        IReadOnlyDictionary<CustomerId, PlannedCustomer> Planned,
+        List<Probe> Probes);
+
+    /// <summary>Qué filas se escriben, con sus etiquetas y sus vínculos, y los errores de las demás.</summary>
+    private sealed record WritePlan(
+        List<CandidateRow> Accepted, List<TagPlanRow> Tags, List<CompanyLink> Links, List<ImportRowError> Errors);
+
+    private sealed record PlanPass(
+        RowSweep Sweep, CompanyView View, List<CompanyLink> Links, List<ImportRowError> Rejections);
+
+    /// <summary>El teléfono normalizado de cada (texto, país) durante todo el plan: normalizar cuesta, y se repetiría en cada
+    /// pasada con los bloqueos tomados.</summary>
+    private sealed class PhoneCache(IPhoneNumberNormalizer normalizer)
+    {
+        private readonly Dictionary<(string? Phone, string Country), string?> known = [];
+
+        public string? ToE164(string? phone, string country)
+        {
+            if (!known.TryGetValue((phone, country), out var normalized))
+            {
+                normalized = normalizer.ToE164(phone, country);
+                known[(phone, country)] = normalized;
+            }
+
+            return normalized;
+        }
+    }
+
+    // Las veces que una fila apartada puede volver: las paradojas (cada una de dos filas estorba a la otra) se agotan solas, sin
+    // gastar el turno de las demás.
+    private const int MaxReturnsPerRow = 3;
+
     /// <summary>
-    /// Con las filas que quedaron realmente validas: las que no tienen <c>TargetId</c> crean
-    /// (reservan su bloque de CUCs de una sola vez con
-    /// <see cref="ICucGenerator.NextBatchAsync"/>, asignados en el mismo orden en que las filas
-    /// aparecen en el archivo) y las que si tienen actualizan ese cliente
-    /// (<see cref="Customer.Update"/>, mismo reemplazo total que usa el PUT de un cliente). Un
+    /// Decide en memoria qué filas se escriben. El tope de etiquetas depende sólo de las filas anteriores y cabe en el
+    /// recorrido; la empresa puede estar más abajo. El cliente de una fila con «Empresa» que se escribe es un contacto y nunca
+    /// puede ser empresa de otro, así que: se recorre todo; si la empresa rechaza alguna, se apartan todas las filas con
+    /// «Empresa»; y con el plan válido de las demás se juzga cada apartada, y vuelven las que caben (tarjeta 854). Una fila
+    /// rechazada no le deja nada a ninguna otra. No se consulta la base aquí.
+    /// <para>
+    /// Termina: una fila vuelve a lo sumo <see cref="MaxReturnsPerRow"/> veces y entre dos regresos cada pasada con rechazos
+    /// aparta al menos una. Además el tope de <see cref="CustomerImportLimits.MaxPlanPasses"/> acota el tiempo con los bloqueos
+    /// tomados; al llegar se escribe el último plan válido.
+    /// </para>
+    /// </summary>
+    private WritePlan PlanRows(List<CandidateRow> candidates, ImportFacts facts, CancellationToken cancellationToken)
+    {
+        var phones = new PhoneCache(phoneNormalizer);
+        var aside = new HashSet<int>();
+
+        PlanPass Pass()
+        {
+            var sweep = SweepRows(candidates, aside, facts, phones, cancellationToken);
+            var view = new CompanyView(sweep, facts);
+            var (links, rejections) = PlanCompanyLinks(sweep, view);
+            return new PlanPass(sweep, view, links, rejections);
+        }
+
+        var whole = Pass();
+        if (whole.Rejections.Count == 0)
+        {
+            return new WritePlan(whole.Sweep.Accepted, whole.Sweep.Tags, whole.Links, whole.Sweep.Errors);
+        }
+
+        aside.UnionWith(candidates.Where(row => row.CompanyNumber is not null).Select(row => row.RowNumber));
+        var lastRejection = new Dictionary<int, ImportRowError>();
+        var returns = new Dictionary<int, int>();
+        WritePlan? valid = null;
+        for (var pass = 2; pass <= limits.MaxPlanPasses; pass++)
+        {
+            var current = Pass();
+            if (current.Rejections.Count > 0)
+            {
+                foreach (var rejection in current.Rejections)
+                {
+                    aside.Add(rejection.RowNumber);
+                    lastRejection[rejection.RowNumber] = rejection;
+                }
+
+                continue;
+            }
+
+            var probes = JudgeProbes(
+                current.Sweep, current.View, current.Links, row => returns.GetValueOrDefault(row) < MaxReturnsPerRow);
+            // Si el plan se queda aquí, las que cabrían salen con su último rechazo o, si nunca las rechazó nadie, con el
+            // genérico.
+            valid = new WritePlan(
+                current.Sweep.Accepted,
+                current.Sweep.Tags,
+                current.Links,
+                [
+                    .. current.Sweep.Errors,
+                    .. probes.Errors,
+                    .. probes.Fitting.Select(row => lastRejection.GetValueOrDefault(row.RowNumber) ?? TooManyDependentRows(row)),
+                ]);
+            if (probes.Returning.Count == 0)
+            {
+                return valid;
+            }
+
+            foreach (var row in probes.Returning)
+            {
+                aside.Remove(row);
+                returns[row] = returns.GetValueOrDefault(row) + 1;
+            }
+        }
+
+        // La pasada 2 siempre lo llena: no hay aceptadas con «Empresa», así que no tiene rechazos.
+        return valid!;
+    }
+
+    private static ImportRowError TooManyDependentRows(CandidateRow row) => CompanyError(
+        row, "too_many_dependent_rows", "Too many rows depend on other rows for their company. Import this row again.");
+
+    /// <summary>
+    /// Recorre las filas en el orden del archivo y decide cada una completa antes de pasar a la siguiente: un inactivo, un
+    /// documento que el cliente no admite o un tope de etiquetas la rechazan, y una fila rechazada no le deja nada a las que
+    /// siguen. Una fila apartada (<paramref name="aside"/>) es una sonda: pasa por lo mismo y ve lo que dejaron las aceptadas
+    /// anteriores, pero no deja nada. Va antes de decidir las empresas porque un cliente que no se escribe no puede ser contacto
+    /// ni empresa de nadie.
+    /// </summary>
+    private static RowSweep SweepRows(
+        List<CandidateRow> candidates,
+        HashSet<int> aside,
+        ImportFacts facts,
+        PhoneCache phones,
+        CancellationToken cancellationToken)
+    {
+        var accepted = new List<CandidateRow>(candidates.Count);
+        var errors = new List<ImportRowError>();
+        var tagPlan = new List<TagPlanRow>();
+        var tagTally = new TagTally(facts);
+        var planned = new Dictionary<CustomerId, PlannedCustomer>();
+        // La última fila aceptada con CUC que le escribe documento a cada cliente, y las sondas sin su número todavía.
+        var lastCucDocument = new Dictionary<CustomerId, int>();
+        var probes = new List<(CandidateRow Row, bool Leaves, string? LeftNumber)>();
+        foreach (var candidate in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var row = candidate;
+            // Lo que esta fila le deja planeado a su cliente, sólo si al final se acepta.
+            (CustomerId Id, PlannedCustomer Current, PlannedCustomer Next)? writes = null;
+            if (candidate.TargetId is { } targetId)
+            {
+                var customer = facts.Loaded[targetId];
+                var current = planned.GetValueOrDefault(targetId)
+                    ?? new PlannedCustomer(
+                        StoredIdentification(customer), customer.Country ?? Customer.ColombiaCountryCode, customer.PhoneE164,
+                        customer.IsComplete);
+
+                // Un fusionado ya salió como customer_merged en ResolveCucTargetsAsync (spec 2026-10-24 §3.3).
+                // Mismo chequeo que UpdateCustomerHandler hace via Customer.Update, pero
+                // adelantado: Update() lanza CustomersDomainException si el cliente esta
+                // inactivo, y esta funcion no tiene un try/catch por fila — dejarlo pasar
+                // abortaria el import entero por una sola fila en vez de reportarla como error.
+                if (!customer.IsActive)
+                {
+                    // El mensaje y la celda nombran aquello por lo que la fila llegó a ese cliente.
+                    var (reachedBy, field) = candidate.PhoneMatch is null
+                        ? ("Cuc", nameof(ExcelCustomerRow.Cuc))
+                        : ("phone", nameof(ExcelCustomerRow.Phone));
+                    errors.Add(new ImportRowError(
+                        candidate.RowNumber,
+                        "customers.import.row.customer_inactive",
+                        $"The customer with that {reachedBy} is inactive and cannot be edited.",
+                        field,
+                        ToRowData(candidate.SourceRow)));
+                    continue;
+                }
+
+                // La coincidencia se vuelve a mirar con lo que el cliente va a tener (tarjetas 846 y 854): si ya no va a tener ese
+                // teléfono, o la fila trae un documento distinto, es otra persona y la fila sigue como alta.
+                if (candidate.PhoneMatch is { } match
+                    && (current.PhoneE164 != match.PhoneE164 || IsAnotherDocument(candidate, current.Document)))
+                {
+                    if (!candidate.MeetsCreationRules)
+                    {
+                        errors.AddRange(candidate.CreationErrors);
+                        continue;
+                    }
+
+                    // Como alta, su documento ya no puede ser «el suyo»: se comprueba como el de cualquier fila que crea.
+                    if (candidate is { Type: { } type, Number: { } number } && facts.DocumentOwners.ContainsKey((type, number)))
+                    {
+                        errors.Add(IdentificationTaken(candidate));
+                        continue;
+                    }
+
+                    row = candidate.AsNewCustomer();
+                }
+                // Un incompleto (sólo se llega a él por teléfono: no tiene CUC) se completa si la fila trae lo que exige un
+                // alta; si no, sólo se le suman las etiquetas, y no corren los chequeos de lo que no se va a escribir (tarjeta
+                // 846, D1).
+                else if (!customer.IsComplete && !candidate.MeetsCreationRules)
+                {
+                    row = candidate.AsTagsOnly();
+                }
+                else
+                {
+                    // Documento vacío en la fila = conserva el que va a tener, y Update lo vuelve a validar. Un NIT/CC/CE con
+                    // letras guardado antes de la regla numérica lo rechazaría y, sin try/catch por fila, tumbaría el archivo
+                    // entero sin decir qué fila. Se adelanta para reportar sólo esa fila: la persona no envió el número, así
+                    // que el error nombra la fila.
+                    if (ToIdentification(candidate) is null
+                        && current.Document is { } kept
+                        && !DocumentNumberFormat.IsValidFor(kept.Type.ToWireValue(), kept.Number))
+                    {
+                        errors.Add(new ImportRowError(
+                            candidate.RowNumber,
+                            "customers.import.row.identification_number_not_numeric",
+                            DocumentNumberFormat.NumericTypesMessage,
+                            nameof(ExcelCustomerRow.IdentificationNumber),
+                            ToRowData(candidate.SourceRow)));
+                        continue;
+                    }
+
+                    // El documento que quedaría tiene que valer para el país que quedaría y el tipo de persona: Update y
+                    // Complete lanzarían y, sin try/catch por fila, tumbarían el archivo (spec 2026-10-26; tarjeta 854). La
+                    // regla es la del dominio.
+                    var document = MergedIdentification(candidate, current.Document);
+                    var country = MergedCountry(candidate, current.Country);
+                    if (document is not null
+                        && Customer.IdentificationRejectionCode(document.Type, customer.PersonType, country) is { } rejection)
+                    {
+                        errors.Add(IdentificationRejected(candidate, rejection, customer.PersonType, country));
+                        continue;
+                    }
+
+                    // Completar a un incompleto crea su primera dirección, cuyo nombre admite menos que el del cliente.
+                    if (!current.IsComplete
+                        && NameTooLongForFirstAddress(candidate, MergedContact(candidate, customer)))
+                    {
+                        errors.Add(NameTooLongForFirstAddressError(candidate));
+                        continue;
+                    }
+
+                    // Una fila con CUC escribe su teléfono (con el país que queda, como lo hará Update); una por teléfono no lo cambia.
+                    var phone = candidate.PhoneMatch is null && facts.ReachedByPhone.Contains(targetId)
+                        ? phones.ToE164(candidate.Phone, country)
+                        : current.PhoneE164;
+                    writes = (targetId, current, new PlannedCustomer(document, country, phone, IsComplete: true));
+                }
+            }
+
+            // La fila que crea arma la primera dirección con lo suyo.
+            if (row.TargetId is null && NameTooLongForFirstAddress(row, address: row.Address, phone: row.Phone))
+            {
+                errors.Add(NameTooLongForFirstAddressError(row));
+                continue;
+            }
+
+            // Una fila sin «Empresa» (o que sólo etiqueta) no la puede rechazar la empresa: nunca es sonda.
+            var isProbe = row.CompanyNumber is not null && aside.Contains(row.RowNumber);
+            if (row.TagNames.Count > 0 && tagTally.TryAdd(row, tagPlan, keep: !isProbe) is { } tagError)
+            {
+                errors.Add(tagError);
+                continue;
+            }
+
+            if (isProbe)
+            {
+                // Lo que deja: un documento, o un teléfono nuevo con el que una posterior por teléfono sería otra persona.
+                var leaves = writes is { } probed
+                    && (probed.Next.Document is not null || probed.Next.PhoneE164 != probed.Current.PhoneE164);
+                probes.Add((row, leaves, writes?.Next.Document?.Number));
+                continue;
+            }
+
+            if (writes is { } write)
+            {
+                planned[write.Id] = write.Next;
+                if (candidate.PhoneMatch is null && candidate.Number is not null)
+                {
+                    lastCucDocument[write.Id] = row.RowNumber;
+                }
+            }
+
+            accepted.Add(row);
+        }
+
+        // El número con que quedaría el cliente de una sonda: el suyo si crea; si no, el planeado al final cuando una aceptada
+        // posterior con CUC lo escribe; si no, el que ella deja; si no deja nada, el planeado al final.
+        string? NumberOfProbe((CandidateRow Row, bool Leaves, string? LeftNumber) probe)
+        {
+            if (probe.Row.TargetId is not { } id)
+            {
+                return probe.Row.Number;
+            }
+
+            var overwritten = lastCucDocument.TryGetValue(id, out var writer) && writer > probe.Row.RowNumber;
+            if (!overwritten && probe.Leaves)
+            {
+                return probe.LeftNumber;
+            }
+
+            return planned.TryGetValue(id, out var last) ? last.Document?.Number : facts.Loaded[id].IdentificationNumber;
+        }
+
+        return new RowSweep(
+            accepted, errors, tagPlan, planned, [.. probes.Select(probe => new Probe(probe.Row, NumberOfProbe(probe)))]);
+    }
+
+    private static ImportRowError IdentificationTaken(CandidateRow row) => new(
+        row.RowNumber,
+        "customers.import.row.identification_taken",
+        "Another customer in this tenant already uses that identification.",
+        nameof(ExcelCustomerRow.IdentificationNumber),
+        ToRowData(row.SourceRow));
+
+    // El motivo es el que da el dominio. La única traducción propia: en Colombia la jurídica sólo admite NIT, así que ahí un tipo
+    // que el país no admite significa que le falta.
+    private static ImportRowError IdentificationRejected(
+        CandidateRow row, string domainCode, PersonType? personType, string country)
+    {
+        const string requiresNit = "customers.import.row.person_type_requires_nit";
+        var requiresNitMessage = "The customer is a legal entity and is identified by its NIT.";
+        var (code, message) = domainCode switch
+        {
+            CustomersErrorCodes.PersonTypeRequiresNit => (requiresNit, requiresNitMessage),
+            CustomersErrorCodes.DocumentTypeNotAllowed
+                when personType == PersonType.Juridica && country == Customer.ColombiaCountryCode => (requiresNit, requiresNitMessage),
+            CustomersErrorCodes.DocumentTypeNotAllowed => ("customers.import.row.identification_type_invalid",
+                "The identification type is not allowed for the country of the customer."),
+            CustomersErrorCodes.PersonTypeRequiresCedJur => ("customers.import.row.person_type_requires_ced_jur",
+                "The customer is a legal entity and is identified by its CED_JUR."),
+            CustomersErrorCodes.CedJurRequiresJuridica => ("customers.import.row.ced_jur_requires_juridica",
+                "The CED_JUR is only for legal entities."),
+            _ => throw new InvalidOperationException($"The document rejection '{domainCode}' has no import row code."),
+        };
+        return new ImportRowError(
+            row.RowNumber, code, message, nameof(ExcelCustomerRow.IdentificationType), ToRowData(row.SourceRow));
+    }
+
+    // Los mismos argumentos con que se escribe (CreateOrUpdateCustomersAsync): si hay primera dirección, su nombre es el del
+    // cliente y admite menos.
+    private static bool NameTooLongForFirstAddress(CandidateRow row, string? address, string? phone) =>
+        CustomerMapping.ToFirstAddress(row.Name, address, row.City, phone) is not null
+        && row.Name.Length > CustomerAddress.NameMaxLength;
+
+    private static bool NameTooLongForFirstAddress(CandidateRow row, CustomerContactInfo contact) =>
+        NameTooLongForFirstAddress(row, contact.Address, contact.Phone);
+
+    private static ImportRowError NameTooLongForFirstAddressError(CandidateRow row) => new(
+        row.RowNumber,
+        "customers.import.row.name_too_long",
+        $"The customer name cannot exceed {CustomerAddress.NameMaxLength} characters when the row creates its first address.",
+        nameof(ExcelCustomerRow.Name),
+        ToRowData(row.SourceRow));
+
+    /// <summary>
+    /// Con las filas que quedaron realmente validas: las que no tienen <c>TargetId</c> crean y las que si tienen actualizan
+    /// ese cliente (<see cref="Customer.Update"/>, mismo reemplazo total que usa el PUT de un cliente), lo completan si era
+    /// incompleto (<see cref="Customer.Complete"/>) o sólo le suman etiquetas. Los CUC de las que crean y de las que
+    /// completan salen de un solo bloque (<see cref="ICucGenerator.NextBatchAsync"/>), en el orden del archivo. Un
     /// solo recorrido en orden de archivo para que <c>imported</c> salga en ese mismo orden sin
     /// importar la mezcla de creaciones y actualizaciones. Devuelve también el cliente de cada fila, para vincular después.
     /// </summary>
     private async Task<(List<ImportedCustomerRow> Imported, Dictionary<int, Customer> CustomersByRow)> CreateOrUpdateCustomersAsync(
         Guid tenantId,
         List<CandidateRow> candidates,
-        Dictionary<CustomerId, Customer> loaded,
+        IReadOnlyDictionary<CustomerId, Customer> loaded,
         IReadOnlyCollection<string> withholdingColumns,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -855,16 +1300,35 @@ public sealed class ImportCustomersHandler(
             return (imported, customersByRow);
         }
 
+        // Un CUC por cada fila que crea y por cada incompleto que se completa: dos filas que completan al mismo toman uno solo.
         var createCount = candidates.Count(candidate => candidate.TargetId is null);
-        var nextSequence = createCount > 0
-            ? await cucGenerator.NextBatchAsync(tenantId, createCount, cancellationToken)
+        var completeCount = candidates
+            .Where(candidate => candidate.TargetId is { } id && !candidate.TagsOnly && !loaded[id].IsComplete)
+            .Select(candidate => candidate.TargetId)
+            .Distinct()
+            .Count();
+        var cucCount = createCount + completeCount;
+        var nextSequence = cucCount > 0
+            ? await cucGenerator.NextBatchAsync(tenantId, cucCount, cancellationToken)
             : 0L;
+
+        // Los consecutivos del bloque se consumen en el orden del archivo.
+        string NextCuc(CandidateRow row, ClientClassification? rowClassification) => CucFormatter.Build(
+            rowClassification?.Prefix,
+            row.City?.DepartmentDivipolaCode ?? CucFormatter.ForeignDepartmentCode,
+            nextSequence++);
 
         foreach (var candidate in candidates)
         {
             if (candidate.TargetId is { } targetId)
             {
                 var customer = loaded[targetId];
+                if (candidate.TagsOnly)
+                {
+                    imported.Add(new ImportedCustomerRow(candidate.RowNumber, customer.Cuc, candidate.Name, "updated"));
+                    customersByRow[candidate.RowNumber] = customer;
+                    continue;
+                }
 
                 // Una celda de clasificacion vacia en una actualizacion conserva la que el cliente ya tiene: la columna es
                 // opcional desde el 2026-10-19 y reimportar un archivo sin ella no puede borrarla ni quitarle el prefijo al
@@ -876,70 +1340,51 @@ public sealed class ImportCustomersHandler(
                         tenantId, currentClassificationId, cancellationToken);
                 }
 
-                // La fila actualiza el domicilio del cliente (address, ciudad) y el resto de la
-                // ficha; la libreta de envio no se toca, mismo criterio que UpdateCustomerHandler
-                // (spec 2026-09-18).
-                customer.Update(
-                    candidate.Name,
-                    candidate.BusinessName,
-                    // Documento vacio en una actualizacion = no enviado: conserva el guardado (ni lo borra ni lo exige).
-                    ToIdentification(candidate)
-                        ?? (customer is { IdentificationType: { } storedType, IdentificationNumber: { } storedNumber }
-                            ? new CustomerIdentification { Type = storedType, Number = storedNumber }
-                            : null),
-                    // La planilla no trae tipo de persona: reimportar no borra el que ya tenía (spec 2026-10-26).
-                    customer.PersonType,
-                    // La importacion masiva es **solo colombiana**: sus columnas son Departamento y
-                    // Ciudad, resueltas contra DIVIPOLA por FindCityByNameAsync, y la plantilla
-                    // valida la ciudad con una lista cerrada que depende del departamento elegido.
-                    // Un cliente de afuera se da de alta por el formulario, no por Excel.
-                    new CustomerContactInfo
-                    {
-                        Phone = candidate.Phone,
-                        Email = candidate.Email,
-                        // La celda vacía es «no se envía», como el documento y la ciudad: desde que Direccion es opcional en el Excel,
-                        // un archivo de Cuc + nombre + celular (para etiquetar, por ejemplo) no puede borrar domicilios.
-                        Address = candidate.Address ?? customer.Address,
-                        // Sin departamento ni ciudad en la fila se conserva el carril de ciudad guardado (pais, CityId, CityName).
-                        Country = candidate.City is null ? customer.Country ?? Customer.ColombiaCountryCode : Customer.ColombiaCountryCode,
-                        CityId = candidate.City is null ? customer.CityId : candidate.City.CityId,
-                        CityName = candidate.City is null ? customer.CityName : null,
-                        // La region va con el CityName: si la fila no trae ciudad se conserva el carril entero, y con ciudad (siempre
-                        // colombiana aqui) la region se descarta.
-                        RegionId = candidate.City is null ? customer.RegionId : null,
-                        RegionName = candidate.City is null ? customer.RegionName : null
-                    },
-                    new CustomerCommercialInfo
-                    {
-                        ClassificationId = classification?.Id,
-                        VatSurplus = candidate.VatSurplus
-                    },
-                    classification?.Prefix,
-                    now,
-                    phoneNormalizer);
+                var contact = MergedContact(candidate, customer);
+                // Se mira al escribir: si dos filas completan al mismo incompleto, la primera completa y la segunda actualiza.
+                if (customer.IsComplete)
+                {
+                    // La fila actualiza el domicilio del cliente (address, ciudad) y el resto de la
+                    // ficha; la libreta de envio no se toca, mismo criterio que UpdateCustomerHandler
+                    // (spec 2026-09-18).
+                    customer.Update(
+                        candidate.Name,
+                        MergedBusinessName(candidate, customer),
+                        MergedIdentification(candidate, StoredIdentification(customer)),
+                        // La planilla no trae tipo de persona: reimportar no borra el que ya tenía (spec 2026-10-26).
+                        customer.PersonType,
+                        contact,
+                        MergedCommercialInfo(candidate, customer, classification),
+                        classification?.Prefix,
+                        now,
+                        phoneNormalizer);
+                }
+                else
+                {
+                    // Como el PUT sobre un incompleto (UpdateCustomerHandler): emite el CUC y siembra la libreta. Sin evento
+                    // customers.customer.completed por cliente: la importación audita el archivo entero.
+                    customer.Complete(
+                        NextCuc(candidate, classification),
+                        candidate.Name,
+                        MergedBusinessName(candidate, customer),
+                        CustomerMapping.ToFirstAddress(candidate.Name, contact.Address, candidate.City, contact.Phone),
+                        MergedIdentification(candidate, StoredIdentification(customer)),
+                        customer.PersonType,
+                        contact,
+                        MergedCommercialInfo(candidate, customer, classification),
+                        now,
+                        phoneNormalizer);
+                }
 
-                // Celda vacia = sin tasa de ese tipo. Una columna que el archivo no trae (armado antes de que existiera, o
-                // con solo una de las dos) conserva las tasas de ese tipo que el cliente ya tiene.
-                customer.SetWithholdingTaxRates(
-                    [
-                        .. candidate.WithholdingTaxRateIds,
-                        .. await KeptWithholdingsAsync(tenantId, customer, withholdingColumns, cancellationToken)
-                    ],
-                    now);
+                await ApplyWithholdingsAsync(tenantId, customer, candidate, withholdingColumns, now, cancellationToken);
 
                 imported.Add(new ImportedCustomerRow(
-                    // Update exige una ficha completa (EnsureComplete), y una completa siempre tiene CUC.
-                    candidate.RowNumber, customer.Cuc!, candidate.Name, "updated"));
+                    candidate.RowNumber, customer.Cuc, candidate.Name, "updated"));
                 customersByRow[candidate.RowNumber] = customer;
                 continue;
             }
 
-            var sequence = nextSequence;
-            nextSequence++;
-            var cuc = CucFormatter.Build(
-                candidate.Classification?.Prefix,
-                candidate.City?.DepartmentDivipolaCode ?? CucFormatter.ForeignDepartmentCode,
-                sequence);
+            var cuc = NextCuc(candidate, candidate.Classification);
 
             var newCustomer = Customer.Create(
                 CustomerId.New(),
@@ -1009,173 +1454,197 @@ public sealed class ImportCustomersHandler(
     /// <summary>Una fila con su empresa decidida: la empresa es otra fila de este archivo, o un cliente que ya existía.</summary>
     private sealed record CompanyLink(CandidateRow Contact, CandidateRow? CompanyRow, Customer? CompanyEntity);
 
-    /// <summary>
-    /// Spec 2026-11-10 §4.8. Decide, mirando **todas** las filas a la vez y sin escribir nada, qué filas con «Empresa» quedan
-    /// vinculadas. Las reglas son las de <see cref="Customer.LinkToCompany"/>, en su mismo orden (ella las vuelve a hacer al
-    /// aplicar el vínculo): una fila se rechaza por su empresa con un error de fila, y una fila rechazada no se escribe.
-    ///
-    /// Dos pasadas, para que el resultado no dependa del orden de las filas:
-    /// (A) cada fila resuelve su empresa por el número, primero entre las filas del archivo y luego entre los clientes del
-    /// tenant sin fusionar, y comprueba las reglas contra el estado ya bloqueado;
-    /// (B) las que pasaron la A son «contactos en potencia»: quien nombre a uno de ellos como empresa rompe «un solo nivel» y se
-    /// rechaza (A→B y B→A se rechazan las dos, y en C→X, Z→C sólo Z). Quien nombre a una fila que la A rechazó, que no se va a
-    /// escribir, tampoco puede quedar vinculada a ella.
-    /// </summary>
-    private async Task<(List<CandidateRow> Writable, List<CompanyLink> Links)> PlanCompanyLinksAsync(
-        Guid tenantId,
-        List<CandidateRow> eligible,
-        Dictionary<CustomerId, Customer> loaded,
-        IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> ownersByNumber,
-        List<ImportRowError> errors,
-        CancellationToken cancellationToken)
+    /// <summary>El cliente del archivo al que pertenece una fila: el que ya existe, o el que crea la propia fila.</summary>
+    private readonly record struct FileCustomer(CustomerId? Id, int NewRow)
     {
-        var withCell = eligible.Where(candidate => candidate.CompanyNumber is not null).ToArray();
-        if (withCell.Length == 0)
+        public static FileCustomer Of(CandidateRow row) => row.TargetId is { } id ? new(id, 0) : new(null, row.RowNumber);
+    }
+
+    /// <summary>Lo que se concluye de la «Empresa» de una fila: un vínculo posible, con el cliente que es su empresa, o el
+    /// error.</summary>
+    private readonly record struct CompanyVerdict(CompanyLink? Link, FileCustomer? Company, ImportRowError? Error);
+
+    private static ImportRowError CompanyError(CandidateRow row, string suffix, string message) => new(
+        row.RowNumber, "customers.import.row." + suffix, message, CompanyField, ToRowData(row.SourceRow));
+
+    private static ImportRowError CompanyNotFound(CandidateRow row) =>
+        CompanyError(row, "company_not_found", "No customer in this tenant or in this file has that document number.");
+
+    private static ImportRowError CompanyRowRejected(CandidateRow row) => CompanyError(
+        row, "company_not_found", "The row of that company in this file was rejected, so it will not exist.");
+
+    private static ImportRowError CompanyIsContact(CandidateRow row) =>
+        CompanyError(row, "company_is_contact", "A contact cannot be the company of another customer.");
+
+    /// <summary>
+    /// Lo que una pasada deja para buscar empresas, armado una vez: los clientes del archivo por número y los dueños de fuera.
+    /// Juzga a una fila, aceptada o sonda, con las reglas de <see cref="Customer.LinkToCompany"/> en su mismo orden (ella las
+    /// vuelve a hacer al aplicar el vínculo).
+    /// </summary>
+    private sealed class CompanyView
+    {
+        private readonly ImportFacts facts;
+        private readonly RowSweep sweep;
+        private readonly ILookup<FileCustomer, CandidateRow> rowsByCustomer;
+        private readonly ILookup<string, FileCustomer> customersByNumber;
+        private readonly HashSet<CustomerId> inTheFile;
+
+        public CompanyView(RowSweep sweep, ImportFacts facts)
         {
-            return (eligible, []);
+            this.sweep = sweep;
+            this.facts = facts;
+            rowsByCustomer = sweep.Accepted.ToLookup(FileCustomer.Of);
+            customersByNumber = sweep.Accepted
+                .Select(row => (Number: NumberOf(row), Customer: FileCustomer.Of(row)))
+                .Where(pair => pair.Number is not null)
+                .Distinct()
+                .ToLookup(pair => pair.Number!, pair => pair.Customer);
+            // Un cliente que el archivo actualiza se ve por el documento que va a tener, no por el que tiene en la base (el
+            // archivo puede cambiárselo): por eso el dueño guardado de un número no cuenta como «otro cliente» si está en él.
+            inTheFile = sweep.Accepted.Select(row => row.TargetId).OfType<CustomerId>().ToHashSet();
         }
 
-        // El documento con el que cada fila va a quedar: el de la fila o, en una actualización sin documento, el guardado.
-        string? NumberOf(CandidateRow candidate) =>
-            candidate.Number
-            ?? (candidate.TargetId is { } id && loaded.TryGetValue(id, out var stored) ? stored.IdentificationNumber : null);
+        /// <summary>El documento con el que el cliente de una fila aceptada va a quedar: el planeado; el guardado si ninguna fila
+        /// se lo toca; el de la fila si es nuevo.</summary>
+        public string? NumberOf(CandidateRow row) =>
+            row.TargetId is not { } id ? row.Number
+            : sweep.Planned.TryGetValue(id, out var planned) ? planned.Document?.Number
+            : facts.Loaded[id].IdentificationNumber;
 
-        var rowsByNumber = eligible
-            .Select(candidate => (Number: NumberOf(candidate), Row: candidate))
-            .Where(pair => pair.Number is not null)
-            .GroupBy(pair => pair.Number!)
-            .ToDictionary(group => group.Key, group => group.Select(pair => pair.Row).ToList());
+        public bool Holds(FileCustomer customer) => rowsByCustomer.Contains(customer);
 
-        // Un cliente que el archivo actualiza se ve por el documento que va a tener, no por el que tiene en la base (el archivo
-        // puede cambiárselo): por eso el dueño guardado de un número no cuenta como «otro cliente» si su fila está en el archivo.
-        var inTheFile = eligible.Where(candidate => candidate.TargetId.HasValue).Select(candidate => candidate.TargetId!.Value).ToHashSet();
+        public IEnumerable<CandidateRow> RowsOf(FileCustomer customer) => rowsByCustomer[customer];
 
-        List<CustomerId> OutsideTheFile(string number) =>
-            ownersByNumber.TryGetValue(number, out var owners) ? [.. owners.Where(id => !inTheFile.Contains(id))] : [];
-
-        var outsideIds = withCell.SelectMany(candidate => OutsideTheFile(candidate.CompanyNumber!)).Distinct().ToArray();
-        var outside = outsideIds.Length == 0
-            ? new Dictionary<CustomerId, Customer>()
-            : new Dictionary<CustomerId, Customer>(await customerRepository.FindManyAsync(tenantId, outsideIds, cancellationToken));
-
-        // Una consulta para todos los clientes existentes que la fila quiere volver contactos.
-        var contactTargets = withCell
-            .Where(candidate => candidate.TargetId.HasValue)
-            .Select(candidate => candidate.TargetId!.Value.Value)
-            .Distinct()
-            .ToArray();
-        var contactCounts = contactTargets.Length == 0
-            ? new Dictionary<Guid, int>()
-            : new Dictionary<Guid, int>(await companyDirectory.CountContactsAsync(tenantId, contactTargets, cancellationToken));
-
-        var rejected = new HashSet<int>();
-        void Reject(CandidateRow row, string suffix, string message)
-        {
-            rejected.Add(row.RowNumber);
-            errors.Add(new ImportRowError(
-                row.RowNumber, "customers.import.row." + suffix, message, CompanyField, ToRowData(row.SourceRow)));
-        }
-
-        var tentative = new List<CompanyLink>();
-        foreach (var row in withCell)
+        public CompanyVerdict Judge(CandidateRow row, string? ownNumber)
         {
             var key = row.CompanyNumber!;
-            if (NumberOf(row) == key)
+            if (ownNumber == key)
             {
-                Reject(row, "company_is_self", "A customer cannot be its own company.");
-                continue;
+                return new(null, null, CompanyError(row, "company_is_self", "A customer cannot be its own company."));
             }
 
-            var sameFile = rowsByNumber.GetValueOrDefault(key) ?? [];
-            var elsewhere = OutsideTheFile(key);
-            if (sameFile.Count + elsewhere.Count == 0)
+            // Nadie puede tener un número así de largo, y la celda no tiene tope: ni se busca.
+            if (key.Length > CustomerIdentification.NumberMaxLength)
             {
-                Reject(row, "company_not_found", "No customer in this tenant or in this file has that document number.");
-                continue;
+                return new(null, null, CompanyNotFound(row));
             }
 
-            if (sameFile.Count + elsewhere.Count > 1)
+            // El cliente de la fila no cuenta: una sonda puede ser de uno que no está en el plan.
+            var own = FileCustomer.Of(row);
+            var sameFile = customersByNumber[key].Where(customer => customer != own).Take(2).ToArray();
+            var elsewhere = facts.CompanyOwners.TryGetValue(key, out var owners)
+                ? owners.Where(id => !inTheFile.Contains(id) && id != row.TargetId).Take(2).ToArray()
+                : [];
+            if (sameFile.Length + elsewhere.Length == 0)
             {
-                Reject(row, "company_ambiguous", "More than one customer has that document number, so the company is ambiguous.");
-                continue;
+                return new(null, null, CompanyNotFound(row));
             }
 
-            var current = row.TargetId is { } targetId ? loaded[targetId] : null;
-            var hasContacts = row.TargetId is { } contactId && contactCounts.ContainsKey(contactId.Value);
-
-            if (sameFile.Count == 1)
+            if (sameFile.Length + elsewhere.Length > 1)
             {
-                var companyRow = sameFile[0];
-                var companyNow = companyRow.TargetId is { } companyTarget ? loaded[companyTarget] : null;
-                if (current?.CompanyId is { } linkedTo && linkedTo == companyRow.TargetId)
-                {
-                    tentative.Add(new CompanyLink(row, companyRow, null));
-                }
-                else if (companyNow?.CompanyId is not null)
-                {
-                    // Un cliente que ya es contacto y cuya celda vacía no lo desvincula: sigue siendo contacto.
-                    Reject(row, "company_is_contact", "A contact cannot be the company of another customer.");
-                }
-                else if (hasContacts)
-                {
-                    Reject(row, "has_contacts", "A customer that has contacts cannot become a contact.");
-                }
-                else
-                {
-                    tentative.Add(new CompanyLink(row, companyRow, null));
-                }
-
-                continue;
+                return new(null, null, CompanyError(
+                    row, "company_ambiguous", "More than one customer has that document number, so the company is ambiguous."));
             }
 
+            var current = row.TargetId is { } targetId ? facts.Loaded[targetId] : null;
+            var hasContacts = row.TargetId is { } contactId && facts.ContactCounts.ContainsKey(contactId.Value);
+            var withContacts = new CompanyVerdict(
+                null, null, CompanyError(row, "has_contacts", "A customer that has contacts cannot become a contact."));
+
+            if (sameFile.Length == 1)
+            {
+                var fileCompany = sameFile[0];
+                var companyNow = fileCompany.Id is { } companyTarget ? facts.Loaded[companyTarget] : null;
+                // La que ya existe se vincula por su entidad; la nueva, por la fila que la crea.
+                var link = companyNow is null
+                    ? new CompanyLink(row, rowsByCustomer[fileCompany].First(), null)
+                    : new CompanyLink(row, null, companyNow);
+                if (current?.CompanyId is { } linkedTo && linkedTo == fileCompany.Id)
+                {
+                    return new(link, fileCompany, null);
+                }
+
+                // Un cliente que ya es contacto y cuya celda vacía no lo desvincula: sigue siendo contacto.
+                if (companyNow?.CompanyId is not null)
+                {
+                    return new(null, null, CompanyIsContact(row));
+                }
+
+                return hasContacts ? withContacts : new(link, fileCompany, null);
+            }
+
+            // Como Customer.LinkToCompany: una empresa fusionada ya no existe, ni siquiera para el no-op de abajo.
             var companyId = elsewhere[0];
-            if (!outside.TryGetValue(companyId, out var company))
+            if (!facts.Companies.TryGetValue(companyId, out var company) || company.IsMerged)
             {
-                Reject(row, "company_not_found", "No customer in this tenant or in this file has that document number.");
+                return new(null, null, CompanyNotFound(row));
             }
-            else if (company.IsMerged)
+
+            var existing = new CompanyVerdict(new CompanyLink(row, null, company), new FileCustomer(companyId, 0), null);
+            if (current?.CompanyId == companyId)
             {
-                // Como Customer.LinkToCompany: una empresa fusionada ya no existe, ni siquiera para el no-op de abajo.
-                Reject(row, "company_not_found", "No customer in this tenant or in this file has that document number.");
+                return existing;
             }
-            else if (current?.CompanyId == companyId)
+
+            if (!company.IsActive)
             {
-                tentative.Add(new CompanyLink(row, null, company));
+                return new(null, null, CompanyError(row, "company_inactive", "The company is inactive."));
             }
-            else if (!company.IsActive)
+
+            if (company.CompanyId is not null)
             {
-                Reject(row, "company_inactive", "The company is inactive.");
+                return new(null, null, CompanyIsContact(row));
             }
-            else if (company.CompanyId is not null)
+
+            return hasContacts ? withContacts : existing;
+        }
+    }
+
+    /// <summary>
+    /// Spec 2026-11-10 §4.8. Decide, mirando **todas** las filas aceptadas a la vez y sin escribir nada, qué filas con «Empresa»
+    /// quedan vinculadas. La unidad es el cliente y no la fila: varias filas del mismo no lo vuelven ambiguo (tarjeta 854).
+    ///
+    /// Dos pasadas, para que el resultado no dependa del orden de las filas:
+    /// (A) cada fila resuelve su empresa por el número, entre los clientes del archivo y los del tenant sin fusionar, y comprueba
+    /// las reglas contra el estado ya bloqueado (<see cref="CompanyView.Judge"/>);
+    /// (B) las que pasaron la A son «contactos en potencia»: quien nombre a uno de ellos como empresa rompe «un solo nivel» y se
+    /// rechaza (A→B y B→A se rechazan las dos, y en C→X, Z→C sólo Z). Quien nombre a un cliente del archivo al que la A le
+    /// rechazó todas las filas, que no se va a escribir, tampoco puede quedar vinculado a él.
+    /// </summary>
+    private static (List<CompanyLink> Links, List<ImportRowError> Rejections) PlanCompanyLinks(RowSweep sweep, CompanyView view)
+    {
+        var rejections = new List<ImportRowError>();
+        var tentative = new List<(CompanyLink Link, FileCustomer? Company)>();
+        foreach (var row in sweep.Accepted.Where(candidate => candidate.CompanyNumber is not null))
+        {
+            var verdict = view.Judge(row, view.NumberOf(row));
+            if (verdict.Error is { } error)
             {
-                Reject(row, "company_is_contact", "A contact cannot be the company of another customer.");
-            }
-            else if (hasContacts)
-            {
-                Reject(row, "has_contacts", "A customer that has contacts cannot become a contact.");
+                rejections.Add(error);
             }
             else
             {
-                tentative.Add(new CompanyLink(row, null, company));
+                tentative.Add((verdict.Link!, verdict.Company));
             }
         }
 
-        var rejectedByRule = rejected.ToHashSet();
-        var contactsToBe = tentative.Select(link => link.Contact.RowNumber).ToHashSet();
+        var rejectedByRule = rejections.Select(rejection => rejection.RowNumber).ToHashSet();
+        var contactsToBe = tentative.Select(entry => FileCustomer.Of(entry.Link.Contact)).ToHashSet();
         var links = new List<CompanyLink>(tentative.Count);
-        foreach (var link in tentative)
+        foreach (var (link, fileCompany) in tentative)
         {
-            if (link.CompanyRow is { } companyRow)
+            if (fileCompany is { } company && view.Holds(company))
             {
-                if (rejectedByRule.Contains(companyRow.RowNumber))
+                // Se rechazó sólo si se rechazaron todas sus filas: con una en pie, el cliente se escribe igual.
+                if (view.RowsOf(company).All(companyRow => rejectedByRule.Contains(companyRow.RowNumber)))
                 {
-                    Reject(link.Contact, "company_not_found", "The row of that company in this file was rejected, so it will not exist.");
+                    rejections.Add(CompanyRowRejected(link.Contact));
                     continue;
                 }
 
-                if (contactsToBe.Contains(companyRow.RowNumber))
+                if (contactsToBe.Contains(company))
                 {
-                    Reject(link.Contact, "company_is_contact", "A contact cannot be the company of another customer.");
+                    rejections.Add(CompanyIsContact(link.Contact));
                     continue;
                 }
             }
@@ -1183,76 +1652,168 @@ public sealed class ImportCustomersHandler(
             links.Add(link);
         }
 
-        return ([.. eligible.Where(candidate => !rejected.Contains(candidate.RowNumber))], links);
+        return (links, rejections);
     }
 
+    /// <summary>Lo que resulta de juzgar las sondas contra un plan válido: los errores de las que no caben, las que cabrían y,
+    /// de ésas, las que todavía pueden volver.</summary>
+    private sealed record ProbeVerdicts(List<ImportRowError> Errors, List<CandidateRow> Fitting, List<int> Returning);
+
+    // Una sonda que puede volver: el cliente del archivo que nombra como empresa y si esa empresa existe aunque él no vuelva.
+    private sealed record ProbeNode(CandidateRow Row, FileCustomer Company, bool ExistsWithoutIt);
+
     /// <summary>
-    /// Los vínculos, después de que todos los clientes del archivo existen (los nuevos ya están en el contexto y los que se
-    /// actualizan ya llevan sus cambios). Todo lo que podía fallar lo decidió <see cref="PlanCompanyLinksAsync"/> con los
-    /// bloqueos puestos, así que aquí <see cref="Customer.LinkToCompany"/> no debería lanzar; si lo hiciera, la excepción
-    /// sube, no se confirma la transacción y no queda nada escrito.
+    /// Juzga a cada fila apartada contra el plan. Las que caben, más las que sólo fallan porque su empresa es el cliente de otra
+    /// sonda, forman un grafo en el que cada una apunta a la primera sonda del cliente que nombra: volver las convierte en
+    /// contactos, así que la que nombra a una que vuelve no cabe, y las que se nombran en ciclo no caben ninguna. Se camina sin
+    /// recursión (una cadena puede tener miles de filas) y una sola vez por nodo.
     /// </summary>
-    /// <returns>Cuántos vínculos cambiaron, para el evento de la importación.</returns>
+    private static ProbeVerdicts JudgeProbes(
+        RowSweep sweep, CompanyView view, List<CompanyLink> links, Func<int, bool> mayReturn)
+    {
+        var errors = new List<ImportRowError>();
+        var fitting = new List<CandidateRow>();
+        var nodes = new List<ProbeNode>();
+        var contactsToBe = links.Select(link => FileCustomer.Of(link.Contact)).ToHashSet();
+        var probesByNumber = sweep.Probes
+            .Where(probe => probe.Number is not null)
+            .Select(probe => (Number: probe.Number!, Customer: FileCustomer.Of(probe.Row)))
+            .Distinct()
+            .ToLookup(pair => pair.Number, pair => pair.Customer);
+
+        foreach (var probe in sweep.Probes)
+        {
+            var row = probe.Row;
+            var verdict = view.Judge(row, probe.Number);
+            FileCustomer company;
+            bool exists;
+            if (verdict.Error is null)
+            {
+                company = verdict.Company!.Value;
+                if (contactsToBe.Contains(company))
+                {
+                    errors.Add(CompanyIsContact(row));
+                    continue;
+                }
+
+                exists = true;
+            }
+            else
+            {
+                var own = FileCustomer.Of(row);
+                var others = probesByNumber[row.CompanyNumber!].Where(customer => customer != own).Take(1).ToArray();
+                if (verdict.Error.Code != "customers.import.row.company_not_found" || others.Length == 0)
+                {
+                    errors.Add(verdict.Error);
+                    continue;
+                }
+
+                company = others[0];
+                exists = false;
+            }
+
+            if (mayReturn(row.RowNumber))
+            {
+                nodes.Add(new ProbeNode(row, company, exists));
+            }
+            else
+            {
+                fitting.Add(row);
+            }
+        }
+
+        var firstOf = new Dictionary<FileCustomer, int>();
+        for (var index = 0; index < nodes.Count; index++)
+        {
+            firstOf.TryAdd(FileCustomer.Of(nodes[index].Row), index);
+        }
+
+        int? Next(int index) => firstOf.TryGetValue(nodes[index].Company, out var next) ? next : null;
+
+        var returning = new List<int>();
+        var returns = new bool?[nodes.Count];
+        var onPath = new bool[nodes.Count];
+        var path = new List<int>();
+        for (var start = 0; start < nodes.Count; start++)
+        {
+            int? at = start;
+            while (at is { } node && returns[node] is null && !onPath[node])
+            {
+                onPath[node] = true;
+                path.Add(node);
+                at = Next(node);
+            }
+
+            // Se volvió a un nodo del mismo camino: de ahí al final es un ciclo.
+            if (at is { } repeated && returns[repeated] is null)
+            {
+                var cycleStart = path.IndexOf(repeated);
+                for (var index = cycleStart; index < path.Count; index++)
+                {
+                    returns[path[index]] = false;
+                    errors.Add(CompanyIsContact(nodes[path[index]].Row));
+                }
+
+                path.RemoveRange(cycleStart, path.Count - cycleStart);
+            }
+
+            for (var index = path.Count - 1; index >= 0; index--)
+            {
+                var node = path[index];
+                var (row, _, exists) = nodes[node];
+                if (Next(node) is { } next && returns[next] == true)
+                {
+                    returns[node] = false;
+                    errors.Add(CompanyIsContact(row));
+                }
+                else if (!exists)
+                {
+                    returns[node] = false;
+                    errors.Add(CompanyRowRejected(row));
+                }
+                else
+                {
+                    returns[node] = true;
+                    fitting.Add(row);
+                    returning.Add(row.RowNumber);
+                }
+            }
+
+            path.Clear();
+        }
+
+        return new ProbeVerdicts(errors, fitting, returning);
+    }
+
     // El mismo Field que el validador de la fila (PropertyName): un solo nombre por columna para que el frontend resalte la celda.
     private const string TagsField = nameof(ExcelCustomerRow.Tags);
 
     /// <summary>
-    /// Qué etiquetas suma cada fila (spec 2026-11-17), decidido para todo el archivo antes de escribir nada: las que ya existen
-    /// en el tenant (sin distinguir mayúsculas) se asignan; las que no, se crean una sola vez aunque varias filas las traigan. Una
-    /// fila que dejaría al cliente con más de <see cref="CustomerTagAssignment.MaxPerCustomer"/> etiquetas, o que necesite crear
-    /// una por encima de <see cref="Tag.MaxPerTenant"/>, falla con su código y no se escribe. Nunca quita una etiqueta.
+    /// Qué etiquetas suma cada fila aceptada (spec 2026-11-17): las que ya existen en el tenant (sin distinguir mayúsculas) se
+    /// asignan; las que no, se crean una sola vez aunque varias filas las traigan. Una fila que dejaría al cliente con más de
+    /// <see cref="CustomerTagAssignment.MaxPerCustomer"/> etiquetas, o que necesite crear una por encima de
+    /// <see cref="Tag.MaxPerTenant"/>, falla con su código, no se escribe y no suma a ningún conteo. Nunca quita una etiqueta.
     /// </summary>
-    private async Task<(List<CandidateRow> Writable, List<TagPlanRow> Plan)> PlanTagsAsync(
-        Guid tenantId,
-        List<CandidateRow> eligible,
-        List<ImportRowError> errors,
-        CancellationToken cancellationToken)
+    private sealed class TagTally(ImportFacts facts)
     {
-        var withCell = eligible.Where(candidate => candidate.TagNames.Count > 0).ToArray();
-        if (withCell.Length == 0)
+        // Lo que cada cliente tiene y va a tener. Son copias: lo que las filas van sumando no muta lo leído. Dos filas de
+        // actualización pueden apuntar al mismo cliente (mismo Cuc, sin documento que las deduplique): lo que la primera suma
+        // cuenta para la segunda, y la misma etiqueta no se asigna dos veces.
+        private readonly Dictionary<CustomerId, (HashSet<TagId> Current, HashSet<string> New)> byCustomer = [];
+
+        // Las que el propio archivo va creando, para el tope del tenant.
+        private readonly HashSet<string> allowedNew = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Mira si las etiquetas de la fila caben y, con <paramref name="keep"/>, las suma al plan; si no caben, devuelve
+        /// el error con que se rechaza. Una sonda sólo pregunta.</summary>
+        public ImportRowError? TryAdd(CandidateRow row, List<TagPlanRow> plan, bool keep)
         {
-            return (eligible, []);
-        }
-
-        var existingByName = (await tags.ListAsync(tenantId, cancellationToken))
-            .Select(item => item.Tag)
-            .ToDictionary(tag => tag.Name, StringComparer.OrdinalIgnoreCase);
-
-        var targets = withCell
-            .Where(candidate => candidate.TargetId.HasValue)
-            .Select(candidate => candidate.TargetId!.Value)
-            .Distinct()
-            .ToArray();
-        var currentByCustomer = (await tags.ListForCustomersAsync(tenantId, targets, cancellationToken))
-            .GroupBy(row => row.Customer)
-            .ToDictionary(group => group.Key, group => group.Select(row => row.Tag.Id).ToHashSet());
-
-        var rejected = new HashSet<int>();
-        void Reject(CandidateRow row, string suffix, string message)
-        {
-            rejected.Add(row.RowNumber);
-            errors.Add(new ImportRowError(row.RowNumber, "customers.import.row." + suffix, message, TagsField, ToRowData(row.SourceRow)));
-        }
-
-        // Dos filas de actualización pueden apuntar al mismo cliente (mismo Cuc, sin documento que las deduplique): lo que la
-        // primera suma cuenta para la segunda, y la misma etiqueta no se asigna dos veces.
-        var plannedNewByCustomer = new Dictionary<CustomerId, HashSet<string>>();
-        var tentative = new List<TagPlanRow>(withCell.Length);
-        foreach (var row in withCell)
-        {
-            HashSet<TagId> current = [];
-            HashSet<string> plannedNew = new(StringComparer.OrdinalIgnoreCase);
-            if (row.TargetId is { } id)
-            {
-                current = currentByCustomer.TryGetValue(id, out var set) ? set : (currentByCustomer[id] = []);
-                plannedNew = plannedNewByCustomer.TryGetValue(id, out var names) ? names : (plannedNewByCustomer[id] = new(StringComparer.OrdinalIgnoreCase));
-            }
-
+            var (current, plannedNew) = TagsOf(row.TargetId);
             var toAssign = new List<TagId>();
             var toCreate = new List<string>();
             foreach (var name in row.TagNames)
             {
-                if (existingByName.TryGetValue(name, out var tag))
+                if (facts.TagsByName.TryGetValue(name, out var tag))
                 {
                     if (!current.Contains(tag.Id) && !toAssign.Contains(tag.Id))
                     {
@@ -1267,35 +1828,47 @@ public sealed class ImportCustomersHandler(
 
             if (current.Count + plannedNew.Count + toAssign.Count + toCreate.Count > CustomerTagAssignment.MaxPerCustomer)
             {
-                Reject(row, "tag_limit_per_customer", $"A customer cannot have more than {CustomerTagAssignment.MaxPerCustomer} tags.");
-                continue;
+                return Rejected(
+                    row, "tag_limit_per_customer", $"A customer cannot have more than {CustomerTagAssignment.MaxPerCustomer} tags.");
             }
 
-            current.UnionWith(toAssign);
-            plannedNew.UnionWith(toCreate);
-            tentative.Add(new TagPlanRow(row.RowNumber, toAssign, toCreate));
-        }
-
-        // El tope del tenant cuenta las que el propio archivo va creando. Las filas entran en orden hasta donde alcanza; las que
-        // necesitan una etiqueta nueva que ya no cabe fallan, y la que sólo usa existentes o ya aceptadas sigue entrando.
-        var tenantCount = await tags.CountAsync(tenantId, cancellationToken);
-        var allowedNew = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var plan = new List<TagPlanRow>(tentative.Count);
-        var byRow = eligible.ToDictionary(candidate => candidate.RowNumber);
-        foreach (var entry in tentative)
-        {
-            var pending = entry.ToCreate.Where(name => !allowedNew.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            if (tenantCount + allowedNew.Count + pending.Length > Tag.MaxPerTenant)
+            var pending = toCreate.Where(name => !allowedNew.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (facts.TenantTagCount + allowedNew.Count + pending.Length > Tag.MaxPerTenant)
             {
-                Reject(byRow[entry.RowNumber], "tag_limit_reached", $"A tenant cannot have more than {Tag.MaxPerTenant} tags.");
-                continue;
+                return Rejected(row, "tag_limit_reached", $"A tenant cannot have more than {Tag.MaxPerTenant} tags.");
             }
 
-            allowedNew.UnionWith(pending);
-            plan.Add(entry);
+            if (keep)
+            {
+                current.UnionWith(toAssign);
+                plannedNew.UnionWith(toCreate);
+                allowedNew.UnionWith(pending);
+                plan.Add(new TagPlanRow(row.RowNumber, toAssign, toCreate));
+            }
+
+            return null;
         }
 
-        return (eligible.Where(candidate => !rejected.Contains(candidate.RowNumber)).ToList(), plan);
+        private (HashSet<TagId> Current, HashSet<string> New) TagsOf(CustomerId? customerId)
+        {
+            if (customerId is not { } id)
+            {
+                return ([], new(StringComparer.OrdinalIgnoreCase));
+            }
+
+            if (!byCustomer.TryGetValue(id, out var tally))
+            {
+                tally = (
+                    [.. facts.StoredTags.GetValueOrDefault(id) ?? new HashSet<TagId>()],
+                    new(StringComparer.OrdinalIgnoreCase));
+                byCustomer[id] = tally;
+            }
+
+            return tally;
+        }
+
+        private static ImportRowError Rejected(CandidateRow row, string suffix, string message) =>
+            new(row.RowNumber, "customers.import.row." + suffix, message, TagsField, ToRowData(row.SourceRow));
     }
 
     /// <summary>Crea las etiquetas nuevas (una por nombre, en tipo oración) y agrega las asignaciones del plan. Devuelve cuántas creó.</summary>
@@ -1342,6 +1915,13 @@ public sealed class ImportCustomersHandler(
     /// <summary>Lo que una fila suma: etiquetas existentes que el cliente aún no tiene y nombres de etiquetas por crear.</summary>
     private sealed record TagPlanRow(int RowNumber, IReadOnlyList<TagId> ToAssign, IReadOnlyList<string> ToCreate);
 
+    /// <summary>
+    /// Los vínculos, después de que todos los clientes del archivo existen (los nuevos ya están en el contexto y los que se
+    /// actualizan ya llevan sus cambios). Todo lo que podía fallar lo decidió <see cref="PlanCompanyLinks"/> con los
+    /// bloqueos puestos, así que aquí <see cref="Customer.LinkToCompany"/> no debería lanzar; si lo hiciera, la excepción
+    /// sube, no se confirma la transacción y no queda nada escrito.
+    /// </summary>
+    /// <returns>Cuántos vínculos cambiaron, para el evento de la importación.</returns>
     private static int ApplyCompanyLinks(
         List<CompanyLink> links, Dictionary<int, Customer> customersByRow, DateTimeOffset now)
     {
@@ -1360,6 +1940,89 @@ public sealed class ImportCustomersHandler(
         return changed;
     }
 
+    // Lo que una fila escribe sobre un cliente que ya existe. Una celda vacía de documento, dirección y ciudad es «no se envía» en
+    // toda fila; en una reconocida por teléfono (tarjeta 846) también lo son Email, Razon Social, Excedente Iva y Retefuente.
+    private static bool KeepsStored(CandidateRow row, string? cell) => row.PhoneMatch is not null && string.IsNullOrWhiteSpace(cell);
+
+    private static string? MergedBusinessName(CandidateRow row, Customer customer) =>
+        KeepsStored(row, row.SourceRow.BusinessName) ? customer.BusinessName : row.BusinessName;
+
+    // Documento vacio en la fila = no enviado: conserva el vigente (ni lo borra ni lo exige). Lo vigente es lo planeado al
+    // decidir, y lo que el cliente tiene al escribir.
+    private static CustomerIdentification? MergedIdentification(CandidateRow row, CustomerIdentification? current) =>
+        ToIdentification(row) ?? current;
+
+    private static CustomerIdentification? StoredIdentification(Customer customer) =>
+        customer is { IdentificationType: { } type, IdentificationNumber: { } number }
+            ? new CustomerIdentification { Type = type, Number = number }
+            : null;
+
+    private static bool IsAnotherDocument(CandidateRow row, CustomerIdentification? current) =>
+        current is not null
+        && ToIdentification(row) is { } document
+        && !ExcelCustomerPhoneMatcher.SameDocument(
+            (document.Type.ToWireValue(), document.Number), (current.Type.ToWireValue(), current.Number));
+
+    private static CustomerContactInfo MergedContact(CandidateRow row, Customer customer) =>
+        // La importacion masiva es **solo colombiana**: sus columnas son Departamento y Ciudad, resueltas contra DIVIPOLA por
+        // FindCityByNameAsync, y la plantilla valida la ciudad con una lista cerrada que depende del departamento elegido. Un
+        // cliente de afuera se da de alta por el formulario, no por Excel.
+        new()
+        {
+            // Update recalcula phone_e164 con el país del cliente: un número colombiano escrito sin indicativo dejaría sin
+            // teléfono normalizado a un extranjero reconocido por él, así que ahí se escribe el E.164 con que coincidió.
+            Phone = row.PhoneMatch is { } match && MergedCountry(row, customer.Country) != Customer.ColombiaCountryCode
+                ? match.PhoneE164
+                : row.Phone,
+            Email = KeepsStored(row, row.Email) ? customer.Email : row.Email,
+            // La celda vacía es «no se envía», como el documento y la ciudad: desde que Direccion es opcional en el Excel,
+            // un archivo de Cuc + nombre + celular (para etiquetar, por ejemplo) no puede borrar domicilios.
+            Address = row.Address ?? customer.Address,
+            // Sin departamento ni ciudad en la fila se conserva el carril de ciudad guardado (pais, CityId, CityName).
+            Country = MergedCountry(row, customer.Country),
+            CityId = row.City is null ? customer.CityId : row.City.CityId,
+            CityName = row.City is null ? customer.CityName : null,
+            // La region va con el CityName: si la fila no trae ciudad se conserva el carril entero, y con ciudad (siempre
+            // colombiana aqui) la region se descarta.
+            RegionId = row.City is null ? customer.RegionId : null,
+            RegionName = row.City is null ? customer.RegionName : null
+        };
+
+    private static string MergedCountry(CandidateRow row, string? current) =>
+        row.City is null ? current ?? Customer.ColombiaCountryCode : Customer.ColombiaCountryCode;
+
+    // «Excedente Iva» vacío y «No» llegan igual en VatSurplus: se mira la celda original.
+    private static CustomerCommercialInfo MergedCommercialInfo(
+        CandidateRow row, Customer customer, ClientClassification? classification) =>
+        new()
+        {
+            ClassificationId = classification?.Id,
+            VatSurplus = KeepsStored(row, row.SourceRow.VatSurplus) ? customer.VatSurplus : row.VatSurplus
+        };
+
+    // Celda vacia = sin tasa de ese tipo. Una columna que el archivo no trae (armado antes de que existiera, o con solo una de
+    // las dos) conserva las tasas de ese tipo que el cliente ya tiene. En una fila por teléfono la celda vacía no toca ninguna.
+    private async Task ApplyWithholdingsAsync(
+        Guid tenantId,
+        Customer customer,
+        CandidateRow row,
+        IReadOnlyCollection<string> withholdingColumns,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (KeepsStored(row, row.SourceRow.Retefuente))
+        {
+            return;
+        }
+
+        customer.SetWithholdingTaxRates(
+            [
+                .. row.WithholdingTaxRateIds,
+                .. await KeptWithholdingsAsync(tenantId, customer, withholdingColumns, cancellationToken)
+            ],
+            now);
+    }
+
     private static CustomerIdentification? ToIdentification(CandidateRow candidate) =>
         candidate.Type is { } type && candidate.Number is { } number
             ? new CustomerIdentification { Type = type, Number = number }
@@ -1371,6 +2034,12 @@ public sealed class ImportCustomersHandler(
     private static bool ParseSiNo(string? raw) =>
         !string.IsNullOrWhiteSpace(raw)
         && string.Equals(raw.Trim(), "Si", StringComparison.OrdinalIgnoreCase);
+
+    private static List<ImportRowError> ToRowErrors(ValidationResult validation, ExcelCustomerRow row) =>
+    [
+        .. validation.Errors.Select(failure => new ImportRowError(
+            row.RowNumber, failure.ErrorCode, failure.ErrorMessage, failure.PropertyName, ToRowData(row)))
+    ];
 
     /// <summary>
     /// Los campos crudos de la fila, texto tal cual vino del Excel — nulo se vuelve cadena vacia
@@ -1438,9 +2107,9 @@ public sealed class ImportCustomersHandler(
     // `SourceRow`: la fila cruda de origen, guardada solo para poder adjuntar
     // `CustomerImportRowData` a un `identification_taken` — el unico error que se detecta
     // despues de que la fila ya paso a candidata.
-    // `Cuc`: el valor crudo de la columna Cuc, recortado — null si la fila crea. `TargetId` lo
-    // llena `ResolveCucTargetsAsync` una vez que matchea contra un cliente existente; hasta
-    // entonces viaja null aunque `Cuc` no lo sea.
+    // `Cuc`: el valor crudo de la columna Cuc, recortado — null si la fila no lo trae. `TargetId` lo llenan
+    // `ResolveCucTargetsAsync` (por CUC) o `ResolvePhoneTargets` (por el `PhoneMatch`); hasta entonces viaja null, y en una fila
+    // que crea se queda así.
     private sealed record CandidateRow(
         int RowNumber,
         string? Cuc,
@@ -1456,16 +2125,32 @@ public sealed class ImportCustomersHandler(
         bool VatSurplus,
         IReadOnlyList<Guid> WithholdingTaxRateIds,
         CustomerId? TargetId,
-        ExcelCustomerRow SourceRow)
+        ExcelCustomerRow SourceRow,
+        IReadOnlyList<ImportRowError> CreationErrors,
+        ExcelRowPhoneMatch? PhoneMatch = null,
+        bool TagsOnly = false)
     {
         public CandidateRow WithTargetId(CustomerId targetId) => this with { TargetId = targetId };
 
+        /// <summary>La fila trae lo que exige un alta.</summary>
+        public bool MeetsCreationRules => CreationErrors.Count == 0;
+
+        /// <summary>La fila que al final no era del cliente de su teléfono: sigue como cualquier alta.</summary>
+        public CandidateRow AsNewCustomer() => this with { TargetId = null, PhoneMatch = null };
+
+        /// <summary>La fila que sólo suma etiquetas no escribe su documento (el plan de empresas no puede tomarlo como el que
+        /// ese cliente va a tener) ni vincula su «Empresa».</summary>
+        public CandidateRow AsTagsOnly() => this with { TagsOnly = true, Type = null, Number = null };
+
         /// <summary>El número de la columna «Empresa», recortado; null si la celda venía vacía o el archivo no trae la columna.</summary>
         public string? CompanyNumber =>
-            string.IsNullOrWhiteSpace(SourceRow.CompanyIdentificationNumber) ? null : SourceRow.CompanyIdentificationNumber.Trim();
+            TagsOnly || string.IsNullOrWhiteSpace(SourceRow.CompanyIdentificationNumber)
+                ? null
+                : SourceRow.CompanyIdentificationNumber.Trim();
 
-        /// <summary>Los nombres de la celda «Etiquetas», con la misma lectura que el validador de la fila.</summary>
-        public IReadOnlyList<string> TagNames => ExcelTagCell.Parse(SourceRow.Tags);
+        /// <summary>Los nombres de la celda «Etiquetas», con la misma lectura que el validador de la fila. Se leen una sola vez,
+        /// al construir la candidata (<c>with</c> los copia): el plan los mira en cada pasada.</summary>
+        public IReadOnlyList<string> TagNames { get; } = ExcelTagCell.Parse(SourceRow.Tags);
     }
 }
 

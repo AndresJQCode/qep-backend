@@ -350,7 +350,7 @@ public sealed record CustomerBillingProfileDetails
             });
     }
 
-    // Misma regla que Customer.EnsurePersonTypeMatches: en Colombia una persona juridica se identifica con NIT y en Costa Rica
+    // Misma regla que Customer.IdentificationErrorFor: en Colombia una persona juridica se identifica con NIT y en Costa Rica
     // con CED_JUR, que una persona natural no puede usar (spec 2026-11-28).
     private static string? NormalizePersonType(string? personType, string identificationType, string country)
     {

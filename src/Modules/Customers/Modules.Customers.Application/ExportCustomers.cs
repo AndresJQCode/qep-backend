@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Modules.Customers.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -9,17 +10,12 @@ namespace Modules.Customers.Application;
 /// Exporta el padron de clientes del tenant a un Excel, lo deja en el almacenamiento de objetos y
 /// encola el correo con el enlace a la pantalla de descarga.
 ///
-/// Los filtros son los mismos que <see cref="ListCustomersQuery"/> a proposito: se exporta lo que
+/// Los filtros son los mismos que <see cref="ListCustomersQuery"/> a proposito (<see cref="CustomerListFilter"/>): se exporta lo que
 /// se esta viendo en la grilla. Sin ninguno, se exporta el tenant entero.
 /// </summary>
 public sealed record ExportCustomersCommand(
     Guid TenantId,
-    string? Search,
-    string? Name,
-    string? IdentificationNumber,
-    string? Cuc,
-    string? Phone = null,
-    string? Contacts = null) : ICommand<ExportCustomersResult>;
+    CustomerListFilter Filter) : ICommand<ExportCustomersResult>;
 
 /// <summary>
 /// Lo que el request devuelve. **No lleva ningun enlace**: el archivo se descarga por
@@ -45,7 +41,8 @@ public sealed class ExportCustomersHandler(
     ICustomersUnitOfWork unitOfWork,
     ITenantDirectory tenantDirectory,
     IExecutionContext executionContext,
-    ITenantClock tenantClock)
+    ITenantClock tenantClock,
+    IValidator<CustomerListFilter> validator)
     : ICommandHandler<ExportCustomersCommand, ExportCustomersResult>
 {
     /// <summary>
@@ -68,12 +65,11 @@ public sealed class ExportCustomersHandler(
         CustomersAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, CustomersPermissions.CustomerRead);
 
-        // Sin validador propio: el mismo 422 con la clave `contacts` que el listado, antes de leer nada.
-        var contactsFilter = CustomerContactsRule.ParseOrThrow(command.Contacts);
-        var includeContacts = CustomerContactsRule.IncludeContacts(
-            contactsFilter, command.Search, command.Name, command.IdentificationNumber, command.Cuc, command.Phone);
+        // El mismo validador que el listado: los mismos 422 con las mismas claves, antes de leer nada.
+        await validator.ValidateAndThrowAsync(command.Filter, cancellationToken);
+        var criteria = await CustomerListing.ResolveAsync(command.Filter, geographyLookup, cancellationToken);
 
-        var customers = await ReadAllAsync(command, includeContacts, cancellationToken);
+        var customers = await ReadAllAsync(command.TenantId, criteria, cancellationToken);
         if (customers.Count == 0)
         {
             // Mismo criterio que el export de filas fallidas: un archivo con solo la cabecera, o un
@@ -129,24 +125,15 @@ public sealed class ExportCustomersHandler(
     // Por lotes y no de una: SearchAsync pagina con un tope de 200 (CustomerPaging.MaxPageSize) que
     // existe para proteger la respuesta HTTP, y este camino no devuelve las filas por HTTP.
     private async Task<IReadOnlyList<Customer>> ReadAllAsync(
-        ExportCustomersCommand command,
-        bool includeContacts,
+        Guid tenantId,
+        CustomerListCriteria criteria,
         CancellationToken cancellationToken)
     {
         var all = new List<Customer>();
         while (true)
         {
             var batch = await repository.ListForExportAsync(
-                command.TenantId,
-                command.Search,
-                command.Name,
-                command.IdentificationNumber,
-                command.Cuc,
-                command.Phone,
-                all.Count,
-                BatchSize,
-                includeContacts,
-                cancellationToken);
+                tenantId, criteria, all.Count, BatchSize, cancellationToken);
 
             all.AddRange(batch);
 

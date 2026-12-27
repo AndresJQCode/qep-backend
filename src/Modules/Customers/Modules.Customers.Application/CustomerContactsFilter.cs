@@ -46,7 +46,7 @@ internal static class CustomerContactsRule
         return false;
     }
 
-    /// <summary>Para los caminos sin validador (la exportación): el mismo 422 con la clave <c>contacts</c>.</summary>
+    /// <summary>Lee el valor para resolver el criterio; si no se reconoce, el mismo 422 con la clave <c>contacts</c>.</summary>
     public static CustomerContactsFilter ParseOrThrow(string? value) =>
         TryParse(value, out var filter)
             ? filter
@@ -57,20 +57,16 @@ internal static class CustomerContactsRule
     /// vacía o en blanco no busca nada (Review Focus 1), y la del teléfono sólo cuenta si trae algún dígito, que es cuando el
     /// repositorio la convierte en filtro.
     /// </summary>
-    public static bool IncludeContacts(
-        CustomerContactsFilter filter,
-        string? search,
-        string? name,
-        string? identificationNumber,
-        string? cuc,
-        string? phone) => filter switch
-        {
-            CustomerContactsFilter.Include => true,
-            CustomerContactsFilter.Exclude => false,
-            _ => !string.IsNullOrWhiteSpace(search)
-                || !string.IsNullOrWhiteSpace(name)
-                || !string.IsNullOrWhiteSpace(identificationNumber)
-                || !string.IsNullOrWhiteSpace(cuc)
-                || (phone is not null && phone.Any(char.IsAsciiDigit))
-        };
+    public static bool IncludeContacts(CustomerContactsFilter contacts, CustomerListFilter filter) => contacts switch
+    {
+        CustomerContactsFilter.Include => true,
+        CustomerContactsFilter.Exclude => false,
+        _ => !string.IsNullOrWhiteSpace(filter.Search)
+            || !string.IsNullOrWhiteSpace(filter.Name)
+            || !string.IsNullOrWhiteSpace(filter.IdentificationNumber)
+            || !string.IsNullOrWhiteSpace(filter.Cuc)
+            || (filter.Phone is not null && filter.Phone.Any(char.IsAsciiDigit))
+            // Elegir una etiqueta es buscar a quienes la tienen, también si son contactos de una empresa (spec 844).
+            || filter.TagIds is { Count: > 0 }
+    };
 }

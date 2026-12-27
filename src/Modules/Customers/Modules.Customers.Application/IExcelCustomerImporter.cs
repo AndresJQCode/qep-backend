@@ -9,8 +9,8 @@ namespace Modules.Customers.Application;
 public static class CustomerImportColumns
 {
     /// <summary>
-    /// Opcional y primera columna: vacia, la fila crea un cliente nuevo (comportamiento
-    /// original). Con un valor, identifica un cliente existente del tenant y la fila lo
+    /// Opcional y primera columna: vacia, la fila crea un cliente nuevo, salvo que su telefono sea de un solo cliente activo,
+    /// y entonces actualiza a ese (tarjeta 846, <see cref="ExcelCustomerPhoneMatcher"/>). Con un valor, identifica un cliente existente del tenant y la fila lo
     /// actualiza en vez de crear uno — ver <c>ImportCustomersHandler</c>. La persona pega el CUC
     /// completo tal cual lo ve en la app; el handler lo resuelve contra
     /// <see cref="Modules.Customers.Domain.Customer.StableSuffixOf"/>, no contra el texto
