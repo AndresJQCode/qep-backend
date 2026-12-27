@@ -118,18 +118,19 @@ public static class ChargeDraftCalculator
         var unpriceable = new List<UnpriceableHour>();
         foreach (var hour in hours)
         {
+            var isExcluded = excluded.Contains(hour.EntryId);
             var role = rates.RoleOf(hour.MemberId);
             if (role is null)
             {
-                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRole, excluded.Contains(hour.EntryId)));
+                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRole, isExcluded));
             }
             else if (role.HourlyRate is not { } rate)
             {
-                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRate, excluded.Contains(hour.EntryId)));
+                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRate, isExcluded));
             }
             else if (hour.ServiceTypeId is not { } typeId || !serviceTypes.TryGetValue(typeId, out var type))
             {
-                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoServiceType, excluded.Contains(hour.EntryId)));
+                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoServiceType, isExcluded));
             }
             else
             {
@@ -143,7 +144,7 @@ public static class ChargeDraftCalculator
                     itemizesVat ? type.TaxPercentage : 0,
                     HourValue.Of(hour.Minutes, rate),
                     hour.Date < periodFrom,
-                    !excluded.Contains(hour.EntryId)));
+                    !isExcluded));
             }
         }
 
