@@ -292,6 +292,60 @@ public sealed class ProjectEpicDeliveryApiTests
         Assert.Equal(["Confirmed", "Voided"], charges.Select(charge => charge.GetProperty("status").GetString()));
     }
 
+    // Spec 2026-12-27 (tarjeta 832): el recorrido de las dos reglas sobre «Mapa de procesos», historia cotizada de «Descubrimiento».
+    [Fact]
+    public async Task AQuotedStoryMovedOutHoldsTheDeliveryAndReturnsAfterIt()
+    {
+        await using var opened = await OpenProjectAsync();
+        using var walter = CreateWorkerClient(opened.Factory, opened.Setup.Members.Worker);
+        static JsonElement MapOf(JsonElement board) => board.GetProperty("stories").EnumerateArray()
+            .Single(story => story.GetProperty("title").GetString() == "Mapa de procesos");
+        static List<Guid> OpenOf(JsonElement board) =>
+            [.. EpicOfPhase(board, DiscoveryPhase).GetProperty("deliveryOpenStoryIds").EnumerateArray().Select(id => id.GetGuid())];
+        var map = MapOf(await GetBoardAsync(opened.Lina, opened.Board));
+        var mapId = map.GetProperty("id").GetGuid();
+        var mapKey = map.GetProperty("key").GetString()!;
+        Task<HttpResponseMessage> PutMapAsync(Guid? epicId, long version) => SendAsync(
+            walter,
+            HttpMethod.Put,
+            $"{opened.Board}/stories/{mapId}",
+            new
+            {
+                title = "Mapa de procesos",
+                description = (string?)null,
+                assigneeMemberId = (Guid?)null,
+                epicId,
+                dueDate = (string?)null,
+                criteria = Array.Empty<object>(),
+            },
+            ifMatch: $"\"{version}\"");
+
+        using var movedOut = await PutMapAsync(null, 1);
+        Assert.Equal(HttpStatusCode.OK, movedOut.StatusCode);
+        var held = await GetBoardAsync(opened.Lina, opened.Board);
+        Assert.Equal(JsonValueKind.Null, MapOf(held).GetProperty("epicId").ValueKind);
+        Assert.Contains(mapId, OpenOf(held));
+
+        using var rejected = await DeliverAsync(opened, 2);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        Assert.Equal("projects.epic.stories_open", (await ProblemOfAsync(rejected)).Code);
+        using var problem = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync(Ct));
+        Assert.Contains(mapKey, problem.RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Empty(await ChargesAsync(opened));
+
+        await FinishStoriesAsync(opened.Factory, opened.ProjectId);
+        var delivered = await DeliveredAsync(opened, 2);
+        Assert.Empty(OpenOf(delivered));
+        Assert.Single(await ChargesAsync(opened));
+
+        using var returned = await PutMapAsync(opened.DiscoveryEpicId, 3);
+        Assert.Equal(HttpStatusCode.OK, returned.StatusCode);
+        var board = await GetBoardAsync(opened.Lina, opened.Board);
+        Assert.Equal(opened.DiscoveryEpicId, MapOf(board).GetProperty("epicId").GetGuid());
+        Assert.Equal(JsonValueKind.Object, EpicOfPhase(board, DiscoveryPhase).GetProperty("delivery").ValueKind);
+        Assert.Single(await ChargesAsync(opened));
+    }
+
     [Fact]
     public async Task AStoryIntoADeliveredEpicOfABlankProjectIs422OnEpicId()
     {

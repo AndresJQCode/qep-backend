@@ -19,12 +19,15 @@ public sealed class ProjectEpicDeliveryTests
         new(Guid.CreateVersion7(), text, null, ServiceType, [new QuotedEstimate(Developer, 2m)]);
 
     private static Project Quotation(params QuotedItem[] looseItems) =>
+        QuotationOf(looseItems, new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item("Talleres"), Item("Mapa")]));
+
+    private static Project QuotationOf(params QuotedPhase[] phases) => QuotationOf([], phases);
+
+    private static Project QuotationOf(QuotedItem[] looseItems, params QuotedPhase[] phases) =>
         Project.CreateFromQuotation(
             TenantId, "Portal de pacientes", Responsible,
             new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
-            new QuotedScope(
-                [new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item("Talleres"), Item("Mapa")])],
-                looseItems, string.Empty, string.Empty),
+            new QuotedScope(phases, looseItems, string.Empty, string.Empty),
             null, Now);
 
     private static Project Blank() =>
@@ -101,7 +104,7 @@ public sealed class ProjectEpicDeliveryTests
         OnlyOutOfScopeOpen,
         OnlyOutOfScopeDone,
         BlankProjectDone,
-        QuotedPhaseLeftWithoutQuotedStories,
+        QuotedStoriesOpenElsewhere,
     }
 
     private static (Project Project, Guid EpicId) Arrange(Board board)
@@ -115,7 +118,7 @@ public sealed class ProjectEpicDeliveryTests
         }
 
         var project = Quotation();
-        if (board is Board.QuotedPhaseLeftWithoutQuotedStories)
+        if (board is Board.QuotedStoriesOpenElsewhere)
         {
             var discovery = Discovery(project);
             var other = project.AddEpic("Nueva", Now).Id;
@@ -164,7 +167,7 @@ public sealed class ProjectEpicDeliveryTests
     [InlineData(Board.OnlyOutOfScopeOpen, false)]
     [InlineData(Board.OnlyOutOfScopeDone, true)]
     [InlineData(Board.BlankProjectDone, true)]
-    [InlineData(Board.QuotedPhaseLeftWithoutQuotedStories, false)]
+    [InlineData(Board.QuotedStoriesOpenElsewhere, false)]
     public void WhichStoriesHoldTheDelivery(Board board, bool delivers)
     {
         var (project, epicId) = Arrange(board);
@@ -199,11 +202,129 @@ public sealed class ProjectEpicDeliveryTests
     [Fact]
     public void AQuotedPhaseWithoutQuotedStoriesSaysSo()
     {
-        var (project, epicId) = Arrange(Board.QuotedPhaseLeftWithoutQuotedStories);
+        var project = QuotationOf(new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, []));
+        var epicId = Discovery(project);
+        Move(project, Add(project, epicId).Id, StoryColumn.Done);
 
         var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
 
         Assert.Equal("The quoted phase has no quoted stories to deliver.", error.Message);
+    }
+
+    private static ProjectStory Story(Project project, string title) => project.Stories.Single(story => story.Title == title);
+
+    private static void MoveToEpic(Project project, ProjectStory story, Guid? epicId) =>
+        project.EditStory(story.Id, null, Edit(story.Title, epicId), Responsible, Now);
+
+    // Spec 2026-12-27 (tarjeta 832), CA-1: lo cotizado de la fase cuenta aunque la historia ya no esté en ella.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AQuotedStoryMovedOutStillHoldsItsPhase(bool toAnotherEpic)
+    {
+        var project = Quotation();
+        var epicId = Discovery(project);
+        var map = Story(project, "Mapa");
+        Move(project, Story(project, "Talleres").Id, StoryColumn.Done);
+        MoveToEpic(project, map, toAnotherEpic ? project.AddEpic("Nueva", Now).Id : null);
+        var version = project.Version;
+
+        Assert.False(project.CanDeliverEpic(EpicOf(project, epicId)));
+        Assert.Equal([map], project.OpenStoriesOfDelivery(EpicOf(project, epicId)));
+        var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
+        Assert.Equal("projects.epic.stories_open", error.Code);
+        Assert.Equal("Stories that count for this delivery are not done: HU-2.", error.Message);
+        Assert.Empty(error.FieldErrors);
+        Assert.Equal(version, project.Version);
+        Assert.Null(EpicOf(project, epicId).Delivery);
+
+        Move(project, map.Id, StoryColumn.Done);
+        Deliver(project, epicId);
+        Assert.True(EpicOf(project, epicId).IsDelivered);
+    }
+
+    [Fact]
+    public void APhaseWhoseStoriesAreDoneElsewhereIsDelivered()
+    {
+        var (project, epicId) = DonePhase();
+        var other = project.AddEpic("Nueva", Now).Id;
+        MoveToEpic(project, Story(project, "Talleres"), other);
+        MoveToEpic(project, Story(project, "Mapa"), other);
+
+        Assert.Empty(StoriesOf(project, epicId));
+        Assert.True(project.CanDeliverEpic(EpicOf(project, epicId)));
+        Deliver(project, epicId);
+        Assert.True(EpicOf(project, epicId).IsDelivered);
+    }
+
+    [Fact]
+    public void AForeignQuotedStoryInsideHoldsBothPhases()
+    {
+        var project = QuotationOf(
+            new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item("Talleres")]),
+            new QuotedPhase(Guid.CreateVersion7(), "App", false, true, [Item("Login"), Item("Perfil")]));
+        var first = Discovery(project);
+        var second = project.Epics.Single(epic => epic.Id != first).Id;
+        var profile = Story(project, "Perfil");
+        Finish(project, first);
+        Finish(project, second);
+        Move(project, profile.Id, StoryColumn.InProgress);
+        MoveToEpic(project, profile, first);
+
+        Assert.False(project.CanDeliverEpic(EpicOf(project, first)));
+        Assert.False(project.CanDeliverEpic(EpicOf(project, second)));
+
+        Move(project, profile.Id, StoryColumn.Done);
+        Assert.True(project.CanDeliverEpic(EpicOf(project, first)));
+        Assert.True(project.CanDeliverEpic(EpicOf(project, second)));
+    }
+
+    [Fact]
+    public void AnAddedOptionalPhaseFollowsTheSameRule()
+    {
+        var phaseId = Guid.CreateVersion7();
+        var project = QuotationOf(
+            new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item("Talleres")]),
+            new QuotedPhase(phaseId, "Soporte", true, false, [Item("Mesa de ayuda")]));
+        var epicId = project.AddOptionalPhase(phaseId, Responsible, Now).Id;
+        var story = Story(project, "Mesa de ayuda");
+        MoveToEpic(project, story, Discovery(project));
+
+        Assert.False(project.CanDeliverEpic(EpicOf(project, epicId)));
+
+        Move(project, story.Id, StoryColumn.Done);
+        Assert.True(project.CanDeliverEpic(EpicOf(project, epicId)));
+    }
+
+    [Fact]
+    public void AnOutOfScopeStoryElsewhereDoesNotHoldThePhase()
+    {
+        var (project, epicId) = DonePhase();
+        Add(project, project.AddEpic("Nueva", Now).Id, "En otra épica");
+        Add(project, null, "Sin épica");
+
+        Assert.True(project.CanDeliverEpic(EpicOf(project, epicId)));
+        Assert.Empty(project.OpenStoriesOfDelivery(EpicOf(project, epicId)));
+    }
+
+    [Fact]
+    public void TheOpenStoriesAreListedByNumber()
+    {
+        var project = Quotation();
+        var epicId = Discovery(project);
+        var workshops = Story(project, "Talleres");
+        var map = Story(project, "Mapa");
+        MoveToEpic(project, workshops, null);
+
+        Assert.Equal([workshops, map], project.OpenStoriesOfDelivery(EpicOf(project, epicId)));
+        var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
+        Assert.Equal("Stories that count for this delivery are not done: HU-1, HU-2.", error.Message);
+
+        Move(project, workshops.Id, StoryColumn.Done);
+        Move(project, map.Id, StoryColumn.Done);
+        Deliver(project, epicId);
+        Move(project, map.Id, StoryColumn.InProgress);
+        Assert.Empty(project.OpenStoriesOfDelivery(EpicOf(project, epicId)));
     }
 
     [Fact]
@@ -298,6 +419,7 @@ public sealed class ProjectEpicDeliveryTests
         Finish(project, epicId);
         Deliver(project, epicId);
         var loose = project.Stories.Single(story => story.EpicId is null);
+        Move(project, loose.Id, StoryColumn.Done);
         var version = project.Version;
 
         var error = Assert.Throws<ProjectsDomainException>(
@@ -313,6 +435,90 @@ public sealed class ProjectEpicDeliveryTests
         var own = project.Stories.First(story => story.EpicId == epicId && !story.OutOfScope);
         project.EditStory(own.Id, null, Edit("Talleres con el cliente", epicId), Responsible, Later);
         Assert.Equal("Talleres con el cliente", own.Title);
+    }
+
+    // La fase entregada, con «Mapa» ya fuera de ella: en otra épica o sin épica.
+    private static (Project Project, Guid EpicId, ProjectStory Story) LeftADeliveredPhase(bool toAnotherEpic)
+    {
+        var (project, epicId) = DonePhase();
+        Deliver(project, epicId);
+        var map = Story(project, "Mapa");
+        MoveToEpic(project, map, toAnotherEpic ? project.AddEpic("Nueva", Now).Id : null);
+        return (project, epicId, map);
+    }
+
+    // Spec 2026-12-27 (tarjeta 832), CA-2.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADoneStoryReturnsToTheDeliveredPhaseItWasBornIn(bool fromAnotherEpic)
+    {
+        var (project, epicId, map) = LeftADeliveredPhase(fromAnotherEpic);
+        var delivery = EpicOf(project, epicId).Delivery;
+        var version = project.Version;
+        project.PullActivity();
+
+        var changed = project.EditStory(map.Id, null, Edit("Mapa", epicId), Responsible, Later);
+
+        Assert.Equal([StoryEditField.Epic], changed);
+        Assert.Equal(epicId, map.EpicId);
+        Assert.Equal(version + 1, project.Version);
+        Assert.Equal(StoryActivityKind.Edited, Assert.Single(project.PullActivity()).Kind);
+        Assert.Equal(delivery, EpicOf(project, epicId).Delivery);
+    }
+
+    [Fact]
+    public void AnOpenStoryDoesNotReturnToItsDeliveredPhase()
+    {
+        var (project, epicId, map) = LeftADeliveredPhase(toAnotherEpic: false);
+        Move(project, map.Id, StoryColumn.InProgress);
+        var version = project.Version;
+
+        var error = Assert.Throws<ProjectsDomainException>(
+            () => project.EditStory(map.Id, null, Edit("Otro título", epicId), Responsible, Later));
+
+        AssertAlreadyDelivered(error);
+        Assert.Equal(["Esa fase ya se entregó. Termina la historia antes de devolverla."], error.FieldErrors["EpicId"]);
+        Assert.Equal(("Mapa", null, version), (map.Title, map.EpicId, project.Version));
+
+        Move(project, map.Id, StoryColumn.Done);
+        project.EditStory(map.Id, null, Edit("Mapa", epicId), Responsible, Later);
+        Assert.Equal(epicId, map.EpicId);
+    }
+
+    [Fact]
+    public void ADoneStoryOfAnotherPhaseDoesNotEnterADeliveredPhase()
+    {
+        var project = QuotationOf(
+            new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item("Talleres")]),
+            new QuotedPhase(Guid.CreateVersion7(), "App", false, true, [Item("Login")]));
+        var first = Discovery(project);
+        var login = Story(project, "Login");
+        Finish(project, first);
+        Move(project, login.Id, StoryColumn.Done);
+        Deliver(project, first);
+
+        var error = Assert.Throws<ProjectsDomainException>(
+            () => project.EditStory(login.Id, null, Edit("Login", first), Responsible, Later));
+
+        AssertAlreadyDelivered(error);
+        Assert.Equal(["Esa fase ya se entregó."], error.FieldErrors["EpicId"]);
+        Assert.NotEqual(first, login.EpicId);
+    }
+
+    [Fact]
+    public void ABlankProjectStoryDoesNotReturnToItsDeliveredEpic()
+    {
+        var (project, epicId) = Arrange(Board.BlankProjectDone);
+        Deliver(project, epicId);
+        var story = project.Stories.Single();
+        MoveToEpic(project, story, null);
+
+        var error = Assert.Throws<ProjectsDomainException>(
+            () => project.EditStory(story.Id, null, Edit(story.Title, epicId), Responsible, Later));
+
+        AssertAlreadyDelivered(error);
+        Assert.Null(story.EpicId);
     }
 
     [Fact]

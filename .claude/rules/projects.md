@@ -306,8 +306,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   la entrega, bajo el candado del consecutivo y en la misma transacción. Revertir nunca anula ni borra un cobro: con uno vivo es 409. Entregar vuelve
   a cobrar un cobro que se marcó y se anuló, al revés que el proceso por fecha, pero no el que nació anulado (`ProjectCharge.CanChargeOnEvent`).
   Los hitos de una fase salen sólo de `ProjectPlanMilestones.OfPhase`, que quita los ids repetidos antes de filtrar. `Delivered` no se quita al reabrir
-  una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada. Una fase de la cotización (`SourcePhaseId`) sin
-  historias dentro del alcance no se entrega, para no cobrar el hito sin nada de lo cotizado, y esa regla vive sólo en `Project.CanDeliverEpic`.
+  una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada: fuera del alcance entra siempre; dentro, sólo la
+  que nació en esa fase y está en `Done` (spec `2026-12-27-phase-delivery-moved-stories-832-design.md`, tarjeta 832). Cuáles historias cuentan para
+  entregar lo define sólo `Project.StoriesOfDelivery`: las de dentro del alcance que están en la épica o nacieron en su fase, estén donde estén; de ahí
+  salen `CanDeliverEpic`, el 422 y `deliveryOpenStoryIds`. En qué fase nació se deduce de `SourceItemId` contra la foto, sin columna. Una fase de la
+  cotización (`SourcePhaseId`) en la que no cuenta ninguna no se entrega, para no cobrar el hito sin nada de lo cotizado. El estado de la fase en
+  Rentabilidad no sigue esta regla: agrupa por dónde está hoy cada historia.
 - **Cerrar, cancelar y reabrir** (spec `2026-12-26-project-close-cancel-804-design.md`, tarjeta 804). `Project.EnsureWritable` es la única comprobación
   de estado de las escrituras (terminado y después pausado) y qué es «terminado» lo responde `Project.IsFinishedStatus`: no compares `Status` con
   `Closed` o `Cancelled` en un handler, el composer o un lector. El 409 sale de `ProjectConflicts` en Application; el dominio repite la guarda como red.

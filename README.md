@@ -7898,10 +7898,11 @@ y `403` sin `projects.manage`.
 
 **Entrega de fase** (tarjeta 802, spec `docs/superpowers/specs/2026-12-25-project-phase-delivery-802-design.md`). Es la aceptación del cliente de una
 fase terminada. `acceptedOn` es obligatoria y no posterior a hoy en la zona de la empresa; `acceptedByName`, obligatorio y hasta 200; `note`,
-opcional y hasta 2000. Se entrega una épica con todas sus historias dentro del alcance hechas. Una fase que viene de la cotización (también una
-opcional agregada) exige al menos una dentro del alcance: si se quedó sin ellas responde `422 projects.epic.stories_open`, aunque las de fuera estén
-hechas. Una épica creada en el proyecto sin historias dentro del alcance se entrega con todas las suyas hechas, y no cobra nada. Sin historias no se
-entrega.
+opcional y hasta 2000. Se entrega una épica con todas las historias que cuentan hechas. Cuentan, dentro del alcance, las que están en ella y, en una
+fase que viene de la cotización (también una opcional agregada), las cotizadas que nacieron en esa fase aunque hoy estén en otra épica o sin épica
+(tarjeta 832, spec `docs/superpowers/specs/2026-12-27-phase-delivery-moved-stories-832-design.md`). Una fase cotizada en la que no cuenta ninguna
+responde `422 projects.epic.stories_open`, aunque las de fuera del alcance estén hechas. Una épica creada en el proyecto sin historias dentro del alcance
+se entrega con todas las suyas hechas, y no cobra nada. Sin historias que cuenten no se entrega. El `detail` del 422 nombra las que siguen abiertas.
 
 El cobro de cada hito `PhaseDelivery` de la fase nace `Confirmed` en la misma transacción que la entrega, con su prefactura y su orden de compra si
 aplican, y publica `projects.milestone.due.v1` con `dueOn` igual a la fecha de aceptación. No crea otro si el hito ya tiene un cobro vivo ni si se
@@ -7916,11 +7917,16 @@ Con el proyecto cerrado o cancelado, las dos, como las demás escrituras de esta
 Se auditan `projects.epic.delivery_recorded` y `projects.epic.delivery_reverted`.
 
 Una fase entregada no recibe historias dentro del alcance: `POST /stories` y `PUT /stories/{storyId}` responden
-`422 projects.epic.already_delivered` (`errors.epicId`). En un proyecto con cotización una historia nueva nace fuera del alcance y sí entra.
+`422 projects.epic.already_delivered` (`errors.epicId`). En un proyecto con cotización una historia nueva nace fuera del alcance y sí entra. Una
+historia que nació en esa fase y está hecha puede volver a ella, sin tocar la entrega ni el cobro (tarjeta 832); en un proyecto en blanco no, porque no
+se guarda en qué épica nació.
 
 Cada épica del tablero trae `delivery: { acceptedOn, acceptedByName, note, recordedByName } | null` (`recordedByName` es `null` si la registró
 alguien sin membresía) y su `allowedActions`: `RecordDelivery` o `RevertDelivery`, con `projects.manage` y el proyecto activo.
-`RevertDelivery` no se ofrece con un cobro vivo.
+`RevertDelivery` no se ofrece con un cobro vivo. Trae además `deliveryOpenStoryIds`: los ids de las historias sin hacer que detienen su entrega,
+estén en la épica que estén. Vacía no significa que se pueda entregar: también viene vacía si la fase está entregada o si no cuenta ninguna historia
+(una épica sin historias, una fase de la cotización sin ítems), y ahí el `POST` responde `422`; si se puede entregar lo dice `allowedActions`. Viaja
+siempre, con cualquier permiso y estado del proyecto.
 
 **Migración:** `Projects` `AddEpicDelivery`, aditiva: el `Up` sólo agrega cinco columnas nulas a `projects.project_epics` (`delivery_accepted_on`,
 `delivery_accepted_by_name`, `delivery_note`, `delivery_recorded_by_member_id` y `delivery_recorded_at`); no toca ninguna fila y el `Down` las quita.
