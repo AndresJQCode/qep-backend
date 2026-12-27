@@ -228,7 +228,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   colgado, se perdieron las últimas pruebas y se reportó mal la causa. Antes de declarar un cuelgue, compara con los segundos
   por proyecto del `TestResults\report.md` anterior (o los `.trx`) y mira si la CPU avanza.
 - **Un `dotnet test` a mano de un proyecto de integración que no declara `MaxParallelThreads` lleva
-  `-- xUnit.MaxParallelThreads=4`,** como lo pasa `run-all-tests.ps1` (`test-feature.ps1` no lo pasa).
+  `-- xUnit.MaxParallelThreads=4`,** como lo pasan `run-all-tests.ps1` y `test-feature.ps1`.
   Sin eso xUnit usa un hilo por procesador: el 2026-12-27 Projects
   corrió con 32 hosts a la vez y 110 de 632 pruebas salieron rojas con `499` o `TaskCanceledException`, que es el tope de
   100 s de `HttpClient` en la semilla y no una falla del código.
