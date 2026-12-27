@@ -570,6 +570,49 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Empty(bed.Repository.Added);
     }
 
+    // Cada rechazo le pasa el turno a la fila siguiente: sin un tope serían tantas pasadas como filas, con los bloqueos tomados.
+    [Fact]
+    public async Task ManyRowsWithTheSamePhoneAndAnUnknownCompanyAreAllRejected()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var version = customer.Version;
+        var bed = NewBed(customer);
+        var rows = Enumerable.Range(2, 2000)
+            .Select(rowNumber => FullRow(rowNumber, "Beto", $"{5000000 + rowNumber}") with { CompanyIdentificationNumber = "999999999" })
+            .ToArray();
+
+        var response = await bed.ImportAsync(rows);
+
+        Assert.Equal(rows.Select(row => row.RowNumber), response.Errors.Select(error => error.RowNumber));
+        Assert.All(response.Errors, error => Assert.Equal("customers.import.row.company_not_found", error.Code));
+        Assert.Equal(("Ana", null, version), (customer.Name, customer.IdentificationNumber, customer.Version));
+        Assert.Empty(response.Imported);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // X tiene contactos, así que la fila que lo actualiza no puede llevar «Empresa»: al rechazarla, la siguiente con su teléfono
+    // pasa a ser la que lo actualiza, y así una por pasada. Con tantas, el archivo se rechaza entero.
+    [Fact]
+    public async Task AFileWithTooManyRowsThatDependOnRejectedOnesIsRejectedWhole()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var contact = Stored("CLI08000002", "Luis", "3006666666", "2020");
+        contact.LinkToCompany(customer, false, CustomerWriteDoubles.Now);
+        var company = Stored("CLI08000003", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var version = customer.Version;
+        var bed = NewBed(customer, contact, company);
+        var rows = Enumerable.Range(2, 150)
+            .Select(rowNumber => FullRow(rowNumber, "Beto", $"{5000000 + rowNumber}") with { CompanyIdentificationNumber = "900111111" })
+            .ToArray();
+
+        var error = await Assert.ThrowsAsync<CustomersDomainException>(() => bed.ImportAsync(rows));
+
+        Assert.Equal("customers.import.too_many_dependent_rows", error.Code);
+        Assert.Equal(("Ana", version), (customer.Name, customer.Version));
+        Assert.Empty(bed.Repository.Added);
+        Assert.Equal(0, bed.Work.Saves);
+    }
+
     [Fact]
     public async Task ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer()
     {

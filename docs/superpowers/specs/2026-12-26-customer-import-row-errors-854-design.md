@@ -169,7 +169,7 @@ private WritePlan PlanRows(List<CandidateRow> candidates, ImportFacts facts, Can
 {
     var byRow = candidates.ToDictionary(row => row.RowNumber);            // la fila original: conserva TargetId y PhoneMatch
     var withdrawn = new SortedDictionary<int, ImportRowError>();
-    while (true)
+    for (var pass = 1; ; pass++)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var sweep = SweepRows(candidates, withdrawn.Keys, facts);
@@ -179,7 +179,13 @@ private WritePlan PlanRows(List<CandidateRow> candidates, ImportFacts facts, Can
             return new WritePlan(sweep.Accepted, sweep.Tags, links, [.. sweep.Errors, .. withdrawn.Values]);
         }
 
+        // MaxPlanPasses = 100: error de archivo, no se escribe nada.
+        if (pass == MaxPlanPasses) throw new CustomersDomainException("customers.import.too_many_dependent_rows", ...);
+
         foreach (var rejection in rejections) withdrawn.Add(rejection.RowNumber, rejection);
+        // PassesThatJudgeAgain = 20: desde la pasada 21 no vuelve ninguna.
+        if (pass > PassesThatJudgeAgain) continue;
+
         var rejectedRows = rejections.Select(rejection => rejection.RowNumber).ToHashSet();
         var undone = sweep.Changes.Where(change => rejectedRows.Contains(change.RowNumber)).ToArray();
         // Vuelven a juzgarse las retiradas posteriores que se decidieron con un cambio que ya no va a ocurrir.
@@ -203,13 +209,16 @@ rechazó. Los de «Empresa» se guardan con la fila retirada. Cada fila sale una
 sólo con filas que sí se escriben. Una retirada que dependía de un cambio deshecho no conserva ese juicio: vuelve a la pasada siguiente. Una
 fila con CUC rechazada tampoco cambia el teléfono de nadie: `Planned` se arma de nuevo desde lo guardado en cada pasada.
 
-**Por qué termina.** Mira `withdrawn` como una lista de sí o no, una casilla por fila en el orden del archivo. En cada vuelta que no es la última,
-sea `m` la menor fila recién rechazada. `m` pasa de no a sí, y no se devuelve, porque sólo vuelven filas posteriores a otra recién rechazada. Por
-lo mismo, ninguna casilla anterior a `m` cambia. La lista crece entonces siempre en orden lexicográfico, no se repite, y las posibles son finitas.
-No hay azar ni reloj: el mismo archivo contra la misma base da el mismo resultado.
+**Por qué termina.** Son a lo sumo `MaxPlanPasses` (100) pasadas. Desde la pasada 21 (`PassesThatJudgeAgain` es 20) `withdrawn` sólo crece.
+No hay azar ni reloj: el mismo archivo contra la misma base da el mismo resultado. La cota de las primeras pasadas, sin estas dos constantes,
+sería sólo lexicográfica (la menor fila recién rechazada no vuelve), y una por fila en el caso malo.
 
-**Costo.** Cero consultas dentro del ciclo. Un archivo sin rechazos de empresa hace una pasada; con ellos, normalmente dos o tres. El caso malo es
-de muchas filas con el mismo teléfono de un cliente sin documento, documentos distintos y todas con empresa mala: una pasada por fila.
+**Costo.** Cero consultas dentro del ciclo, y a lo sumo 100 pasadas sobre el archivo, con los bloqueos tomados. Un archivo sin rechazos de
+empresa hace una pasada; con ellos, normalmente dos o tres. El caso de muchas filas con el mismo teléfono de un cliente sin documento,
+documentos distintos y todas con empresa mala hace una pasada por fila sólo mientras vuelven a juzgarse: desde la 21 salen todas juntas.
+Si cada rechazo sigue produciendo uno nuevo sin que vuelva ninguna (un cliente con contactos y muchas filas con su teléfono y «Empresa»),
+el archivo se rechaza en la pasada 100 y no se escribe nada. Lo que se pierde con el tope es que una fila de una cadena tan larga puede
+conservar un error que una nueva importación resolvería.
 
 **Ejemplo sin salida perfecta.** Fila 2: CUC de X, sin documento guardado, con CC `1010` y «Empresa» `900`, que es de Y. Fila 3, completa: el teléfono de X,
 NIT `900` y una etiqueta más, con X ya en 20. Pasada 1: la 3 es otra persona, hay dos clientes con `900` y la 2 sale `company_ambiguous`. Pasada 2:
@@ -222,6 +231,8 @@ la 3 apunta a X y pasa el tope. Quedan las dos con error, X intacto, y el ciclo 
 - `identification_type_invalid` ahora también sale en una fila con CUC por el país del cliente. El texto del frontend («debe ser uno de: CC, CE,
   NIT, PASAPORTE») no explica ese caso; va en la misma tarjeta, igual que `person_type_requires_nit`, que ese diccionario no tiene.
 - El 422 de archivo entero de P3 y P4 pasa a `200` con la fila en `errors`. Ruta, permiso, columnas y forma de la respuesta no cambian.
+- Código de **archivo** nuevo: `customers.import.too_many_dependent_rows`, un 422 como `customers.import.too_many_rows`, sin escribir nada.
+  El frontend lo traduce; va en la misma tarjeta `[frontend]`.
 
 ### 2.8 Decisiones
 
@@ -236,6 +247,7 @@ Decisión tomada: una fila rechazada por su empresa tampoco gasta el tope de eti
 Decisión tomada: el número con que un cliente del archivo se busca como empresa es el que queda al final, aunque dos filas con CUC le escriban documentos distintos; alternativa: aceptar también el intermedio, como hoy; se deshace con: agrupar por fila en `PlanCompanyLinks`.
 Decisión tomada: una fila posterior con el teléfono **nuevo** que escribió una fila con CUC sigue creando, y un teléfono que era de varios sigue siendo `phone_ambiguous` aunque una fila anterior se lo quite a uno; alternativa: recalcular los dueños dentro del archivo; se deshace con: buscar por el teléfono planeado en `SweepRows`.
 Decisión tomada: `duplicate_in_file` se decide antes que todo, aunque la primera fila con ese documento se rechace después; alternativa: moverlo a la pasada; se deshace con: llevar `Partition` a `SweepRows`.
+Decisión tomada: el plan tiene dos topes, 20 pasadas en que las retiradas vuelven a juzgarse y 100 en total, con el error de archivo `customers.import.too_many_dependent_rows` (revisión de seguridad, CWE-407: hasta 10.000 pasadas con los bloqueos tomados); alternativa: sin tope, como decía el plan; se deshace con: quitar las dos constantes de `PlanRows`.
 Decisión tomada: todo sigue en `ImportCustomers.cs`; alternativa: sacar el plan a una clase propia, que obliga a volver públicos `CandidateRow` y sus reglas; se deshace con: mover los métodos privados.
 
 ### 2.9 Alternativas descartadas
@@ -414,7 +426,8 @@ hoy, `BlankCellsOfARowWithACucStillClear` entre ellas, sin tocarlas.
 - Arreglar P1 con un `Distinct` por número en vez de por cliente: escondería dos clientes distintos con el mismo número.
 - Un caso especial para `CR` o `ES` en el handler.
 - Consultar la base dentro de `PlanRows` o `SweepRows`, o llamar al dominio con efectos para probar si acepta.
-- Un tope fijo de pasadas que corte el ciclo y escriba lo que haya.
+- Un tope fijo de pasadas que corte el ciclo y escriba lo que haya. El tope de §2.6 no lo hace: el plan sale sólo de una pasada sin rechazos,
+  y al llegar a 100 se rechaza el archivo entero.
 - Conservar los errores de `SweepRows` de una pasada que no es la última.
 - Mutar `StoredTags`, `Loaded` o un `Customer` mientras se decide.
 - Contar en las pruebas pasadas, llamadas a `FindAsync` u otros pasos internos: se afirma quién se escribió, con qué y el error de cada fila.

@@ -907,13 +907,22 @@ public sealed class ImportCustomersHandler(
     private sealed record WritePlan(
         List<CandidateRow> Accepted, List<TagPlanRow> Tags, List<CompanyLink> Links, List<ImportRowError> Errors);
 
+    // Hasta esta pasada, las retiradas que se apoyaban en un cambio deshecho vuelven a juzgarse. Desde ahí ya no vuelve ninguna:
+    // una cadena tan larga haría una pasada por fila, con los bloqueos tomados; a cambio, una de sus filas puede conservar un error
+    // que una nueva importación resolvería.
+    private const int PassesThatJudgeAgain = 20;
+
+    // Si aquí todavía hay rechazos, el archivo se rechaza entero: acota el tiempo con los bloqueos tomados.
+    private const int MaxPlanPasses = 100;
+
     /// <summary>
     /// Decide en memoria qué filas se escriben. El tope de etiquetas depende sólo de las filas anteriores y cabe en el
     /// recorrido; la empresa puede estar más abajo, así que las filas que ella rechaza se retiran y se recorre de nuevo, para que
-    /// una fila rechazada no le deje nada a ninguna otra (tarjeta 854).
+    /// una fila rechazada no le deje nada a ninguna otra (tarjeta 854). El plan sale sólo de una pasada sin rechazos: nunca se
+    /// escribe nada a medias.
     /// <para>
-    /// Termina: en cada pasada que no es la última, la menor fila recién rechazada queda retirada para siempre, porque sólo
-    /// vuelven filas posteriores a otra recién rechazada. No se consulta la base aquí.
+    /// Termina: son a lo sumo <see cref="MaxPlanPasses"/> pasadas. Desde <see cref="PassesThatJudgeAgain"/> las retiradas sólo
+    /// crecen. No se consulta la base aquí.
     /// </para>
     /// </summary>
     private WritePlan PlanRows(List<CandidateRow> candidates, ImportFacts facts, CancellationToken cancellationToken)
@@ -921,7 +930,7 @@ public sealed class ImportCustomersHandler(
         // La fila original: conserva TargetId y PhoneMatch.
         var byRow = candidates.ToDictionary(row => row.RowNumber);
         var withdrawn = new SortedDictionary<int, ImportRowError>();
-        while (true)
+        for (var pass = 1; ; pass++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var sweep = SweepRows(candidates, withdrawn.Keys, facts);
@@ -933,9 +942,21 @@ public sealed class ImportCustomersHandler(
                 return new WritePlan(sweep.Accepted, sweep.Tags, links, [.. sweep.Errors, .. withdrawn.Values]);
             }
 
+            if (pass == MaxPlanPasses)
+            {
+                throw new CustomersDomainException(
+                    "customers.import.too_many_dependent_rows",
+                    "Too many rows depend on other rejected rows. Fix the rows with 'Empresa' or split the file into smaller ones and try again.");
+            }
+
             foreach (var rejection in rejections)
             {
                 withdrawn.Add(rejection.RowNumber, rejection);
+            }
+
+            if (pass > PassesThatJudgeAgain)
+            {
+                continue;
             }
 
             // Vuelven a juzgarse las retiradas posteriores que se decidieron con un cambio que ya no va a ocurrir.
