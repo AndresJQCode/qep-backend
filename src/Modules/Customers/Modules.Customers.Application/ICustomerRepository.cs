@@ -263,3 +263,7 @@ public interface ICustomerRepository
 
     void Add(Customer customer);
 }
+
+/// <summary>Tarjeta 846: un cliente activo y sin fusionar que tiene un teléfono, con lo que la importación necesita para saber si
+/// la fila es suya. Sin documento, los dos van en null.</summary>
+public sealed record CustomerPhoneOwner(CustomerId Id, IdentificationType? IdentificationType, string? IdentificationNumber);
