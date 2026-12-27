@@ -2938,6 +2938,11 @@ vuelve a subir.
     escribe lo que ya es válido y las que quedaron sin decidir salen con su último error o con
     `customers.import.row.too_many_dependent_rows`, campo `companyIdentificationNumber`. Volver a importarlas las resuelve o
     les da su error definitivo.
+  - **Límite conocido, aceptado por el owner el 2026-12-26:** si una fila cualquiera se rechaza por «Empresa», otra que también
+    trae «Empresa» puede quedar rechazada de más, y entonces una fila posterior con el mismo teléfono y otro documento se escribe
+    sobre el cliente que lo tenía, en vez de crear otro.
+  - **Otro límite conocido, también aceptado:** un contacto de una empresa inactiva en dos filas (la primera le cambia la
+    empresa, la segunda nombra a la inactiva) todavía responde 422 para todo el archivo.
 - **`Etiquetas`** (spec 2026-11-17): varios nombres separados por `;` (`Evento macel; VIP`). Cada nombre casa sin distinguir
   mayúsculas con las etiquetas del tenant; la que no existe **se crea**, en gris y en tipo oración (`evento MACEL` →
   `Evento macel`, `TagNameFormat.SentenceCase`); la que existe conserva su nombre. La celda **suma y nunca quita**: en una fila
