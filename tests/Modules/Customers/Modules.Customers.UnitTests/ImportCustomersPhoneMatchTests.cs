@@ -1,0 +1,243 @@
+using Modules.Customers.Application;
+using Modules.Customers.Domain;
+using Modules.Customers.Infrastructure.Phones;
+using static Modules.Customers.UnitTests.CustomerWriteDoubles;
+using Bed = Modules.Customers.UnitTests.ImportCustomersTestBed;
+
+namespace Modules.Customers.UnitTests;
+
+/// <summary>Tarjeta 846: una fila sin CUC que coincide por teléfono con un cliente. Con el normalizador real: los formatos y
+/// los países de un teléfono son parte de lo que se prueba. La política es la de siempre (documento y ciudad obligatorios al
+/// crear), salvo donde la prueba dice otra cosa.</summary>
+public sealed class ImportCustomersPhoneMatchTests
+{
+    private static readonly Guid RateA = Guid.Parse("01900000-0000-7000-8000-00000000a001");
+    private static readonly Guid RateB = Guid.Parse("01900000-0000-7000-8000-00000000a002");
+
+    private static readonly LibPhoneNumberNormalizer Phones = new();
+
+    private static Bed NewBed(params Customer[] existing) => new(Phones, existing)
+    {
+        TaxRates = new CustomerWriteDoubles.TaxRates(Rate(RateA, "Compras"), Rate(RateB, "Servicios")),
+    };
+
+    private static CustomerTaxRateRef Rate(Guid id, string name) =>
+        new(id, name, CustomerImportColumns.Retefuente, Customer.ColombiaCountryCode, 2.5m, IsActive: true, Withholds: true);
+
+    private static Customer Stored(
+        string cuc,
+        string name = "Ana",
+        string phone = "3001234567",
+        string? number = "1010",
+        IdentificationType type = IdentificationType.Cc,
+        string? email = null,
+        string? businessName = null,
+        bool vatSurplus = false,
+        string country = "CO") =>
+        Customer.Create(
+            CustomerId.New(), CustomerWriteDoubles.Tenant, cuc, name, businessName, null,
+            number is null ? null : new CustomerIdentification { Type = type, Number = number }, null,
+            new CustomerContactInfo
+            {
+                Phone = phone,
+                Email = email,
+                Address = "Calle 1",
+                Country = country,
+                CityId = country == "CO" ? CustomerWriteDoubles.CityId : null,
+                CityName = country == "CO" ? null : "Madrid",
+            },
+            new CustomerCommercialInfo { VatSurplus = vatSurplus }, CustomerWriteDoubles.Now, Phones);
+
+    /// <summary>Por defecto, la fila mínima: nombre y teléfono.</summary>
+    private static ExcelCustomerRow Row(
+        int rowNumber,
+        string name = "Ana",
+        string phone = "3001234567",
+        string? type = null,
+        string? number = null,
+        string? cuc = null,
+        string? businessName = null,
+        string? email = null,
+        string? address = null,
+        string? department = null,
+        string? city = null,
+        string? retefuente = null,
+        string? vatSurplus = null,
+        string? company = null,
+        string? tags = null) =>
+        new(rowNumber, cuc, name, businessName, type, number, phone, email, address, department, city, null, retefuente,
+            vatSurplus, company, tags);
+
+    private static Tag SeedTag(Bed bed, Customer customer, string name)
+    {
+        var tag = Tag.Create(TagId.New(), CustomerWriteDoubles.Tenant, name, TagColor.Gray, CustomerWriteDoubles.Now);
+        bed.Tags.Add(tag);
+        bed.Tags.AddAssignment(CustomerTagAssignment.Create(
+            customer.Id, tag.Id, CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomerWriteDoubles.Now));
+        return tag;
+    }
+
+    private static IEnumerable<string> TagsOf(Bed bed, Customer customer) =>
+        bed.Tags.Assignments.Where(assignment => assignment.CustomerId == customer.Id)
+            .Select(assignment => bed.Tags.Tags.Single(tag => tag.Id == assignment.TagId).Name)
+            .Order(StringComparer.Ordinal);
+
+    private static ImportRowError ErrorOf(ImportCustomersResponse response, int rowNumber) =>
+        Assert.Single(response.Errors, error => error.RowNumber == rowNumber);
+
+    [Fact]
+    public async Task ARowWithNamePhoneAndTagUpdatesTheCustomerWithThatPhone()
+    {
+        var customer = Stored("CLI08000001");
+        var bed = NewBed(customer);
+        SeedTag(bed, customer, "Anterior");
+
+        var response = await bed.ImportAsync(Row(2, "Ana Maria", "+57 300 123 4567", tags: "Nueva"));
+
+        Assert.Empty(response.Errors);
+        Assert.Empty(bed.Repository.Added);
+        Assert.Equal(new ImportedCustomerRow(2, "CLI08000001", "Ana Maria", "updated"), Assert.Single(response.Imported));
+        Assert.Equal("Ana Maria", customer.Name);
+        Assert.Equal((IdentificationType.Cc, "1010"), (customer.IdentificationType, customer.IdentificationNumber));
+        Assert.Equal("Calle 1", customer.Address);
+        Assert.Equal(CustomerWriteDoubles.CityId, customer.CityId);
+        Assert.Equal(["Anterior", "Nueva"], TagsOf(bed, customer));
+    }
+
+    [Fact]
+    public async Task BlankCellsOfARowMatchedByPhoneKeepWhatTheCustomerHas()
+    {
+        var customer = Stored("CLI08000001", email: "ana@verde.co", businessName: "Ana SAS", vatSurplus: true);
+        customer.SetWithholdingTaxRates([RateA], CustomerWriteDoubles.Now);
+        var bed = NewBed(customer);
+
+        var blank = await bed.ImportAsync(Row(2, email: " ", vatSurplus: " "));
+
+        Assert.Empty(blank.Errors);
+        Assert.Equal("ana@verde.co", customer.Email);
+        Assert.Equal("Ana SAS", customer.BusinessName);
+        Assert.True(customer.VatSurplus);
+        Assert.Equal([RateA], customer.WithholdingTaxRateIds);
+
+        var written = await bed.ImportAsync(
+            Row(2, email: "nuevo@verde.co", businessName: "Otra SAS", vatSurplus: "No", retefuente: "Servicios"));
+
+        Assert.Empty(written.Errors);
+        Assert.Equal("nuevo@verde.co", customer.Email);
+        Assert.Equal("Otra SAS", customer.BusinessName);
+        Assert.False(customer.VatSurplus);
+        Assert.Equal([RateB], customer.WithholdingTaxRateIds);
+    }
+
+    // Guarda de lo que ya hace una fila con CUC: la tarjeta 846 no la cambia.
+    [Fact]
+    public async Task BlankCellsOfARowWithACucStillClear()
+    {
+        var customer = Stored("CLI08000001", email: "ana@verde.co", businessName: "Ana SAS", vatSurplus: true);
+        customer.SetWithholdingTaxRates([RateA], CustomerWriteDoubles.Now);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(Row(2, cuc: "CLI08000001"));
+
+        Assert.Empty(response.Errors);
+        Assert.Null(customer.Email);
+        Assert.Null(customer.BusinessName);
+        Assert.False(customer.VatSurplus);
+        Assert.Empty(customer.WithholdingTaxRateIds);
+    }
+
+    [Fact]
+    public async Task APhoneOfTwoCustomersIsARowErrorAndTheRestIsImported()
+    {
+        var first = Stored("CLI08000001", "Primero");
+        var second = Stored("CLI08000002", "Segundo", number: "2020");
+        var bed = NewBed(first, second);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", tags: "Nueva"),
+            Row(3, "Beto", "3009999999", "CC", "3030", department: "Atlantico", city: "Barranquilla"));
+
+        var error = ErrorOf(response, 2);
+        Assert.Equal("customers.import.row.phone_ambiguous", error.Code);
+        Assert.Equal("Phone", error.Field);
+        Assert.Equal("3001234567", error.RowData!.Phone);
+        Assert.Equal("created", Assert.Single(response.Imported).Action);
+        Assert.Equal("Primero", first.Name);
+        Assert.Equal("Segundo", second.Name);
+        Assert.Empty(bed.Tags.Assignments);
+    }
+
+    [Fact]
+    public async Task ADifferentDocumentCreatesAnotherCustomer()
+    {
+        var customer = Stored("CLI08000001");
+        var version = customer.Version;
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Beto", type: "CC", number: "2020", department: "Atlantico", city: "Barranquilla"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal("created", Assert.Single(response.Imported).Action);
+        Assert.Equal("Beto", Assert.Single(bed.Repository.Added).Name);
+        Assert.Equal(("Ana", "1010", version), (customer.Name, customer.IdentificationNumber, customer.Version));
+    }
+
+    [Fact]
+    public async Task ADifferentDocumentOwnedByAThirdCustomerIsTaken()
+    {
+        var bed = NewBed(Stored("CLI08000001"), Stored("CLI08000002", "Tercero", "3009999999", "2020"));
+
+        var response = await bed.ImportAsync(
+            Row(2, "Beto", type: "CC", number: "2020", department: "Atlantico", city: "Barranquilla"));
+
+        Assert.Equal("customers.import.row.identification_taken", ErrorOf(response, 2).Code);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ADocumentOwnedByAnotherCustomerIsTakenEvenIfThePhoneMatches()
+    {
+        var withoutDocument = Stored("CLI08000001", number: null);
+        var bed = NewBed(withoutDocument, Stored("CLI08000002", "Tercero", "3009999999", "2020"));
+
+        var response = await bed.ImportAsync(Row(2, "Ana Maria", type: "CC", number: "2020", tags: "Nueva"));
+
+        Assert.Equal("customers.import.row.identification_taken", ErrorOf(response, 2).Code);
+        Assert.Equal("Ana", withoutDocument.Name);
+        Assert.Empty(bed.Tags.Assignments);
+    }
+
+    [Fact]
+    public async Task ANewRowWithoutRequiredDataKeepsItsErrors()
+    {
+        var bed = NewBed(Stored("CLI08000001"));
+
+        var response = await bed.ImportAsync(Row(2, "Beto", "3009999999"));
+
+        Assert.Equal(
+            [
+                "customers.import.row.city_required",
+                "customers.import.row.department_required",
+                "customers.import.row.identification_number_required",
+                "customers.import.row.identification_type_required",
+            ],
+            response.Errors.Select(error => error.Code).Order(StringComparer.Ordinal));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ThePhonesOfTheFileAreLookedUpOnce()
+    {
+        var bed = NewBed(Stored("CLI08000001"));
+
+        await bed.ImportAsync(Row(2), Row(3, "Beto", "3009999999"), Row(4, "Caro", "3008888888"));
+
+        var lookup = Assert.Single(bed.Repository.PhoneOwnerLookups);
+        Assert.Equal(["+573001234567", "+573008888888", "+573009999999"], lookup.Order(StringComparer.Ordinal));
+
+        var onlyCucs = NewBed(Stored("CLI08000001"));
+        await onlyCucs.ImportAsync(Row(2, cuc: "CLI08000001"));
+        Assert.Empty(onlyCucs.Repository.PhoneOwnerLookups);
+    }
+}
