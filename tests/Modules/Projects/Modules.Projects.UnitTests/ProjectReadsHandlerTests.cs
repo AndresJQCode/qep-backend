@@ -1017,6 +1017,7 @@ public sealed class ProjectReadsHandlerTests
         Deliver(project, three);
         project.MoveStory(reopened.Id, StoryColumn.InProgress, false, MemberId, DeliveredAt);
         var plans = DeliveryPlans(project);
+        var empty = project.AddEpic("Vacía", DeliveredAt);
         Task<ProjectBoardDto> ReadAsync(params string[] permissions) =>
             DeliveryBoardAsync(project, plans, new FakeProjectChargeRepository(), permissions);
         ProjectEpicDto Of(ProjectBoardDto board, ProjectEpic epic) => board.Epics.Single(candidate => candidate.Id == epic.Id);
@@ -1028,6 +1029,9 @@ public sealed class ProjectReadsHandlerTests
         Assert.DoesNotContain("RecordDelivery", Of(held, one).AllowedActions);
         Assert.DoesNotContain("RecordDelivery", Of(held, two).AllowedActions);
         Assert.Empty(Of(held, three).DeliveryOpenStoryIds);
+        // Lista vacía no es «se puede entregar»: sin historias que cuenten tampoco se ofrece.
+        Assert.Empty(Of(held, empty).DeliveryOpenStoryIds);
+        Assert.DoesNotContain("RecordDelivery", Of(held, empty).AllowedActions);
 
         var reader = await ReadAsync(ProjectsPermissions.Read);
         project.Pause(MemberId, DeliveredAt);

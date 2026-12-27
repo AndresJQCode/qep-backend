@@ -233,7 +233,7 @@ public sealed class ProjectEpicDeliveryTests
         Assert.Equal([map], project.OpenStoriesOfDelivery(EpicOf(project, epicId)));
         var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
         Assert.Equal("projects.epic.stories_open", error.Code);
-        Assert.Equal("The epic has stories that are not done: HU-2.", error.Message);
+        Assert.Equal("Stories that count for this delivery are not done: HU-2.", error.Message);
         Assert.Empty(error.FieldErrors);
         Assert.Equal(version, project.Version);
         Assert.Null(EpicOf(project, epicId).Delivery);
@@ -318,7 +318,7 @@ public sealed class ProjectEpicDeliveryTests
 
         Assert.Equal([workshops, map], project.OpenStoriesOfDelivery(EpicOf(project, epicId)));
         var error = Assert.Throws<ProjectsDomainException>(() => Deliver(project, epicId));
-        Assert.Equal("The epic has stories that are not done: HU-1, HU-2.", error.Message);
+        Assert.Equal("Stories that count for this delivery are not done: HU-1, HU-2.", error.Message);
 
         Move(project, workshops.Id, StoryColumn.Done);
         Move(project, map.Id, StoryColumn.Done);

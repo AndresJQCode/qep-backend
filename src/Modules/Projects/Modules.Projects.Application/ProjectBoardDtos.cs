@@ -206,8 +206,9 @@ public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int It
 /// <param name="AllowedActions">Lo que quien lo pide puede hacer con esta épica (<c>RecordDelivery</c>, <c>RevertDelivery</c>); vacía sin
 /// <c>projects.manage</c> o con el proyecto pausado. Van por épica porque dependen de sus historias y de sus cobros, que la pantalla no conoce:
 /// <c>RevertDelivery</c> no se ofrece si respondería 409.</param>
-/// <param name="DeliveryOpenStoryIds">Las historias sin hacer que detienen la entrega de la fase (tarjeta 832), por número; vacía si está
-/// entregada o si nada la detiene. La pantalla no sabe de qué fase nació cada historia, y una cotizada cuenta aunque esté en otra épica: sin esto,
+/// <param name="DeliveryOpenStoryIds">Las historias sin hacer que detienen la entrega de la fase (tarjeta 832), por número. Vacía no significa
+/// que se pueda entregar: también viene vacía si está entregada o si no cuenta ninguna historia (una épica sin historias, una fase de la foto sin
+/// ítems), y ahí el <c>POST</c> da 422; si se puede entregar lo dice <c>AllowedActions</c>. La pantalla no sabe de qué fase nació cada historia, y una cotizada cuenta aunque esté en otra épica: sin esto,
 /// una fase con todas sus tarjetas hechas se quedaría sin <c>RecordDelivery</c> sin decir por qué (BFF). Viaja siempre, con cualquier permiso y
 /// estado del proyecto: no es dinero ni una acción.</param>
 public sealed record ProjectEpicDto(

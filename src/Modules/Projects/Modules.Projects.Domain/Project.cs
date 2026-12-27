@@ -1057,8 +1057,7 @@ public sealed class Project
     private bool IsBornIn(ProjectStory story, ProjectEpic epic) =>
         epic.SourcePhaseId is { } source
         && story.SourceItemId is { } itemId
-        && QuotedScope?.FindPhase(source) is { } phase
-        && phase.Items.Any(item => item.Id == itemId);
+        && QuotedScope?.Locate(itemId)?.Phase?.Id == source;
 
     // Las que cuentan para entregarla. La única definición: de aquí salen CanDeliverEpic, el 422 y OpenStoriesOfDelivery.
     private List<ProjectStory> StoriesOfDelivery(ProjectEpic epic)
@@ -1069,7 +1068,9 @@ public sealed class Project
             : counted;
     }
 
-    /// <summary>Las historias que cuentan para entregar la épica y no están hechas, por número; vacía si ya está entregada.</summary>
+    /// <summary>Las historias que cuentan para entregar la épica y no están hechas, por número; vacía si ya está entregada, si todas las que
+    /// cuentan están hechas y también si no cuenta ninguna (una épica sin historias, una fase de la foto sin ítems), que no se entrega. Si se puede
+    /// entregar lo dice <see cref="CanDeliverEpic"/>, no la lista vacía.</summary>
     public IReadOnlyList<ProjectStory> OpenStoriesOfDelivery(ProjectEpic epic)
     {
         ArgumentNullException.ThrowIfNull(epic);
@@ -1091,7 +1092,7 @@ public sealed class Project
         var open = OpenStoriesOfDelivery(epic);
         return open.Count == 0
             ? null
-            : $"The epic has stories that are not done: {string.Join(", ", open.Select(story => story.Key))}.";
+            : $"Stories that count for this delivery are not done: {string.Join(", ", open.Select(story => story.Key))}.";
     }
 
     private ProjectEpic RequireEpic(Guid epicId) =>
