@@ -26,12 +26,22 @@ public sealed class ProjectSupportEndingReaderTests
             Guid.CreateVersion7());
     }
 
-    private Task<IReadOnlyList<ProjectSupportEnding>> ListAsync(DateTimeOffset now, params ProjectSupportProject[] page) =>
-        new ProjectSupportEndingReader(
-                new ProjectBillingPlanReader(
-                    _plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
-                new FakeTenantClock(now))
-            .ListEndingAsync(Tenant, now, page, TestContext.Current.CancellationToken);
+    private async Task<ProjectSupportPage> ReadAsync(DateTimeOffset now, params ProjectSupportProject[] page)
+    {
+        var reader = new ProjectSupportEndingReader(
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+            new FakeTenantClock(now));
+        var today = await reader.TodayAsync(Tenant, now, TestContext.Current.CancellationToken);
+        return await reader.ReadPageAsync(Tenant, today, page, TestContext.Current.CancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ProjectSupportEnding>> ListAsync(DateTimeOffset now, params ProjectSupportProject[] page) =>
+        (await ReadAsync(now, page)).Ending;
+
+    private static ProjectSupportWindow Window(ProjectSupportProject project, string from, string until) =>
+        new(project.Id, project.ClosingId, new SupportNoticeWindow(Date(from), Date(until)));
+
+    private static DateOnly Date(string value) => DateOnly.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task OnlyTheClosingsAboutToEndAreListed()
@@ -46,6 +56,27 @@ public sealed class ProjectSupportEndingReaderTests
         Assert.Equal(
             new ProjectSupportEnding(soon.Id, "Portal de pacientes", Responsible, soon.ClosingId, new DateOnly(2027, 1, 2)),
             Assert.Single(ending));
+    }
+
+    [Fact]
+    public async Task EveryClosingThatWasReadGetsItsWindow()
+    {
+        var soon = Closed(7, Today);
+        var later = Closed(30, Today);
+        var without = Closed(0, Today);
+        var over = Closed(10, new DateOnly(2026, 12, 15));
+
+        var page = await ReadAsync(Now, soon, later, without, over);
+
+        Assert.Equal(
+            [
+                Window(soon, "2026-12-26", "2027-01-02"),
+                Window(later, "2027-01-18", "2027-01-25"),
+                new ProjectSupportWindow(without.Id, without.ClosingId, null),
+                Window(over, "2026-12-18", "2026-12-25"),
+            ],
+            page.Windows);
+        Assert.Equal(soon.Id, Assert.Single(page.Ending).ProjectId);
     }
 
     [Theory]
@@ -78,9 +109,10 @@ public sealed class ProjectSupportEndingReaderTests
         var good = Closed(7, Today);
         _plans.Missing.Add(broken.QuotationId);
 
-        var ending = await ListAsync(Now, broken, good);
+        var page = await ReadAsync(Now, broken, good);
 
-        Assert.Equal(good.Id, Assert.Single(ending).ProjectId);
+        Assert.Equal(good.Id, Assert.Single(page.Ending).ProjectId);
+        Assert.Equal(good.Id, Assert.Single(page.Windows).ProjectId);
     }
 
     [Fact]

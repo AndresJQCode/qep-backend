@@ -65,18 +65,19 @@ internal sealed partial class ProjectsSupportEndingWorker(
 
     // Una empresa que no está activa tampoco se avisa ni se marca (ProjectDueSweep): la campana descarta eventos de más de 24 horas, así que
     // marcar durante la suspensión perdería el aviso.
-    private Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var feed = services.GetRequiredService<IProjectSupportFeed>();
         var reader = services.GetRequiredService<ProjectSupportEndingReader>();
-        return ProjectDueSweep.RunTenantAsync(
+        var today = await reader.TodayAsync(tenantId, now, cancellationToken);
+        return await ProjectDueSweep.RunTenantAsync(
             scopeFactory,
             services,
             tenantId,
             PageSize,
             (after, take, token) => feed.ListProjectsAsync(tenantId, after, take, token),
             project => project.Id,
-            (page, token) => reader.ListEndingAsync(tenantId, now, page, token),
+            async (page, token) => (await reader.ReadPageAsync(tenantId, today, page, token)).Ending,
             (provider, due, token) => provider.GetRequiredService<ProjectSupportNoticeWriter>().NotifyEndingAsync(tenantId, due, now, token),
             (due, exception) => LogProjectFailed(logger, due.ProjectId, exception.GetType().Name),
             cancellationToken);
