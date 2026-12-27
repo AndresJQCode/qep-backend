@@ -79,6 +79,14 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
                 .WithErrorCode("customers.import.row.name_too_long")
                 .WithMessage($"The customer name cannot exceed {Customer.NameMaxLength} characters.");
 
+        // Se mide como el dominio, recortada (Customer.NormalizeBusinessName): con MaximumLength se rechazarían espacios
+        // sobrantes que hoy entran. Sin esta regla, la fila lanzaba en el dominio y tumbaba el archivo.
+        RuleFor(row => row.BusinessName)
+            .Must(value => value!.Trim().Length <= Customer.NameMaxLength)
+                .WithErrorCode("customers.import.row.business_name_too_long")
+                .WithMessage($"The customer business name cannot exceed {Customer.NameMaxLength} characters.")
+            .When(row => !string.IsNullOrWhiteSpace(row.BusinessName));
+
         // Dos RuleFor separados y no uno encadenado (NotEmpty().Must().When(...)): el When() de
         // FluentValidation, sin ApplyConditionTo.AllValidators explicito, puede terminar
         // gobernando el chequeo completo de la propiedad segun como se encadene, no solo el
@@ -156,12 +164,12 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
                     $"The address cannot exceed {CustomerContactInfo.AddressMaxLength} characters.");
 
         // El correo es opcional, igual que en el formulario (CustomerContactInfo): una celda vacia
-        // no rechaza la fila; si viene, tiene que ser una direccion.
+        // no rechaza la fila; si viene, tiene que ser una direccion, con la misma comprobacion del dominio.
         RuleFor(row => row.Email)
             .MaximumLength(CustomerContactInfo.EmailMaxLength)
                 .WithErrorCode("customers.import.row.email_too_long")
                 .WithMessage($"The email cannot exceed {CustomerContactInfo.EmailMaxLength} characters.")
-            .EmailAddress()
+            .Must(value => CustomerContactInfo.IsPlausibleEmail(value!.Trim()))
                 .WithErrorCode("customers.import.row.email_invalid")
                 .WithMessage("The email is not a valid address.")
             .When(row => !string.IsNullOrWhiteSpace(row.Email));

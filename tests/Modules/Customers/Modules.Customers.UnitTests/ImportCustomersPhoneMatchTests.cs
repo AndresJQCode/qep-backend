@@ -1,8 +1,8 @@
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
-using Modules.Customers.Infrastructure.Phones;
 using Modules.Tenancy.Domain;
 using static Modules.Customers.UnitTests.CustomerWriteDoubles;
+using static Modules.Customers.UnitTests.ImportCustomersTestBed;
 using Bed = Modules.Customers.UnitTests.ImportCustomersTestBed;
 
 namespace Modules.Customers.UnitTests;
@@ -15,8 +15,6 @@ public sealed class ImportCustomersPhoneMatchTests
     private static readonly Guid RateA = Guid.Parse("01900000-0000-7000-8000-00000000a001");
     private static readonly Guid RateB = Guid.Parse("01900000-0000-7000-8000-00000000a002");
 
-    private static readonly LibPhoneNumberNormalizer Phones = new();
-
     private static Bed NewBed(params Customer[] existing) => new(Phones, existing)
     {
         TaxRates = new CustomerWriteDoubles.TaxRates(Rate(RateA, "Compras"), Rate(RateB, "Servicios")),
@@ -24,67 +22,6 @@ public sealed class ImportCustomersPhoneMatchTests
 
     private static CustomerTaxRateRef Rate(Guid id, string name) =>
         new(id, name, CustomerImportColumns.Retefuente, Customer.ColombiaCountryCode, 2.5m, IsActive: true, Withholds: true);
-
-    private static Customer Stored(
-        string cuc,
-        string name = "Ana",
-        string phone = "3001234567",
-        string? number = "1010",
-        IdentificationType type = IdentificationType.Cc,
-        string? email = null,
-        string? businessName = null,
-        bool vatSurplus = false,
-        string country = "CO") =>
-        Customer.Create(
-            CustomerId.New(), CustomerWriteDoubles.Tenant, cuc, name, businessName, null,
-            number is null ? null : new CustomerIdentification { Type = type, Number = number }, null,
-            new CustomerContactInfo
-            {
-                Phone = phone,
-                Email = email,
-                Address = "Calle 1",
-                Country = country,
-                CityId = country == "CO" ? CustomerWriteDoubles.CityId : null,
-                CityName = country == "CO" ? null : "Madrid",
-            },
-            new CustomerCommercialInfo { VatSurplus = vatSurplus }, CustomerWriteDoubles.Now, Phones);
-
-    /// <summary>Por defecto, la fila mínima: nombre y teléfono.</summary>
-    private static ExcelCustomerRow Row(
-        int rowNumber,
-        string name = "Ana",
-        string phone = "3001234567",
-        string? type = null,
-        string? number = null,
-        string? cuc = null,
-        string? businessName = null,
-        string? email = null,
-        string? address = null,
-        string? department = null,
-        string? city = null,
-        string? retefuente = null,
-        string? vatSurplus = null,
-        string? company = null,
-        string? tags = null) =>
-        new(rowNumber, cuc, name, businessName, type, number, phone, email, address, department, city, null, retefuente,
-            vatSurplus, company, tags);
-
-    private static Tag SeedTag(Bed bed, Customer customer, string name)
-    {
-        var tag = Tag.Create(TagId.New(), CustomerWriteDoubles.Tenant, name, TagColor.Gray, CustomerWriteDoubles.Now);
-        bed.Tags.Add(tag);
-        bed.Tags.AddAssignment(CustomerTagAssignment.Create(
-            customer.Id, tag.Id, CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomerWriteDoubles.Now));
-        return tag;
-    }
-
-    private static IEnumerable<string> TagsOf(Bed bed, Customer customer) =>
-        bed.Tags.Assignments.Where(assignment => assignment.CustomerId == customer.Id)
-            .Select(assignment => bed.Tags.Tags.Single(tag => tag.Id == assignment.TagId).Name)
-            .Order(StringComparer.Ordinal);
-
-    private static ImportRowError ErrorOf(ImportCustomersResponse response, int rowNumber) =>
-        Assert.Single(response.Errors, error => error.RowNumber == rowNumber);
 
     [Fact]
     public async Task ARowWithNamePhoneAndTagUpdatesTheCustomerWithThatPhone()
@@ -452,9 +389,6 @@ public sealed class ImportCustomersPhoneMatchTests
         "customers.import.row.identification_number_required",
         "customers.import.row.identification_type_required",
     ];
-
-    private static ExcelCustomerRow FullRow(int rowNumber, string name, string number) =>
-        Row(rowNumber, name, type: "CC", number: number, department: "Atlantico", city: "Barranquilla");
 
     private static void ChangePhone(Customer customer, string phone) =>
         customer.Update(

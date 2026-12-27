@@ -512,6 +512,7 @@ Modules.Customers.Application.CustomerBillingProfileWriteRules | . | withholding
 Modules.Customers.Application.CustomerListFilterValidator | . | contacts
 Modules.Customers.Application.CustomerListFilterValidator | . | isComplete
 Modules.Customers.Application.ExcelCustomerRowRules | . | address
+Modules.Customers.Application.ExcelCustomerRowRules | . | businessName
 Modules.Customers.Application.ExcelCustomerRowRules | . | city
 Modules.Customers.Application.ExcelCustomerRowRules | . | cuc
 Modules.Customers.Application.ExcelCustomerRowRules | . | department

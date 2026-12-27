@@ -349,6 +349,30 @@ public sealed class ExcelCustomerRowRulesTests
     }
 
     [Fact]
+    public void ABusinessNameLongerThanTheLimitFails()
+    {
+        var tooLong = validator.Validate(ValidRow() with { BusinessName = new string('A', 161) });
+        var padded = validator.Validate(ValidRow() with { BusinessName = "  " + new string('A', 160) + "  " });
+
+        var error = Assert.Single(tooLong.Errors);
+        Assert.Equal("customers.import.row.business_name_too_long", error.ErrorCode);
+        Assert.Equal(nameof(ExcelCustomerRow.BusinessName), error.PropertyName);
+        Assert.True(padded.IsValid);
+    }
+
+    [Theory]
+    [InlineData("a@b")]
+    [InlineData("a b@c.co")]
+    [InlineData("a@b.")]
+    public void AnEmailTheDomainRejectsFails(string email)
+    {
+        var result = validator.Validate(ValidRow(email: email));
+
+        Assert.Equal("customers.import.row.email_invalid", Assert.Single(result.Errors).ErrorCode);
+        Assert.True(validator.Validate(ValidRow(email: " ana@verde.co ")).IsValid);
+    }
+
+    [Fact]
     public void AnEmptyDepartmentFails()
     {
         var result = validator.Validate(ValidRow(department: null));
