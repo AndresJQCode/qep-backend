@@ -298,7 +298,7 @@ public sealed class ImportCustomersHandler(
         candidates = await ResolveCucTargetsAsync(
             command.TenantId, candidates, errors, cancellationToken);
         candidates = ResolvePhoneTargets(candidates, errors);
-        candidates = await RemoveExistingIdentificationsAsync(
+        (candidates, var documentOwners) = await RemoveExistingIdentificationsAsync(
             command.TenantId, candidates, errors, cancellationToken);
 
         var now = clock.UtcNow;
@@ -329,21 +329,21 @@ public sealed class ImportCustomersHandler(
                     command.TenantId, LockIdsFor(candidates, ownersByNumber), cancellationToken);
             }
 
-            // Orden: (1) cargar los clientes que se actualizan y descartar los que ya no pueden escribirse, (2) decidir qué
-            // vínculos valen, mirando todas las filas a la vez, (3) escribir todos los clientes, (4) recién entonces vincular. Una
-            // fila sólo se escribe si todo lo suyo —incluida su empresa— ya está decidido, así ninguna queda a medias.
-            var (eligible, loaded) = await LoadUpdateTargetsAsync(
-                command.TenantId, candidates, errors, cancellationToken);
+            // Orden: (1) leer de la base todo lo que se necesita para decidir, (2) descartar las filas que ya no pueden escribirse,
+            // (3) decidir qué vínculos valen, mirando todas las filas a la vez, (4) escribir todos los clientes, (5) recién entonces
+            // vincular. Una fila sólo se escribe si todo lo suyo —incluida su empresa— ya está decidido, así ninguna queda a medias.
+            var facts = await LoadFactsAsync(
+                command.TenantId, candidates, ownersByNumber, documentOwners, cancellationToken);
+            var eligible = SweepRows(candidates, facts, errors);
             // Las etiquetas se deciden antes que los vínculos de empresa: una fila que cae por etiquetas no puede ser la empresa
             // de otra fila del archivo, y el plan de empresas ya trabaja sólo con filas que se van a escribir.
-            var (taggable, tagPlan) = await PlanTagsAsync(command.TenantId, eligible, errors, cancellationToken);
-            var (writable, links) = await PlanCompanyLinksAsync(
-                command.TenantId, taggable, loaded, ownersByNumber, errors, cancellationToken);
+            var (taggable, tagPlan) = PlanTags(eligible, facts, errors);
+            var (writable, links) = PlanCompanyLinks(taggable, facts, errors);
             // El plan de empresas puede sacar filas que el de etiquetas ya aceptó: sus etiquetas no se escriben (la fila tampoco).
             var writtenRows = writable.Select(candidate => candidate.RowNumber).ToHashSet();
             tagPlan = tagPlan.Where(entry => writtenRows.Contains(entry.RowNumber)).ToList();
             var written = await CreateOrUpdateCustomersAsync(
-                command.TenantId, writable, loaded, parsed.WithholdingColumns ?? CustomerImportColumns.WithholdingTypes, now,
+                command.TenantId, writable, facts.Loaded, parsed.WithholdingColumns ?? CustomerImportColumns.WithholdingTypes, now,
                 cancellationToken);
             imported = written.Imported;
             var companyChanged = ApplyCompanyLinks(links, written.CustomersByRow, now);
@@ -757,17 +757,20 @@ public sealed class ImportCustomersHandler(
     /// <summary>
     /// El chequeo de duplicados **contra la base**, en una sola consulta batch sobre todas las
     /// filas que pasaron <see cref="ValidateRowsAsync"/> — no una consulta por fila. Las que ya
-    /// existen se sacan de la lista de candidatas y pasan a errores.
+    /// existen se sacan de la lista de candidatas y pasan a errores. Devuelve además los dueños que consultó: la fila por
+    /// teléfono que al final resulta ser otra persona se comprueba contra ellos.
     /// </summary>
-    private async Task<List<CandidateRow>> RemoveExistingIdentificationsAsync(
-        Guid tenantId,
-        List<CandidateRow> candidates,
-        List<ImportRowError> errors,
-        CancellationToken cancellationToken)
+    private async Task<(List<CandidateRow> Candidates, IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> Owners)>
+        RemoveExistingIdentificationsAsync(
+            Guid tenantId,
+            List<CandidateRow> candidates,
+            List<ImportRowError> errors,
+            CancellationToken cancellationToken)
     {
+        var noOwners = new Dictionary<(IdentificationType Type, string Number), CustomerId>();
         if (candidates.Count == 0)
         {
-            return candidates;
+            return (candidates, noOwners);
         }
 
         // Las filas sin documento no chocan con nadie: no se consultan.
@@ -777,14 +780,14 @@ public sealed class ImportCustomersHandler(
             .ToArray();
         if (withDocument.Length == 0)
         {
-            return candidates;
+            return (candidates, noOwners);
         }
 
         var existing = await customerRepository.FindExistingIdentificationsAsync(
             tenantId, withDocument, cancellationToken);
         if (existing.Count == 0)
         {
-            return candidates;
+            return (candidates, noOwners);
         }
 
         var stillValid = new List<CandidateRow>(candidates.Count);
@@ -798,12 +801,7 @@ public sealed class ImportCustomersHandler(
                 existing.TryGetValue((type, number), out var ownerId) &&
                 ownerId != candidate.TargetId)
             {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.identification_taken",
-                    "Another customer in this tenant already uses that identification.",
-                    nameof(ExcelCustomerRow.IdentificationNumber),
-                    ToRowData(candidate.SourceRow)));
+                errors.Add(IdentificationTaken(candidate));
             }
             else
             {
@@ -811,25 +809,93 @@ public sealed class ImportCustomersHandler(
             }
         }
 
-        return stillValid;
+        return (stillValid, existing);
+    }
+
+    /// <summary>Lo que se lee de la base para decidir qué filas se escriben, una sola vez y ya con los bloqueos tomados, si los
+    /// hay.</summary>
+    private sealed record ImportFacts(
+        // Los clientes que el archivo actualiza, con seguimiento de EF: son los que se escriben.
+        IReadOnlyDictionary<CustomerId, Customer> Loaded,
+        IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> DocumentOwners,
+        IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> CompanyOwners,
+        IReadOnlyDictionary<CustomerId, Customer> Companies,
+        IReadOnlyDictionary<Guid, int> ContactCounts,
+        IReadOnlyDictionary<string, Tag> TagsByName,
+        IReadOnlyDictionary<CustomerId, IReadOnlySet<TagId>> StoredTags,
+        int TenantTagCount);
+
+    /// <summary>Las etiquetas y los contactos se consultan sólo si alguna fila trae esa celda.</summary>
+    private async Task<ImportFacts> LoadFactsAsync(
+        Guid tenantId,
+        List<CandidateRow> candidates,
+        IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> companyOwners,
+        IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> documentOwners,
+        CancellationToken cancellationToken)
+    {
+        // Uno por cliente distinto: FindManyAsync no sirve aquí, porque lee sin seguimiento.
+        var loaded = new Dictionary<CustomerId, Customer>();
+        foreach (var targetId in candidates.Select(candidate => candidate.TargetId).OfType<CustomerId>().Distinct())
+        {
+            loaded[targetId] = await customerRepository.FindAsync(tenantId, targetId, cancellationToken)
+                ?? throw new InvalidOperationException(
+                    $"Customer '{targetId}' resolved by Cuc or phone was not found when applying the update.");
+        }
+
+        IReadOnlyDictionary<CustomerId, Customer> companies = new Dictionary<CustomerId, Customer>();
+        IReadOnlyDictionary<Guid, int> contactCounts = new Dictionary<Guid, int>();
+        var withCompanyCell = candidates.Where(candidate => candidate.CompanyNumber is not null).ToArray();
+        if (withCompanyCell.Length > 0)
+        {
+            var companyIds = companyOwners.Values.SelectMany(owners => owners).Distinct().ToArray();
+            if (companyIds.Length > 0)
+            {
+                companies = await customerRepository.FindManyAsync(tenantId, companyIds, cancellationToken);
+            }
+
+            // Una consulta para todos los clientes existentes que una fila quiere volver contactos.
+            var contactTargets = withCompanyCell
+                .Where(candidate => candidate.TargetId.HasValue)
+                .Select(candidate => candidate.TargetId!.Value.Value)
+                .Distinct()
+                .ToArray();
+            if (contactTargets.Length > 0)
+            {
+                contactCounts = await companyDirectory.CountContactsAsync(tenantId, contactTargets, cancellationToken);
+            }
+        }
+
+        var tagsByName = new Dictionary<string, Tag>(StringComparer.OrdinalIgnoreCase);
+        var storedTags = new Dictionary<CustomerId, IReadOnlySet<TagId>>();
+        var tenantTagCount = 0;
+        var withTagCell = candidates.Where(candidate => candidate.TagNames.Count > 0).ToArray();
+        if (withTagCell.Length > 0)
+        {
+            tagsByName = (await tags.ListAsync(tenantId, cancellationToken))
+                .Select(item => item.Tag)
+                .ToDictionary(tag => tag.Name, StringComparer.OrdinalIgnoreCase);
+            var targets = withTagCell.Select(candidate => candidate.TargetId).OfType<CustomerId>().Distinct().ToArray();
+            storedTags = (await tags.ListForCustomersAsync(tenantId, targets, cancellationToken))
+                .GroupBy(row => row.Customer)
+                .ToDictionary(group => group.Key, group => (IReadOnlySet<TagId>)group.Select(row => row.Tag.Id).ToHashSet());
+            tenantTagCount = await tags.CountAsync(tenantId, cancellationToken);
+        }
+
+        return new ImportFacts(
+            loaded, documentOwners, companyOwners, companies, contactCounts, tagsByName, storedTags, tenantTagCount);
     }
 
     /// <summary>
-    /// Carga (ya con los bloqueos tomados, si los hay) el cliente al que apunta cada fila (por CUC o por teléfono), y saca de la lista las filas
-    /// que no se pueden escribir: un inactivo, o una jurídica que la fila querría pasar a otro documento que no es NIT. Va antes
-    /// de decidir las empresas porque un cliente que no se escribe no puede ser contacto ni empresa de nadie.
+    /// Recorre las filas en el orden del archivo y saca las que no se pueden escribir: un inactivo, o un documento que el
+    /// cliente no admite. Va antes de decidir las empresas porque un cliente que no se escribe no puede ser contacto ni
+    /// empresa de nadie.
     /// </summary>
-    private async Task<(List<CandidateRow> Eligible, Dictionary<CustomerId, Customer> Loaded)> LoadUpdateTargetsAsync(
-        Guid tenantId,
-        List<CandidateRow> candidates,
-        List<ImportRowError> errors,
-        CancellationToken cancellationToken)
+    private static List<CandidateRow> SweepRows(
+        List<CandidateRow> candidates, ImportFacts facts, List<ImportRowError> errors)
     {
         var eligible = new List<CandidateRow>(candidates.Count);
-        var loaded = new Dictionary<CustomerId, Customer>();
-        // El documento que una fila anterior le va a escribir a cada cliente, y las filas por teléfono que pasan a crear.
+        // El documento que una fila anterior le va a escribir a cada cliente.
         var assigned = new Dictionary<CustomerId, CustomerIdentification>();
-        var turnedNew = new HashSet<int>();
         foreach (var candidate in candidates)
         {
             if (candidate.TargetId is not { } targetId)
@@ -838,9 +904,7 @@ public sealed class ImportCustomersHandler(
                 continue;
             }
 
-            var customer = await customerRepository.FindAsync(tenantId, targetId, cancellationToken)
-                ?? throw new InvalidOperationException(
-                    $"Customer '{targetId}' resolved by Cuc or phone was not found when applying the update.");
+            var customer = facts.Loaded[targetId];
 
             // Un fusionado ya salió como customer_merged en ResolveCucTargetsAsync (spec 2026-10-24 §3.3).
             // Mismo chequeo que UpdateCustomerHandler hace via Customer.Update, pero
@@ -868,14 +932,18 @@ public sealed class ImportCustomersHandler(
                 && (customer.PhoneE164 != match.PhoneE164
                     || IsAnotherDocument(candidate, assigned.GetValueOrDefault(targetId) ?? StoredIdentification(customer))))
             {
-                if (candidate.MeetsCreationRules)
+                if (!candidate.MeetsCreationRules)
                 {
-                    eligible.Add(candidate.AsNewCustomer());
-                    turnedNew.Add(candidate.RowNumber);
+                    errors.AddRange(candidate.CreationErrors);
+                }
+                // Como alta, su documento ya no puede ser «el suyo»: se comprueba como el de cualquier fila que crea.
+                else if (candidate is { Type: { } type, Number: { } number } && facts.DocumentOwners.ContainsKey((type, number)))
+                {
+                    errors.Add(IdentificationTaken(candidate));
                 }
                 else
                 {
-                    errors.AddRange(candidate.CreationErrors);
+                    eligible.Add(candidate.AsNewCustomer());
                 }
 
                 continue;
@@ -885,7 +953,6 @@ public sealed class ImportCustomersHandler(
             // no, sólo se le suman las etiquetas, y no corren los chequeos de lo que no se va a escribir (tarjeta 846, D1).
             if (!customer.IsComplete && !candidate.MeetsCreationRules)
             {
-                loaded[targetId] = customer;
                 eligible.Add(candidate.AsTagsOnly());
                 continue;
             }
@@ -918,7 +985,6 @@ public sealed class ImportCustomersHandler(
                 }
             }
 
-            loaded[targetId] = customer;
             eligible.Add(candidate);
             if (ToIdentification(candidate) is { } written)
             {
@@ -926,17 +992,15 @@ public sealed class ImportCustomersHandler(
             }
         }
 
-        if (turnedNew.Count > 0)
-        {
-            // Como alta, su documento ya no puede ser «el suyo»: se comprueba como el de cualquier fila que crea.
-            var free = await RemoveExistingIdentificationsAsync(
-                tenantId, [.. eligible.Where(candidate => turnedNew.Contains(candidate.RowNumber))], errors, cancellationToken);
-            turnedNew.ExceptWith(free.Select(candidate => candidate.RowNumber));
-            eligible.RemoveAll(candidate => turnedNew.Contains(candidate.RowNumber));
-        }
-
-        return (eligible, loaded);
+        return eligible;
     }
+
+    private static ImportRowError IdentificationTaken(CandidateRow row) => new(
+        row.RowNumber,
+        "customers.import.row.identification_taken",
+        "Another customer in this tenant already uses that identification.",
+        nameof(ExcelCustomerRow.IdentificationNumber),
+        ToRowData(row.SourceRow));
 
     // En Colombia la jurídica sólo admite NIT, así que ahí «el dominio no lo acepta» significa exactamente que le falta.
     private static ImportRowError IdentificationRejected(CandidateRow row, PersonType? personType, string country)
@@ -960,7 +1024,7 @@ public sealed class ImportCustomersHandler(
     private async Task<(List<ImportedCustomerRow> Imported, Dictionary<int, Customer> CustomersByRow)> CreateOrUpdateCustomersAsync(
         Guid tenantId,
         List<CandidateRow> candidates,
-        Dictionary<CustomerId, Customer> loaded,
+        IReadOnlyDictionary<CustomerId, Customer> loaded,
         IReadOnlyCollection<string> withholdingColumns,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -1138,14 +1202,12 @@ public sealed class ImportCustomersHandler(
     /// rechaza (A→B y B→A se rechazan las dos, y en C→X, Z→C sólo Z). Quien nombre a una fila que la A rechazó, que no se va a
     /// escribir, tampoco puede quedar vinculada a ella.
     /// </summary>
-    private async Task<(List<CandidateRow> Writable, List<CompanyLink> Links)> PlanCompanyLinksAsync(
-        Guid tenantId,
+    private static (List<CandidateRow> Writable, List<CompanyLink> Links) PlanCompanyLinks(
         List<CandidateRow> eligible,
-        Dictionary<CustomerId, Customer> loaded,
-        IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> ownersByNumber,
-        List<ImportRowError> errors,
-        CancellationToken cancellationToken)
+        ImportFacts facts,
+        List<ImportRowError> errors)
     {
+        var loaded = facts.Loaded;
         var withCell = eligible.Where(candidate => candidate.CompanyNumber is not null).ToArray();
         if (withCell.Length == 0)
         {
@@ -1168,22 +1230,7 @@ public sealed class ImportCustomersHandler(
         var inTheFile = eligible.Where(candidate => candidate.TargetId.HasValue).Select(candidate => candidate.TargetId!.Value).ToHashSet();
 
         List<CustomerId> OutsideTheFile(string number) =>
-            ownersByNumber.TryGetValue(number, out var owners) ? [.. owners.Where(id => !inTheFile.Contains(id))] : [];
-
-        var outsideIds = withCell.SelectMany(candidate => OutsideTheFile(candidate.CompanyNumber!)).Distinct().ToArray();
-        var outside = outsideIds.Length == 0
-            ? new Dictionary<CustomerId, Customer>()
-            : new Dictionary<CustomerId, Customer>(await customerRepository.FindManyAsync(tenantId, outsideIds, cancellationToken));
-
-        // Una consulta para todos los clientes existentes que la fila quiere volver contactos.
-        var contactTargets = withCell
-            .Where(candidate => candidate.TargetId.HasValue)
-            .Select(candidate => candidate.TargetId!.Value.Value)
-            .Distinct()
-            .ToArray();
-        var contactCounts = contactTargets.Length == 0
-            ? new Dictionary<Guid, int>()
-            : new Dictionary<Guid, int>(await companyDirectory.CountContactsAsync(tenantId, contactTargets, cancellationToken));
+            facts.CompanyOwners.TryGetValue(number, out var owners) ? [.. owners.Where(id => !inTheFile.Contains(id))] : [];
 
         var rejected = new HashSet<int>();
         void Reject(CandidateRow row, string suffix, string message)
@@ -1218,7 +1265,7 @@ public sealed class ImportCustomersHandler(
             }
 
             var current = row.TargetId is { } targetId ? loaded[targetId] : null;
-            var hasContacts = row.TargetId is { } contactId && contactCounts.ContainsKey(contactId.Value);
+            var hasContacts = row.TargetId is { } contactId && facts.ContactCounts.ContainsKey(contactId.Value);
 
             if (sameFile.Count == 1)
             {
@@ -1246,7 +1293,7 @@ public sealed class ImportCustomersHandler(
             }
 
             var companyId = elsewhere[0];
-            if (!outside.TryGetValue(companyId, out var company))
+            if (!facts.Companies.TryGetValue(companyId, out var company))
             {
                 Reject(row, "company_not_found", "No customer in this tenant or in this file has that document number.");
             }
@@ -1305,7 +1352,7 @@ public sealed class ImportCustomersHandler(
 
     /// <summary>
     /// Los vínculos, después de que todos los clientes del archivo existen (los nuevos ya están en el contexto y los que se
-    /// actualizan ya llevan sus cambios). Todo lo que podía fallar lo decidió <see cref="PlanCompanyLinksAsync"/> con los
+    /// actualizan ya llevan sus cambios). Todo lo que podía fallar lo decidió <see cref="PlanCompanyLinks"/> con los
     /// bloqueos puestos, así que aquí <see cref="Customer.LinkToCompany"/> no debería lanzar; si lo hiciera, la excepción
     /// sube, no se confirma la transacción y no queda nada escrito.
     /// </summary>
@@ -1319,11 +1366,10 @@ public sealed class ImportCustomersHandler(
     /// fila que dejaría al cliente con más de <see cref="CustomerTagAssignment.MaxPerCustomer"/> etiquetas, o que necesite crear
     /// una por encima de <see cref="Tag.MaxPerTenant"/>, falla con su código y no se escribe. Nunca quita una etiqueta.
     /// </summary>
-    private async Task<(List<CandidateRow> Writable, List<TagPlanRow> Plan)> PlanTagsAsync(
-        Guid tenantId,
+    private static (List<CandidateRow> Writable, List<TagPlanRow> Plan) PlanTags(
         List<CandidateRow> eligible,
-        List<ImportRowError> errors,
-        CancellationToken cancellationToken)
+        ImportFacts facts,
+        List<ImportRowError> errors)
     {
         var withCell = eligible.Where(candidate => candidate.TagNames.Count > 0).ToArray();
         if (withCell.Length == 0)
@@ -1331,18 +1377,8 @@ public sealed class ImportCustomersHandler(
             return (eligible, []);
         }
 
-        var existingByName = (await tags.ListAsync(tenantId, cancellationToken))
-            .Select(item => item.Tag)
-            .ToDictionary(tag => tag.Name, StringComparer.OrdinalIgnoreCase);
-
-        var targets = withCell
-            .Where(candidate => candidate.TargetId.HasValue)
-            .Select(candidate => candidate.TargetId!.Value)
-            .Distinct()
-            .ToArray();
-        var currentByCustomer = (await tags.ListForCustomersAsync(tenantId, targets, cancellationToken))
-            .GroupBy(row => row.Customer)
-            .ToDictionary(group => group.Key, group => group.Select(row => row.Tag.Id).ToHashSet());
+        // Copias de lo guardado: lo que las filas van sumando no muta lo leído.
+        var currentByCustomer = new Dictionary<CustomerId, HashSet<TagId>>();
 
         var rejected = new HashSet<int>();
         void Reject(CandidateRow row, string suffix, string message)
@@ -1361,7 +1397,9 @@ public sealed class ImportCustomersHandler(
             HashSet<string> plannedNew = new(StringComparer.OrdinalIgnoreCase);
             if (row.TargetId is { } id)
             {
-                current = currentByCustomer.TryGetValue(id, out var set) ? set : (currentByCustomer[id] = []);
+                current = currentByCustomer.TryGetValue(id, out var set)
+                    ? set
+                    : (currentByCustomer[id] = [.. facts.StoredTags.GetValueOrDefault(id) ?? new HashSet<TagId>()]);
                 plannedNew = plannedNewByCustomer.TryGetValue(id, out var names) ? names : (plannedNewByCustomer[id] = new(StringComparer.OrdinalIgnoreCase));
             }
 
@@ -1369,7 +1407,7 @@ public sealed class ImportCustomersHandler(
             var toCreate = new List<string>();
             foreach (var name in row.TagNames)
             {
-                if (existingByName.TryGetValue(name, out var tag))
+                if (facts.TagsByName.TryGetValue(name, out var tag))
                 {
                     if (!current.Contains(tag.Id) && !toAssign.Contains(tag.Id))
                     {
@@ -1395,7 +1433,7 @@ public sealed class ImportCustomersHandler(
 
         // El tope del tenant cuenta las que el propio archivo va creando. Las filas entran en orden hasta donde alcanza; las que
         // necesitan una etiqueta nueva que ya no cabe fallan, y la que sólo usa existentes o ya aceptadas sigue entrando.
-        var tenantCount = await tags.CountAsync(tenantId, cancellationToken);
+        var tenantCount = facts.TenantTagCount;
         var allowedNew = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var plan = new List<TagPlanRow>(tentative.Count);
         var byRow = eligible.ToDictionary(candidate => candidate.RowNumber);
