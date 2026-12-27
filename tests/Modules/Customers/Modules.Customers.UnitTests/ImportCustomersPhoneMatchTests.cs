@@ -366,6 +366,65 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Empty(bed.Repository.Added);
     }
 
+    private static void SeedTagsUpToTheLimit(Bed bed, Customer customer)
+    {
+        for (var index = 0; index < CustomerTagAssignment.MaxPerCustomer; index++)
+        {
+            SeedTag(bed, customer, $"Previa {index}");
+        }
+    }
+
+    [Theory]
+    [InlineData("CLI08000001")]
+    [InlineData(null)]
+    public async Task ARowOverTheTagLimitDoesNotLendItsDocument(string? cucOfTheRejectedRow)
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+        SeedTagsUpToTheLimit(bed, customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", cuc: cucOfTheRejectedRow, tags: "Extra"),
+            FullRow(3, "Ana Maria", "2020"));
+
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 2).Code);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal(("Ana Maria", "2020"), (customer.Name, customer.IdentificationNumber));
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ARowIsJudgedWithTheCountryThePreviousOneWrites()
+    {
+        var customer = Stored("CLI08000001", phone: "+34600111222", number: null, country: "ES");
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, type: "CC", number: "1010", cuc: "CLI08000001", department: "Atlantico", city: "Barranquilla"),
+            Row(3, type: "CC", number: "2020", cuc: "CLI08000001"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "updated"], response.Imported.Select(row => row.Action));
+        Assert.Equal(("CO", "2020"), (customer.Country, customer.IdentificationNumber));
+    }
+
+    [Fact]
+    public async Task ALegalEntityMovedToColombiaByAPreviousRowNeedsItsNit()
+    {
+        var customer = Stored(
+            "CLI08000001", "Iberica", "+34600111222", "B1234567", IdentificationType.Nif, country: "ES",
+            personType: PersonType.Juridica);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Iberica", type: "NIT", number: "900111222", cuc: "CLI08000001", department: "Atlantico", city: "Barranquilla"),
+            Row(3, "Iberica", type: "PASAPORTE", number: "AB123", cuc: "CLI08000001"));
+
+        Assert.Equal("customers.import.row.person_type_requires_nit", ErrorOf(response, 3).Code);
+        Assert.Equal(2, Assert.Single(response.Imported).RowNumber);
+        Assert.Equal((IdentificationType.Nit, "900111222"), (customer.IdentificationType, customer.IdentificationNumber));
+    }
+
     [Fact]
     public async Task ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer()
     {
