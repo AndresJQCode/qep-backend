@@ -389,3 +389,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   clave ya guardada se deja seguir para que responda la ganadora (`LosingTheRaceOnTheLastSlotReturnsTheWinner`).
   Límite aceptado: el candado es la fila (empresa, año) del consecutivo, así que dos altas simultáneas justo en el cambio de año
   del formato (o al cambiar `IncludeYear`) bloquean filas distintas y pueden pasar del tope por las que coincidan.
+- **Qué se ofrece para cobrar y qué se acepta son dos reglas en dos sitios** (tarjeta 880). Lo que se ofrece sale de
+  `ActiveBillingAccountOptions` (tienda, agentes de IA y la cotización de proyecto, `GET …/billing-options`); lo que se acepta al
+  guardar, de `QuotationBillingAccountVerifier`, que no mira `IsActive` a propósito. Si cambia una, revisa la otra
+  (spec `docs/superpowers/specs/2026-12-27-project-quotation-billing-options-880-design.md`).
