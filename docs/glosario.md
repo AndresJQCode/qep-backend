@@ -110,6 +110,10 @@ Cuenta de QEP con sus propios datos y usuarios.
 **Estimador** (`Estimator`):
 Quien arma el alcance y las horas de una cotización de proyecto, sin ver precios.
 
+**Etiqueta** (`Tag`):
+Marca con nombre y color del catálogo del espacio de trabajo que se asigna a los clientes para agruparlos.
+_Evitar:_ tag.
+
 **Excepción de complemento** (`topUpChoice`):
 Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Empresa**.
 _Evitar:_ excepción por empleado.
