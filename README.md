@@ -10395,7 +10395,8 @@ Docker Desktop, al que apuntan el contexto activo y `/var/run/docker.sock`.
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
 compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
 tocado, `Bootstrapper.UnitTests` si tocaste `Bootstrapper` o `Api`, y **sólo las clases de integración nuevas o
-modificadas**. No corre las demás clases de integración que tu cambio pueda romper; esas aparecen en la corrida
+modificadas**; un proyecto de integración que no declara `MaxParallelThreads` corre con 4 hilos, y el que lo declara,
+con el suyo. No corre las demás clases de integración que tu cambio pueda romper; esas aparecen en la corrida
 completa. Lee los avisos: dicen qué quedó sin probar y qué «Requiere autorización del owner» antes del merge (una
 prueba de `ArchitectureTests` modificada o una referencia nueva entre módulos). El reporte queda en
 `TestResults\feature\report.md`, y sale con 1 si un paso falla, no deja `.trx` o su filtro no ejecuta ninguna prueba.
