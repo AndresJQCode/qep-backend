@@ -818,6 +818,8 @@ public sealed class ImportCustomersHandler(
         // Los clientes que el archivo actualiza, con seguimiento de EF: son los que se escriben.
         IReadOnlyDictionary<CustomerId, Customer> Loaded,
         IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> DocumentOwners,
+        // Los que alguna fila reconoció por teléfono: sólo de ellos importa qué teléfono les queda.
+        IReadOnlySet<CustomerId> ReachedByPhone,
         IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> CompanyOwners,
         IReadOnlyDictionary<CustomerId, Customer> Companies,
         IReadOnlyDictionary<Guid, int> ContactCounts,
@@ -881,12 +883,19 @@ public sealed class ImportCustomersHandler(
             tenantTagCount = await tags.CountAsync(tenantId, cancellationToken);
         }
 
+        var reachedByPhone = candidates
+            .Where(candidate => candidate.PhoneMatch is not null)
+            .Select(candidate => candidate.TargetId)
+            .OfType<CustomerId>()
+            .ToHashSet();
+
         return new ImportFacts(
-            loaded, documentOwners, companyOwners, companies, contactCounts, tagsByName, storedTags, tenantTagCount);
+            loaded, documentOwners, reachedByPhone, companyOwners, companies, contactCounts, tagsByName, storedTags,
+            tenantTagCount);
     }
 
     /// <summary>Lo que un cliente va a tener con las filas aceptadas hasta aquí.</summary>
-    private sealed record PlannedCustomer(CustomerIdentification? Document, string Country);
+    private sealed record PlannedCustomer(CustomerIdentification? Document, string Country, string? PhoneE164);
 
     /// <summary>Lo que dejó el recorrido: las filas que se escriben, los errores de las que no y las etiquetas de cada una.</summary>
     private sealed record RowSweep(List<CandidateRow> Accepted, List<ImportRowError> Errors, List<TagPlanRow> Tags);
@@ -896,7 +905,7 @@ public sealed class ImportCustomersHandler(
     /// documento que el cliente no admite o un tope de etiquetas la rechazan, y una fila rechazada no le deja nada a las que
     /// siguen. Va antes de decidir las empresas porque un cliente que no se escribe no puede ser contacto ni empresa de nadie.
     /// </summary>
-    private static RowSweep SweepRows(List<CandidateRow> candidates, ImportFacts facts)
+    private RowSweep SweepRows(List<CandidateRow> candidates, ImportFacts facts)
     {
         var accepted = new List<CandidateRow>(candidates.Count);
         var errors = new List<ImportRowError>();
@@ -912,7 +921,8 @@ public sealed class ImportCustomersHandler(
             {
                 var customer = facts.Loaded[targetId];
                 var current = planned.GetValueOrDefault(targetId)
-                    ?? new PlannedCustomer(StoredIdentification(customer), customer.Country ?? Customer.ColombiaCountryCode);
+                    ?? new PlannedCustomer(
+                        StoredIdentification(customer), customer.Country ?? Customer.ColombiaCountryCode, customer.PhoneE164);
 
                 // Un fusionado ya salió como customer_merged en ResolveCucTargetsAsync (spec 2026-10-24 §3.3).
                 // Mismo chequeo que UpdateCustomerHandler hace via Customer.Update, pero
@@ -934,10 +944,10 @@ public sealed class ImportCustomersHandler(
                     continue;
                 }
 
-                // La coincidencia se vuelve a mirar con el cliente cargado (tarjeta 846): si ya no tiene ese teléfono, o la fila
-                // trae un documento distinto del que él va a tener, es otra persona y la fila sigue como alta.
+                // La coincidencia se vuelve a mirar con lo que el cliente va a tener (tarjetas 846 y 854): si ya no va a tener ese
+                // teléfono, o la fila trae un documento distinto, es otra persona y la fila sigue como alta.
                 if (candidate.PhoneMatch is { } match
-                    && (customer.PhoneE164 != match.PhoneE164 || IsAnotherDocument(candidate, current.Document)))
+                    && (current.PhoneE164 != match.PhoneE164 || IsAnotherDocument(candidate, current.Document)))
                 {
                     if (!candidate.MeetsCreationRules)
                     {
@@ -992,7 +1002,11 @@ public sealed class ImportCustomersHandler(
                         continue;
                     }
 
-                    writes = (targetId, new PlannedCustomer(document, country));
+                    // Una fila con CUC escribe su teléfono (con el país que queda, como lo hará Update); una por teléfono no lo cambia.
+                    var phone = candidate.PhoneMatch is null && facts.ReachedByPhone.Contains(targetId)
+                        ? phoneNormalizer.ToE164(candidate.Phone, country)
+                        : current.PhoneE164;
+                    writes = (targetId, new PlannedCustomer(document, country, phone));
                 }
             }
 

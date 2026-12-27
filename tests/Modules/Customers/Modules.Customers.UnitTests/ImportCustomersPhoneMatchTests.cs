@@ -426,6 +426,72 @@ public sealed class ImportCustomersPhoneMatchTests
     }
 
     [Fact]
+    public async Task ARowWithThePhoneACucRowReplacedIsANewCustomer()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001"),
+            FullRow(3, "Beto", "2020"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal(("Ana Dos", "3009999999", null), (customer.Name, customer.Phone, customer.IdentificationNumber));
+        Assert.Equal("Beto", Assert.Single(bed.Repository.Added).Name);
+    }
+
+    [Fact]
+    public async Task ARowWithTheReplacedPhoneAndWithoutCreationDataGetsTheErrorsOfANewCustomer()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001"),
+            Row(3, "Beto"));
+
+        Assert.Equal(AltaCodes, response.Errors.Select(error => error.Code).Order(StringComparer.Ordinal));
+        Assert.All(response.Errors, error => Assert.Equal(3, error.RowNumber));
+        Assert.Equal("Ana Dos", customer.Name);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // Guarda: la fila que se rechaza no le cambia el teléfono a nadie.
+    [Fact]
+    public async Task ACucRowOverTheTagLimitDoesNotReplaceThePhone()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+        SeedTagsUpToTheLimit(bed, customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001", tags: "Extra"),
+            Row(3, "Ana Tres"));
+
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 2).Code);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal(("Ana Tres", "3001234567"), (customer.Name, customer.Phone));
+    }
+
+    // Guarda: el mismo número escrito de otra forma sigue siendo el suyo.
+    [Fact]
+    public async Task ACucRowThatWritesTheSamePhoneInAnotherFormatDoesNotReplaceIt()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "+57 300 123 4567", cuc: "CLI08000001"),
+            Row(3, "Ana Tres"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "updated"], response.Imported.Select(row => row.Action));
+        Assert.Equal("Ana Tres", customer.Name);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
     public async Task ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer()
     {
         var customer = FromWhatsApp();
