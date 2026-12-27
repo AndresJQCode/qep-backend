@@ -906,33 +906,16 @@ public sealed class ImportCustomersHandler(
                 continue;
             }
 
-            // Una jurídica se identifica con NIT: Update lanzaría la excepción de dominio y, como arriba,
-            // no hay try/catch por fila — se adelanta para reportar sólo esa fila (spec 2026-10-26).
-            if (customer.PersonType == PersonType.Juridica && (candidate.Type ?? customer.IdentificationType) is { } rowType && rowType != IdentificationType.Nit)
+            // El documento que quedaría tiene que valer para el país que quedaría y el tipo de persona: Update y Complete lanzarían
+            // y, sin try/catch por fila, tumbarían el archivo (spec 2026-10-26; tarjeta 854). La regla es la del dominio.
+            if (MergedIdentification(candidate, customer) is { } resulting)
             {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.person_type_requires_nit",
-                    "The customer is a legal entity and is identified by its NIT.",
-                    nameof(ExcelCustomerRow.IdentificationType),
-                    ToRowData(candidate.SourceRow)));
-                continue;
-            }
-
-            // Sólo en filas por teléfono (tarjeta 846): el documento que quedaría tiene que valer en el país que quedaría. Update
-            // lanzaría DocumentTypeNotAllowed y, sin try/catch por fila, tumbaría el archivo (p. ej. un extranjero y una CC sin
-            // ciudad).
-            if (candidate.PhoneMatch is not null
-                && MergedIdentification(candidate, customer) is { } resulting
-                && !resulting.Type.IsAllowedFor(MergedCountry(candidate, customer)))
-            {
-                errors.Add(new ImportRowError(
-                    candidate.RowNumber,
-                    "customers.import.row.identification_type_invalid",
-                    "The identification type is not allowed for the country of the customer.",
-                    nameof(ExcelCustomerRow.IdentificationType),
-                    ToRowData(candidate.SourceRow)));
-                continue;
+                var country = MergedCountry(candidate, customer);
+                if (!Customer.AcceptsIdentification(resulting.Type, customer.PersonType, country))
+                {
+                    errors.Add(IdentificationRejected(candidate, customer.PersonType, country));
+                    continue;
+                }
             }
 
             loaded[targetId] = customer;
@@ -953,6 +936,17 @@ public sealed class ImportCustomersHandler(
         }
 
         return (eligible, loaded);
+    }
+
+    // En Colombia la jurídica sólo admite NIT, así que ahí «el dominio no lo acepta» significa exactamente que le falta.
+    private static ImportRowError IdentificationRejected(CandidateRow row, PersonType? personType, string country)
+    {
+        var (code, message) = personType == PersonType.Juridica && country == Customer.ColombiaCountryCode
+            ? ("customers.import.row.person_type_requires_nit", "The customer is a legal entity and is identified by its NIT.")
+            : ("customers.import.row.identification_type_invalid",
+                "The identification type is not allowed for the country of the customer.");
+        return new ImportRowError(
+            row.RowNumber, code, message, nameof(ExcelCustomerRow.IdentificationType), ToRowData(row.SourceRow));
     }
 
     /// <summary>
