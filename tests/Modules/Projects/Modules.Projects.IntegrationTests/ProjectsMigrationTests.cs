@@ -248,6 +248,27 @@ public sealed class ProjectsMigrationTests
         Assert.Equal(["project_id"], index.Columns);
     }
 
+    /// <summary>La migración <c>AddProjectSupportNoticeWindows</c> (spec 2026-12-27, tarjeta 848): su <c>Up</c> sólo crea la tabla de las ventanas del
+    /// aviso, con su llave por cierre, en cascada con el proyecto y con las dos fechas anulables, y el índice de esa llave. No altera nada, no corre
+    /// SQL y no borra ni rellena filas.</summary>
+    [Fact]
+    public void TheSupportNoticeWindowsUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectSupportNoticeWindows().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var create = Assert.IsType<CreateTableOperation>(operations[0]);
+        Assert.Equal(("projects", "project_support_notice_windows"), (create.Schema, create.Name));
+        Assert.Equal(["closing_id"], create.PrimaryKey!.Columns);
+        var foreignKey = Assert.Single(create.ForeignKeys);
+        Assert.Equal(("projects", ReferentialAction.Cascade), (foreignKey.PrincipalTable, foreignKey.OnDelete));
+        Assert.Equal(["project_id"], foreignKey.Columns);
+        Assert.Equal(["notify_from", "notify_until"], create.Columns.Where(column => column.IsNullable).Select(column => column.Name).Order());
+        var index = Assert.IsType<CreateIndexOperation>(operations[1]);
+        Assert.Equal("project_support_notice_windows", index.Table);
+        Assert.Equal(["project_id"], index.Columns);
+    }
+
     /// <summary>La migración <c>AddProjectAddedMilestones</c> (spec 2026-12-23, tarjeta 670): su <c>Up</c> sólo crea la tabla de los hitos agregados
     /// y su índice único por proyecto y fase. No altera nada, no corre SQL y no borra ni rellena filas: las fases agregadas antes quedan sin hito.</summary>
     [Fact]

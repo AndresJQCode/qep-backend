@@ -12,8 +12,9 @@ namespace Modules.Projects.Infrastructure;
 /// <summary>
 /// Tarjeta 806: cada <see cref="ProjectsWorkerOptions.SupportEndingIntervalMinutes"/> (15) avisa, empresa por empresa, los cierres cuyo plazo de
 /// soporte está por vencer en la zona de la empresa y que todavía no se avisaron. El plazo corto lo avisa el propio cierre; este proceso es el
-/// aviso de los demás y la red de aquél. Recorre <b>todas</b> las páginas, porque los días sólo se saben después de leer el plan. Cada aviso va en
-/// su propio scope y transacción por <see cref="ProjectSupportNoticeWriter.NotifyEndingAsync"/>: con dos réplicas sale un solo evento por cierre.
+/// aviso de los demás y la red de aquél. Recorre <b>todas</b> las páginas de lo que el feed trae. Los días sólo se saben después de leer el plan:
+/// la primera vez que lee el de un cierre guarda su ventana del aviso (tarjeta 848), y desde ahí el feed sólo lo trae si «hoy» cae dentro. Un
+/// plan ausente o ilegible no deja ventana y se relee en cada corrida. Cada aviso va en su propio scope y transacción por <see cref="ProjectSupportNoticeWriter.NotifyEndingAsync"/>: con dos réplicas sale un solo evento por cierre.
 /// </summary>
 internal sealed partial class ProjectsSupportEndingWorker(
     IServiceScopeFactory scopeFactory,
@@ -31,6 +32,9 @@ internal sealed partial class ProjectsSupportEndingWorker(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifying the ending support term of project {ProjectId} failed with {ExceptionType}; it is tried again on the next tick.")]
     private static partial void LogProjectFailed(ILogger logger, Guid projectId, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Saving the support notice windows of tenant {TenantId} failed with {ExceptionType}; those closings are read again on the next tick.")]
+    private static partial void LogWindowsFailed(ILogger logger, Guid tenantId, string exceptionType);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         PeriodicLoop.RunAsync(
@@ -65,18 +69,35 @@ internal sealed partial class ProjectsSupportEndingWorker(
 
     // Una empresa que no está activa tampoco se avisa ni se marca (ProjectDueSweep): la campana descarta eventos de más de 24 horas, así que
     // marcar durante la suspensión perdería el aviso.
-    private Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var feed = services.GetRequiredService<IProjectSupportFeed>();
         var reader = services.GetRequiredService<ProjectSupportEndingReader>();
-        return ProjectDueSweep.RunTenantAsync(
+        var windows = services.GetRequiredService<IProjectSupportNoticeWindowStore>();
+        // Una sola vez por empresa y corrida: la consulta y el lector miran el mismo día.
+        var today = await reader.TodayAsync(tenantId, now, cancellationToken);
+        return await ProjectDueSweep.RunTenantAsync(
             scopeFactory,
             services,
             tenantId,
             PageSize,
-            (after, take, token) => feed.ListProjectsAsync(tenantId, after, take, token),
+            (after, take, token) => feed.ListProjectsAsync(tenantId, today, after, take, token),
             project => project.Id,
-            (page, token) => reader.ListEndingAsync(tenantId, now, page, token),
+            async (page, token) =>
+            {
+                var read = await reader.ReadPageAsync(tenantId, today, page, token);
+                // La ventana sólo ahorra lecturas: si no se puede guardar, los avisos de la página salen igual y esos cierres se releen.
+                try
+                {
+                    await windows.RecordAsync(tenantId, read.Windows, now, token);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    LogWindowsFailed(logger, tenantId, exception.GetType().Name);
+                }
+
+                return read.Ending;
+            },
             (provider, due, token) => provider.GetRequiredService<ProjectSupportNoticeWriter>().NotifyEndingAsync(tenantId, due, now, token),
             (due, exception) => LogProjectFailed(logger, due.ProjectId, exception.GetType().Name),
             cancellationToken);

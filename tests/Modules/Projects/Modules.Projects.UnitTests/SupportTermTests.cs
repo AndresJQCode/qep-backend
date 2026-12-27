@@ -60,11 +60,20 @@ public sealed class SupportTermTests
     public void AShortTermIsEndingOnTheClosingDay(int days, bool ending) => Assert.Equal(ending, Term(days).IsEndingOn(ClosedOn));
 
     [Fact]
+    public void TheNoticeWindowGoesFromSevenDaysBeforeToTheLastDay() =>
+        Assert.Equal(new SupportNoticeWindow(new DateOnly(2027, 1, 18), new DateOnly(2027, 1, 25)), Term(30).NoticeWindow);
+
+    [Fact]
+    public void BeforeClosingThereIsNoNoticeWindow() =>
+        Assert.Null(Assert.IsType<SupportTerm>(SupportTerm.Of(90, ProjectStatus.Active, null)).NoticeWindow);
+
+    [Fact]
     public void AnAbsurdClosingDateDoesNotFail()
     {
         var term = Term(3, new DateOnly(1, 1, 1));
 
         Assert.Equal(SupportTermStatus.Ended, term.StatusOn(ClosedOn));
         Assert.False(term.IsEndingOn(ClosedOn));
+        Assert.Equal(new SupportNoticeWindow(new DateOnly(1, 1, 1), new DateOnly(1, 1, 4)), term.NoticeWindow);
     }
 }

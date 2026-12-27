@@ -8135,7 +8135,8 @@ cotizaron, contados de calendario desde el cierre. **No hay rutas ni permisos nu
 | El mismo, desde el 2027-01-26 | `{ "days": 30, "endsOn": "2027-01-25", "status": "Ended" }` |
 | Reabierto | Vuelve a `NotStarted`; al cerrarlo otra vez se cuenta desde la fecha nueva |
 
-`status` se calcula al leer con «hoy» en la zona de la empresa; `endsOn` y `status` no se guardan. Si el plan de cobro de un proyecto no se puede
+`status` se calcula al leer con «hoy» en la zona de la empresa; `endsOn` y `status` no se guardan, con una excepción: la ventana del aviso guarda
+ese último día sólo como filtro del barrido (ver «Qué relee el barrido», abajo), y la consulta repite sus bordes, así que cambian juntos. Si el plan de cobro de un proyecto no se puede
 leer, `GET /` responde `200`, esa fila sale con `support: null` y queda el error registrado; su tablero sigue fallando.
 
 **El aviso.** Siete días antes de `endsOn` el responsable recibe **un** aviso en la campana por cada cierre, también con varias réplicas. Si al
@@ -8156,6 +8157,30 @@ en `CASCADE`) y su índice; no borra ni pisa datos. El `Down` la borra. La tabla
 **Despliegue y rollback.** Los proyectos ya cerrados avisan una vez si les quedan siete días o menos, y nada si el plazo venció. Un pod viejo no
 conoce la tabla ni el evento: lo que cierre lo recoge el barrido de un pod nuevo. Tampoco sabe leer una fila con el `kind` nuevo: la lista de la
 campana de ese responsable falla en ese pod hasta que se retire (también en un rollback posterior al primer aviso).
+
+**Qué relee el barrido** (tarjeta 848, spec `docs/superpowers/specs/2026-12-27-support-sweep-reread-848-design.md`). La primera vez que lee el plan
+de un cierre guarda su **ventana del aviso**: del primer al último día en que puede avisar (sin fechas si tiene cero días de soporte). Desde ahí
+sólo vuelve a leerlo si «hoy», en la zona de la empresa, cae dentro. Es un filtro: quién avisa lo sigue decidiendo el plazo calculado con el plan
+leído.
+
+| Caso | Qué pasa |
+| --- | --- |
+| Cero días, plazo vencido o ventana sin empezar | No se relee; el de la ventana sin empezar vuelve solo cuando se abre |
+| Proceso apagado varios días | La consulta compara con el hoy de la vuelta: si sigue en la ventana, avisa |
+| Reabrir y volver a cerrar | Es otro cierre: no hereda ventana ni marca y se lee de nuevo |
+| Se reabre entre leer la página y guardar la ventana | Queda la ventana de un cierre que ya no es el vigente; no estorba |
+| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda; al volver, lee los cierres sin ventana y los de ventana abierta: avisa los que sigan en ella y los vencidos ya no |
+| La empresa cambia de zona | Las fechas son de calendario y no se recalculan; si «hoy» retrocede al último día, el cierre vuelve a salir |
+| Dos réplicas | Calculan la misma ventana y la segunda no inserta; el aviso único lo sigue dando la marca |
+| Falla al avisar | El cierre sale en la corrida siguiente |
+| Falla al guardar las ventanas | La corrida avisa igual y registra el error con la empresa; esos cierres se releen en la siguiente |
+| Plan ausente o ilegible | No se guarda ventana: se relee en cada corrida, con su error en el registro, y avisa si se repara a tiempo |
+
+**Migración `AddProjectSupportNoticeWindows`:** aditiva. Su `Up` sólo crea `projects.project_support_notice_windows` (una fila por cierre leído, FK al proyecto
+en `CASCADE`) y su índice; no borra, no pisa ni rellena datos. El `Down` la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue y rollback.** La primera corrida lee una vez todos los cierres sin avisar y guarda sus ventanas. Un pod viejo no conoce la tabla:
+relee todo y avisa con su marca; lo que cierre queda sin fila y lo lee un pod nuevo. En un rollback la tabla sobra sin estorbar.
 
 ### Proyectos (cambiar el nombre y el responsable)
 

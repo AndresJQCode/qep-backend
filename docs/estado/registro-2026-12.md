@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-27 — **Proyectos: la integración de las tarjetas 782 a 806 corrió completa y quedó en verde; se quitó la excepción que la aplazaba.**
   Sin migración; las 33 de Proyectos aplican en base vacía y con datos; rama `test/projects-integration-809`, tarjeta https://trello.com/c/lAJvDrRN.
+- 2026-12-27 — **Proyectos: el barrido del aviso de soporte sólo relee los cierres cuya ventana de aviso está abierta, no todos los proyectos cerrados en cada pasada.**
+  Migración aditiva `AddProjectSupportNoticeWindows`; rama `fix/support-sweep-reread-848`, tarjeta https://trello.com/c/oCIVJbMz.
 - 2026-12-26 — **Proyectos: el tablero y la lista dicen hasta cuándo va el soporte cotizado tras el cierre, y el responsable recibe un aviso siete días antes.**
   Migración aditiva `AddProjectSupportNotices`, integración sin correr (809); rama `feat/project-support-term-806`, tarjeta https://trello.com/c/J2FsiHp1.
 - 2026-12-26 — **Clientes: un dato inválido en el Excel (razón social, correo, documento, etiquetas) sale como error de su fila y ya no tumba el archivo; quedan dos límites aceptados por el owner.**
