@@ -319,7 +319,7 @@ public sealed class ProjectBoardComposer(
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
         var hours = project.HoursOf(logged);
         var charged = await ChargedEpicsAsync(tenantId, project, plan, cancellationToken);
-        var closingMilestones = await ClosingMilestonesAsync(tenantId, project, plan, cancellationToken);
+        var chargeable = await EventMilestonesAsync(tenantId, project, plan, cancellationToken);
 
         return new ProjectBoardDto(
             project.Id,
@@ -334,7 +334,8 @@ public sealed class ProjectBoardComposer(
             names.GetValueOrDefault(project.ResponsibleMemberId) ?? NoName,
             project.Epics
                 .OrderBy(epic => epic.Position)
-                .Select(epic => EpicOf(project, epic, logged, names, charged.Contains(epic.Id)))
+                .Select(epic => EpicOf(
+                    project, epic, logged, names, charged.Contains(epic.Id), chargeable.ByEpic.GetValueOrDefault(epic.Id) ?? []))
                 .ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
@@ -365,40 +366,53 @@ public sealed class ProjectBoardComposer(
             project.ClosingNote,
             project.CancelledAt,
             project.CancelReason,
-            closingMilestones,
+            chargeable.Closing,
             ProjectSupportTermDto.Of(SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn), today));
     }
 
-    // Lo que cerrar dejaría cobrable ahora, con la misma regla que cerrar: una consulta, y sólo cuando cambia la respuesta (quien puede
-    // cerrar, un proyecto vivo y un plan con hito de cierre). Sólo nombres: el tablero no muestra dinero.
-    private async Task<IReadOnlyList<string>> ClosingMilestonesAsync(
+    // Los nombres de los hitos que un hecho dejaría cobrables ahora: cerrar, y entregar cada fase (por id de épica; sin entrada, ninguno).
+    private sealed record EventMilestones(IReadOnlyList<string> Closing, IReadOnlyDictionary<Guid, IReadOnlyList<string>> ByEpic);
+
+    // Con las mismas reglas con que se cobra: una consulta para el cierre y todas las entregas, y sólo cuando cambia la respuesta (quien puede
+    // gestionar, un proyecto vivo y algún hito que mirar). Sólo nombres: el tablero no muestra dinero.
+    private async Task<EventMilestones> EventMilestonesAsync(
         Guid tenantId, Project project, ProjectsBillingPlan plan, CancellationToken cancellationToken)
     {
+        var none = new EventMilestones([], new Dictionary<Guid, IReadOnlyList<string>>());
         if (project.IsFinished || !executionContext.HasPermission(ProjectsPermissions.Manage))
         {
-            return [];
+            return none;
         }
 
-        var milestones = ProjectPlanMilestones.OfClosing(plan);
-        if (milestones.Count == 0)
+        var closing = ProjectPlanMilestones.OfClosing(plan);
+        var deliveries = PhaseMilestonesOf(project, plan, epic => OffersRecordDelivery(project, epic));
+        var ids = closing.Concat(deliveries.SelectMany(epic => epic.Milestones)).Select(milestone => milestone.Id).ToList();
+        if (ids.Count == 0)
         {
-            return [];
+            return none;
         }
 
-        var latest = await charges.ListLatestOfMilestonesAsync(
-            tenantId, project.Id, milestones.Select(milestone => milestone.Id).ToList(), cancellationToken);
-        return milestones
+        var latest = await charges.ListLatestOfMilestonesAsync(tenantId, project.Id, ids, cancellationToken);
+        IReadOnlyList<string> ChargedNames(IReadOnlyList<ProjectsBillingMilestone> milestones) => milestones
             .Where(milestone => ProjectCharge.IsChargedOnEvent(latest.GetValueOrDefault(milestone.Id)))
             .Select(milestone => milestone.Name)
             .ToList();
+        return new EventMilestones(
+            ChargedNames(closing), deliveries.ToDictionary(epic => epic.Id, epic => ChargedNames(epic.Milestones)));
     }
+
+    // Se le pregunta a la fuente de las acciones para no repetir cuándo se ofrece la entrega.
+    private bool OffersRecordDelivery(Project project, ProjectEpic epic) => ProjectBoardActions
+        .ForEpic(executionContext, project.Status, project.CanDeliverEpic(epic), canRevert: false)
+        .Contains(nameof(ProjectBoardAction.RecordDelivery));
 
     private ProjectEpicDto EpicOf(
         Project project,
         ProjectEpic epic,
         IReadOnlyDictionary<Guid, int> logged,
         IReadOnlyDictionary<Guid, string> names,
-        bool charged)
+        bool charged,
+        IReadOnlyList<string> deliveryMilestones)
     {
         var hours = project.HoursOf(epic, logged);
         var delivery = epic.Delivery is { } delivered
@@ -413,7 +427,8 @@ public sealed class ProjectBoardComposer(
             delivery,
             ProjectBoardActions.ForEpic(
                 executionContext, project.Status, project.CanDeliverEpic(epic), epic.IsDelivered && !charged),
-            project.OpenStoriesOfDelivery(epic).Select(story => story.Id).ToList());
+            project.OpenStoriesOfDelivery(epic).Select(story => story.Id).ToList(),
+            deliveryMilestones);
     }
 
     // Las épicas entregadas con un cobro vivo en alguno de sus hitos: una sola consulta para todo el tablero, y sólo cuando cambia la
@@ -426,11 +441,7 @@ public sealed class ProjectBoardComposer(
             return new HashSet<Guid>();
         }
 
-        var milestonesByEpic = project.Epics
-            .Where(epic => epic.IsDelivered && epic.SourcePhaseId is not null)
-            .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
-            .Where(epic => epic.Milestones.Count > 0)
-            .ToList();
+        var milestonesByEpic = PhaseMilestonesOf(project, plan, epic => epic.IsDelivered);
         if (milestonesByEpic.Count == 0)
         {
             return new HashSet<Guid>();
@@ -446,6 +457,14 @@ public sealed class ProjectBoardComposer(
             .Select(epic => epic.Id)
             .ToHashSet();
     }
+
+    // Las épicas de una fase que cumplen la condición y tienen algún hito por entrega, con esos hitos.
+    private static List<(Guid Id, IReadOnlyList<ProjectsBillingMilestone> Milestones)> PhaseMilestonesOf(
+        Project project, ProjectsBillingPlan plan, Func<ProjectEpic, bool> predicate) => project.Epics
+        .Where(epic => epic.SourcePhaseId is not null && predicate(epic))
+        .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
+        .Where(epic => epic.Milestones.Count > 0)
+        .ToList();
 
     private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)
     {

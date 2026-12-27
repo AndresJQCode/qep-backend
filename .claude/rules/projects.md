@@ -311,7 +311,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   entregar lo define sólo `Project.StoriesOfDelivery`: las de dentro del alcance que están en la épica o nacieron en su fase, estén donde estén; de ahí
   salen `CanDeliverEpic`, el 422 y `deliveryOpenStoryIds`. En qué fase nació se deduce de `SourceItemId` contra la foto, sin columna. Una fase de la
   cotización (`SourcePhaseId`) en la que no cuenta ninguna no se entrega, para no cobrar el hito sin nada de lo cotizado. El estado de la fase en
-  Rentabilidad no sigue esta regla: agrupa por dónde está hoy cada historia.
+  Rentabilidad no sigue esta regla: agrupa por dónde está hoy cada historia. Lo que el tablero avisa que se va a cobrar, `deliveryMilestones` y
+  `closingMilestones`, sale de una sola lectura en `ProjectBoardComposer` con `ProjectPlanMilestones` e `IsChargedOnEvent`, las mismas reglas que
+  cobran; no los calcules aparte (spec `2026-12-27-phase-delivery-milestone-859-design.md`, tarjeta 859).
 - **Cerrar, cancelar y reabrir** (spec `2026-12-26-project-close-cancel-804-design.md`, tarjeta 804). `Project.EnsureWritable` es la única comprobación
   de estado de las escrituras (terminado y después pausado) y qué es «terminado» lo responde `Project.IsFinishedStatus`: no compares `Status` con
   `Closed` o `Cancelled` en un handler, el composer o un lector. El 409 sale de `ProjectConflicts` en Application; el dominio repite la guarda como red.
