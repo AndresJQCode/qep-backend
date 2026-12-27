@@ -1537,7 +1537,8 @@ internal sealed class FakeProjectSupportFeed : IProjectSupportFeed
     public Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
-        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
+        Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         Task.FromResult(ClosingIds.TryGetValue(projectId, out var closingId) ? closingId : (Guid?)null);

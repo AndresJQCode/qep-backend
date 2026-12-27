@@ -28,13 +28,23 @@ public interface IProjectSupportFeed
     /// <summary>Las empresas con al menos un proyecto cerrado y cotizado, en el orden de la base.</summary>
     Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Cerrados, cotizados y con el cierre vigente sin avisar, por <c>Id</c>. <paramref name="afterProjectId"/> es el último <c>Id</c> de
-    /// la página anterior (<c>null</c> para la primera).</summary>
+    /// <summary>Cerrados, cotizados y con el cierre vigente sin avisar, por <c>Id</c>, menos los que tienen guardada una ventana del aviso que
+    /// deja fuera a <paramref name="today"/>, el «hoy» de la empresa (tarjeta 848). <paramref name="afterProjectId"/> es el último <c>Id</c> de la
+    /// página anterior (<c>null</c> para la primera).</summary>
     Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
-        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken);
+        Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken);
 
     /// <summary>El cierre vigente; <c>null</c> si el proyecto no está cerrado.</summary>
     Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+}
+
+/// <summary>Dónde se guarda la ventana del aviso de cada cierre leído (tarjeta 848), que es con lo que el feed deja de traer los que hoy no pueden
+/// avisar. No es la marca: guardar una ventana no dice que se avisó.</summary>
+public interface IProjectSupportWindowStore
+{
+    /// <summary>Guarda las ventanas que falten; una que ya está no se toca.</summary>
+    Task RecordAsync(
+        Guid tenantId, IReadOnlyList<ProjectSupportWindow> windows, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>La marca de que un cierre ya avisó. Una por cierre, nunca por proyecto ni por fecha: reabrir y volver a cerrar es otro cierre.</summary>

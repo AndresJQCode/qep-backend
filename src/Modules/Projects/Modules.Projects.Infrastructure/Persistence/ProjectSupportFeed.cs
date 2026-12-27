@@ -20,15 +20,19 @@ internal sealed class ProjectSupportFeed(ProjectsDbContext dbContext) : IProject
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
-        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken)
+        Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken)
     {
         var closings = Closings(tenantId);
-        // La marca se filtra antes de paginar: filtrar la página ya cortada dejaría páginas cortas y el barrido creería que terminó.
+        // La marca y la ventana del aviso (tarjeta 848) se filtran antes de paginar: filtrar la página ya cortada dejaría páginas cortas y el
+        // barrido creería que terminó. Sin ventana guardada el cierre sale, y el barrido la guarda al leer su plan.
         return await dbContext.Projects.AsNoTracking()
             .Where(project => project.TenantId == tenantId && project.QuotationId != null && project.ClosedOn != null
                 && closings.Any(change => change.ProjectId == project.Id)
                 && !dbContext.SupportNoticeMarks.Any(mark => mark.TenantId == tenantId
-                    && mark.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault()))
+                    && mark.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault())
+                && !dbContext.SupportWindows.Any(window => window.TenantId == tenantId
+                    && window.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault()
+                    && (window.NotifyFrom == null || today < window.NotifyFrom || window.NotifyUntil < today)))
             .PageAfter(afterProjectId, take)
             .Select(project => new ProjectSupportProject(
                 project.Id,

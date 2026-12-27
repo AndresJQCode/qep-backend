@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
@@ -214,6 +215,117 @@ public sealed class ProjectsSupportEndingWorkerTests
         Assert.Equal(2, notices.Count);
         Assert.Equal(2, notices.Select(notice => notice.GetProperty("closingId").GetGuid()).Distinct().Count());
         Assert.All(notices, notice => Assert.Equal(EndsOn, notice.GetProperty("endsOn").GetString()));
+    }
+
+    // Lo que el feed devuelve para ese día: es de donde el barrido saca qué planes leer.
+    private static async Task<IReadOnlyList<Guid>> PendingAsync(QepApiFactory factory, string day)
+    {
+        using var scope = factory.Services.CreateScope();
+        var feed = scope.ServiceProvider.GetRequiredService<IProjectSupportFeed>();
+        var today = DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var page = await feed.ListProjectsAsync(Guid.Parse(TenantId), today, null, 100, Ct);
+        return page.Select(project => project.Id).ToList();
+    }
+
+    // Las 15:00Z son las 10:00 en Bogotá: el mismo día.
+    private static DateTimeOffset NoonOf(string day) =>
+        new(DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), new TimeOnly(15, 0), TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(0, "2026-02-10")] // Sin días de soporte.
+    [InlineData(30, "2026-02-15")] // El plazo ya venció.
+    [InlineData(30, "2026-01-20")] // La ventana no ha empezado.
+    public async Task AClosingThatCannotNotifyTodayIsNotReadAgain(int supportDays, string day)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory, supportDays);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal([projectId], await PendingAsync(factory, day));
+
+        Assert.Equal(0, await RunAsync(factory, NoonOf(day)));
+
+        Assert.Empty(await PendingAsync(factory, day));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, await CountMarksAsync(factory));
+    }
+
+    [Fact]
+    public async Task AClosingReadEarlyStillNotifiesAfterDaysOff()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, NoonOf("2026-01-20")));
+
+        // La siguiente corrida es la del último día del plazo.
+        Assert.Equal(1, await RunAsync(factory, NoonOf(EndsOn)));
+
+        Assert.Single(await EventsAsync(factory));
+    }
+
+    [Fact]
+    public async Task AnEndedTermIsReadAgainIfTheCompanyDayGoesBack()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, NoonOf("2026-02-15")));
+        Assert.Empty(await PendingAsync(factory, "2026-02-15"));
+
+        Assert.Equal([projectId], await PendingAsync(factory, EndsOn));
+    }
+
+    [Fact]
+    public async Task ClosingAgainAfterAnEndedTermNotifies()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, NoonOf("2026-02-15")));
+
+        await ReopenAsync(factory, setup, projectId);
+        await CloseAsync(factory, setup, projectId, "2026-01-20");
+        Assert.Equal(1, await RunAsync(factory, NoonOf("2026-02-15")));
+
+        Assert.Equal("2026-02-19", Assert.Single(await EventsAsync(factory)).GetProperty("endsOn").GetString());
+    }
+
+    [Fact]
+    public async Task AnUnreadablePlanIsReadAgainAndNotifiesOnceRepaired()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Task SetBillingModeAsync(string billingMode) => ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_plan_pricing = jsonb_set(project_plan_pricing, '{{billingMode}}', '"{{{billingMode}}}"')
+            WHERE id = '{{{setup.Quotation.Id}}}'
+            """);
+
+        await SetBillingModeAsync("Weekly");
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal([projectId], await PendingAsync(factory, "2026-02-10"));
+
+        await SetBillingModeAsync("Fixed");
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow.AddMinutes(15)));
+        Assert.Single(await EventsAsync(factory));
     }
 
     // La red del cierre: un plazo corto que se cerró sin dejar su aviso (un pod viejo) lo recoge el barrido.
