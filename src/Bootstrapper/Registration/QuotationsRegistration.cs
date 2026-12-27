@@ -323,6 +323,10 @@ internal static class QuotationsRegistration
         services.AddScoped<
             IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>,
             PreviewPublicProjectQuotationHandler>();
+        // Las empresas y cuentas que «Precio y pagos» ofrece (tarjeta 880).
+        services.AddScoped<
+            IQueryHandler<GetProjectBillingOptionsQuery, ProjectQuotationBillingOptionsDto>,
+            GetProjectBillingOptionsHandler>();
         // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
         services.AddScoped<
             IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,
