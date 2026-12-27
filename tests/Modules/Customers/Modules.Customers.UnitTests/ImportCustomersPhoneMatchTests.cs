@@ -228,18 +228,20 @@ public sealed class ImportCustomersPhoneMatchTests
     }
 
     [Fact]
-    public async Task ThePhonesOfTheFileAreLookedUpOnce()
+    public async Task EachPhoneOfTheFileUpdatesItsOwnCustomer()
     {
-        var bed = NewBed(Stored("CLI08000001"));
+        var ana = Stored("CLI08000001", "Ana");
+        var beto = Stored("CLI08000002", "Beto", "3009999999", "2020");
+        var caro = Stored("CLI08000003", "Caro", "3008888888", "3030");
+        var bed = NewBed(ana, beto, caro);
 
-        await bed.ImportAsync(Row(2), Row(3, "Beto", "3009999999"), Row(4, "Caro", "3008888888"));
+        var response = await bed.ImportAsync(
+            Row(2, "Caro Dos", "3008888888"), Row(3, "Ana Dos"), Row(4, "Beto Dos", "300 999 9999"));
 
-        var lookup = Assert.Single(bed.Repository.PhoneOwnerLookups);
-        Assert.Equal(["+573001234567", "+573008888888", "+573009999999"], lookup.Order(StringComparer.Ordinal));
-
-        var onlyCucs = NewBed(Stored("CLI08000001"));
-        await onlyCucs.ImportAsync(Row(2, cuc: "CLI08000001"));
-        Assert.Empty(onlyCucs.Repository.PhoneOwnerLookups);
+        Assert.Empty(response.Errors);
+        Assert.Empty(bed.Repository.Added);
+        Assert.Equal(("Ana Dos", "Beto Dos", "Caro Dos"), (ana.Name, beto.Name, caro.Name));
+        Assert.Equal(["CLI08000003", "CLI08000001", "CLI08000002"], response.Imported.Select(row => row.Cuc));
     }
 
     [Theory]
@@ -559,17 +561,43 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Equal((IdentificationType.Cc, "1010"), (customer.IdentificationType, customer.IdentificationNumber));
     }
 
+    // Un incompleto sólo puede traer guardados correo y retefuente: razón social y «Excedente Iva» se escriben al completarlo.
     [Fact]
     public async Task CompletingByPhoneKeepsWhatBlankCellsDoNotSend()
     {
         var customer = FromRegister(number: null, email: "laura@verde.co");
+        customer.SetWithholdingTaxRates([RateA], CustomerWriteDoubles.Now);
         var bed = NewBed(customer);
 
-        var response = await bed.ImportAsync(CompleteRow(2));
+        var response = await bed.ImportAsync(
+            CompleteRow(2) with { Email = " ", BusinessName = " ", VatSurplus = " ", Retefuente = " " });
 
         Assert.Empty(response.Errors);
         Assert.True(customer.IsComplete);
         Assert.Equal("laura@verde.co", customer.Email);
+        Assert.Equal([RateA], customer.WithholdingTaxRateIds);
+        Assert.Null(customer.BusinessName);
+        Assert.False(customer.VatSurplus);
+    }
+
+    [Fact]
+    public async Task CompletingByPhoneWritesTheCellsThatAreSent()
+    {
+        var customer = FromRegister(number: null, email: "laura@verde.co");
+        customer.SetWithholdingTaxRates([RateA], CustomerWriteDoubles.Now);
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            CompleteRow(2) with
+            {
+                Email = "nuevo@verde.co", BusinessName = "Laura SAS", VatSurplus = "Si", Retefuente = "Servicios",
+            });
+
+        Assert.Empty(response.Errors);
+        Assert.Equal("nuevo@verde.co", customer.Email);
+        Assert.Equal("Laura SAS", customer.BusinessName);
+        Assert.True(customer.VatSurplus);
+        Assert.Equal([RateB], customer.WithholdingTaxRateIds);
     }
 
     [Fact]
@@ -584,7 +612,8 @@ public sealed class ImportCustomersPhoneMatchTests
             CompleteRow(4, number: null));
 
         Assert.Empty(response.Errors);
-        Assert.Equal([2], bed.Cucs.Requested);
         Assert.Equal(["08000100", "08000101", "08000101"], response.Imported.Select(row => row.Cuc));
+        // El consecutivo que sigue después de la importación: no quedó ninguno reservado de más.
+        Assert.Equal(102, await bed.Cucs.NextAsync(CustomerWriteDoubles.Tenant, CancellationToken.None));
     }
 }

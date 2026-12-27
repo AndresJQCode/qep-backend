@@ -90,17 +90,18 @@ internal sealed class ImportCustomersTestBed
             throw new NotSupportedException();
     }
 
-    /// <summary>Entrega los consecutivos desde 100 y guarda cuántos se pidieron en cada reserva.</summary>
+    /// <summary>Entrega los consecutivos desde 100 y avanza lo que se reserve, como el contador real.</summary>
     public sealed class SequentialCucs : ICucGenerator
     {
-        public List<int> Requested { get; } = [];
+        private long next = 100;
 
-        public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(next++);
 
         public Task<long> NextBatchAsync(Guid tenantId, int count, CancellationToken cancellationToken)
         {
-            Requested.Add(count);
-            return Task.FromResult(100L);
+            var first = next;
+            next += count;
+            return Task.FromResult(first);
         }
     }
 
