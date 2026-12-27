@@ -195,6 +195,22 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Empty(_audit.Entries);
     }
 
+    [Fact]
+    public async Task AnHourWithoutAPriceCanBeExcludedAndTheDetailSaysSo()
+    {
+        var ready = Open();
+        var unmarked = Claimed(ready, 60, Stranger);
+        var kept = Claimed(ready, 30, Stranger);
+
+        var detail = await SetLinesAsync(ready.Project, ready.Draft.Id, [unmarked.Id]);
+
+        var excluded = detail.Unpriceable.ToDictionary(hour => hour.TimeEntryId, hour => hour.Excluded);
+        Assert.Equal(2, excluded.Count);
+        Assert.True(excluded[unmarked.Id]);
+        Assert.False(excluded[kept.Id]);
+        Assert.Empty(detail.Lines);
+    }
+
     private Task<ProjectChargeDetailDto> ConfirmAsync(Project project, Guid chargeId, long version = 1, params string[] permissions)
     {
         var services = Build(permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);

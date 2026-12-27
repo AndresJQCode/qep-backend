@@ -202,7 +202,8 @@ public sealed class ProjectChargeDetailComposer(
                     NameOf(hour.Hour.MemberId),
                     hour.Hour.Date,
                     hour.Hour.Minutes,
-                    hour.Reason.ToString()))],
+                    hour.Reason.ToString(),
+                    hour.Excluded))],
             [.. draft.Phases.Select(phase => new ProjectChargePhaseDto(
                 phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
             [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))],

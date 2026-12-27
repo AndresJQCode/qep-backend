@@ -71,6 +71,48 @@ public sealed class ProjectChargeConfirmationApiTests
     }
 
     [Fact]
+    public async Task AnExcludedHourThatLosesItsRateStaysExcluded()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, ready.Project);
+        await SetLinesAsync(client, ready.Project, id, 1, ready.Entry);
+
+        using var manager = CreateManager(factory);
+        using var rates = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[]
+            {
+                new { id = DevelopmentRole, name = "Desarrollo", archived = false, rates = new[] { new { currency = "USD", hourlyRate = 35m } } },
+                new { id = DesignRole, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m }, new { currency = "USD", hourlyRate = 28m } } },
+                new { id = SupportRole, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, rates.StatusCode);
+        var withoutRate = await ChargeAsync(client, ready.Project, id);
+
+        Assert.Empty(withoutRate.GetProperty("lines").EnumerateArray());
+        var unpriceable = Assert.Single(withoutRate.GetProperty("unpriceable").EnumerateArray());
+        Assert.Equal(ready.Entry, unpriceable.GetProperty("timeEntryId").GetGuid());
+        Assert.Equal("NoRate", unpriceable.GetProperty("reason").GetString());
+        Assert.True(unpriceable.GetProperty("excluded").GetBoolean());
+
+        // La pantalla reenvía la lista completa, con la hora sin precio que venía desmarcada: la misma lista no cambia nada.
+        var saved = await SetLinesAsync(client, ready.Project, id, 2, ready.Entry);
+        Assert.Equal(2, saved.GetProperty("charge").GetProperty("version").GetInt64());
+
+        await PutRolesWithDollarRatesAsync(factory);
+        var priced = await ChargeAsync(client, ready.Project, id);
+
+        Assert.Equal([(ready.Entry, false)], IncludedOf(priced));
+        Assert.Empty(priced.GetProperty("unpriceable").EnumerateArray());
+    }
+
+    [Fact]
     public async Task ChangingRatesRolesServiceTypesOrTheCompanyDoesNotMoveAConfirmedCharge()
     {
         var (database, factory) = await OpenWithClockAsync();
