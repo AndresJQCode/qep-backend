@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-27 — **Proyectos: una fase cotizada no se entrega ni se cobra mientras quede sin hacer una historia que nació en ella, aunque esté en otra épica; una hecha puede volver a su fase entregada.**
+  Sin migración; rama `fix/phase-delivery-moved-stories-832`, tarjeta https://trello.com/c/df5ufpvM.
 - 2026-12-27 — **Proyectos: el barrido del aviso de soporte sólo relee los cierres cuya ventana de aviso está abierta, no todos los proyectos cerrados en cada pasada.**
   Migración aditiva `AddProjectSupportNoticeWindows`; rama `fix/support-sweep-reread-848`, tarjeta https://trello.com/c/oCIVJbMz.
 - 2026-12-26 — **Proyectos: el tablero y la lista dicen hasta cuándo va el soporte cotizado tras el cierre, y el responsable recibe un aviso siete días antes.**
