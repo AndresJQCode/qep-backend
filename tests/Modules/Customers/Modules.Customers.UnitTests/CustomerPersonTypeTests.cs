@@ -179,15 +179,15 @@ public sealed class CustomerPersonTypeTests
     }
 
     [Theory]
-    [InlineData(IdentificationType.CedJur, PersonType.Juridica, "CR", true)]
-    [InlineData(IdentificationType.Pasaporte, PersonType.Juridica, "CR", false)]
-    [InlineData(IdentificationType.CedJur, PersonType.Natural, "CR", false)]
-    [InlineData(IdentificationType.Nif, PersonType.Juridica, "ES", true)]
-    [InlineData(IdentificationType.Cc, null, "ES", false)]
-    [InlineData(IdentificationType.Nit, PersonType.Juridica, "CO", true)]
-    [InlineData(IdentificationType.Cc, PersonType.Juridica, "CO", false)]
-    [InlineData(IdentificationType.Cc, null, "CO", true)]
-    public void AcceptsIdentificationFollowsTheCountryAndThePerson(
-        IdentificationType document, PersonType? personType, string country, bool accepted) =>
-        Assert.Equal(accepted, Customer.AcceptsIdentification(document, personType, country));
+    [InlineData(IdentificationType.CedJur, PersonType.Juridica, "CR", null)]
+    [InlineData(IdentificationType.Pasaporte, PersonType.Juridica, "CR", "customers.customer.person_type_requires_ced_jur")]
+    [InlineData(IdentificationType.CedJur, PersonType.Natural, "CR", "customers.customer.ced_jur_requires_juridica")]
+    [InlineData(IdentificationType.Nif, PersonType.Juridica, "ES", null)]
+    [InlineData(IdentificationType.Cc, null, "ES", "customers.customer.document_type_not_allowed")]
+    [InlineData(IdentificationType.Nit, PersonType.Juridica, "CO", null)]
+    [InlineData(IdentificationType.Cc, PersonType.Juridica, "CO", "customers.customer.person_type_requires_nit")]
+    [InlineData(IdentificationType.Cc, null, "CO", null)]
+    public void IdentificationRejectionCodeSaysWhyADocumentIsNotAccepted(
+        IdentificationType document, PersonType? personType, string country, string? code) =>
+        Assert.Equal(code, Customer.IdentificationRejectionCode(document, personType, country));
 }

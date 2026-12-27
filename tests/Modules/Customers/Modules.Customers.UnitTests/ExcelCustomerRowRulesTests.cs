@@ -338,6 +338,18 @@ public sealed class ExcelCustomerRowRulesTests
     }
 
     [Fact]
+    public void ATagCellLongerThanTwentyFullTagsFails()
+    {
+        var twentyFull = string.Join("; ", Enumerable.Range(10, 20).Select(index => index + new string('a', 38)));
+        var tooLong = validator.Validate(ValidRow(tags: new string('a', 841)));
+
+        var error = Assert.Single(tooLong.Errors);
+        Assert.Equal("customers.import.row.tag_limit_per_customer", error.ErrorCode);
+        Assert.Equal(nameof(ExcelCustomerRow.Tags), error.PropertyName);
+        Assert.True(validator.Validate(ValidRow(tags: twentyFull)).IsValid);
+    }
+
+    [Fact]
     public void AnAddressLongerThanTheLimitFails()
     {
         var result = validator.Validate(

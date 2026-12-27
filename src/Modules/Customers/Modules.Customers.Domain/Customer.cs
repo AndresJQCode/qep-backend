@@ -1548,11 +1548,12 @@ public sealed class Customer
     }
 
     /// <summary>
-    /// Si <c>Create</c>, <c>Update</c> y <c>Complete</c> aceptarían este documento para ese tipo de persona y ese país.
-    /// La consulta la importación por Excel, para rechazar la fila en vez de que el dominio tumbe el archivo.
+    /// El código con que <c>Create</c>, <c>Update</c> y <c>Complete</c> rechazarían este documento para ese tipo de persona y ese
+    /// país, o null. La consulta la importación por Excel, para rechazar la fila con su motivo en vez de que el dominio tumbe el
+    /// archivo.
     /// </summary>
-    public static bool AcceptsIdentification(IdentificationType type, PersonType? personType, string country) =>
-        IdentificationErrorFor(type, personType, country) is null;
+    public static string? IdentificationRejectionCode(IdentificationType type, PersonType? personType, string country) =>
+        IdentificationErrorFor(type, personType, country)?.Code;
 
     // Con documento corren las reglas de pais y persona; sin documento no hay nada que comprobar.
     private static void EnsureIdentificationAllowed(

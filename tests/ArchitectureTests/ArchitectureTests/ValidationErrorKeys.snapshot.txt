@@ -526,6 +526,7 @@ Modules.Customers.Application.ExcelCustomerRowRules | . | identificationType
 Modules.Customers.Application.ExcelCustomerRowRules | . | name
 Modules.Customers.Application.ExcelCustomerRowRules | . | phone
 Modules.Customers.Application.ExcelCustomerRowRules | . | tags
+Modules.Customers.Application.ExcelCustomerRowRules | . | tags
 Modules.Customers.Application.ExcelCustomerRowRules | . | vatSurplus
 Modules.Customers.Application.FindCustomerIdentificationMatchesValidator | . | number
 Modules.Customers.Application.FindCustomerIdentificationMatchesValidator | . | type

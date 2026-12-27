@@ -196,13 +196,21 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
         // La celda «Etiquetas» (spec 2026-11-17) se lee con ExcelTagCell, la misma lectura del handler: cada nombre con el largo
         // de una etiqueta, y nunca más de las que un cliente puede tener. Lo que depende de la base (las que el cliente ya tiene,
         // el tope del tenant) lo decide el handler, también como error de fila.
+        // La celda que no cabe ni se parte: la regla del largo va aparte y las otras dos corren sólo si cabe.
+        RuleFor(row => row.Tags)
+            .Must(_ => false)
+                .WithErrorCode("customers.import.row.tag_limit_per_customer")
+                .WithMessage($"The tags cell cannot exceed {ExcelTagCell.MaxLength} characters.")
+            .When(row => !TagCellFits(row));
+
         RuleFor(row => row.Tags)
             .Must(cell => ExcelTagCell.Parse(cell).All(name => name.Length <= Tag.NameMaxLength))
                 .WithErrorCode("customers.import.row.tag_name_too_long")
                 .WithMessage($"A tag name cannot exceed {Tag.NameMaxLength} characters.")
             .Must(cell => ExcelTagCell.Parse(cell).Count <= CustomerTagAssignment.MaxPerCustomer)
                 .WithErrorCode("customers.import.row.tag_limit_per_customer")
-                .WithMessage($"A customer cannot have more than {CustomerTagAssignment.MaxPerCustomer} tags.");
+                .WithMessage($"A customer cannot have more than {CustomerTagAssignment.MaxPerCustomer} tags.")
+            .When(TagCellFits);
 
         RuleFor(row => row.VatSurplus)
             .Must(BeSiOrNoOrEmpty)
@@ -211,6 +219,8 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
     }
 
     private static bool IsUpdate(ExcelCustomerRow row) => !string.IsNullOrWhiteSpace(row.Cuc);
+
+    private static bool TagCellFits(ExcelCustomerRow row) => row.Tags is null || row.Tags.Length <= ExcelTagCell.MaxLength;
 
     private static bool IsBlank(string? value) => string.IsNullOrWhiteSpace(value);
 
@@ -889,7 +899,7 @@ public sealed class ImportCustomersHandler(
     }
 
     /// <summary>Lo que un cliente va a tener con las filas aceptadas hasta aquí.</summary>
-    private sealed record PlannedCustomer(CustomerIdentification? Document, string Country, string? PhoneE164);
+    private sealed record PlannedCustomer(CustomerIdentification? Document, string Country, string? PhoneE164, bool IsComplete);
 
     /// <summary>Una fila aceptada que le cambia al cliente el documento, el país o el teléfono.</summary>
     private sealed record RowChange(int RowNumber, CustomerId Customer, string? NumberBefore, string? NumberAfter);
@@ -1035,7 +1045,8 @@ public sealed class ImportCustomersHandler(
                 var customer = facts.Loaded[targetId];
                 var current = planned.GetValueOrDefault(targetId)
                     ?? new PlannedCustomer(
-                        StoredIdentification(customer), customer.Country ?? Customer.ColombiaCountryCode, customer.PhoneE164);
+                        StoredIdentification(customer), customer.Country ?? Customer.ColombiaCountryCode, customer.PhoneE164,
+                        customer.IsComplete);
 
                 // Un fusionado ya salió como customer_merged en ResolveCucTargetsAsync (spec 2026-10-24 §3.3).
                 // Mismo chequeo que UpdateCustomerHandler hace via Customer.Update, pero
@@ -1109,9 +1120,17 @@ public sealed class ImportCustomersHandler(
                     var document = MergedIdentification(candidate, current.Document);
                     var country = MergedCountry(candidate, current.Country);
                     if (document is not null
-                        && !Customer.AcceptsIdentification(document.Type, customer.PersonType, country))
+                        && Customer.IdentificationRejectionCode(document.Type, customer.PersonType, country) is { } rejection)
                     {
-                        errors.Add(IdentificationRejected(candidate, customer.PersonType, country));
+                        errors.Add(IdentificationRejected(candidate, rejection, customer.PersonType, country));
+                        continue;
+                    }
+
+                    // Completar a un incompleto crea su primera dirección, cuyo nombre admite menos que el del cliente.
+                    if (!current.IsComplete
+                        && NameTooLongForFirstAddress(candidate, MergedContact(candidate, customer)))
+                    {
+                        errors.Add(NameTooLongForFirstAddressError(candidate));
                         continue;
                     }
 
@@ -1119,8 +1138,15 @@ public sealed class ImportCustomersHandler(
                     var phone = candidate.PhoneMatch is null && facts.ReachedByPhone.Contains(targetId)
                         ? phoneNormalizer.ToE164(candidate.Phone, country)
                         : current.PhoneE164;
-                    writes = (targetId, current, new PlannedCustomer(document, country, phone));
+                    writes = (targetId, current, new PlannedCustomer(document, country, phone, IsComplete: true));
                 }
+            }
+
+            // La fila que crea arma la primera dirección con lo suyo.
+            if (row.TargetId is null && NameTooLongForFirstAddress(row, address: row.Address, phone: row.Phone))
+            {
+                errors.Add(NameTooLongForFirstAddressError(row));
+                continue;
             }
 
             if (row.TagNames.Count > 0 && tagTally.TryAdd(row, tagPlan) is { } tagError)
@@ -1158,16 +1184,45 @@ public sealed class ImportCustomersHandler(
         nameof(ExcelCustomerRow.IdentificationNumber),
         ToRowData(row.SourceRow));
 
-    // En Colombia la jurídica sólo admite NIT, así que ahí «el dominio no lo acepta» significa exactamente que le falta.
-    private static ImportRowError IdentificationRejected(CandidateRow row, PersonType? personType, string country)
+    // El motivo es el que da el dominio. La única traducción propia: en Colombia la jurídica sólo admite NIT, así que ahí un tipo
+    // que el país no admite significa que le falta.
+    private static ImportRowError IdentificationRejected(
+        CandidateRow row, string domainCode, PersonType? personType, string country)
     {
-        var (code, message) = personType == PersonType.Juridica && country == Customer.ColombiaCountryCode
-            ? ("customers.import.row.person_type_requires_nit", "The customer is a legal entity and is identified by its NIT.")
-            : ("customers.import.row.identification_type_invalid",
-                "The identification type is not allowed for the country of the customer.");
+        const string requiresNit = "customers.import.row.person_type_requires_nit";
+        var requiresNitMessage = "The customer is a legal entity and is identified by its NIT.";
+        var (code, message) = domainCode switch
+        {
+            CustomersErrorCodes.PersonTypeRequiresNit => (requiresNit, requiresNitMessage),
+            CustomersErrorCodes.DocumentTypeNotAllowed
+                when personType == PersonType.Juridica && country == Customer.ColombiaCountryCode => (requiresNit, requiresNitMessage),
+            CustomersErrorCodes.DocumentTypeNotAllowed => ("customers.import.row.identification_type_invalid",
+                "The identification type is not allowed for the country of the customer."),
+            CustomersErrorCodes.PersonTypeRequiresCedJur => ("customers.import.row.person_type_requires_ced_jur",
+                "The customer is a legal entity and is identified by its CED_JUR."),
+            CustomersErrorCodes.CedJurRequiresJuridica => ("customers.import.row.ced_jur_requires_juridica",
+                "The CED_JUR is only for legal entities."),
+            _ => throw new InvalidOperationException($"The document rejection '{domainCode}' has no import row code."),
+        };
         return new ImportRowError(
             row.RowNumber, code, message, nameof(ExcelCustomerRow.IdentificationType), ToRowData(row.SourceRow));
     }
+
+    // Los mismos argumentos con que se escribe (CreateOrUpdateCustomersAsync): si hay primera dirección, su nombre es el del
+    // cliente y admite menos.
+    private static bool NameTooLongForFirstAddress(CandidateRow row, string? address, string? phone) =>
+        CustomerMapping.ToFirstAddress(row.Name, address, row.City, phone) is not null
+        && row.Name.Length > CustomerAddress.NameMaxLength;
+
+    private static bool NameTooLongForFirstAddress(CandidateRow row, CustomerContactInfo contact) =>
+        NameTooLongForFirstAddress(row, contact.Address, contact.Phone);
+
+    private static ImportRowError NameTooLongForFirstAddressError(CandidateRow row) => new(
+        row.RowNumber,
+        "customers.import.row.name_too_long",
+        $"The customer name cannot exceed {CustomerAddress.NameMaxLength} characters when the row creates its first address.",
+        nameof(ExcelCustomerRow.Name),
+        ToRowData(row.SourceRow));
 
     /// <summary>
     /// Con las filas que quedaron realmente validas: las que no tienen <c>TargetId</c> crean y las que si tienen actualizan
@@ -1873,8 +1928,9 @@ public sealed class ImportCustomersHandler(
                 ? null
                 : SourceRow.CompanyIdentificationNumber.Trim();
 
-        /// <summary>Los nombres de la celda «Etiquetas», con la misma lectura que el validador de la fila.</summary>
-        public IReadOnlyList<string> TagNames => ExcelTagCell.Parse(SourceRow.Tags);
+        /// <summary>Los nombres de la celda «Etiquetas», con la misma lectura que el validador de la fila. Se leen una sola vez,
+        /// al construir la candidata (<c>with</c> los copia): el plan los mira en cada pasada.</summary>
+        public IReadOnlyList<string> TagNames { get; } = ExcelTagCell.Parse(SourceRow.Tags);
     }
 }
 

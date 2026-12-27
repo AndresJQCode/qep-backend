@@ -1,3 +1,5 @@
+using Modules.Customers.Domain;
+
 namespace Modules.Customers.Application;
 
 /// <summary>
@@ -8,6 +10,10 @@ namespace Modules.Customers.Application;
 public static class ExcelTagCell
 {
     public const char Separator = ';';
+
+    /// <summary>El largo máximo de la celda: las etiquetas de un cliente llenas, con el «; » que escribe la exportación. Sin
+    /// tope, una sola celda de miles de nombres se partiría y validaría entera.</summary>
+    public const int MaxLength = CustomerTagAssignment.MaxPerCustomer * (Tag.NameMaxLength + 2);
 
     public static IReadOnlyList<string> Parse(string? cell)
     {
