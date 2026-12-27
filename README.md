@@ -8942,9 +8942,10 @@ guarda; sin ella va la del cobro, tarjeta 668) e `If-Match` de la `version` del 
 correo del cliente del proyecto, con el número, el concepto, el total, la cuenta y la nota. También reenvía: `allowedActions` suma `SendPreInvoice`
 (entre `GeneratePreInvoice` y `RespondPreInvoice`) mientras la prefactura está `Generated` o `Sent` y tiene cuenta. Orden: `428`, `403`,
 `422 validation.failed` (`note`), `404` del proyecto, `404 projects.charge.not_found`, `412`, `422 projects.pre_invoice.closed`,
-`422 projects.pre_invoice.billing_account_required`, `412 concurrency.conflict` (otro envío en curso),
-`422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor la rechazó: la prefactura vuelve a como
-estaba y el enlace anterior sigue abriendo, pero la `version` del cobro subió: relee el cobro antes de reintentar, o da `412`).
+`422 projects.pre_invoice.billing_account_required`, `409 projects.pre_invoice.send_in_progress` (otro envío en curso y tu `version` está al
+día; con una versión vieja es el `412`), `422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor
+la rechazó: la prefactura vuelve a como estaba y el enlace anterior sigue abriendo, pero la `version` del cobro subió: relee el cobro antes de
+reintentar, o da `412`). Después del `409` también se relee antes de reintentar, porque terminar el envío sube la versión.
 
 Con la página pública encendida (`Projects:PreInvoices:PublicLinks`, arriba) el correo lleva el enlace
 `{Notifications:AppBaseUrl}/prefactura/{slug}#token=…`; sólo se guarda el SHA-256 del token y cada envío cierra el enlace anterior. Apagada, el

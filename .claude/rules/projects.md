@@ -256,7 +256,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
   deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
   `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
-  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.
+  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler. Un envío
+  en curso es 409 `projects.pre_invoice.send_in_progress` y se mira **después** de la versión: con la versión vieja es el 412 de siempre (tarjeta 872).
 - **Lo que impide facturar un cobro sale de `ProjectCharge.InvoiceBlockers(gate)`** (spec `2026-12-23-project-charge-invoice-preview-676-design.md`,
   tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
   de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo

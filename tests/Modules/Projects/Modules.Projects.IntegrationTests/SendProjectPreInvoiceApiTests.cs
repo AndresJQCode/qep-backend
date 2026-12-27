@@ -308,13 +308,19 @@ public sealed partial class SendProjectPreInvoiceApiTests
         await inside.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         using var stale = await PostSendAsync(marked, marked.Charge);
-        using var current = await PostSendAsync(marked, await ReadChargeAsync(marked));
+        var readWhileSending = await ReadChargeAsync(marked);
+        using var current = await PostSendAsync(marked, readWhileSending);
         email.Release(CustomerEmail);
         using var sent = await first;
+        // Terminar el envío subió la versión: la leída mientras salía el correo ya es vieja.
+        using var retried = await PostSendAsync(marked, readWhileSending);
 
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
-        Assert.Equal(HttpStatusCode.PreconditionFailed, current.StatusCode);
-        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(current)).Code);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+        Assert.Equal(HttpStatusCode.Conflict, current.StatusCode);
+        Assert.Equal("projects.pre_invoice.send_in_progress", (await ProblemOfAsync(current)).Code);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, retried.StatusCode);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(retried)).Code);
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
         Assert.Single(email.Attempts);
     }

@@ -59,7 +59,8 @@ public sealed class SendProjectPreInvoiceHandler(
 
 /// <summary>
 /// El orden del envío (tarjeta 659). Antes de cualquier efecto: cobro 404, versión 412, prefactura que no se puede enviar
-/// (<c>pre_invoice.closed</c>, después <c>billing_account_required</c>), un envío en curso (412) y el correo del cliente del proyecto
+/// (<c>pre_invoice.closed</c>, después <c>billing_account_required</c>), un envío en curso (409 <c>pre_invoice.send_in_progress</c>: se mira
+/// después de la versión, así que quien trae una versión vieja recibe el 412) y el correo del cliente del proyecto
 /// (<c>customer_email_required</c>). Después, el <b>guardado A</b> deja la prefactura enviada y el hash del token; el correo sale con eso ya
 /// guardado (si el proceso muere ahí queda un enlace que abre y quizá sin correo, nunca al revés); aceptado, se cierra el envío; rechazado,
 /// se deshace y es 502 <c>email_failed</c>. Cerrar y deshacer releen y repiten si otra petición cambió el cobro mientras salía el correo: su
@@ -103,7 +104,8 @@ public sealed partial class ProjectPreInvoiceSender(
         var now = clock.UtcNow;
         if (charge.IsPreInvoiceBeingSent(now))
         {
-            throw new RequestConcurrencyException("concurrency.conflict", "The pre-invoice of this charge is being sent.");
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.PreInvoiceSendInProgress, "Another send of this pre-invoice is already in progress.");
         }
 
         var customer = await customers.FindAsync(tenantId, project.CustomerId, cancellationToken);

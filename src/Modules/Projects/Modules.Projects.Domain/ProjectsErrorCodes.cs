@@ -149,6 +149,10 @@ public static class ProjectsErrorCodes
     /// <summary>502: el proveedor rechazó el correo de la prefactura; el envío se deshizo (tarjeta 659).</summary>
     public const string PreInvoiceEmailFailed = "projects.pre_invoice.email_failed";
 
+    /// <summary>409: enviar una prefactura mientras otro envío del mismo cobro sigue en curso (tarjeta 872). La versión que trae quien llama está
+    /// al día: no hay nada que releer, hay que esperar.</summary>
+    public const string PreInvoiceSendInProgress = "projects.pre_invoice.send_in_progress";
+
     /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
     public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
 
