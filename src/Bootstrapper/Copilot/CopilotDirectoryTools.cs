@@ -52,15 +52,19 @@ internal sealed class SearchCustomersTool : ICopilotTool
         var page = await call.Dispatcher.QueryAsync(
             new ListCustomersQuery(
                 call.Principal.TenantId,
-                CopilotArguments.Search(call.Arguments, "search"),
-                Name: null,
-                CopilotArguments.Search(call.Arguments, "identificationNumber"),
-                Cuc: null,
-                DepartmentIds: null,
-                CityIds: null,
+                new CustomerListFilter(
+                    Search: CopilotArguments.Search(call.Arguments, "search"),
+                    Name: null,
+                    IdentificationNumber: CopilotArguments.Search(call.Arguments, "identificationNumber"),
+                    Cuc: null,
+                    Phone: CopilotArguments.Search(call.Arguments, "phone"),
+                    DepartmentIds: null,
+                    CityIds: null,
+                    IsComplete: null,
+                    Contacts: null,
+                    TagIds: null),
                 CopilotArguments.Page(call.Arguments),
-                CopilotReportTools.PageSize,
-                Phone: CopilotArguments.Search(call.Arguments, "phone")),
+                CopilotReportTools.PageSize),
             cancellationToken);
         var list = CopilotReportList<object>.Of(page.Items, page.Total, page.Page, customer => new
         {

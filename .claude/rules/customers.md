@@ -10,6 +10,11 @@ paths:
 Reglas de `qep-backend` que no se deducen leyendo el código. Se cargan solas al leer o editar un
 archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAUDE.md`](../../CLAUDE.md).
 
+- **Un filtro nuevo del listado entra en `CustomerListFilter`, `CustomerListCriteria` y `CustomerRepository.FilteredQuery`**
+  (tarjeta 844), nunca sólo en `SearchAsync` o en `ListForExportAsync`: la lista y la exportación comparten esos tres puntos para
+  que el Excel traiga lo que la grilla muestra. Cuando la exportación declaraba sus filtros aparte ignoraba Departamento, Ciudad y
+  Ficha. Si el filtro es un arreglo, el endpoint `POST …/export` lo marca con `[FromQuery]`: sin eso las minimal APIs no lo
+  infieren y la ruta falla al atender cualquier petición, con todo compilando.
 - **Un cliente puede ser `Incomplete`** (sin CUC, dirección ni clasificación): lo crean la ingesta
   de Messaging, la importación de pedidos de Shopify (`Customer.CreateIncompleteFromExternalSale`, sin BSUID ni IGSID)
   y `POST /pos/customers` (incompleto **con** documento y teléfono, sin CUC; spec 2026-10-14, POSC-05). Los de

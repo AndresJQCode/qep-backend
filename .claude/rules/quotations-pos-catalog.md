@@ -298,7 +298,8 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   con plan sale sólo de `ProjectPricingTotals.Of(Quotation)` (el del plan, o el congelado si está aprobada): lo leen el detalle, la vista del
   cliente y la fila; no se usa `quotations.total`, que queda viejo al devolver a estimación (`TheRowCarriesTheTotalOnlyForWhoManagesAndWithAPrice`,
   `TheRowFollowsTheQuotationFromPriceToSentExpiredAndApproved`). El atraso y el vencimiento son del dominio (`IsProjectOverdue`,
-  `IsPastValidity`), y el enlace del cliente usa la misma regla de vigencia.
+  `IsPastValidity`), y el enlace del cliente usa la misma regla de vigencia. El `expired` del detalle (tarjeta 847) lo calcula
+  `ProjectQuotationComposer` con su propio `ITenantClock`: un handler que devuelve el detalle no pasa «hoy».
 - **Aprobar a mano una cotización con plan congela el plan de pagos en `project_approval`, aparte de `project_plan` y de `project_plan_pricing`, y no
   se recalcula nunca** (spec 2026-12-15 de aprobación, tarjeta 495). `Quotation.ApproveProject` reparte el documento una sola vez con
   `ProjectMilestoneAllocation.Allocate` sobre las tarifas y las tasas que ya están en la foto del precio (no relee el catálogo ni la configuración de

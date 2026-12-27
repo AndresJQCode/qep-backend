@@ -260,22 +260,25 @@ public static class CustomerEndpoints
         int pageSize = CustomerPaging.DefaultPageSize,
         string? isComplete = null,
         string? phone = null,
-        string? contacts = null)
+        string? contacts = null,
+        Guid[]? tagIds = null)
     {
         var result = await dispatcher.QueryAsync(
             new ListCustomersQuery(
                 tenantId,
-                search,
-                name,
-                identificationNumber,
-                cuc,
-                departmentIds,
-                cityIds,
+                new CustomerListFilter(
+                    Search: search,
+                    Name: name,
+                    IdentificationNumber: identificationNumber,
+                    Cuc: cuc,
+                    Phone: phone,
+                    DepartmentIds: departmentIds,
+                    CityIds: cityIds,
+                    IsComplete: isComplete,
+                    Contacts: contacts,
+                    TagIds: tagIds),
                 page,
-                pageSize,
-                isComplete,
-                phone,
-                contacts),
+                pageSize),
             cancellationToken);
 
         return Results.Ok(new CustomersResponse(
@@ -567,10 +570,27 @@ public static class CustomerEndpoints
         string? identificationNumber = null,
         string? cuc = null,
         string? phone = null,
-        string? contacts = null)
+        string? contacts = null,
+        // En un POST las minimal APIs no infieren un arreglo desde el query: lo tomarían como el cuerpo.
+        [FromQuery] Guid[]? departmentIds = null,
+        [FromQuery] Guid[]? cityIds = null,
+        string? isComplete = null,
+        [FromQuery] Guid[]? tagIds = null)
     {
         var result = await dispatcher.SendAsync(
-            new ExportCustomersCommand(tenantId, search, name, identificationNumber, cuc, phone, contacts),
+            new ExportCustomersCommand(
+                tenantId,
+                new CustomerListFilter(
+                    Search: search,
+                    Name: name,
+                    IdentificationNumber: identificationNumber,
+                    Cuc: cuc,
+                    Phone: phone,
+                    DepartmentIds: departmentIds,
+                    CityIds: cityIds,
+                    IsComplete: isComplete,
+                    Contacts: contacts,
+                    TagIds: tagIds)),
             cancellationToken);
 
         return Results.Accepted(value: new ExportCustomersResponse(

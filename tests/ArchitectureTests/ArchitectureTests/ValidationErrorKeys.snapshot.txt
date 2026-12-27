@@ -509,6 +509,8 @@ Modules.Customers.Application.CustomerBillingProfileWriteRules | . | regionId
 Modules.Customers.Application.CustomerBillingProfileWriteRules | . | regionName
 Modules.Customers.Application.CustomerBillingProfileWriteRules | . | regionName
 Modules.Customers.Application.CustomerBillingProfileWriteRules | . | withholdingTaxRateIds
+Modules.Customers.Application.CustomerListFilterValidator | . | contacts
+Modules.Customers.Application.CustomerListFilterValidator | . | isComplete
 Modules.Customers.Application.ExcelCustomerRowRules | . | address
 Modules.Customers.Application.ExcelCustomerRowRules | . | city
 Modules.Customers.Application.ExcelCustomerRowRules | . | cuc
@@ -529,8 +531,6 @@ Modules.Customers.Application.FindCustomerIdentificationMatchesValidator | . | t
 Modules.Customers.Application.GetCustomerMergePreviewValidator | . | mergedCustomerIds
 Modules.Customers.Application.ListCustomerAnomaliesValidator | . | kind
 Modules.Customers.Application.ListCustomerAnomaliesValidator | . | page
-Modules.Customers.Application.ListCustomersValidator | . | contacts
-Modules.Customers.Application.ListCustomersValidator | . | isComplete
 Modules.Customers.Application.MergeCustomersValidator | . | mergedCustomerIds
 Modules.Customers.Application.RevokeDataConsentValidator | . | conversationId
 Modules.Customers.Application.RevokeDataConsentValidator | . | conversationId

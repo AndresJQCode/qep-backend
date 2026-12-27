@@ -102,7 +102,7 @@ public sealed class DuplicateProjectQuotationHandlerTests
                 Customers, new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
                 new StubProjectRoleDirectory(Catalog), Modules, new StubMembershipDirectory(Duplicator), Context,
                 new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), new StubQuotationProjectLookup(),
-                new StubProjectApprovalLinks());
+                new StubProjectApprovalLinks(), new FixedTenantClock(Now));
             var handler = new DuplicateProjectQuotationHandler(
                 Repository, opening, new StubQuotationProjectMembers(Eligible), new StubMembershipDirectory(Duplicator), Context,
                 Modules, new DuplicateProjectQuotationValidator(), composer);
@@ -524,7 +524,7 @@ public sealed class DuplicateProjectQuotationHandlerTests
             Customer(), new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"), new StubProjectRoleDirectory(roles),
             FixedTenantModules.Simulated, new StubMembershipDirectory(Duplicator), context,
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), new StubQuotationProjectLookup(),
-            new StubProjectApprovalLinks());
+            new StubProjectApprovalLinks(), new FixedTenantClock(Now));
         var handler = new SaveProjectScopeHandler(
             new StubQuotationRepository(quotation), new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
             new RecordingQuotationLifecycleEventPublisher(), new StubProjectRoleDirectory(roles),
