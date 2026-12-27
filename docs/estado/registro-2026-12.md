@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-27 — **Proyectos: una fase cotizada no se entrega ni se cobra mientras quede sin hacer una historia que nació en ella, aunque esté en otra épica; una hecha puede volver a su fase entregada.**
+  Sin migración; rama `fix/phase-delivery-moved-stories-832`, tarjeta https://trello.com/c/df5ufpvM.
 - 2026-12-27 — **Proyectos: la integración de las tarjetas 782 a 806 ya corrió: verde, con 110 de 632 rojas por exceso de hilos repetidas aparte en verde; se quitó la excepción que la aplazaba.**
   Sin migración; las 33 de Proyectos aplican en base vacía y con datos; rama `test/projects-integration-809`, tarjeta https://trello.com/c/lAJvDrRN.
 - 2026-12-27 — **Proyectos: el barrido del aviso de soporte sólo relee los cierres cuya ventana de aviso está abierta, no todos los proyectos cerrados en cada pasada.**
