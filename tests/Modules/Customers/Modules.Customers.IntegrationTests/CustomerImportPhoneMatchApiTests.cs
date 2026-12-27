@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
@@ -57,6 +59,75 @@ public sealed class CustomerImportPhoneMatchApiTests
             ],
             match.Value.OrderBy(owner => owner.IdentificationNumber, StringComparer.Ordinal));
         Assert.Empty(none);
+    }
+
+    [Fact]
+    public async Task ImportingByPhoneAddsTheTagToTheExistingCustomer()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var tagger = CreateTagger(factory);
+        using var importer = CreateImporter(factory);
+        var city = await EnsureCityAsync(tagger);
+        var classification = await CreateClassificationAsync(tagger);
+        // El alta por defecto trae el teléfono «310 935 2187».
+        var existing = await CreateCustomerAsync(tagger, city.CityId, classification.Id);
+        await AssignTagsAsync(tagger, existing.Id, [await CreateTagAsync(tagger, "Anterior")]);
+
+        await ImportAsync(importer, new ExcelRowInput(
+            Name: existing.Name, IdentificationType: null, IdentificationNumber: null, Phone: "+57 310 935 2187", Tags: "Nueva"));
+
+        var item = Assert.Single((await ListAsync(importer, string.Empty)).Items);
+        Assert.Equal(existing.Id, item.Id);
+        var customer = await GetAsync(importer, existing.Id);
+        Assert.Equal(["Anterior", "Nueva"], customer.Tags.Select(tag => tag.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ImportingCompletesOrOnlyTagsAnIncompleteCustomer(bool rowHasTheCreationData)
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var importer = CreateImporter(factory);
+        var city = await EnsureCityAsync(importer);
+        var incompleteId = await SeedIncompleteAsync(factory);
+
+        var result = await ImportAsync(importer, rowHasTheCreationData
+            ? new ExcelRowInput(
+                Name: "Laura Pérez", IdentificationType: "CC", IdentificationNumber: "1020304050",
+                Department: city.DepartmentName, City: city.CityName, Tags: "Evento")
+            : new ExcelRowInput(Name: "Laura Pérez", IdentificationType: null, IdentificationNumber: null, Tags: "Evento"));
+
+        var imported = result.GetProperty("imported")[0];
+        Assert.Equal("updated", imported.GetProperty("action").GetString());
+        var customer = await GetAsync(importer, incompleteId);
+        Assert.Equal(["Evento"], customer.Tags.Select(tag => tag.Name));
+        Assert.Equal(rowHasTheCreationData, customer.IsComplete);
+        if (rowHasTheCreationData)
+        {
+            Assert.NotNull(customer.Cuc);
+            Assert.Equal(customer.Cuc, imported.GetProperty("cuc").GetString());
+            Assert.Single(customer.Addresses);
+        }
+        else
+        {
+            Assert.Equal(JsonValueKind.Null, imported.GetProperty("cuc").ValueKind);
+            Assert.Null(customer.Cuc);
+        }
+    }
+
+    private static async Task<JsonElement> ImportAsync(HttpClient client, ExcelRowInput row)
+    {
+        // «Etiquetas» es opcional y no viene en las cabeceras por defecto.
+        using var upload = BuildExcelUpload(
+            "clientes.xlsx", [row], [.. CustomerImportColumns.Ordered, CustomerImportColumns.Tags]);
+        var response = await client.PostAsync($"{CustomersUrl()}/import", upload, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("completed", result.GetProperty("status").GetString());
+        return result;
     }
 
     private static async Task<CustomerResponse> CreateWithPhoneAsync(
