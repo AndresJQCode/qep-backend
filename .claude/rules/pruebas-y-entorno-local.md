@@ -227,6 +227,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (xunit v3) en ~17 GB de RAM mientras `testhost` se ve ocioso; el 2026-11-26 se detuvo Automations a los 67 min creyéndolo
   colgado, se perdieron las últimas pruebas y se reportó mal la causa. Antes de declarar un cuelgue, compara con los segundos
   por proyecto del `TestResults\report.md` anterior (o los `.trx`) y mira si la CPU avanza.
+- **Un `dotnet test` a mano de un proyecto de integración que no declara `MaxParallelThreads` lleva
+  `-- xUnit.MaxParallelThreads=4`,** como lo pasa `run-all-tests.ps1` (`test-feature.ps1` no lo pasa).
+  Sin eso xUnit usa un hilo por procesador: el 2026-12-27 Projects
+  corrió con 32 hosts a la vez y 110 de 632 pruebas salieron rojas con `499` o `TaskCanceledException`, que es el tope de
+  100 s de `HttpClient` en la semilla y no una falla del código.
 - **Un endpoint anónimo nuevo va con su fila y su motivo en `EndpointAuthorizationTests.AllowList`** (Tenancy.IntegrationTests,
   spec 2026-12-11), y la política de respaldo (`FallbackPolicy` = usuario autenticado) responde `401`, no `404` ni `405`, al
   anónimo que llama a una ruta inexistente o con método no permitido: una prueba que espere ese `404`/`405` sin sesión espera `401`. Lo mismo con el `415` por `Content-Type` y con una
