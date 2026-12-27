@@ -548,7 +548,7 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Equal("Caro", Assert.Single(bed.Repository.Added).Name);
     }
 
-    // El ejemplo sin salida perfecta: cada una de las dos filas cambia cómo se juzga la otra, y el recorrido termina.
+    // El ejemplo sin salida perfecta: cada una de las dos filas cambia cómo se juzga la otra; la primera agota sus regresos.
     [Fact]
     public async Task RowsThatDependOnEachOtherEndWithOneErrorEach()
     {
@@ -570,7 +570,7 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Empty(bed.Repository.Added);
     }
 
-    // Cada rechazo le pasa el turno a la fila siguiente: sin un tope serían tantas pasadas como filas, con los bloqueos tomados.
+    // Con la empresa que no existe, ninguna fila se escribe; el plan lo resuelve sin una pasada por fila.
     [Fact]
     public async Task ManyRowsWithTheSamePhoneAndAnUnknownCompanyAreAllRejected()
     {
@@ -590,10 +590,10 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Empty(bed.Repository.Added);
     }
 
-    // X tiene contactos, así que la fila que lo actualiza no puede llevar «Empresa»: al rechazarla, la siguiente con su teléfono
-    // pasa a ser la que lo actualiza, y así una por pasada. Con tantas, el archivo se rechaza entero.
+    // X tiene contactos, así que la fila que lo actualiza no puede llevar «Empresa»: todas las de su teléfono son de él y salen
+    // con su error, sin tumbar a las que no tienen problema.
     [Fact]
-    public async Task AFileWithTooManyRowsThatDependOnRejectedOnesIsRejectedWhole()
+    public async Task RowsThatTakeTurnsOnACustomerWithContactsAreRowErrors()
     {
         var customer = Stored("CLI08000001", number: null);
         var contact = Stored("CLI08000002", "Luis", "3006666666", "2020");
@@ -603,14 +603,59 @@ public sealed class ImportCustomersPhoneMatchTests
         var bed = NewBed(customer, contact, company);
         var rows = Enumerable.Range(2, 150)
             .Select(rowNumber => FullRow(rowNumber, "Beto", $"{5000000 + rowNumber}") with { CompanyIdentificationNumber = "900111111" })
+            .Append(FullRow(152, "Caro", "3030") with { Phone = "3008888888" })
+            .Append(FullRow(153, "Dani", "4040") with { Phone = "3009999999", CompanyIdentificationNumber = "900111111" })
             .ToArray();
 
-        var error = await Assert.ThrowsAsync<CustomersDomainException>(() => bed.ImportAsync(rows));
+        var response = await bed.ImportAsync(rows);
 
-        Assert.Equal("customers.import.too_many_dependent_rows", error.Code);
+        Assert.Equal(Enumerable.Range(2, 150), response.Errors.Select(error => error.RowNumber));
+        Assert.All(response.Errors, error => Assert.Equal("customers.import.row.has_contacts", error.Code));
+        Assert.Equal(["created", "created"], response.Imported.Select(row => row.Action));
+        Assert.Equal(company.Id, Assert.Single(bed.Repository.Added, added => added.Name == "Dani").CompanyId);
         Assert.Equal(("Ana", version), (customer.Name, customer.Version));
-        Assert.Empty(bed.Repository.Added);
-        Assert.Equal(0, bed.Work.Saves);
+    }
+
+    [Fact]
+    public async Task APlanThatRunsOutOfPassesWritesWhatItHad()
+    {
+        var company = Stored("CLI08000001", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var bed = new Bed(Phones, company) { Limits = new CustomerImportLimits(10_000, MaxPlanPasses: 2) };
+
+        var response = await bed.ImportAsync(
+            FullRow(2, "Ana", "1010") with { Phone = "3001110001", CompanyIdentificationNumber = "999999999" },
+            FullRow(3, "Beto", "2020") with { Phone = "3001110002", CompanyIdentificationNumber = "900111111" },
+            FullRow(4, "Caro", "3030") with { Phone = "3001110003" });
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        var error = ErrorOf(response, 3);
+        Assert.Equal(("customers.import.row.too_many_dependent_rows", "companyIdentificationNumber"), (error.Code, error.Field));
+        Assert.Equal("created", Assert.Single(response.Imported).Action);
+        Assert.Equal("Caro", Assert.Single(bed.Repository.Added).Name);
+    }
+
+    [Fact]
+    public async Task ARowThatFailsByTagsAfterARejectionDoesNotHideACompany()
+    {
+        var customer = Stored("CLI08000001", "Verde SAS", number: "900111111", type: IdentificationType.Nit);
+        var bed = NewBed(customer);
+        for (var index = 0; index < CustomerTagAssignment.MaxPerCustomer - 1; index++)
+        {
+            SeedTag(bed, customer, $"Previa {index}");
+        }
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", cuc: "CLI08000001", company: "999999999", tags: "Nueva"),
+            Row(3, "Verde SAS", cuc: "CLI08000001", tags: "Otra"),
+            Row(4, "Verde SAS", type: "NIT", number: "900999999", cuc: "CLI08000001", tags: "Nueva"),
+            FullRow(5, "Ana", "1010") with { Phone = "3009999999", CompanyIdentificationNumber = "900111111" });
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Equal("customers.import.row.tag_limit_per_customer", ErrorOf(response, 4).Code);
+        Assert.Equal([3, 5], response.Imported.Select(row => row.RowNumber));
+        Assert.Equal(customer.Id, Assert.Single(bed.Repository.Added).CompanyId);
+        Assert.Equal("900111111", customer.IdentificationNumber);
+        Assert.Equal(CustomerTagAssignment.MaxPerCustomer, TagsOf(bed, customer).Count());
     }
 
     // El documento se vuelve a consultar con los bloqueos tomados: el que apareció mientras se esperaban es de otro cliente.

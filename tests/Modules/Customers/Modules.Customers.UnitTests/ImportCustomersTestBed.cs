@@ -112,6 +112,8 @@ internal sealed class ImportCustomersTestBed
 
     public CustomerWriteDoubles.TaxRates TaxRates { get; init; } = new();
 
+    public CustomerImportLimits Limits { get; init; } = new(10_000);
+
     public IEnumerable<string> CompanyChanges =>
         Audit.Human.Where(entry => entry.Action == CustomerAuditActions.CompanyChanged).Select(entry => entry.ResourceId);
 
@@ -124,7 +126,7 @@ internal sealed class ImportCustomersTestBed
     {
         var handler = new ImportCustomersHandler(
             Repository, Directory, Tags, new Classifications([]), new ColombiaGeography(), TaxRates, Cucs, new StubImporter(rows),
-            Work, Audit, Importer, new FixedClock(), Tenants, phoneNormalizer, new CustomerImportLimits(10_000));
+            Work, Audit, Importer, new FixedClock(), Tenants, phoneNormalizer, Limits);
         return await handler.HandleAsync(
             new ImportCustomersCommand(CustomerWriteDoubles.Tenant, fileName, 10, new MemoryStream([1])), CancellationToken.None);
     }
