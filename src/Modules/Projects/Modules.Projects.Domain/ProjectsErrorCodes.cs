@@ -175,12 +175,12 @@ public static class ProjectsErrorCodes
     /// <summary>422: las dependencias pedidas cierran un ciclo (tarjeta 786). Marca cada <c>DependsOnStoryIds[i]</c> culpable.</summary>
     public const string ScheduleDependencyCycle = "projects.schedule.dependency_cycle";
 
-    /// <summary>422: entregar una fase con historias abiertas, sin historias, o una fase de la cotización sin historias dentro del alcance
-    /// (tarjeta 802).</summary>
+    /// <summary>422: entregar una fase con historias abiertas, sin historias, o una fase de la cotización sin historias cotizadas que cuenten
+    /// (tarjeta 802). Desde la 832 cuentan las cotizadas que nacieron en la fase estén donde estén.</summary>
     public const string EpicStoriesOpen = "projects.epic.stories_open";
 
     /// <summary>409 al entregar dos veces (lo da Application) y 422 del agregado al meter una historia dentro del alcance en una fase
-    /// entregada (tarjeta 802).</summary>
+    /// entregada (tarjeta 802), salvo la que nació en ella y está hecha, que vuelve (tarjeta 832).</summary>
     public const string EpicAlreadyDelivered = "projects.epic.already_delivered";
 
     /// <summary>409: revertir una entrega cuyo hito tiene un cobro vivo (tarjeta 802).</summary>

@@ -1004,6 +1004,56 @@ public sealed class ProjectReadsHandlerTests
             expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), Assert.Single(board.Epics).AllowedActions);
     }
 
+    // Spec 2026-12-27 (tarjeta 832): la pantalla no sabe de qué fase nació una historia, así que el tablero dice cuáles detienen cada entrega.
+    [Fact]
+    public async Task TheBoardSaysWhichStoriesHoldEachDelivery()
+    {
+        var project = WithDonePhases("Uno", "Dos", "Tres");
+        var (one, two, three) = (project.Epics[0], project.Epics[1], project.Epics[2]);
+        var moved = project.Stories.Single(story => story.EpicId == one.Id);
+        var reopened = project.Stories.Single(story => story.EpicId == three.Id);
+        project.MoveStory(moved.Id, StoryColumn.InProgress, false, MemberId, DeliveredAt);
+        project.EditStory(moved.Id, null, new StoryEdit(moved.Title, null, two.Id, null, null, []), MemberId, DeliveredAt);
+        Deliver(project, three);
+        project.MoveStory(reopened.Id, StoryColumn.InProgress, false, MemberId, DeliveredAt);
+        var plans = DeliveryPlans(project);
+        var empty = project.AddEpic("Vacía", DeliveredAt);
+        Task<ProjectBoardDto> ReadAsync(params string[] permissions) =>
+            DeliveryBoardAsync(project, plans, new FakeProjectChargeRepository(), permissions);
+        ProjectEpicDto Of(ProjectBoardDto board, ProjectEpic epic) => board.Epics.Single(candidate => candidate.Id == epic.Id);
+
+        var held = await ReadAsync(ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        Assert.Equal([moved.Id], Of(held, one).DeliveryOpenStoryIds);
+        Assert.Equal([moved.Id], Of(held, two).DeliveryOpenStoryIds);
+        Assert.DoesNotContain("RecordDelivery", Of(held, one).AllowedActions);
+        Assert.DoesNotContain("RecordDelivery", Of(held, two).AllowedActions);
+        Assert.Empty(Of(held, three).DeliveryOpenStoryIds);
+        // Lista vacía no es «se puede entregar»: sin historias que cuenten tampoco se ofrece.
+        Assert.Empty(Of(held, empty).DeliveryOpenStoryIds);
+        Assert.DoesNotContain("RecordDelivery", Of(held, empty).AllowedActions);
+
+        var reader = await ReadAsync(ProjectsPermissions.Read);
+        project.Pause(MemberId, DeliveredAt);
+        var paused = await ReadAsync(ProjectsPermissions.Read, ProjectsPermissions.Manage);
+        foreach (var board in new[] { reader, paused })
+        {
+            Assert.Equal([moved.Id], Of(board, one).DeliveryOpenStoryIds);
+            Assert.Equal([moved.Id], Of(board, two).DeliveryOpenStoryIds);
+            Assert.All(board.Epics, epic => Assert.Empty(epic.AllowedActions));
+        }
+
+        project.Resume(DeliveredAt);
+        project.MoveStory(moved.Id, StoryColumn.Done, false, MemberId, DeliveredAt);
+        var ready = await ReadAsync(ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        foreach (var epic in new[] { one, two })
+        {
+            Assert.Empty(Of(ready, epic).DeliveryOpenStoryIds);
+            Assert.Equal(["RecordDelivery"], Of(ready, epic).AllowedActions);
+        }
+    }
+
     [Theory]
     [InlineData(ProjectsPermissions.Read)]
     [InlineData(ProjectsPermissions.Work)]

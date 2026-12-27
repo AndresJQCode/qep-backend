@@ -331,7 +331,7 @@ public sealed class Project
 
         if (edit.EpicId != story.EpicId)
         {
-            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope);
+            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope, story);
         }
 
         EnsureStoryAcceptsServiceType(storyId, edit.ServiceTypeId);
@@ -564,7 +564,7 @@ public sealed class Project
         }
 
         var fromQuotation = QuotationId is not null;
-        EnsureEpicAcceptsStory(epicId, fromQuotation);
+        EnsureEpicAcceptsStory(epicId, fromQuotation, existing: null);
         if (serviceTypeId is null)
         {
             throw new ProjectsDomainException(
@@ -957,10 +957,10 @@ public sealed class Project
         return true;
     }
 
-    /// <summary>Una épica se puede entregar si no está entregada ya y todas las historias que cuentan están hechas. Cuentan las que tiene dentro
-    /// del alcance. Si no tiene ninguna dentro: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no se entrega,
-    /// porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas. Sin historias no se
-    /// entrega.</summary>
+    /// <summary>Una épica se puede entregar si no está entregada ya, hay al menos una historia que cuente y todas están hechas. Cuentan, dentro
+    /// del alcance, las que están en ella y las que nacieron en su fase estén donde estén (tarjeta 832): mover una historia cotizada no cobra el
+    /// hito con trabajo pendiente. Si no cuenta ninguna: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no
+    /// se entrega, porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas.</summary>
     public bool CanDeliverEpic(ProjectEpic epic)
     {
         ArgumentNullException.ThrowIfNull(epic);
@@ -1022,35 +1022,77 @@ public sealed class Project
     }
 
     // La única regla de entrada a una fase entregada: una historia dentro del alcance no entra, porque sería trabajo que el cliente no aceptó.
-    // Una de fuera del alcance sí (en un proyecto cotizado toda historia agregada lo es).
-    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope)
+    // Vuelve la que nació en esa fase y está hecha (tarjeta 832), con la columna guardada; una de fuera del alcance entra siempre (en un proyecto
+    // cotizado toda historia agregada lo es). <paramref name="existing"/> es null en una historia nueva.
+    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope, ProjectStory? existing)
     {
-        if (!outOfScope && epicId is { } id && RequireEpic(id).IsDelivered)
+        if (outOfScope || epicId is not { } id)
         {
-            throw new ProjectsDomainException(
-                ProjectsErrorCodes.EpicAlreadyDelivered,
-                "The epic is already delivered.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa fase ya se entregó."] });
+            return;
         }
+
+        var epic = RequireEpic(id);
+        if (!epic.IsDelivered)
+        {
+            return;
+        }
+
+        var bornHere = existing is not null && IsBornIn(existing, epic);
+        if (bornHere && existing!.Column == StoryColumn.Done)
+        {
+            return;
+        }
+
+        var message = bornHere
+            ? "Esa fase ya se entregó. Termina la historia antes de devolverla."
+            : "Esa fase ya se entregó.";
+        throw new ProjectsDomainException(
+            ProjectsErrorCodes.EpicAlreadyDelivered,
+            "The epic is already delivered.",
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = [message] });
     }
 
-    // Por qué sus historias no dejan entregar la épica, o null si la dejan. La regla y el mensaje del 422 salen de aquí.
+    // Nació en la fase de la épica: su ítem de origen está en esa fase de la foto. Falsa en una épica creada en el proyecto y en un proyecto en
+    // blanco.
+    private bool IsBornIn(ProjectStory story, ProjectEpic epic) =>
+        epic.SourcePhaseId is { } source
+        && story.SourceItemId is { } itemId
+        && QuotedScope?.Locate(itemId)?.Phase?.Id == source;
+
+    // Las que cuentan para entregarla. La única definición: de aquí salen CanDeliverEpic, el 422 y OpenStoriesOfDelivery.
+    private List<ProjectStory> StoriesOfDelivery(ProjectEpic epic)
+    {
+        var counted = _stories.Where(story => !story.OutOfScope && (story.EpicId == epic.Id || IsBornIn(story, epic))).ToList();
+        return counted.Count == 0 && epic.SourcePhaseId is null
+            ? _stories.Where(story => story.EpicId == epic.Id).ToList()
+            : counted;
+    }
+
+    /// <summary>Las historias que cuentan para entregar la épica y no están hechas, por número; vacía si ya está entregada, si todas las que
+    /// cuentan están hechas y también si no cuenta ninguna (una épica sin historias, una fase de la foto sin ítems), que no se entrega. Si se puede
+    /// entregar lo dice <see cref="CanDeliverEpic"/>, no la lista vacía.</summary>
+    public IReadOnlyList<ProjectStory> OpenStoriesOfDelivery(ProjectEpic epic)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        return epic.IsDelivered
+            ? []
+            : StoriesOfDelivery(epic).Where(story => story.Column != StoryColumn.Done).OrderBy(story => story.Number).ToList();
+    }
+
+    // Por qué sus historias no dejan entregar la épica (que no está entregada), o null si la dejan. La regla y el mensaje del 422 salen de aquí.
     private string? StoriesBlockingDelivery(ProjectEpic epic)
     {
-        var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
-        if (own.Count == 0)
+        if (StoriesOfDelivery(epic).Count == 0)
         {
-            return "The epic has no stories to deliver.";
+            return epic.SourcePhaseId is null
+                ? "The epic has no stories to deliver."
+                : "The quoted phase has no quoted stories to deliver.";
         }
 
-        var inScope = own.Where(story => !story.OutOfScope).ToList();
-        if (inScope.Count == 0 && epic.SourcePhaseId is not null)
-        {
-            return "The quoted phase has no quoted stories to deliver.";
-        }
-
-        var counted = inScope.Count > 0 ? inScope : own;
-        return counted.All(story => story.Column == StoryColumn.Done) ? null : "The epic has stories that are not done.";
+        var open = OpenStoriesOfDelivery(epic);
+        return open.Count == 0
+            ? null
+            : $"Stories that count for this delivery are not done: {string.Join(", ", open.Select(story => story.Key))}.";
     }
 
     private ProjectEpic RequireEpic(Guid epicId) =>
