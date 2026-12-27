@@ -415,4 +415,23 @@ public sealed class ExcelCustomerRowRulesTests
     [Fact]
     public void TheImportOffersOnlyTheColombianCodes() =>
         Assert.Equal(["NIT", "CC", "CE", "PASAPORTE"], ExcelCustomerRowRules.IdentificationTypes);
+
+    // Tarjeta 846: la fila que apunta a un cliente que ya existe no exige los datos del alta; medio par sigue siendo un error.
+    [Fact]
+    public void ARowForAnExistingCustomerNeedsNeitherDocumentNorCityButHalfAPairStillFails()
+    {
+        var rules = ExcelCustomerRowRules.ForExistingCustomer;
+        var bare = ValidRow(identificationType: null, identificationNumber: null, department: null, city: null);
+
+        Assert.True(rules.Validate(bare).IsValid);
+        Assert.Equal(
+            "customers.import.row.identification_number_required",
+            Assert.Single(rules.Validate(bare with { IdentificationType = "NIT" }).Errors).ErrorCode);
+        Assert.Equal(
+            "customers.import.row.department_required",
+            Assert.Single(rules.Validate(bare with { City = "Medellin" }).Errors).ErrorCode);
+        Assert.Equal(
+            "customers.import.row.name_required",
+            Assert.Single(rules.Validate(bare with { Name = null }).Errors).ErrorCode);
+    }
 }

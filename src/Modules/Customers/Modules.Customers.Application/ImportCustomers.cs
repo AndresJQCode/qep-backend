@@ -43,6 +43,10 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
     /// </summary>
     public static IReadOnlyList<string> IdentificationTypes => DocumentTypesByCountry.AllowedFor("CO");
 
+    /// <summary>La fila que apunta a un cliente que ya existe: vacío es «no se envía»; medio par sigue siendo un error.</summary>
+    public static ExcelCustomerRowRules ForExistingCustomer { get; } =
+        new(new CustomerFieldPolicy(new FieldRequirement(false, false), new FieldRequirement(false, false)));
+
     /// <summary>Sin politica del tenant rige la de siempre: documento y ciudad obligatorios.</summary>
     public ExcelCustomerRowRules() : this(CustomerFieldPolicy.Default)
     {
