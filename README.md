@@ -2898,13 +2898,27 @@ archivo de filas a corregir y la exportación escriben las mismas cabeceras, en 
 vuelve a subir.
 
 - **Qué exige una fila que crea.** `Nombre` y `Telefono` siempre. Documento (tipo y número) y Departamento + Ciudad sólo si la
-  política del tenant los pide al guardar (`CustomerFieldPolicy`); sin ellos el cliente nace `Incomplete`. `Direccion` es
+  política del tenant los pide al guardar (`CustomerFieldPolicy`); sin ellos el cliente nace completo, sin documento o sin
+  ciudad. `Direccion` es
   opcional (spec 2026-11-17): sin calle el cliente nace sin domicilio y sin libreta, como en el formulario. Una lista de
   contactos con sólo nombre y celular entra, con la política relajada.
+- **Fila sin `Cuc` cuyo teléfono ya es de un cliente** (tarjeta 846). El teléfono se normaliza a E.164 como colombiano y se
+  compara, en una sola consulta por archivo, con los clientes activos y sin fusionar del tenant:
+  - **Un solo cliente:** la fila lo actualiza (`action: "updated"`) y le suma las etiquetas. Las celdas vacías de documento,
+    dirección, ciudad, `Email`, `Razon Social`, `Excedente Iva` y `Retefuente` conservan lo guardado; no exige documento ni
+    ciudad. En una fila con `Cuc` esas reglas no cambian.
+  - **Cliente incompleto:** si la fila trae lo que exige un alta queda completo, con su CUC; si no, sólo se le suman las
+    etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].cuc` va en `null`.
+  - **Documento distinto al guardado:** es otra persona y se crea un cliente.
+  - **Varios clientes:** error de fila `customers.import.row.phone_ambiguous`, campo `Phone`; se agrega el `Cuc` del que se
+    quiere actualizar. Las demás filas se importan.
+  - **Ninguno, o teléfono que no se puede normalizar:** crea, como siempre.
+  - Errores propios de estas filas: `customers.import.row.customer_inactive` con campo `Phone` (se inactivó durante la
+    importación) e `identification_type_invalid` cuando el documento no vale en el país del cliente.
 - **`Etiquetas`** (spec 2026-11-17): varios nombres separados por `;` (`Evento macel; VIP`). Cada nombre casa sin distinguir
   mayúsculas con las etiquetas del tenant; la que no existe **se crea**, en gris y en tipo oración (`evento MACEL` →
   `Evento macel`, `TagNameFormat.SentenceCase`); la que existe conserva su nombre. La celda **suma y nunca quita**: en una fila
-  de actualización (con `Cuc`) el cliente conserva las que tenía. Los errores son de fila, con `field: "Tags"` (el mismo `PropertyName` del validador):
+  de actualización (con `Cuc` o por teléfono) el cliente conserva las que tenía. Los errores son de fila, con `field: "Tags"` (el mismo `PropertyName` del validador):
   `customers.import.row.tag_name_too_long` (más de 40 caracteres), `customers.import.row.tag_limit_per_customer` (el cliente
   quedaría con más de 20) y `customers.import.row.tag_limit_reached` (crearla pasaría las 100 del tenant). Una fila con error de
   etiquetas no se importa, y una etiqueta nueva que sólo esa fila pedía no se crea. La auditoría del import lleva `tagsCreated=N`

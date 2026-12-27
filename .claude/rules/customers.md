@@ -50,6 +50,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   actuales, pero un archivo armado a mano borraría las que puso el asesor. Y `Direccion` dejó de ser obligatoria en el Excel
   (`ca9ee15c`): es opcional en el formulario y en el dominio, y la regla vieja del importador sólo impedía cargar listas de
   nombre y celular.
+- **La importación por Excel resuelve el teléfono antes de validar las filas** (tarjeta 846): de ahí sale si a una fila sin CUC se le
+  exigen los datos de un alta. `ExcelCustomerPhoneMatcher` decide a quién apunta (varios dueños es error de fila; documento distinto es
+  otra persona). Un incompleto reconocido así se completa (`Complete`) o sólo se etiqueta: **nunca pasa por `Update`**, que lanza y
+  tumbaría el archivo entero. En esas filas una celda vacía conserva lo guardado; en una fila con CUC sigue borrando.
 - **`PosCustomerLookupTests.TheIdentificationTypesMatchTheCustomersModule` compara Pos con `AllowedFor("CO")`, igual que la importación de clientes por Excel y la de contratos de
   servicio.** Ensanchar Customers no ensancha a ninguno de ellos; si el owner lo quiere, es una decisión aparte.
 - **`MergeForStore` toma el país de la solicitud junto con su documento cuando el cliente no tiene documento** (la dirección sale de la solicitud y el teléfono conserva su E.164
