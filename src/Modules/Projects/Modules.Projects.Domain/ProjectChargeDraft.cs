@@ -47,7 +47,9 @@ public sealed record ChargeDraftLine(
     bool Late,
     bool Included);
 
-public sealed record UnpriceableHour(ClaimedHour Hour, UnpriceableReason Reason);
+/// <summary>Una hora reclamada que hoy no se puede valorar. <c>Excluded</c> dice si la persona la tiene desmarcada del borrador (tarjeta 881):
+/// no cambia los totales, porque una hora sin precio nunca suma, pero la exclusión sigue guardada y vale cuando recupere el precio.</summary>
+public sealed record UnpriceableHour(ClaimedHour Hour, UnpriceableReason Reason, bool Excluded);
 
 public sealed record ChargeDraftPhase(
     Guid? EpicId, string? Name, decimal? Estimated, decimal Billed, decimal ThisCharge, decimal? Percent, bool OverEstimate);
@@ -116,18 +118,19 @@ public static class ChargeDraftCalculator
         var unpriceable = new List<UnpriceableHour>();
         foreach (var hour in hours)
         {
+            var isExcluded = excluded.Contains(hour.EntryId);
             var role = rates.RoleOf(hour.MemberId);
             if (role is null)
             {
-                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRole));
+                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRole, isExcluded));
             }
             else if (role.HourlyRate is not { } rate)
             {
-                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRate));
+                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoRate, isExcluded));
             }
             else if (hour.ServiceTypeId is not { } typeId || !serviceTypes.TryGetValue(typeId, out var type))
             {
-                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoServiceType));
+                unpriceable.Add(new UnpriceableHour(hour, UnpriceableReason.NoServiceType, isExcluded));
             }
             else
             {
@@ -141,7 +144,7 @@ public static class ChargeDraftCalculator
                     itemizesVat ? type.TaxPercentage : 0,
                     HourValue.Of(hour.Minutes, rate),
                     hour.Date < periodFrom,
-                    !excluded.Contains(hour.EntryId)));
+                    !isExcluded));
             }
         }
 

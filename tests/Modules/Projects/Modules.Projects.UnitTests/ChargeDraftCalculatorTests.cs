@@ -246,6 +246,25 @@ public sealed class ChargeDraftCalculatorTests
     }
 
     [Fact]
+    public void AnUnpriceableEntrySaysWhetherItWasExcluded()
+    {
+        var noRole = Hour(60, Nobody);
+        var noRate = Hour(60, Lina);
+        var noType = Hour(60, noServiceType: true);
+        var kept = Hour(60, Lina);
+        var priced = Hour(60);
+
+        var draft = ComputeWithout([noRole, noRate, noType, kept, priced], [noRole, noRate, noType]);
+
+        var excluded = draft.Unpriceable.ToDictionary(hour => hour.Hour.EntryId, hour => hour.Excluded);
+        Assert.True(excluded[noRole.EntryId]);
+        Assert.True(excluded[noRate.EntryId]);
+        Assert.True(excluded[noType.EntryId]);
+        Assert.False(excluded[kept.EntryId]);
+        Assert.Equal(95_000m, draft.Amounts.Base);
+    }
+
+    [Fact]
     public void ALineSaysWhereItsRateComesFrom()
     {
         var rates = new ProjectMemberRates(
