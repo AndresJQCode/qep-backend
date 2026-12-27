@@ -9,6 +9,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Sin migración; rama `feat/project-quotation-detail-expired-847`, tarjeta https://trello.com/c/M8cR70FV.
 - 2026-12-26 — **Proyectos: un proyecto cerrado o cancelado deja de salir como «espera el anticipo»; al reabrirlo, el aviso vuelve. El anticipo sin pagar sigue en Cobros.**
   Sin migración ni cambios de contrato; rama `fix/finished-project-advance-hold-835`, tarjeta https://trello.com/c/TPFO3JjM.
+- 2026-12-26 — **Integración completa corrida sobre `6659b774f` y llevada al `main` local (`67a7b8ac7`, sin push), por pedido del owner; 802 y 804 quedan fuera.**
+  Se corrigieron dos pruebas desactualizadas de Projects y Tenancy (`d7d767b12`); rama `fix/projects-integration-tests-809`, tarjeta https://trello.com/c/lAJvDrRN.
 - 2026-12-26 — **Proyectos: un proyecto ya se puede cerrar, cancelar y reabrir; cerrar cobra solo el hito de cierre y cancelar frena los cobros automáticos.**
   Migración aditiva `AddProjectClosing`, integración sin correr (809); rama `feat/project-close-cancel-804`, tarjeta https://trello.com/c/7Oi31XCG.
 - 2026-12-26 — **Proyectos: se registra la entrega de una fase que el cliente aceptó, y su hito de pago queda cobrado solo, con aviso a quien cobra.**
