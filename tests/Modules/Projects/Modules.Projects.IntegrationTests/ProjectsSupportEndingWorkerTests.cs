@@ -1,9 +1,12 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
 using Modules.Projects.Infrastructure;
+using Modules.Projects.Infrastructure.Persistence;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
@@ -214,6 +217,241 @@ public sealed class ProjectsSupportEndingWorkerTests
         Assert.Equal(2, notices.Count);
         Assert.Equal(2, notices.Select(notice => notice.GetProperty("closingId").GetGuid()).Distinct().Count());
         Assert.All(notices, notice => Assert.Equal(EndsOn, notice.GetProperty("endsOn").GetString()));
+    }
+
+    // Lo que el feed devuelve para ese día: es de donde el barrido saca qué planes leer.
+    private static async Task<IReadOnlyList<Guid>> PendingAsync(QepApiFactory factory, string day)
+    {
+        using var scope = factory.Services.CreateScope();
+        var feed = scope.ServiceProvider.GetRequiredService<IProjectSupportFeed>();
+        var today = DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var page = await feed.ListProjectsAsync(Guid.Parse(TenantId), today, null, 100, Ct);
+        return page.Select(project => project.Id).ToList();
+    }
+
+    // Las 15:00Z son las 10:00 en Bogotá: a esa hora el día es el mismo en los dos.
+    private static DateTimeOffset DuringTheDayOf(string day) =>
+        new(DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), new TimeOnly(15, 0), TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(0, "2026-02-10")] // Sin días de soporte.
+    [InlineData(30, "2026-02-15")] // El plazo ya venció.
+    [InlineData(30, "2026-01-20")] // La ventana no ha empezado.
+    public async Task AClosingThatCannotNotifyTodayIsNotReadAgain(int supportDays, string day)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory, supportDays);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal([projectId], await PendingAsync(factory, day));
+
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf(day)));
+
+        Assert.Empty(await PendingAsync(factory, day));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, await CountMarksAsync(factory));
+    }
+
+    [Fact]
+    public async Task AClosingReadEarlyStillNotifiesAfterDaysOff()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-01-20")));
+
+        // La siguiente corrida es la del último día del plazo.
+        Assert.Equal(1, await RunAsync(factory, DuringTheDayOf(EndsOn)));
+
+        Assert.Single(await EventsAsync(factory));
+    }
+
+    [Fact]
+    public async Task AnEndedTermIsReadAgainIfTheCompanyDayGoesBack()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-02-15")));
+        Assert.Empty(await PendingAsync(factory, "2026-02-15"));
+
+        Assert.Equal([projectId], await PendingAsync(factory, EndsOn));
+    }
+
+    [Fact]
+    public async Task ClosingAgainAfterAnEndedTermNotifies()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-02-15")));
+
+        await ReopenAsync(factory, setup, projectId);
+        await CloseAsync(factory, setup, projectId, "2026-01-20");
+        Assert.Equal(1, await RunAsync(factory, DuringTheDayOf("2026-02-15")));
+
+        Assert.Equal("2026-02-19", Assert.Single(await EventsAsync(factory)).GetProperty("endsOn").GetString());
+    }
+
+    [Fact]
+    public async Task AnUnreadablePlanIsReadAgainAndNotifiesOnceRepaired()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await CloseAsync(factory, setup, projectId);
+        Task SetBillingModeAsync(string billingMode) => ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_plan_pricing = jsonb_set(project_plan_pricing, '{{billingMode}}', '"{{{billingMode}}}"')
+            WHERE id = '{{{setup.Quotation.Id}}}'
+            """);
+
+        await SetBillingModeAsync("Weekly");
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal([projectId], await PendingAsync(factory, "2026-02-10"));
+
+        await SetBillingModeAsync("Fixed");
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow.AddMinutes(15)));
+        Assert.Single(await EventsAsync(factory));
+    }
+
+    // El almacén de verdad, salvo mientras Failing: ahí lanza un error de la base por el mismo DbContext que usa el barrido.
+    private sealed class SwitchableWindowStore(ProjectsDbContext dbContext, WindowStoreSwitch state) : IProjectSupportNoticeWindowStore
+    {
+        public async Task RecordAsync(
+            Guid tenantId, IReadOnlyList<ProjectSupportNoticeWindow> windows, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            // Sin ventanas (la página vacía del final) el de verdad no va a la base, así que ahí no hay qué falle.
+            if (state.Failing && windows.Count > 0)
+            {
+                await dbContext.Database.ExecuteSqlRawAsync("SELECT 1 / 0", cancellationToken);
+            }
+
+            await new ProjectSupportNoticeWindowStore(dbContext).RecordAsync(tenantId, windows, now, cancellationToken);
+        }
+    }
+
+    private sealed class WindowStoreSwitch
+    {
+        public bool Failing { get; set; } = true;
+    }
+
+    private static Action<IServiceCollection> WithSwitchableWindowStore(WindowStoreSwitch state) => services =>
+    {
+        services.AddSingleton(state);
+        services.AddScoped<IProjectSupportNoticeWindowStore, SwitchableWindowStore>();
+    };
+
+    // Otro proyecto de la misma empresa, desde su propia cotización aprobada.
+    private static async Task<Guid> CreateAnotherProjectAsync(QepApiFactory factory, Setup setup, string name, int supportDays)
+    {
+        var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed, supportDays: supportDays);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = quotation.Id, name, responsibleMemberId = setup.Members.Worker.MembershipId });
+        return (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+    }
+
+    // La página se corta después de filtrar: con páginas de un proyecto, uno que la ventana deja fuera no puede dejar la primera vacía.
+    [Fact]
+    public async Task AClosingLeftOutByItsWindowDoesNotHideTheNextPage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectIds = new[]
+        {
+            await CreateProjectAsync(factory, setup),
+            await CreateAnotherProjectAsync(factory, setup, "Segundo", supportDays: 30),
+        };
+        // La base ordena por Id: el menor es el de la primera página.
+        var (first, second) = (projectIds.Min(), projectIds.Max());
+        await CloseAsync(factory, setup, first, "2025-12-01");
+        await CloseAsync(factory, setup, second);
+        // Antes de que se abra la ventana del segundo y después de vencida la del primero: quedan las dos guardadas.
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-01-20")));
+
+        var logger = new CapturingLogger<ProjectsSupportEndingWorker>();
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow, logger, pageSize: 1));
+
+        Assert.Equal(second, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+    }
+
+    // Dos cierres del mismo día: uno de 30 días, que el 10 de febrero está por vencer, y uno sin días de soporte, que no puede avisar.
+    private static async Task<(Guid Ending, Guid Without)> CloseOneEndingAndOneWithoutSupportAsync(QepApiFactory factory, Setup setup)
+    {
+        var ending = await CreateProjectAsync(factory, setup);
+        var without = await CreateAnotherProjectAsync(factory, setup, "Sin soporte", supportDays: 0);
+        await CloseAsync(factory, setup, ending);
+        await CloseAsync(factory, setup, without);
+        return (ending, without);
+    }
+
+    private static async Task<int> RunAsync(
+        QepApiFactory factory, DateTimeOffset now, CapturingLogger<ProjectsSupportEndingWorker> logger, int? pageSize = null)
+    {
+        var worker = ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(factory.Services, logger);
+        worker.PageSize = pageSize ?? worker.PageSize;
+        return await worker.RunOnceAsync(now, Ct);
+    }
+
+    [Fact]
+    public async Task AFailureSavingTheWindowsStillNotifiesAndTheyAreSavedOnTheNextRun()
+    {
+        var store = new WindowStoreSwitch();
+        var (database, factory) = await OpenAsync(configureServices: WithSwitchableWindowStore(store));
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var (ending, without) = await CloseOneEndingAndOneWithoutSupportAsync(factory, setup);
+        var logger = new CapturingLogger<ProjectsSupportEndingWorker>();
+
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow, logger));
+
+        Assert.Equal(ending, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+        Assert.Contains(TenantId, Assert.Single(logger.Errors), StringComparison.Ordinal);
+        Assert.Equal([without], await PendingAsync(factory, "2026-02-10"));
+
+        store.Failing = false;
+        Assert.Equal(0, await RunAsync(factory, WithinTheWindow.AddMinutes(15), logger));
+
+        Assert.Empty(await PendingAsync(factory, "2026-02-10"));
+        Assert.Single(logger.Errors);
+    }
+
+    // Con páginas de un proyecto, la segunda se lee con el mismo DbContext en el que falló el guardado de la primera.
+    [Fact]
+    public async Task AFailureSavingTheWindowsDoesNotStopTheNextPages()
+    {
+        var (database, factory) = await OpenAsync(configureServices: WithSwitchableWindowStore(new WindowStoreSwitch()));
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var (ending, _) = await CloseOneEndingAndOneWithoutSupportAsync(factory, setup);
+        var logger = new CapturingLogger<ProjectsSupportEndingWorker>();
+
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow, logger, pageSize: 1));
+
+        Assert.Equal(ending, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+        Assert.Equal(2, logger.Errors.Count);
     }
 
     // La red del cierre: un plazo corto que se cerró sin dejar su aviso (un pod viejo) lo recoge el barrido.

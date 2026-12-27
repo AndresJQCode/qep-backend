@@ -28,13 +28,23 @@ public interface IProjectSupportFeed
     /// <summary>Las empresas con al menos un proyecto cerrado y cotizado, en el orden de la base.</summary>
     Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Cerrados, cotizados y con el cierre vigente sin avisar, por <c>Id</c>. <paramref name="afterProjectId"/> es el último <c>Id</c> de
-    /// la página anterior (<c>null</c> para la primera).</summary>
+    /// <summary>Cerrados, cotizados y con el cierre vigente sin avisar, por <c>Id</c>, menos los que tienen guardada una ventana del aviso que
+    /// deja fuera a <paramref name="today"/>, el «hoy» de la empresa (tarjeta 848). <paramref name="afterProjectId"/> es el último <c>Id</c> de la
+    /// página anterior (<c>null</c> para la primera).</summary>
     Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
-        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken);
+        Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken);
 
     /// <summary>El cierre vigente; <c>null</c> si el proyecto no está cerrado.</summary>
     Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+}
+
+/// <summary>Dónde se guarda la ventana del aviso de cada cierre leído (tarjeta 848), que es con lo que el feed deja de traer los que hoy no pueden
+/// avisar. No es la marca: guardar una ventana no dice que se avisó.</summary>
+public interface IProjectSupportNoticeWindowStore
+{
+    /// <summary>Guarda las ventanas que falten; una que ya está no se toca.</summary>
+    Task RecordAsync(
+        Guid tenantId, IReadOnlyList<ProjectSupportNoticeWindow> windows, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>La marca de que un cierre ya avisó. Una por cierre, nunca por proyecto ni por fecha: reabrir y volver a cerrar es otro cierre.</summary>
@@ -61,46 +71,64 @@ public interface IProjectSupportEventPublisher
 internal sealed record ProjectSupportEnding(
     Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
 
+/// <summary>La ventana del aviso de un cierre leído. <see cref="Dates"/> es <c>null</c> si el cierre no tiene plazo de soporte.</summary>
+public sealed record ProjectSupportNoticeWindow(Guid ProjectId, Guid ClosingId, SupportNoticeWindow? Dates);
+
+/// <summary>Lo que salió de una página: los cierres por avisar y la ventana de cada uno cuyo plan se pudo leer.</summary>
+internal sealed record ProjectSupportPage(
+    IReadOnlyList<ProjectSupportEnding> Ending, IReadOnlyList<ProjectSupportNoticeWindow> Windows);
+
 /// <summary>
-/// De una página de cierres sin avisar, los que tienen el plazo de soporte por vencer (tarjeta 806). Una lectura de planes en lote
-/// (<see cref="ProjectBillingPlanReader.ReadManyAsync"/>) para toda la página, nunca una por proyecto. «Hoy» es el de la zona de la empresa
-/// (<see cref="ITenantClock"/>) evaluado en el instante que pasa quien llama. Un proyecto cuya cotización no tiene plan, o tiene uno ilegible,
-/// queda fuera: el lector de planes lo registra con su id. Es sólo lectura: no decide ni escribe nada.
+/// De una página de cierres sin avisar, los que tienen el plazo de soporte por vencer (tarjeta 806) y la ventana del aviso de cada uno (tarjeta
+/// 848). Una lectura de planes en lote (<see cref="ProjectBillingPlanReader.ReadManyAsync"/>) para toda la página, nunca una por proyecto. «Hoy»
+/// es el de la zona de la empresa (<see cref="ITenantClock"/>) evaluado en el instante que pasa quien llama. Un proyecto cuya cotización no tiene
+/// plan, o tiene uno ilegible, queda fuera, también sin ventana: el lector de planes lo registra con su id. Es sólo lectura: no decide ni escribe
+/// nada.
 /// </summary>
 public sealed class ProjectSupportEndingReader(ProjectBillingPlanReader planReader, ITenantClock tenantClock)
 {
-    internal async Task<IReadOnlyList<ProjectSupportEnding>> ListEndingAsync(
+    internal async Task<DateOnly> TodayAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
+        return new TenantCalendar(now, calendar.TimeZone).Today;
+    }
+
+    internal async Task<ProjectSupportPage> ReadPageAsync(
         Guid tenantId,
-        DateTimeOffset now,
+        DateOnly today,
         IReadOnlyList<ProjectSupportProject> page,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         if (page.Count == 0)
         {
-            return [];
+            return new ProjectSupportPage([], []);
         }
 
-        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
-        var today = new TenantCalendar(now, calendar.TimeZone).Today;
         var plans = await planReader.ReadManyAsync(
             tenantId,
             page.Select(project => new ProjectBillingRef(project.Id, project.Name, project.QuotationId)).ToList(),
             cancellationToken);
 
         var ending = new List<ProjectSupportEnding>();
+        var windows = new List<ProjectSupportNoticeWindow>();
         foreach (var project in page)
         {
-            if (plans.TryGetValue(project.Id, out var plan)
-                && SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn) is { } term
-                && term.IsEndingOn(today))
+            if (!plans.TryGetValue(project.Id, out var plan))
+            {
+                continue;
+            }
+
+            var term = SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn);
+            windows.Add(new ProjectSupportNoticeWindow(project.Id, project.ClosingId, term?.NoticeWindow));
+            if (term is not null && term.IsEndingOn(today))
             {
                 ending.Add(new ProjectSupportEnding(
                     project.Id, project.Name, project.ResponsibleMemberId, project.ClosingId, term.EndsOn!.Value));
             }
         }
 
-        return ending;
+        return new ProjectSupportPage(ending, windows);
     }
 }
 

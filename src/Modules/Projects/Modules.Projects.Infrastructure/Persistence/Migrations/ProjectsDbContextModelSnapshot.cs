@@ -1696,6 +1696,39 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_support_notices", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeWindowRow", b =>
+                {
+                    b.Property<Guid>("ClosingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closing_id");
+
+                    b.Property<DateOnly?>("NotifyFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("notify_from");
+
+                    b.Property<DateOnly?>("NotifyUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("notify_until");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ClosingId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("project_support_notice_windows", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectsOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1982,6 +2015,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeMark", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeWindowRow", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
                         .WithMany()
