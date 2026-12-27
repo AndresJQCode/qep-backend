@@ -331,7 +331,7 @@ public sealed class Project
 
         if (edit.EpicId != story.EpicId)
         {
-            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope);
+            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope, story);
         }
 
         EnsureStoryAcceptsServiceType(storyId, edit.ServiceTypeId);
@@ -564,7 +564,7 @@ public sealed class Project
         }
 
         var fromQuotation = QuotationId is not null;
-        EnsureEpicAcceptsStory(epicId, fromQuotation);
+        EnsureEpicAcceptsStory(epicId, fromQuotation, existing: null);
         if (serviceTypeId is null)
         {
             throw new ProjectsDomainException(
@@ -1022,16 +1022,34 @@ public sealed class Project
     }
 
     // La única regla de entrada a una fase entregada: una historia dentro del alcance no entra, porque sería trabajo que el cliente no aceptó.
-    // Una de fuera del alcance sí (en un proyecto cotizado toda historia agregada lo es).
-    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope)
+    // Vuelve la que nació en esa fase y está hecha (tarjeta 832), con la columna guardada; una de fuera del alcance entra siempre (en un proyecto
+    // cotizado toda historia agregada lo es). <paramref name="existing"/> es null en una historia nueva.
+    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope, ProjectStory? existing)
     {
-        if (!outOfScope && epicId is { } id && RequireEpic(id).IsDelivered)
+        if (outOfScope || epicId is not { } id)
         {
-            throw new ProjectsDomainException(
-                ProjectsErrorCodes.EpicAlreadyDelivered,
-                "The epic is already delivered.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa fase ya se entregó."] });
+            return;
         }
+
+        var epic = RequireEpic(id);
+        if (!epic.IsDelivered)
+        {
+            return;
+        }
+
+        var bornHere = existing is not null && IsBornIn(existing, epic);
+        if (bornHere && existing!.Column == StoryColumn.Done)
+        {
+            return;
+        }
+
+        var message = bornHere
+            ? "Esa fase ya se entregó. Termina la historia antes de devolverla."
+            : "Esa fase ya se entregó.";
+        throw new ProjectsDomainException(
+            ProjectsErrorCodes.EpicAlreadyDelivered,
+            "The epic is already delivered.",
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = [message] });
     }
 
     // Nació en la fase de la épica: su ítem de origen está en esa fase de la foto. Falsa en una épica creada en el proyecto y en un proyecto en
