@@ -51,8 +51,8 @@ public static class ProjectScheduleSuggestion
         var graph = new StoryDependencyGraph(project.Stories);
         var dates = project.Stories.ToDictionary(story => story.Id, ProjectScheduleShift.DatesOf);
         var minutesPerDay = hoursPerDay * 60L;
-        // La posición, en workingDays, del siguiente día libre de cada fila.
-        var lines = new Dictionary<(Guid? Assignee, Guid? Epic), long>();
+        var lines = new Dictionary<(Guid? Assignee, Guid? Epic), Cursor>();
+        var proposed = new Dictionary<Guid, Cursor>();
         var changes = new List<StoryScheduleChange>();
         var withoutEstimate = new List<Guid>();
         foreach (var story in graph.InDependencyOrder(CandidatesOf(project)))
@@ -69,38 +69,51 @@ public static class ProjectScheduleSuggestion
                 withoutEstimate.Add(story.Id);
             }
 
-            var first = lines.GetValueOrDefault(line);
-            var latest = ProjectScheduleShift.LatestPreviousOf(graph.PreviousOf(story), dates);
-            ProjectStory? pushedBy = null;
+            var cursor = lines.GetValueOrDefault(line);
+            var previous = graph.PreviousOf(story).ToList();
+            var (first, heldBy) = (cursor.Next, cursor.HeldBy);
+            var latest = ProjectScheduleShift.LatestPreviousOf(previous, dates);
             if (latest is not null)
             {
                 long after = ProjectSchedule.CountWorkingDaysThrough(workingDays, ProjectScheduleShift.EndOf(dates[latest.Id])!.Value);
                 if (after > first)
                 {
                     first = after;
-                    pushedBy = latest;
+                    // Si la anterior es otra propuesta, el origen es el suyo; si no, es ella, que ya tenía fecha.
+                    heldBy = proposed.TryGetValue(latest.Id, out var held) ? held.HeldBy : latest;
                 }
             }
+
+            // Las anteriores con fecha guardada no están en `proposed` y no cuentan; las propuestas cuentan todas, no sólo la que termina más tarde.
+            var firstUnheld = previous
+                .Select(other => proposed.GetValueOrDefault(other.Id).NextUnheld)
+                .Append(cursor.NextUnheld)
+                .Max();
 
             var last = first + days - 1;
             if (last >= workingDays.Length)
             {
-                // Si la empuja una fecha guardada, casi siempre esa fecha es el error: se nombra en vez de mandar a cambiar la de inicio.
-                throw pushedBy is { StartDate: not null } or { DueDate: not null }
-                    ? DoesNotFitAfter(story, pushedBy)
+                // Si sin las fechas guardadas cabía, casi siempre esa fecha es el error: se nombra en vez de mandar a cambiar la de inicio.
+                throw heldBy is not null && firstUnheld + days <= workingDays.Length
+                    ? DoesNotFitAfter(story, heldBy)
                     : DoesNotFit();
             }
 
             var change = new StoryScheduleChange(story.Id, workingDays[(int)first], workingDays[(int)last]);
             changes.Add(change);
             dates[story.Id] = change;
-            lines[line] = last + 1;
+            lines[line] = proposed[story.Id] = new Cursor(last + 1, firstUnheld + days, heldBy);
         }
 
         var conflicts = ProjectScheduleShift.ConflictsTouching(
             project, dates, changes.Select(change => change.StoryId).ToHashSet());
         return new ProjectScheduleProposal(changes, withoutEstimate, conflicts);
     }
+
+    /// <summary>Dónde queda libre una fila, o termina una historia propuesta, como posición en los días hábiles: <paramref name="Next"/> es el
+    /// siguiente día; <paramref name="NextUnheld"/>, el que sería si las fechas guardadas no contaran; <paramref name="HeldBy"/>, la historia
+    /// con fecha de la que viene la espera, o <c>null</c>.</summary>
+    private readonly record struct Cursor(long Next, long NextUnheld, ProjectStory? HeldBy);
 
     private static ProjectsDomainException DoesNotFit() =>
         DoesNotFit(

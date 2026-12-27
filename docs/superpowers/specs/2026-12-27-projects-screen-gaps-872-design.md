@@ -118,10 +118,13 @@ cumple. Por eso la respuesta gana `conflicts: [{ storyId, dependsOnStoryId }]`, 
 que quedarían y tocan alguna historia de `changes`. `storyId` es siempre una historia que ya tenía fechas: entre las propuestas no queda ninguno. Los choques que ya existían entre
 historias con fechas no salen; ésos los dice `dependencyConflict` del `GET`. Viaja siempre, `[]` sin ninguno.
 
-**El 422 que nombra a la culpable.** Una anterior con una fecha lejana (un año mal escrito) hace que su dependiente no quepa, y el texto de hoy («elige una fecha de inicio
-anterior») mandaría a corregir lo que no es. Si lo que empuja a la historia es una anterior con fecha guardada, el mensaje es
+**El 422 que nombra a la culpable.** Una anterior con una fecha lejana (un año mal escrito) hace que lo que viene detrás no quepa, y el texto de hoy («elige una fecha de inicio
+anterior») mandaría a corregir lo que no es. Si una historia no cabe y **sin las fechas guardadas sí cabía**, el mensaje nombra la historia con fecha de la que viene la
+espera, aunque haya llegado de forma indirecta (por otra propuesta de la que depende, o porque su fila quedó corrida):
 `HU-2 no se puede proponer después de HU-1: no cabe en los cinco años siguientes a la fecha de inicio. Revisa las fechas de HU-1.` El código y la clave no cambian.
-Si la empuja su fila u otra propuesta, queda el texto de hoy.
+Si tampoco cabía sin ellas, o ninguna fecha guardada la corrió, queda el texto de hoy. Para saberlo, cada fila y cada historia propuesta llevan la historia con fecha que
+originó su posición y la posición que tendrían sin las fechas guardadas (el máximo entre su fila y los fines de **todas** sus anteriores propuestas, calculados igual).
+Las fechas propuestas y `conflicts` no cambian.
 
 **Las piezas, todas en Domain** (el handler sólo pasa `conflicts` al DTO):
 
