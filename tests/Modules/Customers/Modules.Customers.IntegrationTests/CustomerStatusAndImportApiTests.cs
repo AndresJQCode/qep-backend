@@ -1592,6 +1592,51 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         Assert.Equal("Juridica", unchanged.PersonType);
     }
 
+    // Tarjeta 854: lo que el dominio rechazaría sale como error de su fila, con 202, y las demás se importan.
+    [Fact]
+    public async Task RowsTheDomainWouldRejectAreRowErrorsAndTheRestImports()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var manager = CreateManager(factory);
+        using var client = CreateImporter(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(manager);
+        var creation = await manager.PostAsJsonAsync(
+            CustomersUrl(), NewForeignCustomerBody(classification.Id), TestContext.Current.CancellationToken);
+        creation.EnsureSuccessStatusCode();
+        var foreign = await creation.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(foreign);
+
+        var result = await ImportAsync(client,
+        [
+            new ExcelRowInput(
+                Name: "Razon Larga", BusinessName: new string('a', 161), IdentificationNumber: "900.111.111-1",
+                Phone: "3001110001", Department: city.DepartmentName, City: city.CityName),
+            new ExcelRowInput(
+                Name: "Correo Corto", Email: "a@b", IdentificationNumber: "900.222.222-2", Phone: "3001110002",
+                Department: city.DepartmentName, City: city.CityName),
+            new ExcelRowInput(
+                Cuc: foreign.Cuc, Name: foreign.Name, IdentificationType: "CC", IdentificationNumber: "1020304050",
+                Phone: "3001110003"),
+            new ExcelRowInput(
+                Name: "Cliente Bueno", IdentificationNumber: "900.333.333-3", Phone: "3001110004",
+                Department: city.DepartmentName, City: city.CityName),
+        ]);
+
+        Assert.Equal("completed_with_errors", result.Status);
+        Assert.Equal(
+            [
+                (2, "customers.import.row.business_name_too_long"),
+                (3, "customers.import.row.email_invalid"),
+                (4, "customers.import.row.identification_type_invalid"),
+            ],
+            result.Errors.Select(error => (error.RowNumber, error.Code)));
+        var page = await ListAsync(client, string.Empty);
+        Assert.Equal(["Cliente Bueno", foreign.Name], page.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("NIF", (await GetAsync(client, foreign.Id)).IdentificationType);
+    }
+
     [Fact]
     public async Task ImportingANaturalCustomerKeepsNatural()
     {
