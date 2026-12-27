@@ -469,8 +469,10 @@ public sealed class ProjectsReadApiTests
                 Assert.DoesNotContain(number, text, StringComparison.Ordinal);
             }
 
-            // closingMilestones (tarjeta 804) son nombres de hitos para el diálogo de cerrar, sin montos: es la única excepción a «milestone».
-            foreach (var name in AllPropertyNames(JsonDocument.Parse(text).RootElement).Where(name => name != "closingMilestones"))
+            // closingMilestones (tarjeta 804) y deliveryMilestones (tarjeta 859) son nombres de hitos para los diálogos de cerrar y de registrar
+            // la entrega, sin montos: son las dos únicas excepciones a «milestone».
+            foreach (var name in AllPropertyNames(JsonDocument.Parse(text).RootElement)
+                         .Where(name => name is not ("closingMilestones" or "deliveryMilestones")))
             {
                 foreach (var word in forbidden)
                 {

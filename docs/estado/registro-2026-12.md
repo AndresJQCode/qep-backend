@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-27 — **Proyectos: el tablero nombra los hitos que quedarán cobrables al entregar cada fase (`deliveryMilestones`), también para quien no tiene permiso de cobros.**
+  Sin migración; rama `feature/phase-delivery-milestone-859`, tarjeta https://trello.com/c/SoqXL4Bb.
+- 2026-12-27 — **Clientes: la respuesta de la importación dice qué filas sólo recibieron etiquetas (`imported[].tagsOnly`), sin que la pantalla lo deduzca de un `cuc` vacío.**
+  Sin migración; rama `feature/customer-import-tags-only-858`, tarjeta https://trello.com/c/4bLb4iW9.
 - 2026-12-27 — **Proyectos: una fase cotizada no se entrega ni se cobra mientras quede sin hacer una historia que nació en ella, aunque esté en otra épica; una hecha puede volver a su fase entregada.**
   Sin migración; rama `fix/phase-delivery-moved-stories-832`, tarjeta https://trello.com/c/df5ufpvM.
 - 2026-12-27 — **Proyectos: la integración de las tarjetas 782 a 806 ya corrió: verde, con 110 de 632 rojas por exceso de hilos repetidas aparte en verde; se quitó la excepción que la aplazaba.**

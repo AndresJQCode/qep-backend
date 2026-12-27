@@ -2908,7 +2908,9 @@ vuelve a subir.
     dirección, ciudad, `Email`, `Razon Social`, `Excedente Iva` y `Retefuente` conservan lo guardado; no exige documento ni
     ciudad. En una fila con `Cuc` esas reglas no cambian.
   - **Cliente incompleto:** si la fila trae lo que exige un alta queda completo, con su CUC; si no, sólo se le suman las
-    etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].cuc` va en `null`.
+    etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].tagsOnly` va en `true`. `imported[].cuc` va en `null`,
+    salvo que una fila anterior del mismo archivo haya completado a ese cliente: ahí trae su CUC. En las demás filas
+    `tagsOnly` es `false`.
   - **Documento distinto al que el cliente tiene o va a recibir de una fila anterior del archivo:** es otra persona y se crea un
     cliente; si la fila no trae lo que exige un alta, salen los errores de un alta. Lo mismo si el cliente cambió de teléfono
     mientras corría la importación, o si una fila anterior con `Cuc` se lo cambia.
@@ -7927,6 +7929,11 @@ alguien sin membresía) y su `allowedActions`: `RecordDelivery` o `RevertDeliver
 estén en la épica que estén. Vacía no significa que se pueda entregar: también viene vacía si la fase está entregada o si no cuenta ninguna historia
 (una épica sin historias, una fase de la cotización sin ítems), y ahí el `POST` responde `422`; si se puede entregar lo dice `allowedActions`. Viaja
 siempre, con cualquier permiso y estado del proyecto.
+
+Trae también `deliveryMilestones` (tarjeta 859, spec `docs/superpowers/specs/2026-12-27-phase-delivery-milestone-859-design.md`): los nombres, sin
+montos y en el orden del plan, de los hitos que registrar ahora la entrega dejaría cobrables, para que el diálogo «Registrar entrega» los nombre sin
+pedir `projects.billing.manage`. Es una lista porque una fase puede tener varios hitos. Viaja siempre; va vacía si `allowedActions` no ofrece
+`RecordDelivery` o si la fase no tiene un hito por cobrar, así que `[]` no significa que la fase no tenga hito.
 
 **Migración:** `Projects` `AddEpicDelivery`, aditiva: el `Up` sólo agrega cinco columnas nulas a `projects.project_epics` (`delivery_accepted_on`,
 `delivery_accepted_by_name`, `delivery_note`, `delivery_recorded_by_member_id` y `delivery_recorded_at`); no toca ninguna fila y el `Down` las quita.
