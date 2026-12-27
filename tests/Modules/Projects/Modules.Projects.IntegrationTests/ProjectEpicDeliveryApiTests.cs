@@ -133,6 +133,37 @@ public sealed class ProjectEpicDeliveryApiTests
             1, await CountAuditEntriesAsync(opened.Factory, "projects.epic.delivery_recorded", opened.DiscoveryEpicId.ToString()));
     }
 
+    // Spec 2026-12-27 (tarjeta 859): el diálogo «Registrar entrega» nombra lo que quedará cobrable, sin projects.billing.manage (Lina no lo
+    // tiene).
+    [Fact]
+    public async Task TheBoardNamesTheMilestoneThatTheDeliveryCharges()
+    {
+        await using var opened = await OpenProjectAsync();
+        using var walter = CreateWorkerClient(opened.Factory, opened.Setup.Members.Worker);
+        static List<string?> NamedOf(JsonElement board, Guid phaseId) =>
+            [.. EpicOfPhase(board, phaseId).GetProperty("deliveryMilestones").EnumerateArray().Select(name => name.GetString())];
+
+        var open = await GetBoardAsync(opened.Lina, opened.Board);
+        Assert.Empty(NamedOf(open, DiscoveryPhase));
+        Assert.Empty(NamedOf(open, MobilePhase));
+
+        await FinishStoriesAsync(opened.Factory, opened.ProjectId);
+        var ready = await GetBoardAsync(opened.Lina, opened.Board);
+        var named = NamedOf(ready, DiscoveryPhase);
+        Assert.Equal(["Entrega de Descubrimiento"], named);
+        Assert.Equal(["App móvil"], NamedOf(ready, MobilePhase));
+        var worker = await GetBoardAsync(walter, opened.Board);
+        Assert.Empty(NamedOf(worker, DiscoveryPhase));
+        Assert.Empty(NamedOf(worker, MobilePhase));
+
+        var delivered = await DeliveredAsync(opened, 1);
+
+        Assert.Empty(NamedOf(delivered, DiscoveryPhase));
+        Assert.Equal(["App móvil"], NamedOf(delivered, MobilePhase));
+        var charge = Assert.Single(await ChargesAsync(opened));
+        Assert.Equal(Assert.Single(named), charge.GetProperty("concept").GetString());
+    }
+
     [Fact]
     public async Task TheChargeIsBornWithItsPreInvoiceAndItsPurchaseOrder()
     {
