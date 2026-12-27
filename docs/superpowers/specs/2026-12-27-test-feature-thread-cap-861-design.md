@@ -89,7 +89,7 @@ Decisión tomada: el 4 es el valor por defecto de `-MaxThreads` en la función y
 | --- | --- |
 | `scripts/TestSelection.psm1` | `-Filter` en `Get-SuiteTestArguments`; `Get-StepTestArguments`, con su comentario y en `Export-ModuleMember` |
 | `scripts/test-feature.ps1` | El bucle de `$runs` usa `Get-StepTestArguments` |
-| `scripts/tests/TestSelection.Tests.ps1` | Los casos de los pasos 1 y 2 |
+| `scripts/tests/TestSelection.Tests.ps1` | El arreglo del paso 0 y los casos de los pasos 1 y 2 |
 | `.claude/rules/pruebas-y-entorno-local.md` | Viñeta de la línea 230: lo pasan los dos scripts |
 | `README.md` | «Pruebas en dos niveles»: una frase sobre el tope de la integración en el nivel rápido |
 
@@ -101,10 +101,16 @@ Las pruebas de los scripts se corren así, desde la raíz del worktree (tardan ~
 powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1
 ```
 
-Verde es `OK` y salida 0. **Rojo ajeno conocido:** «falla a mitad: no deja procesos vivos» cuenta cualquier `powershell` nuevo de la máquina.
-El 2026-12-27, antes de tocar nada, salió roja mientras otra sesión lanzaba procesos `powershell`. Además, esa prueba **detiene** los que
-encuentra: córrela cuando ninguna otra sesión esté lanzando `powershell`. Arreglarla no es de esta tarjeta.
+Verde es `OK` y salida 0. **No la corras antes de terminar el paso 0:** hoy detiene procesos ajenos.
 
+0. **La prueba «falla a mitad: no deja procesos vivos» sólo mira y detiene su propio proceso.** Hoy toma cualquier `powershell` o `pwsh`
+   nuevo de la máquina, falla por él y lo mata con `Stop-Process -Force`: puede ser la terminal del developer o la de otra sesión. El
+   2026-12-27 salió roja así dos veces, sin cambios. Cambio, sólo en ese bloque: el proceso «lento» escribe su `$PID` en un archivo de `$tmp`
+   antes de dormir; después del `catch`, la prueba espera un tiempo corto y acotado a que ese archivo aparezca, y sólo si aparece mira ese pid.
+   Sin archivo, el proceso murió antes de escribirlo y también está bien. Si el pid sigue vivo, la prueba falla y detiene **ese** proceso, ninguno
+   más. Se quitan `$before` y la búsqueda por nombre. Vale en 5.1 y en `pwsh`.
+   RED: sin correr la versión vieja completa. Comprueba en un script aparte del scratchpad, sólo con ese bloque nuevo, que detecta un proceso
+   propio que sí queda vivo (lanza el «lento» sin pasar por `Invoke-ParallelRuns`) y que ignora otro `powershell` propio, ajeno al bloque.
 1. **El filtro va entre el motor y los hilos.** Prueba primero, junto a los casos «suite…»: con `-Filter "FullyQualifiedName~.A."`, Kiri e hilos,
    `Get-SuiteTestArguments` da `test,p.csproj,--no-build,-e,DOCKER_HOST=npipe://./pipe/kiri,--filter,FullyQualifiedName~.A.,--,xUnit.MaxParallelThreads=4`.
    RED: el parámetro `Filter` no existe. Cambio: §2.2, punto 1. Los cuatro casos «suite…» de hoy siguen verdes sin tocarlos.
@@ -131,7 +137,8 @@ Quien cierre la rama lo dice en «No probado», o lo comprueba en la siguiente r
 - Pasar el tope a todos los pasos: pisa el 16 de Quotations y compañía.
 - Poner `--` antes de `-e` o de `--filter`.
 - Calcular el valor esperado de una prueba con las mismas funciones que se prueban: va literal.
-- Cambiar los casos existentes, o quitar la prueba «falla a mitad», para llegar a verde.
+- Cambiar los casos existentes (salvo el arreglo del paso 0), o quitar la prueba «falla a mitad», para llegar a verde.
+- Buscar procesos por nombre, o detener uno que la prueba no lanzó.
 
 ## 8. Lo que queda al criterio del implementador
 
