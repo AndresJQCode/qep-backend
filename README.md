@@ -2908,7 +2908,9 @@ vuelve a subir.
     dirección, ciudad, `Email`, `Razon Social`, `Excedente Iva` y `Retefuente` conservan lo guardado; no exige documento ni
     ciudad. En una fila con `Cuc` esas reglas no cambian.
   - **Cliente incompleto:** si la fila trae lo que exige un alta queda completo, con su CUC; si no, sólo se le suman las
-    etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].cuc` va en `null`.
+    etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].tagsOnly` va en `true`. `imported[].cuc` va en `null`,
+    salvo que una fila anterior del mismo archivo haya completado a ese cliente: ahí trae su CUC. En las demás filas
+    `tagsOnly` es `false`.
   - **Documento distinto al que el cliente tiene o va a recibir de una fila anterior del archivo:** es otra persona y se crea un
     cliente; si la fila no trae lo que exige un alta, salen los errores de un alta. Lo mismo si el cliente cambió de teléfono
     mientras corría la importación, o si una fila anterior con `Cuc` se lo cambia.
