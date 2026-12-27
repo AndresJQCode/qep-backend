@@ -229,8 +229,8 @@ public sealed class ProjectsSupportEndingWorkerTests
         return page.Select(project => project.Id).ToList();
     }
 
-    // Las 15:00Z son las 10:00 en Bogotá: el mismo día.
-    private static DateTimeOffset NoonOf(string day) =>
+    // Las 15:00Z son las 10:00 en Bogotá: a esa hora el día es el mismo en los dos.
+    private static DateTimeOffset DuringTheDayOf(string day) =>
         new(DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), new TimeOnly(15, 0), TimeSpan.Zero);
 
     [Theory]
@@ -247,7 +247,7 @@ public sealed class ProjectsSupportEndingWorkerTests
         await CloseAsync(factory, setup, projectId);
         Assert.Equal([projectId], await PendingAsync(factory, day));
 
-        Assert.Equal(0, await RunAsync(factory, NoonOf(day)));
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf(day)));
 
         Assert.Empty(await PendingAsync(factory, day));
         Assert.Empty(await EventsAsync(factory));
@@ -263,10 +263,10 @@ public sealed class ProjectsSupportEndingWorkerTests
         using var setup = await SetUpAsync(factory);
         var projectId = await CreateProjectAsync(factory, setup);
         await CloseAsync(factory, setup, projectId);
-        Assert.Equal(0, await RunAsync(factory, NoonOf("2026-01-20")));
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-01-20")));
 
         // La siguiente corrida es la del último día del plazo.
-        Assert.Equal(1, await RunAsync(factory, NoonOf(EndsOn)));
+        Assert.Equal(1, await RunAsync(factory, DuringTheDayOf(EndsOn)));
 
         Assert.Single(await EventsAsync(factory));
     }
@@ -280,7 +280,7 @@ public sealed class ProjectsSupportEndingWorkerTests
         using var setup = await SetUpAsync(factory);
         var projectId = await CreateProjectAsync(factory, setup);
         await CloseAsync(factory, setup, projectId);
-        Assert.Equal(0, await RunAsync(factory, NoonOf("2026-02-15")));
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-02-15")));
         Assert.Empty(await PendingAsync(factory, "2026-02-15"));
 
         Assert.Equal([projectId], await PendingAsync(factory, EndsOn));
@@ -295,11 +295,11 @@ public sealed class ProjectsSupportEndingWorkerTests
         using var setup = await SetUpAsync(factory);
         var projectId = await CreateProjectAsync(factory, setup);
         await CloseAsync(factory, setup, projectId);
-        Assert.Equal(0, await RunAsync(factory, NoonOf("2026-02-15")));
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-02-15")));
 
         await ReopenAsync(factory, setup, projectId);
         await CloseAsync(factory, setup, projectId, "2026-01-20");
-        Assert.Equal(1, await RunAsync(factory, NoonOf("2026-02-15")));
+        Assert.Equal(1, await RunAsync(factory, DuringTheDayOf("2026-02-15")));
 
         Assert.Equal("2026-02-19", Assert.Single(await EventsAsync(factory)).GetProperty("endsOn").GetString());
     }
@@ -357,17 +357,49 @@ public sealed class ProjectsSupportEndingWorkerTests
         services.AddScoped<IProjectSupportNoticeWindowStore, SwitchableWindowStore>();
     };
 
+    // Otro proyecto de la misma empresa, desde su propia cotización aprobada.
+    private static async Task<Guid> CreateAnotherProjectAsync(QepApiFactory factory, Setup setup, string name, int supportDays)
+    {
+        var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed, supportDays: supportDays);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = quotation.Id, name, responsibleMemberId = setup.Members.Worker.MembershipId });
+        return (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+    }
+
+    // La página se corta después de filtrar: con páginas de un proyecto, uno que la ventana deja fuera no puede dejar la primera vacía.
+    [Fact]
+    public async Task AClosingLeftOutByItsWindowDoesNotHideTheNextPage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpAsync(factory);
+        var projectIds = new[]
+        {
+            await CreateProjectAsync(factory, setup),
+            await CreateAnotherProjectAsync(factory, setup, "Segundo", supportDays: 30),
+        };
+        // La base ordena por Id: el menor es el de la primera página.
+        var (first, second) = (projectIds.Min(), projectIds.Max());
+        await CloseAsync(factory, setup, first, "2025-12-01");
+        await CloseAsync(factory, setup, second);
+        // Antes de que se abra la ventana del segundo y después de vencida la del primero: quedan las dos guardadas.
+        Assert.Equal(0, await RunAsync(factory, DuringTheDayOf("2026-01-20")));
+
+        var logger = new CapturingLogger<ProjectsSupportEndingWorker>();
+        Assert.Equal(1, await RunAsync(factory, WithinTheWindow, logger, pageSize: 1));
+
+        Assert.Equal(second, Assert.Single(await EventsAsync(factory)).GetProperty("projectId").GetGuid());
+    }
+
     // Dos cierres del mismo día: uno de 30 días, que el 10 de febrero está por vencer, y uno sin días de soporte, que no puede avisar.
     private static async Task<(Guid Ending, Guid Without)> CloseOneEndingAndOneWithoutSupportAsync(QepApiFactory factory, Setup setup)
     {
         var ending = await CreateProjectAsync(factory, setup);
-        var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed, supportDays: 0);
-        using var manager = CreateManager(factory);
-        using var created = await SendAsync(
-            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
-            new { quotationId = quotation.Id, name = "Sin soporte", responsibleMemberId = setup.Members.Worker.MembershipId });
-        var without = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var without = await CreateAnotherProjectAsync(factory, setup, "Sin soporte", supportDays: 0);
         await CloseAsync(factory, setup, ending);
         await CloseAsync(factory, setup, without);
         return (ending, without);

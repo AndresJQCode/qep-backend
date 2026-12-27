@@ -23,26 +23,33 @@ internal sealed class ProjectSupportFeed(ProjectsDbContext dbContext) : IProject
         Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken)
     {
         var closings = Closings(tenantId);
-        // La marca y la ventana del aviso (tarjeta 848) se filtran antes de paginar: filtrar la página ya cortada dejaría páginas cortas y el
-        // barrido creería que terminó. Sin ventana guardada el cierre sale, y el barrido la guarda al leer su plan.
-        return await dbContext.Projects.AsNoTracking()
-            .Where(project => project.TenantId == tenantId && project.QuotationId != null && project.ClosedOn != null
-                && closings.Any(change => change.ProjectId == project.Id)
-                && !dbContext.SupportNoticeMarks.Any(mark => mark.TenantId == tenantId
-                    && mark.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault())
-                && !dbContext.SupportNoticeWindows.Any(window => window.TenantId == tenantId
-                    && window.ClosingId == closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault()
-                    && (window.NotifyFrom == null || today < window.NotifyFrom || window.NotifyUntil < today)))
-            .PageAfter(afterProjectId, take)
-            .Select(project => new ProjectSupportProject(
+        var closed = dbContext.Projects.AsNoTracking()
+            .Where(project => project.TenantId == tenantId && project.QuotationId != null && project.ClosedOn != null);
+        if (afterProjectId is { } after)
+        {
+            closed = closed.Where(project => project.Id.CompareTo(after) > 0);
+        }
+
+        // Cada proyecto con su cierre vigente; el que no tiene ninguno no sale. La marca y la ventana del aviso (tarjeta 848) se filtran antes de
+        // cortar la página: filtrar la página ya cortada dejaría páginas cortas y el barrido creería que terminó. Sin ventana guardada el cierre
+        // sale, y el barrido la guarda al leer su plan. La condición de la ventana repite en SQL los bordes de SupportNoticeWindow.Contains (los
+        // dos días incluidos): cambian juntos.
+        var page =
+            from project in closed
+            from closing in closings.Where(change => change.ProjectId == project.Id).Take(1)
+            where !dbContext.SupportNoticeMarks.Any(mark => mark.TenantId == tenantId && mark.ClosingId == closing.Id)
+                && !dbContext.SupportNoticeWindows.Any(window => window.TenantId == tenantId && window.ClosingId == closing.Id
+                    && (window.NotifyFrom == null || today < window.NotifyFrom || window.NotifyUntil < today))
+            orderby project.Id
+            select new ProjectSupportProject(
                 project.Id,
                 project.Name,
                 project.ResponsibleMemberId,
                 project.QuotationId!.Value,
                 project.Status,
                 project.ClosedOn,
-                closings.Where(change => change.ProjectId == project.Id).Select(change => change.Id).FirstOrDefault()))
-            .ToListAsync(cancellationToken);
+                closing.Id);
+        return await page.Take(take).ToListAsync(cancellationToken);
     }
 
     public async Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
