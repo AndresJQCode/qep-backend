@@ -308,7 +308,7 @@ public sealed class ImportCustomersHandler(
         candidates = await ResolveCucTargetsAsync(
             command.TenantId, candidates, errors, cancellationToken);
         candidates = ResolvePhoneTargets(candidates, errors);
-        (candidates, var documentOwners) = await RemoveExistingIdentificationsAsync(
+        candidates = await RemoveExistingIdentificationsAsync(
             command.TenantId, candidates, errors, cancellationToken);
 
         var now = clock.UtcNow;
@@ -342,8 +342,7 @@ public sealed class ImportCustomersHandler(
             // Orden: (1) leer de la base todo lo que se necesita para decidir, (2) decidir en memoria qué filas se escriben, (3)
             // escribir todos los clientes, (4) recién entonces vincular. Una fila sólo se escribe si todo lo suyo —incluida su
             // empresa— ya está decidido, así ninguna queda a medias.
-            var facts = await LoadFactsAsync(
-                command.TenantId, candidates, ownersByNumber, documentOwners, cancellationToken);
+            var facts = await LoadFactsAsync(command.TenantId, candidates, ownersByNumber, cancellationToken);
             var plan = PlanRows(candidates, facts, cancellationToken);
             errors.AddRange(plan.Errors);
             var written = await CreateOrUpdateCustomersAsync(
@@ -761,20 +760,17 @@ public sealed class ImportCustomersHandler(
     /// <summary>
     /// El chequeo de duplicados **contra la base**, en una sola consulta batch sobre todas las
     /// filas que pasaron <see cref="ValidateRowsAsync"/> — no una consulta por fila. Las que ya
-    /// existen se sacan de la lista de candidatas y pasan a errores. Devuelve además los dueños que consultó: la fila por
-    /// teléfono que al final resulta ser otra persona se comprueba contra ellos.
+    /// existen se sacan de la lista de candidatas y pasan a errores.
     /// </summary>
-    private async Task<(List<CandidateRow> Candidates, IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> Owners)>
-        RemoveExistingIdentificationsAsync(
-            Guid tenantId,
-            List<CandidateRow> candidates,
-            List<ImportRowError> errors,
-            CancellationToken cancellationToken)
+    private async Task<List<CandidateRow>> RemoveExistingIdentificationsAsync(
+        Guid tenantId,
+        List<CandidateRow> candidates,
+        List<ImportRowError> errors,
+        CancellationToken cancellationToken)
     {
-        var noOwners = new Dictionary<(IdentificationType Type, string Number), CustomerId>();
         if (candidates.Count == 0)
         {
-            return (candidates, noOwners);
+            return candidates;
         }
 
         // Las filas sin documento no chocan con nadie: no se consultan.
@@ -784,14 +780,14 @@ public sealed class ImportCustomersHandler(
             .ToArray();
         if (withDocument.Length == 0)
         {
-            return (candidates, noOwners);
+            return candidates;
         }
 
         var existing = await customerRepository.FindExistingIdentificationsAsync(
             tenantId, withDocument, cancellationToken);
         if (existing.Count == 0)
         {
-            return (candidates, noOwners);
+            return candidates;
         }
 
         var stillValid = new List<CandidateRow>(candidates.Count);
@@ -813,7 +809,7 @@ public sealed class ImportCustomersHandler(
             }
         }
 
-        return (stillValid, existing);
+        return stillValid;
     }
 
     /// <summary>Lo que se lee de la base para decidir qué filas se escriben, una sola vez y ya con los bloqueos tomados, si los
@@ -836,9 +832,19 @@ public sealed class ImportCustomersHandler(
         Guid tenantId,
         List<CandidateRow> candidates,
         IReadOnlyDictionary<string, IReadOnlyList<CustomerId>> companyOwners,
-        IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> documentOwners,
         CancellationToken cancellationToken)
     {
+        // Lo que se consultó antes de los bloqueos sirve para saber a quién bloquear, no para decidir. La fila por teléfono que
+        // resulta ser otra persona crea un cliente: sus documentos se preguntan de nuevo (en las demás, la red es el índice único).
+        var phoneDocuments = candidates
+            .Where(candidate => candidate.PhoneMatch is not null && candidate.Type is not null && candidate.Number is not null)
+            .Select(candidate => (candidate.Type!.Value, candidate.Number!))
+            .ToArray();
+        IReadOnlyDictionary<(IdentificationType Type, string Number), CustomerId> documentOwners =
+            phoneDocuments.Length == 0
+                ? new Dictionary<(IdentificationType Type, string Number), CustomerId>()
+                : await customerRepository.FindExistingIdentificationsAsync(tenantId, phoneDocuments, cancellationToken);
+
         // Uno por cliente distinto: FindManyAsync no sirve aquí, porque lee sin seguimiento.
         var loaded = new Dictionary<CustomerId, Customer>();
         foreach (var targetId in candidates.Select(candidate => candidate.TargetId).OfType<CustomerId>().Distinct())
@@ -857,6 +863,12 @@ public sealed class ImportCustomersHandler(
             if (companyIds.Length > 0)
             {
                 companies = await customerRepository.FindManyAsync(tenantId, companyIds, cancellationToken);
+                // Con los bloqueos tomados, sólo es dueño quien todavía tiene ese número exacto.
+                companyOwners = companyOwners.ToDictionary(
+                    pair => pair.Key,
+                    pair => (IReadOnlyList<CustomerId>)pair.Value
+                        .Where(id => companies.TryGetValue(id, out var company) && company.IdentificationNumber == pair.Key)
+                        .ToArray());
             }
 
             // Una consulta para todos los clientes existentes que una fila quiere volver contactos.

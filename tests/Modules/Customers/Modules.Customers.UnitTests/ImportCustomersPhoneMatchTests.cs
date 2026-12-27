@@ -613,6 +613,24 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Equal(0, bed.Work.Saves);
     }
 
+    // El documento se vuelve a consultar con los bloqueos tomados: el que apareció mientras se esperaban es de otro cliente.
+    [Fact]
+    public async Task ADocumentTakenWhileWaitingForTheLocksIsTaken()
+    {
+        var customer = Stored("CLI08000001", number: null);
+        var company = Stored("CLI08000002", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var bed = NewBed(customer, company);
+        bed.Repository.AfterNumberLookup = () =>
+            bed.Repository.Known.Add(Stored("CLI08000009", "Otro", "3005555555", "2020"));
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana Dos", "3009999999", cuc: "CLI08000001"),
+            FullRow(3, "Beto", "2020") with { CompanyIdentificationNumber = "900111111" });
+
+        Assert.Equal("customers.import.row.identification_taken", ErrorOf(response, 3).Code);
+        Assert.Empty(bed.Repository.Added);
+    }
+
     [Fact]
     public async Task ATagsOnlyRowDoesNotAssignItsDocumentToTheIncompleteCustomer()
     {

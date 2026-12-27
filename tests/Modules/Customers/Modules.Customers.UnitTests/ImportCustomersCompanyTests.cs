@@ -477,6 +477,20 @@ public sealed class ImportCustomersCompanyTests
     }
 
     [Fact]
+    public async Task ACompanyThatChangedItsNumberMeanwhileIsNotFound()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(company);
+        bed.Repository.AfterNumberLookup = () =>
+            typeof(Customer).GetProperty(nameof(Customer.IdentificationNumber))!.SetValue(company, "900999999");
+
+        var response = await bed.ImportAsync(Row(2, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
     public async Task AFileWithoutAnyCompanyCellNeitherLocksNorOpensATransaction()
     {
         var bed = new Bed();
