@@ -5,7 +5,8 @@ namespace Bootstrapper;
 
 /// <summary>
 /// Companies → Ai: las cuentas de cobro que el editor del agente ofrece para los borradores de cotización (plan 2026-11-17 A3). La regla
-/// es la de la tienda (<see cref="ActiveBillingAccountOptions"/>), no una copia: si cambia qué cuenta se puede ofrecer, cambian las dos.
+/// es la de la tienda y la cotización de proyecto (<see cref="ActiveBillingAccountOptions"/>), no una copia: si cambia qué cuenta se puede
+/// ofrecer, cambian las tres.
 /// </summary>
 internal sealed class AiQuotationBillingAccounts(ICompanyRepository companies) : IAiQuotationBillingAccounts
 {

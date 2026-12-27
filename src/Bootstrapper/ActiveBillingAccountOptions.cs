@@ -9,8 +9,9 @@ internal sealed record ActiveBillingAccountOption(Guid CompanyId, string Company
 /// <summary>
 /// Las cuentas de cobro que una pantalla ofrece: las de las empresas activas, en orden por empresa, banco y número, sin la cultura del
 /// servidor. La usan la tienda (<see cref="StoreBillingAccounts"/>), el editor del agente (<see cref="AiQuotationBillingAccounts"/>) y la
-/// cotización de proyecto (<see cref="ProjectQuotationBillingOptions"/>), así que las tres listas salen de una sola regla (plan 2026-11-17 A3). Es la misma elegibilidad que el editor de cotizaciones del frontend
-/// (sólo activas); <c>QuotationBillingAccountVerifier</c> comprueba la cuenta al crear.
+/// cotización de proyecto (<see cref="ProjectQuotationBillingOptions"/>), así que las tres listas salen de una sola regla
+/// (plan 2026-11-17 A3). Es la misma elegibilidad que el editor de cotizaciones del frontend (sólo activas);
+/// <c>QuotationBillingAccountVerifier</c> comprueba la cuenta al crear.
 /// </summary>
 internal static class ActiveBillingAccountOptions
 {
