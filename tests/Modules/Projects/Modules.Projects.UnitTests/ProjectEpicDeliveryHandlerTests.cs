@@ -214,6 +214,22 @@ public sealed class ProjectEpicDeliveryHandlerTests
         Assert.Equal(1, _unitOfWork.Saves);
     }
 
+    // Spec 2026-12-27 (tarjeta 832), CA-1: trabajo cotizado abierto fuera de la épica no deja cobrar el hito.
+    [Fact]
+    public async Task APhaseWithQuotedWorkOpenElsewhereIsNotCharged()
+    {
+        SeedPlan();
+        var project = DonePhase();
+        var map = project.Stories.Single(story => story.Title == "Mapa");
+        project.MoveStory(map.Id, StoryColumn.InProgress, false, MemberId, Now);
+        project.EditStory(map.Id, null, new StoryEdit(map.Title, null, null, null, null, []), MemberId, Now);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => RecordAsync(project));
+
+        Assert.Equal("projects.epic.stories_open", error.Code);
+        AssertNothingHappened();
+    }
+
     [Fact]
     public async Task EveryMilestoneOfThePhaseIsCharged()
     {

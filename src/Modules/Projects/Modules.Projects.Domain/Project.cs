@@ -957,10 +957,10 @@ public sealed class Project
         return true;
     }
 
-    /// <summary>Una épica se puede entregar si no está entregada ya y todas las historias que cuentan están hechas. Cuentan las que tiene dentro
-    /// del alcance. Si no tiene ninguna dentro: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no se entrega,
-    /// porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas. Sin historias no se
-    /// entrega.</summary>
+    /// <summary>Una épica se puede entregar si no está entregada ya, hay al menos una historia que cuente y todas están hechas. Cuentan, dentro
+    /// del alcance, las que están en ella y las que nacieron en su fase estén donde estén (tarjeta 832): mover una historia cotizada no cobra el
+    /// hito con trabajo pendiente. Si no cuenta ninguna: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no
+    /// se entrega, porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas.</summary>
     public bool CanDeliverEpic(ProjectEpic epic)
     {
         ArgumentNullException.ThrowIfNull(epic);
@@ -1034,23 +1034,46 @@ public sealed class Project
         }
     }
 
-    // Por qué sus historias no dejan entregar la épica, o null si la dejan. La regla y el mensaje del 422 salen de aquí.
+    // Nació en la fase de la épica: su ítem de origen está en esa fase de la foto. Falsa en una épica creada en el proyecto y en un proyecto en
+    // blanco.
+    private bool IsBornIn(ProjectStory story, ProjectEpic epic) =>
+        epic.SourcePhaseId is { } source
+        && story.SourceItemId is { } itemId
+        && QuotedScope?.FindPhase(source) is { } phase
+        && phase.Items.Any(item => item.Id == itemId);
+
+    // Las que cuentan para entregarla. La única definición: de aquí salen CanDeliverEpic, el 422 y OpenStoriesOfDelivery.
+    private List<ProjectStory> StoriesOfDelivery(ProjectEpic epic)
+    {
+        var counted = _stories.Where(story => !story.OutOfScope && (story.EpicId == epic.Id || IsBornIn(story, epic))).ToList();
+        return counted.Count == 0 && epic.SourcePhaseId is null
+            ? _stories.Where(story => story.EpicId == epic.Id).ToList()
+            : counted;
+    }
+
+    /// <summary>Las historias que cuentan para entregar la épica y no están hechas, por número; vacía si ya está entregada.</summary>
+    public IReadOnlyList<ProjectStory> OpenStoriesOfDelivery(ProjectEpic epic)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        return epic.IsDelivered
+            ? []
+            : StoriesOfDelivery(epic).Where(story => story.Column != StoryColumn.Done).OrderBy(story => story.Number).ToList();
+    }
+
+    // Por qué sus historias no dejan entregar la épica (que no está entregada), o null si la dejan. La regla y el mensaje del 422 salen de aquí.
     private string? StoriesBlockingDelivery(ProjectEpic epic)
     {
-        var own = _stories.Where(story => story.EpicId == epic.Id).ToList();
-        if (own.Count == 0)
+        if (StoriesOfDelivery(epic).Count == 0)
         {
-            return "The epic has no stories to deliver.";
+            return epic.SourcePhaseId is null
+                ? "The epic has no stories to deliver."
+                : "The quoted phase has no quoted stories to deliver.";
         }
 
-        var inScope = own.Where(story => !story.OutOfScope).ToList();
-        if (inScope.Count == 0 && epic.SourcePhaseId is not null)
-        {
-            return "The quoted phase has no quoted stories to deliver.";
-        }
-
-        var counted = inScope.Count > 0 ? inScope : own;
-        return counted.All(story => story.Column == StoryColumn.Done) ? null : "The epic has stories that are not done.";
+        var open = OpenStoriesOfDelivery(epic);
+        return open.Count == 0
+            ? null
+            : $"The epic has stories that are not done: {string.Join(", ", open.Select(story => story.Key))}.";
     }
 
     private ProjectEpic RequireEpic(Guid epicId) =>
