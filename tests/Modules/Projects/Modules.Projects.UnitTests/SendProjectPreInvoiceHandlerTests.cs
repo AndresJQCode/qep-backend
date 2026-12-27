@@ -120,7 +120,10 @@ public sealed class SendProjectPreInvoiceHandlerTests
         var closed = await Assert.ThrowsAsync<ProjectsDomainException>(() => SendAsync(project.Id, none.Id, none.Version));
         var noAccount = await Assert.ThrowsAsync<ProjectsDomainException>(
             () => SendAsync(project.Id, withoutAccount.Id, withoutAccount.Version));
-        var inProgress = await Assert.ThrowsAsync<RequestConcurrencyException>(
+        // Mientras sale otro envío, quien trae la versión anterior recibe la de versión vieja; quien está al día, la del envío en curso.
+        var staleWhileSending = await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => SendAsync(project.Id, sending.Id, sending.Version - 1));
+        var inProgress = await Assert.ThrowsAsync<ResourceConflictException>(
             () => SendAsync(project.Id, sending.Id, sending.Version));
         var noEmail = await Assert.ThrowsAsync<ProjectsDomainException>(() => SendAsync(project.Id, ready.Id, ready.Version));
 
@@ -130,7 +133,8 @@ public sealed class SendProjectPreInvoiceHandlerTests
         Assert.Equal("concurrency.conflict", stale.Code);
         Assert.Equal("projects.pre_invoice.closed", closed.Code);
         Assert.Equal("projects.pre_invoice.billing_account_required", noAccount.Code);
-        Assert.Equal("concurrency.conflict", inProgress.Code);
+        Assert.Equal("concurrency.conflict", staleWhileSending.Code);
+        Assert.Equal("projects.pre_invoice.send_in_progress", inProgress.Code);
         Assert.Equal("projects.pre_invoice.customer_email_required", noEmail.Code);
         Assert.Empty(_email.Sent);
         Assert.Equal(0, _unitOfWork.Saves);

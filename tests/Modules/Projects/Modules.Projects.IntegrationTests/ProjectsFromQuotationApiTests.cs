@@ -59,6 +59,9 @@ public sealed class ProjectsFromQuotationApiTests
         var excluded = Assert.Single(body.GetProperty("excludedOptionalPhases").EnumerateArray());
         Assert.Equal(IntegrationsPhase, excluded.GetProperty("phaseId").GetGuid());
         Assert.Equal("Integraciones", excluded.GetProperty("name").GetString());
+        var loose = Assert.Single(body.GetProperty("looseStories").EnumerateArray());
+        Assert.Equal(TrainingItem, loose.GetProperty("itemId").GetGuid());
+        Assert.Equal("Capacitación", loose.GetProperty("title").GetString());
     }
 
     [Fact]

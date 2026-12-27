@@ -86,10 +86,13 @@ public sealed class GetProjectQuotationPreviewHandler(
             lead,
             scope.IncludedPhases
                 .Select(phase => new ProjectPreviewEpicDto(
-                    phase.Id, phase.Name, phase.Items.Select(item => new ProjectPreviewStoryDto(item.Id, item.Text)).ToList()))
+                    phase.Id, phase.Name, phase.Items.Select(ToStory).ToList()))
                 .ToList(),
-            scope.ExcludedOptionalPhases.Select(phase => new ProjectPreviewPhaseDto(phase.Id, phase.Name)).ToList());
+            scope.ExcludedOptionalPhases.Select(phase => new ProjectPreviewPhaseDto(phase.Id, phase.Name)).ToList(),
+            scope.Items.Select(ToStory).ToList());
     }
+
+    private static ProjectPreviewStoryDto ToStory(QuotedItem item) => new(item.Id, item.Text);
 }
 
 /// <summary>

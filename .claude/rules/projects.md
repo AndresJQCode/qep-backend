@@ -256,7 +256,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
   deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
   `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
-  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.
+  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler. Un envío
+  en curso es 409 `projects.pre_invoice.send_in_progress` y se mira **después** de la versión: con la versión vieja es el 412 de siempre (tarjeta 872).
 - **Lo que impide facturar un cobro sale de `ProjectCharge.InvoiceBlockers(gate)`** (spec `2026-12-23-project-charge-invoice-preview-676-design.md`,
   tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
   de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
@@ -282,13 +283,16 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   alguna y sube la versión una sola vez (ninguna si no cambia nada); no llames a `EditStory` en un bucle. Audita una entrada `projects.story.updated`
   por historia que cambió. En el lote una fecha ausente borra, a diferencia del `PUT` de una historia. `suggest` no escribe, y su orden y sus filas
   viven sólo en `ProjectScheduleSuggestion`: 0 minutos es sin estimado y la ventana es de cinco años desde `startsOn`, con 422 en `hoursPerDay` si no cabe.
+  El orden es el de dependencias y, dentro de él, épica y número (tarjeta 872); una historia con fechas no se mueve: si queda en choque se nombra en
+  `conflicts`.
 - **Dependencias y corrimiento** (spec `2026-12-25-project-story-dependencies-786-design.md`, tarjeta 786). La regla de choque vive sólo en
   `ProjectScheduleShift.Clash` (la usan `dependencyConflict`, `conflicts` y el corrimiento): no compares fechas en otro sitio. El ciclo lo mira el
   agregado (`Project.SetStoryDependencies`) y `projects.version` cubre la carrera; las foráneas de la tabla son `CASCADE` porque un pod viejo borra
   historias sin conocerla. El `PUT …/schedule` no corre nada: guarda lo que recibe. En `preview` las filas del cuerpo son fijas; una historia hecha no
   empuja a las que dependen de ella y una sin fechas corta la cadena. Para mostrar o recorrer dependencias usa `StoryDependencyGraph` (desde
   Application, `Project.DependsOnByStory`), no `ProjectStory.Dependencies` contra un diccionario de historias: la carga va partida en consultas y con
-  una carrera llega una dependencia sin su historia.
+  una carrera llega una dependencia sin su historia. La propuesta de fechas usa los mismos `Clash` (vía `ConflictsTouching`),
+  `LatestPreviousOf` e `InDependencyOrder` (tarjeta 872).
 - **La línea base y el atraso** (spec `2026-12-25-project-schedule-baseline-788-design.md`, tarjeta 788). La línea base son columnas de `projects` y
   `project_stories` y sólo la escribe `Project.SetScheduleBaseline`. El atraso no se guarda: se calcula al leer, y sólo en `ScheduleDelay`. El fin del
   proyecto que se compara es `Project.StoriesEndOn`, sin los hitos de pago, en los dos lados; no lo cambies por el `endsOn` de la raíz, que un pago
