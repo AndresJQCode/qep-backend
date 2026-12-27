@@ -466,8 +466,11 @@ public sealed record UpdateCustomerRequest(
 /// solo para distinguir los dos casos que <c>ImportCustomersHandler</c> ahora produce.
 /// <c>Cuc</c> va en <c>null</c> cuando la fila sólo sumó etiquetas a un cliente incompleto reconocido por su teléfono (tarjeta
 /// 846): sigue sin CUC. <c>Name</c> es el de la fila.
+/// <c>TagsOnly</c> dice que la fila no tocó la ficha y sólo sumó sus etiquetas. Lo obliga el resumen de la importación de
+/// clientes, que lo avisa fila por fila: <c>Cuc</c> en <c>null</c> no alcanza, porque una fila anterior del mismo archivo pudo
+/// completar a ese cliente y entonces ésta llega con CUC (tarjeta 858).
 /// </summary>
-public sealed record ImportedCustomerRow(int RowNumber, string? Cuc, string Name, string Action);
+public sealed record ImportedCustomerRow(int RowNumber, string? Cuc, string Name, string Action, bool TagsOnly);
 
 /// <summary>
 /// Los campos crudos de una fila del Excel, texto tal cual la persona lo tipeo (recortado,

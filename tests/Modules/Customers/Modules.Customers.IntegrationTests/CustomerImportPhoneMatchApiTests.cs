@@ -102,6 +102,7 @@ public sealed class CustomerImportPhoneMatchApiTests
 
         var imported = result.GetProperty("imported")[0];
         Assert.Equal("updated", imported.GetProperty("action").GetString());
+        Assert.Equal(!rowHasTheCreationData, imported.GetProperty("tagsOnly").GetBoolean());
         var customer = await GetAsync(importer, incompleteId);
         Assert.Equal(["Evento"], customer.Tags.Select(tag => tag.Name));
         Assert.Equal(rowHasTheCreationData, customer.IsComplete);

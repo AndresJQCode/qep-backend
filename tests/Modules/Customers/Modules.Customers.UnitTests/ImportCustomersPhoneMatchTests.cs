@@ -34,7 +34,7 @@ public sealed class ImportCustomersPhoneMatchTests
 
         Assert.Empty(response.Errors);
         Assert.Empty(bed.Repository.Added);
-        Assert.Equal(new ImportedCustomerRow(2, "CLI08000001", "Ana Maria", "updated"), Assert.Single(response.Imported));
+        Assert.Equal(new ImportedCustomerRow(2, "CLI08000001", "Ana Maria", "updated", false), Assert.Single(response.Imported));
         Assert.Equal("Ana Maria", customer.Name);
         Assert.Equal((IdentificationType.Cc, "1010"), (customer.IdentificationType, customer.IdentificationNumber));
         Assert.Equal("Calle 1", customer.Address);
@@ -746,7 +746,7 @@ public sealed class ImportCustomersPhoneMatchTests
 
         Assert.Empty(response.Errors);
         Assert.Empty(bed.Repository.Added);
-        Assert.Equal(new ImportedCustomerRow(2, "08000100", "Laura Pérez", "updated"), Assert.Single(response.Imported));
+        Assert.Equal(new ImportedCustomerRow(2, "08000100", "Laura Pérez", "updated", false), Assert.Single(response.Imported));
         Assert.True(customer.IsComplete);
         Assert.Equal("08000100", customer.Cuc);
         Assert.Equal((IdentificationType.Cc, "1010"), (customer.IdentificationType, customer.IdentificationNumber));
@@ -770,8 +770,27 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.False(customer.IsComplete);
         Assert.Equal(("Laura", "+573001234567", version), (customer.Name, customer.Phone, customer.Version));
         Assert.Equal(["Vip"], TagsOf(bed, customer));
-        Assert.Equal(new ImportedCustomerRow(2, null, "Otro Nombre", "updated"), response.Imported[0]);
-        Assert.Equal("created", response.Imported[1].Action);
+        Assert.Equal(new ImportedCustomerRow(2, null, "Otro Nombre", "updated", true), response.Imported[0]);
+        Assert.Equal(("created", false), (response.Imported[1].Action, response.Imported[1].TagsOnly));
+    }
+
+    // Tarjeta 858: la fila 2 ya le dio CUC al cliente, así que el CUC solo no dice que la 3 no tocó la ficha.
+    [Fact]
+    public async Task ATagsOnlyRowAfterTheOneThatCompletesSaysItOnlyAddedTags()
+    {
+        var customer = FromWhatsApp();
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(CompleteRow(2), Row(3, "Otro Nombre", tags: "Feria"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(
+            [
+                new ImportedCustomerRow(2, "08000100", "Laura Pérez", "updated", false),
+                new ImportedCustomerRow(3, "08000100", "Otro Nombre", "updated", true),
+            ],
+            response.Imported);
+        Assert.Equal("Laura Pérez", customer.Name);
     }
 
     [Fact]

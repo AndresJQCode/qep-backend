@@ -1325,7 +1325,8 @@ public sealed class ImportCustomersHandler(
                 var customer = loaded[targetId];
                 if (candidate.TagsOnly)
                 {
-                    imported.Add(new ImportedCustomerRow(candidate.RowNumber, customer.Cuc, candidate.Name, "updated"));
+                    imported.Add(new ImportedCustomerRow(
+                        candidate.RowNumber, customer.Cuc, candidate.Name, "updated", TagsOnly: true));
                     customersByRow[candidate.RowNumber] = customer;
                     continue;
                 }
@@ -1379,7 +1380,7 @@ public sealed class ImportCustomersHandler(
                 await ApplyWithholdingsAsync(tenantId, customer, candidate, withholdingColumns, now, cancellationToken);
 
                 imported.Add(new ImportedCustomerRow(
-                    candidate.RowNumber, customer.Cuc, candidate.Name, "updated"));
+                    candidate.RowNumber, customer.Cuc, candidate.Name, "updated", TagsOnly: false));
                 customersByRow[candidate.RowNumber] = customer;
                 continue;
             }
@@ -1420,7 +1421,7 @@ public sealed class ImportCustomersHandler(
             }
 
             customerRepository.Add(newCustomer);
-            imported.Add(new ImportedCustomerRow(candidate.RowNumber, cuc, candidate.Name, "created"));
+            imported.Add(new ImportedCustomerRow(candidate.RowNumber, cuc, candidate.Name, "created", TagsOnly: false));
             customersByRow[candidate.RowNumber] = newCustomer;
         }
 
