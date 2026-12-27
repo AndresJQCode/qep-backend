@@ -121,6 +121,8 @@ handler, como `AddOptionalPhase`); 422 `projects.epic.stories_open`, sin mapa `e
 `AcceptedOn`, con «La fecha de la entrega no puede ser posterior a hoy.». Recorta nombre y nota (vacía queda `null`) y llama a `Touch` una vez. No deja
 actividad: esa tabla es de las historias.
 
+**Corregido por la 832** ([`2026-12-27-phase-delivery-moved-stories-832-design.md`](2026-12-27-phase-delivery-moved-stories-832-design.md)): en una fase cotizada cuentan además las cotizadas que nacieron en ella, estén donde estén.
+
 **Qué historias cuentan.** Las de la épica dentro del alcance. Si no tiene ninguna dentro: una fase de la cotización (`SourcePhaseId`, también una
 opcional agregada) no se entrega, porque entregarla cobra su hito sin nada de lo cotizado; en una épica creada en el proyecto (`SourcePhaseId` nulo)
 cuentan todas las suyas. Regla corregida y aprobada por el owner el 2026-12-26:
@@ -136,6 +138,8 @@ cuentan todas las suyas. Regla corregida y aprobada por el owner el 2026-12-26:
 | De un proyecto en blanco, todas hechas | Sí (CA-3) |
 
 **`RevertEpicDelivery`**: `EnsureNotPaused`; sin entrega devuelve `false` sin tocar nada; con entrega borra las cinco propiedades, `Touch` y `true`.
+
+**Corregido por la 832** ([`2026-12-27-phase-delivery-moved-stories-832-design.md`](2026-12-27-phase-delivery-moved-stories-832-design.md)): una historia que nació en la fase y está hecha puede volver a ella.
 
 **Después de entregar:**
 
