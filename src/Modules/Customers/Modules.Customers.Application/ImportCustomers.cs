@@ -843,8 +843,8 @@ public sealed class ImportCustomersHandler(
                 errors.Add(new ImportRowError(
                     candidate.RowNumber,
                     "customers.import.row.customer_inactive",
-                    "The customer with that Cuc is inactive and cannot be edited.",
-                    nameof(ExcelCustomerRow.Cuc),
+                    "The customer is inactive and cannot be edited.",
+                    candidate.PhoneMatch is null ? nameof(ExcelCustomerRow.Cuc) : nameof(ExcelCustomerRow.Phone),
                     ToRowData(candidate.SourceRow)));
                 continue;
             }
@@ -873,6 +873,22 @@ public sealed class ImportCustomersHandler(
                     candidate.RowNumber,
                     "customers.import.row.person_type_requires_nit",
                     "The customer is a legal entity and is identified by its NIT.",
+                    nameof(ExcelCustomerRow.IdentificationType),
+                    ToRowData(candidate.SourceRow)));
+                continue;
+            }
+
+            // Sólo en filas por teléfono (tarjeta 846): el documento que quedaría tiene que valer en el país que quedaría. Update
+            // lanzaría DocumentTypeNotAllowed y, sin try/catch por fila, tumbaría el archivo (p. ej. un extranjero y una CC sin
+            // ciudad).
+            if (candidate.PhoneMatch is not null
+                && MergedIdentification(candidate, customer) is { } resulting
+                && !resulting.Type.IsAllowedFor(MergedCountry(candidate, customer)))
+            {
+                errors.Add(new ImportRowError(
+                    candidate.RowNumber,
+                    "customers.import.row.identification_type_invalid",
+                    "The identification type is not allowed for the country of the customer.",
                     nameof(ExcelCustomerRow.IdentificationType),
                     ToRowData(candidate.SourceRow)));
                 continue;
@@ -1400,7 +1416,11 @@ public sealed class ImportCustomersHandler(
         // cliente de afuera se da de alta por el formulario, no por Excel.
         new()
         {
-            Phone = row.Phone,
+            // Update recalcula phone_e164 con el país del cliente: un número colombiano escrito sin indicativo dejaría sin
+            // teléfono normalizado a un extranjero reconocido por él, así que ahí se escribe el E.164 con que coincidió.
+            Phone = row.PhoneMatch is { } match && MergedCountry(row, customer) != Customer.ColombiaCountryCode
+                ? match.PhoneE164
+                : row.Phone,
             Email = KeepsBlankCells(row) && string.IsNullOrWhiteSpace(row.Email) ? customer.Email : row.Email,
             // La celda vacía es «no se envía», como el documento y la ciudad: desde que Direccion es opcional en el Excel,
             // un archivo de Cuc + nombre + celular (para etiquetar, por ejemplo) no puede borrar domicilios.

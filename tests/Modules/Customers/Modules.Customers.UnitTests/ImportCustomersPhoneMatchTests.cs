@@ -240,4 +240,85 @@ public sealed class ImportCustomersPhoneMatchTests
         await onlyCucs.ImportAsync(Row(2, cuc: "CLI08000001"));
         Assert.Empty(onlyCucs.Repository.PhoneOwnerLookups);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("CLI08000001")]
+    public async Task TwoRowsWithTheSamePhoneUpdateTheSameCustomerInOrder(string? cucOfTheFirst)
+    {
+        var customer = Stored("CLI08000001");
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Primera", cuc: cucOfTheFirst, tags: "VIP"),
+            Row(3, "Segunda", tags: "VIP"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["updated", "updated"], response.Imported.Select(row => row.Action));
+        Assert.Empty(bed.Repository.Added);
+        Assert.Equal("Segunda", customer.Name);
+        Assert.Equal(["Vip"], TagsOf(bed, customer));
+    }
+
+    // Guarda de hoy: sin cliente previo, dos filas nuevas con el mismo teléfono siguen siendo dos.
+    [Fact]
+    public async Task TwoNewRowsWithTheSamePhoneCreateTwoCustomers()
+    {
+        var bed = NewBed();
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", type: "CC", number: "1010", department: "Atlantico", city: "Barranquilla"),
+            Row(3, "Beto", type: "CC", number: "2020", department: "Atlantico", city: "Barranquilla"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(["Ana", "Beto"], bed.Repository.Added.Select(customer => customer.Name));
+    }
+
+    [Fact]
+    public async Task AForeignCustomerKeepsItsNumber()
+    {
+        var customer = Stored("CLI00000001", phone: "+573001234567", number: null, country: "ES");
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(Row(2, phone: "3001234567"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal("updated", Assert.Single(response.Imported).Action);
+        Assert.Equal("+573001234567", customer.PhoneE164);
+        Assert.Equal("ES", customer.Country);
+    }
+
+    [Fact]
+    public async Task ADocumentTheCountryDoesNotAllowIsARowError()
+    {
+        var foreign = Stored("CLI00000001", phone: "+573001234567", number: null, country: "ES");
+        var bed = NewBed(foreign);
+
+        var response = await bed.ImportAsync(
+            Row(2, type: "CC", number: "1010", tags: "Nueva"),
+            Row(3, "Beto", "3009999999", "CC", "3030", department: "Atlantico", city: "Barranquilla"));
+
+        var error = ErrorOf(response, 2);
+        Assert.Equal("customers.import.row.identification_type_invalid", error.Code);
+        Assert.Equal("IdentificationType", error.Field);
+        Assert.Equal("created", Assert.Single(response.Imported).Action);
+        Assert.Null(foreign.IdentificationNumber);
+        Assert.Empty(bed.Tags.Assignments);
+    }
+
+    [Fact]
+    public async Task ACustomerDeactivatedMeanwhileIsARowErrorOnThePhone()
+    {
+        var customer = Stored("CLI08000001");
+        customer.Deactivate(CustomerWriteDoubles.Now);
+        var bed = NewBed(customer);
+        bed.Repository.IncludeInactiveInPhoneLookup = true;
+
+        var response = await bed.ImportAsync(Row(2, "Ana Maria"));
+
+        var error = ErrorOf(response, 2);
+        Assert.Equal("customers.import.row.customer_inactive", error.Code);
+        Assert.Equal("Phone", error.Field);
+        Assert.Equal("Ana", customer.Name);
+    }
 }
