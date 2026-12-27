@@ -73,7 +73,7 @@ public bool IsEndingOn(DateOnly today) => NoticeWindow?.Contains(today) ?? false
 `Until` es `EndsOn` y `From` es `EndsOn` menos `NoticeDays`, sin bajar de `DateOnly.MinValue` (se resta sobre `DayNumber`): un cierre absurdamente viejo no
 puede lanzar, como hoy.
 
-Tabla nueva `projects.project_support_windows`:
+Tabla nueva `projects.project_support_notice_windows`:
 
 | Columna | Tipo |
 | --- | --- |
@@ -108,20 +108,20 @@ En `P.Application/ProjectSupport.cs`:
 Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
     Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken);
 
-/// nuevo. Window es null si el cierre no tiene plazo de soporte.
-public sealed record ProjectSupportWindow(Guid ProjectId, Guid ClosingId, SupportNoticeWindow? Window);
+/// nuevo. Dates es null si el cierre no tiene plazo de soporte.
+public sealed record ProjectSupportNoticeWindow(Guid ProjectId, Guid ClosingId, SupportNoticeWindow? Dates);
 
 /// nuevo
-public interface IProjectSupportWindowStore
+public interface IProjectSupportNoticeWindowStore
 {
     /// Guarda las ventanas que falten; una que ya está no se toca.
     Task RecordAsync(
-        Guid tenantId, IReadOnlyList<ProjectSupportWindow> windows, DateTimeOffset now, CancellationToken cancellationToken);
+        Guid tenantId, IReadOnlyList<ProjectSupportNoticeWindow> windows, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// nuevo
 internal sealed record ProjectSupportPage(
-    IReadOnlyList<ProjectSupportEnding> Ending, IReadOnlyList<ProjectSupportWindow> Windows);
+    IReadOnlyList<ProjectSupportEnding> Ending, IReadOnlyList<ProjectSupportNoticeWindow> Windows);
 
 // ProjectSupportEndingReader: ListEndingAsync se parte en dos y sigue sin escribir
 internal Task<DateOnly> TodayAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken);
@@ -130,12 +130,15 @@ internal Task<ProjectSupportPage> ReadPageAsync(
 ```
 
 - **Lector:** una ventana por cada proyecto de la página con plan legible, y ninguna para los demás.
-- **Feed:** al filtro de la marca se suma, **antes de `PageAfter`**, que no exista una ventana de ese cierre que deje fuera a hoy:
-  `NotifyFrom == null || today < NotifyFrom || NotifyUntil < today`. Filtrar la página ya cortada la dejaría corta y `ProjectDueSweep` creería que terminó.
-- **Almacén** (`P.Infrastructure/Persistence/ProjectSupportWindowStore.cs`): un solo `INSERT … SELECT … FROM unnest(…) ON CONFLICT (closing_id) DO NOTHING`
+- **Feed:** al filtro de la marca se suma, **antes de cortar la página**, que no exista una ventana de ese cierre que deje fuera a hoy:
+  `NotifyFrom == null || today < NotifyFrom || NotifyUntil < today`. Filtrar la página ya cortada la dejaría corta y `ProjectDueSweep` creería que
+  terminó. El cierre vigente se elige una sola vez por proyecto y sirve a los dos filtros y al resultado; por eso el feed filtra por `Id` y corta la
+  página él mismo, sin `PageAfter`, que no cambia. La condición repite en SQL los bordes de `SupportNoticeWindow.Contains`: cambian juntos.
+- **Almacén** (`P.Infrastructure/Persistence/ProjectSupportNoticeWindowStore.cs`): un solo `INSERT … SELECT … FROM unnest(…) ON CONFLICT (closing_id) DO NOTHING`
   por página, en el orden de la página. Sin ventanas no va a la base.
 - **Worker:** `RunTenantAsync` lee «hoy» una vez por empresa y corrida, y lo usa en la consulta y en el lector. En `listDue`, lee la página, guarda las
-  ventanas y devuelve `Ending`. `ProjectDueSweep` no cambia.
+  ventanas y devuelve `Ending`. Si guardarlas falla, registra el error con la empresa (`LogWindowsFailed`) y devuelve `Ending` igual; la cancelación
+  sí sube. `ProjectDueSweep` no cambia.
 
 `ListTenantIdsAsync` no cambia: en ese punto todavía no se sabe el «hoy» de cada empresa. Una empresa sin nada que mirar cuesta sus guardas y una consulta
 vacía, sin leer planes.
@@ -147,11 +150,11 @@ vacía, sin leer planes.
 | Reabrir y volver a cerrar (CA-3) | Es otro `closing_id`: no hereda la ventana ni la marca, y se lee de nuevo |
 | Se reabre entre leer la página y guardar la ventana | Queda la ventana de un cierre que ya no es el vigente. No estorba |
 | Proceso apagado varios días (CA-2) | La consulta compara con el hoy de la vuelta: si sigue en la ventana, avisa; si venció, no, como hoy |
-| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda. Al volver, igual que la fila anterior |
+| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda. Al volver, lee los cierres sin ventana y los de ventana abierta: avisa los que sigan en ella y los vencidos ya no |
 | La empresa cambia de zona | Las fechas son de calendario y no se recalculan. Si «hoy» retrocede al último día, el cierre vuelve a salir |
 | Dos réplicas | Calculan la misma ventana y la segunda no inserta. El aviso único lo sigue dando la marca |
 | Falla al avisar | La ventana ya está, pero sin marca y con hoy adentro el cierre sale en la corrida siguiente |
-| Falla al guardar las ventanas | Falla la empresa en esa corrida, se registra (`LogTenantFailed`) y se repite en la siguiente |
+| Falla al guardar las ventanas | La corrida avisa igual y registra el error con la empresa (`LogWindowsFailed`); esos cierres se releen en la siguiente. Que no falle la empresa evita perder el aviso si el error persiste hasta el último día (CA-2) |
 | Pod viejo durante el despliegue | No conoce la tabla: relee todo y avisa con su marca. Lo que cierre queda sin fila y lo lee un pod nuevo. Su purgador borra el proyecto y la FK se lleva la fila |
 | Primera corrida tras desplegar | Lee una vez todos los cierres sin avisar y guarda sus ventanas |
 
@@ -161,7 +164,7 @@ y su número no crece con los cerrados. Callarlo sólo aquí no quita el ruido, 
 
 ### 2.5 La base
 
-**Migración `AddProjectSupportWindows`:** su `Up` es una `CreateTable` y el índice de la FK. **No borra, no pisa y no rellena datos.** El `Down` quita la tabla.
+**Migración `AddProjectSupportNoticeWindows`:** su `Up` es una `CreateTable` y el índice de la FK. **No borra, no pisa y no rellena datos.** El `Down` quita la tabla.
 Es aditiva: sirve con pods viejos y nuevos, y en un rollback sobra sin estorbar. La tabla entra a `ProjectsTenantDataPurger`, en `Tables` y en `PurgeAsync`,
 antes que `projects`. No guarda personas: `ProjectsUserReferenceProbe` no cambia.
 
@@ -174,6 +177,7 @@ cambian rutas, permisos, eventos ni configuración.
 - Decisión tomada: la ventana la guarda el barrido la primera vez que lee el plan; alternativa: escribirla en la transacción del cierre; se deshace con: llamar al almacén desde `CloseProjectHandler`.
 - Decisión tomada: un plan ausente o ilegible no guarda ventana, se relee y sigue registrando su error en cada corrida; alternativa: reintentarlo una vez al día; se deshace con: guardar una fecha de reintento para ese cierre.
 - Decisión tomada: `ListTenantIdsAsync` sigue listando toda empresa con un proyecto cerrado y cotizado; alternativa: filtrar también ahí por ventana, con margen de zona horaria; se deshace con: sumar ese filtro a la consulta.
+- Decisión tomada: si falla guardar las ventanas, la corrida avisa igual y registra el error; alternativa: que falle la empresa en esa corrida; se deshace con: quitar el `catch` del worker.
 
 ### 2.7 Alternativas descartadas
 
@@ -211,9 +215,9 @@ cambian rutas, permisos, eventos ni configuración.
 
 **Crear**
 
-- `P.Infrastructure/Persistence/ProjectSupportWindowRow.cs`: la fila de la ventana de un cierre.
-- `P.Infrastructure/Persistence/ProjectSupportWindowStore.cs`: el `INSERT` por página.
-- `P.Infrastructure/Persistence/Migrations/<fecha>_AddProjectSupportWindows.cs` y su `.Designer.cs`: generados.
+- `P.Infrastructure/Persistence/ProjectSupportNoticeWindowRow.cs`: la fila de la ventana de un cierre.
+- `P.Infrastructure/Persistence/ProjectSupportNoticeWindowStore.cs`: el `INSERT` por página.
+- `P.Infrastructure/Persistence/Migrations/<fecha>_AddProjectSupportNoticeWindows.cs` y su `.Designer.cs`: generados.
 
 **Modificar en `src`**
 
@@ -252,14 +256,14 @@ build. Los esperados son literales.
    Cambio: `SupportTerm.cs`.
 
 2. **La base. Integración:**
-   - `ProjectsMigrationTests.TheSupportWindowsUpOnlyCreatesItsTable`: dos operaciones, una `CreateTableOperation` con llave `closing_id`, FK `Cascade` y sólo
+   - `ProjectsMigrationTests.TheSupportNoticeWindowsUpOnlyCreatesItsTable`: dos operaciones, una `CreateTableOperation` con llave `closing_id`, FK `Cascade` y sólo
      `notify_from` y `notify_until` anulables, y una `CreateIndexOperation` sobre `project_id`.
    - `ProjectsTenantDataPurgerTests`: la tabla en la lista esperada y una fila sembrada.
 
    Cambio: la fila, su configuración, el purgador y la migración:
 
    ```powershell
-   dotnet ef migrations add AddProjectSupportWindows --project src/Modules/Projects/Modules.Projects.Infrastructure --context ProjectsDbContext -o Persistence/Migrations
+   dotnet ef migrations add AddProjectSupportNoticeWindows --project src/Modules/Projects/Modules.Projects.Infrastructure --context ProjectsDbContext -o Persistence/Migrations
    ```
 
 3. **Qué ventana sale de cada cierre (CA-1, CA-2). Unitaria,** `ProjectSupportEndingReaderTests`, con hoy 2026-12-26:
@@ -285,7 +289,14 @@ build. Los esperados son literales.
 
    Cambio: el puerto, el almacén, su registro, el filtro del feed y el worker.
 
-5. **Cierre,** en un commit `docs:`. La viñeta de `projects.md` dice: `project_support_windows` guarda por cierre cuándo puede avisar y es sólo el filtro del
+   De la revisión, en la misma clase:
+   - `AFailureSavingTheWindowsStillNotifiesAndTheyAreSavedOnTheNextRun`: el almacén falla en la primera corrida → un aviso y un error registrado, y el
+     cierre de 0 días sigue pendiente; en la siguiente, con el almacén sano, deja de estarlo.
+   - `AFailureSavingTheWindowsDoesNotStopTheNextPages`: con páginas de un proyecto y el almacén fallando siempre → un aviso y dos errores.
+   - `AClosingLeftOutByItsWindowDoesNotHideTheNextPage`: con páginas de un proyecto, el de `Id` menor tiene una ventana que excluye a hoy → avisa el
+     segundo.
+
+5. **Cierre,** en un commit `docs:`. La viñeta de `projects.md` dice: `project_support_notice_windows` guarda por cierre cuándo puede avisar y es sólo el filtro del
    barrido; no es la fuente de `endsOn` ni significa «avisado»; un plan ilegible no la escribe; y quien cambie `NoticeDays`, la cuenta de `SupportTerm`, o
    haga editables los días o la fecha de un cierre tiene que decidir qué pasa con las filas guardadas. El README, lo de §2.2, §2.4 y §2.5.
 
