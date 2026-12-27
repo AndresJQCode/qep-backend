@@ -320,7 +320,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         Assert.Equal(0, result.ErrorCount);
         var imported = Assert.Single(result.Imported);
         Assert.Equal($"{city.DepartmentDivipolaCode}000001", imported.Cuc);
-        Assert.Equal(8, imported.Cuc.Length);
+        Assert.Equal(8, imported.Cuc?.Length);
 
         var page = await ListAsync(client, string.Empty);
         var item = Assert.Single(page.Items);

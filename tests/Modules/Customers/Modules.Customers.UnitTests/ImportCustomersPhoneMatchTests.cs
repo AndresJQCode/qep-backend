@@ -1,6 +1,7 @@
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
 using Modules.Customers.Infrastructure.Phones;
+using Modules.Tenancy.Domain;
 using static Modules.Customers.UnitTests.CustomerWriteDoubles;
 using Bed = Modules.Customers.UnitTests.ImportCustomersTestBed;
 
@@ -320,5 +321,123 @@ public sealed class ImportCustomersPhoneMatchTests
         Assert.Equal("customers.import.row.customer_inactive", error.Code);
         Assert.Equal("Phone", error.Field);
         Assert.Equal("Ana", customer.Name);
+    }
+
+    // Como lo deja el primer mensaje de WhatsApp: nombre, teléfono y BSUID.
+    private static Customer FromWhatsApp() =>
+        Customer.CreateIncomplete(
+            CustomerId.New(), CustomerWriteDoubles.Tenant, "Laura", "+573001234567", "CO", "CO.1349120865530274",
+            CustomerWriteDoubles.Now, Phones);
+
+    // Como lo deja la caja del POS: con documento y teléfono, sin CUC.
+    private static Customer FromRegister(string? number = "1010", string? email = null) =>
+        Customer.CreateFromRegister(
+            CustomerId.New(), CustomerWriteDoubles.Tenant, "Laura",
+            number is null ? null : new CustomerIdentification { Type = IdentificationType.Cc, Number = number },
+            "3001234567", CustomerWriteDoubles.Now, Phones, email);
+
+    private static readonly CustomerFieldPolicy DocumentOptional =
+        new(new FieldRequirement(false, true), new FieldRequirement(true, true));
+
+    private static ExcelCustomerRow CompleteRow(int rowNumber, string name = "Laura Pérez", string? number = "1010") =>
+        Row(rowNumber, name, type: number is null ? null : "CC", number: number, address: "Calle 2",
+            department: "Atlantico", city: "Barranquilla", tags: "VIP");
+
+    [Fact]
+    public async Task ACompleteRowCompletesTheIncompleteCustomer()
+    {
+        var customer = FromWhatsApp();
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(CompleteRow(2));
+
+        Assert.Empty(response.Errors);
+        Assert.Empty(bed.Repository.Added);
+        Assert.Equal(new ImportedCustomerRow(2, "08000100", "Laura Pérez", "updated"), Assert.Single(response.Imported));
+        Assert.True(customer.IsComplete);
+        Assert.Equal("08000100", customer.Cuc);
+        Assert.Equal((IdentificationType.Cc, "1010"), (customer.IdentificationType, customer.IdentificationNumber));
+        Assert.Equal("Calle 2", Assert.Single(customer.Addresses).Address);
+        Assert.Equal("CO.1349120865530274", customer.WhatsAppUserId);
+        Assert.Equal(["Vip"], TagsOf(bed, customer));
+    }
+
+    [Fact]
+    public async Task ARowWithoutTheCreationDataOnlyAddsItsTags()
+    {
+        var customer = FromWhatsApp();
+        var version = customer.Version;
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Otro Nombre", tags: "VIP"),
+            Row(3, "Beto", "3009999999", "CC", "3030", department: "Atlantico", city: "Barranquilla"));
+
+        Assert.Empty(response.Errors);
+        Assert.False(customer.IsComplete);
+        Assert.Equal(("Laura", "+573001234567", version), (customer.Name, customer.Phone, customer.Version));
+        Assert.Equal(["Vip"], TagsOf(bed, customer));
+        Assert.Equal(new ImportedCustomerRow(2, null, "Otro Nombre", "updated"), response.Imported[0]);
+        Assert.Equal("created", response.Imported[1].Action);
+    }
+
+    [Fact]
+    public async Task ATagsOnlyRowDoesNotLinkItsCompanyNorLendItsDocument()
+    {
+        var customer = FromWhatsApp();
+        var company = Stored("CLI08000001", "Verde SAS", "3007777777", "900111111", IdentificationType.Nit);
+        var bed = NewBed(customer, company);
+
+        // Trae documento pero no ciudad: no completa, sólo etiqueta.
+        var response = await bed.ImportAsync(
+            Row(2, "Laura", type: "CC", number: "5555", company: "900111111", tags: "VIP"),
+            Row(3, "Beto", "3009999999", "CC", "3030", department: "Atlantico", city: "Barranquilla", company: "5555"));
+
+        Assert.Null(customer.CompanyId);
+        Assert.Null(customer.IdentificationNumber);
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 3).Code);
+        Assert.Equal(2, Assert.Single(response.Imported).RowNumber);
+    }
+
+    [Fact]
+    public async Task TheStoredDocumentOfAnIncompleteSurvivesItsCompletion()
+    {
+        var customer = FromRegister();
+        var bed = new Bed(Phones, customer) { Tenants = TenantDirectory.WithPolicy(DocumentOptional) };
+
+        var response = await bed.ImportAsync(CompleteRow(2, number: null));
+
+        Assert.Empty(response.Errors);
+        Assert.True(customer.IsComplete);
+        Assert.Equal((IdentificationType.Cc, "1010"), (customer.IdentificationType, customer.IdentificationNumber));
+    }
+
+    [Fact]
+    public async Task CompletingByPhoneKeepsWhatBlankCellsDoNotSend()
+    {
+        var customer = FromRegister(number: null, email: "laura@verde.co");
+        var bed = NewBed(customer);
+
+        var response = await bed.ImportAsync(CompleteRow(2));
+
+        Assert.Empty(response.Errors);
+        Assert.True(customer.IsComplete);
+        Assert.Equal("laura@verde.co", customer.Email);
+    }
+
+    [Fact]
+    public async Task CompletingReservesOneCucPerCustomer()
+    {
+        var customer = FromWhatsApp();
+        var bed = new Bed(Phones, customer) { Tenants = TenantDirectory.WithPolicy(DocumentOptional) };
+
+        var response = await bed.ImportAsync(
+            CompleteRow(2, "Beto", number: null) with { Phone = "3009999999" },
+            CompleteRow(3, number: null),
+            CompleteRow(4, number: null));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal([2], bed.Cucs.Requested);
+        Assert.Equal(["08000100", "08000101", "08000101"], response.Imported.Select(row => row.Cuc));
     }
 }
