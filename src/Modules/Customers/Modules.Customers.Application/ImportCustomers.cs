@@ -841,13 +841,15 @@ public sealed class ImportCustomersHandler(
             // abortaria el import entero por una sola fila en vez de reportarla como error.
             if (!customer.IsActive)
             {
+                // El mensaje y la celda nombran aquello por lo que la fila llegó a ese cliente.
+                var (reachedBy, field) = candidate.PhoneMatch is null
+                    ? ("Cuc", nameof(ExcelCustomerRow.Cuc))
+                    : ("phone", nameof(ExcelCustomerRow.Phone));
                 errors.Add(new ImportRowError(
                     candidate.RowNumber,
                     "customers.import.row.customer_inactive",
-                    candidate.PhoneMatch is null
-                        ? "The customer with that Cuc is inactive and cannot be edited."
-                        : "The customer with that phone is inactive and cannot be edited.",
-                    candidate.PhoneMatch is null ? nameof(ExcelCustomerRow.Cuc) : nameof(ExcelCustomerRow.Phone),
+                    $"The customer with that {reachedBy} is inactive and cannot be edited.",
+                    field,
                     ToRowData(candidate.SourceRow)));
                 continue;
             }
@@ -1475,10 +1477,10 @@ public sealed class ImportCustomersHandler(
 
     // Lo que una fila escribe sobre un cliente que ya existe. Una celda vacía de documento, dirección y ciudad es «no se envía» en
     // toda fila; en una reconocida por teléfono (tarjeta 846) también lo son Email, Razon Social, Excedente Iva y Retefuente.
-    private static bool KeepsBlankCells(CandidateRow row) => row.PhoneMatch is not null;
+    private static bool KeepsStored(CandidateRow row, string? cell) => row.PhoneMatch is not null && string.IsNullOrWhiteSpace(cell);
 
     private static string? MergedBusinessName(CandidateRow row, Customer customer) =>
-        row.BusinessName ?? (KeepsBlankCells(row) ? customer.BusinessName : null);
+        KeepsStored(row, row.SourceRow.BusinessName) ? customer.BusinessName : row.BusinessName;
 
     // Documento vacio en la fila = no enviado: conserva el guardado (ni lo borra ni lo exige).
     private static CustomerIdentification? MergedIdentification(CandidateRow row, Customer customer) =>
@@ -1506,7 +1508,7 @@ public sealed class ImportCustomersHandler(
             Phone = row.PhoneMatch is { } match && MergedCountry(row, customer) != Customer.ColombiaCountryCode
                 ? match.PhoneE164
                 : row.Phone,
-            Email = KeepsBlankCells(row) && string.IsNullOrWhiteSpace(row.Email) ? customer.Email : row.Email,
+            Email = KeepsStored(row, row.Email) ? customer.Email : row.Email,
             // La celda vacía es «no se envía», como el documento y la ciudad: desde que Direccion es opcional en el Excel,
             // un archivo de Cuc + nombre + celular (para etiquetar, por ejemplo) no puede borrar domicilios.
             Address = row.Address ?? customer.Address,
@@ -1529,9 +1531,7 @@ public sealed class ImportCustomersHandler(
         new()
         {
             ClassificationId = classification?.Id,
-            VatSurplus = KeepsBlankCells(row) && string.IsNullOrWhiteSpace(row.SourceRow.VatSurplus)
-                ? customer.VatSurplus
-                : row.VatSurplus
+            VatSurplus = KeepsStored(row, row.SourceRow.VatSurplus) ? customer.VatSurplus : row.VatSurplus
         };
 
     // Celda vacia = sin tasa de ese tipo. Una columna que el archivo no trae (armado antes de que existiera, o con solo una de
@@ -1544,7 +1544,7 @@ public sealed class ImportCustomersHandler(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (KeepsBlankCells(row) && string.IsNullOrWhiteSpace(row.SourceRow.Retefuente))
+        if (KeepsStored(row, row.SourceRow.Retefuente))
         {
             return;
         }

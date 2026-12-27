@@ -56,7 +56,6 @@ public sealed class ExcelCustomerPhoneMatcherTests
             [Row(2, "3001234567", "CC", "1010")],
             Owner(IdentificationType.Cc, "1010"), Owner(IdentificationType.Cc, "2020"));
 
-        Assert.True(matches[2].IsAmbiguous);
         Assert.Null(matches[2].TargetId);
     }
 

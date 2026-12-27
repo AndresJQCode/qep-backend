@@ -97,10 +97,7 @@ nulo (teléfono guardado que no normaliza) no coincide.
 Pieza pura y pública, como `ExcelCustomerRowDeduplicator`, en `C.Application/ExcelCustomerPhoneMatcher.cs`:
 
 ```csharp
-public sealed record ExcelRowPhoneMatch(string PhoneE164, CustomerId? TargetId)
-{
-    public bool IsAmbiguous => TargetId is null;
-}
+public sealed record ExcelRowPhoneMatch(string PhoneE164, CustomerId? TargetId); // sin TargetId: el número es de varios
 
 public static class ExcelCustomerPhoneMatcher
 {

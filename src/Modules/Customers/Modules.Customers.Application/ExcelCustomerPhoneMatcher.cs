@@ -3,10 +3,7 @@ using Modules.Customers.Domain;
 namespace Modules.Customers.Application;
 
 /// <summary>A quién apunta una fila sin CUC por su teléfono. Sin <see cref="TargetId"/>, el número es de varios clientes.</summary>
-public sealed record ExcelRowPhoneMatch(string PhoneE164, CustomerId? TargetId)
-{
-    public bool IsAmbiguous => TargetId is null;
-}
+public sealed record ExcelRowPhoneMatch(string PhoneE164, CustomerId? TargetId);
 
 /// <summary>
 /// Tarjeta 846: reconoce por su teléfono al cliente de una fila sin CUC. Pura, como
