@@ -43,6 +43,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "project_epics"),
         new("projects", "project_status_changes"),
         new("projects", "project_support_notices"),
+        new("projects", "project_support_windows"),
         new("projects", "projects"),
     ];
 
@@ -73,6 +74,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         // Los cierres ya avisados del plazo de soporte antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_support_notices WHERE tenant_id = {tenantId}", cancellationToken);
+        // Las ventanas del aviso antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_support_windows WHERE tenant_id = {tenantId}", cancellationToken);
         // El nivel avisado de las horas antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_hours_notices WHERE tenant_id = {tenantId}", cancellationToken);

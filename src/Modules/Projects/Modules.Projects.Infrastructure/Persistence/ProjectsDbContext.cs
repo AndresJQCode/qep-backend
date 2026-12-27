@@ -136,6 +136,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal DbSet<ProjectSupportNoticeMark> SupportNoticeMarks => Set<ProjectSupportNoticeMark>();
 
+    internal DbSet<ProjectSupportWindowRow> SupportWindows => Set<ProjectSupportWindowRow>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -172,6 +174,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
         ConfigureSupportNoticeMark(modelBuilder);
+        ConfigureSupportWindow(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -832,6 +835,21 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         mark.Property(value => value.ProjectId).HasColumnName("project_id");
         mark.Property(value => value.NotifiedAt).HasColumnName("notified_at");
         mark.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // La ventana del aviso de cada cierre (tarjeta 848). CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+    private static void ConfigureSupportWindow(ModelBuilder modelBuilder)
+    {
+        var window = modelBuilder.Entity<ProjectSupportWindowRow>();
+        window.ToTable("project_support_windows", Schema);
+        window.HasKey(value => value.ClosingId);
+        window.Property(value => value.ClosingId).HasColumnName("closing_id").ValueGeneratedNever();
+        window.Property(value => value.TenantId).HasColumnName("tenant_id");
+        window.Property(value => value.ProjectId).HasColumnName("project_id");
+        window.Property(value => value.NotifyFrom).HasColumnName("notify_from");
+        window.Property(value => value.NotifyUntil).HasColumnName("notify_until");
+        window.Property(value => value.RecordedAt).HasColumnName("recorded_at");
+        window.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Los ajustes de cobro viven fuera del agregado Project (tarjeta 645), con su propia versión: guardar el equipo no choca con quien mueve
