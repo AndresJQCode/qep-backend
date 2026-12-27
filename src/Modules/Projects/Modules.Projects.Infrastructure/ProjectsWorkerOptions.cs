@@ -16,4 +16,8 @@ public sealed class ProjectsWorkerOptions
     /// <summary>Spec 2026-12-23 (tarjeta 653): cada cuánto busca cortes mensuales que ya terminaron. El borrador nace a más tardar este tiempo
     /// después de la medianoche de la empresa.</summary>
     public int BillingCutIntervalMinutes { get; set; } = 15;
+
+    /// <summary>Tarjeta 806: cada cuánto busca cierres cuyo plazo de soporte está por vencer. El aviso sale a más tardar este tiempo después de la
+    /// medianoche de la empresa del día en que faltan siete.</summary>
+    public int SupportEndingIntervalMinutes { get; set; } = 15;
 }

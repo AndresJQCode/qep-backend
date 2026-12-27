@@ -46,7 +46,7 @@ public sealed class ProjectChargeInvoicingTests
             null,
             [],
             null,
-            new ProjectsBillingIssuer(Company, "Bancolombia", "100-COP", "COP", "CO", true)),
+            new ProjectsBillingIssuer(Company, "Bancolombia", "100-COP", "COP", "CO", true), 0),
     };
 
     private static ProjectsBillingAmounts Amounts(decimal taxable, decimal exempt, decimal tax) =>

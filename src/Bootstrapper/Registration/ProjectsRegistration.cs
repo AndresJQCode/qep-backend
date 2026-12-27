@@ -209,6 +209,8 @@ internal static class ProjectsRegistration
         // Spec 2026-12-22 (tarjeta 640): qué hitos por fecha ya vencieron y nadie ha tocado, para el proceso que los deja cobrables.
         services.AddScoped<Modules.Projects.Application.ProjectDueMilestoneReader>();
         services.AddScoped<Modules.Projects.Application.ProjectDueCutReader>();
+        // Tarjeta 806: qué plazos de soporte están por vencer, para el proceso que los avisa.
+        services.AddScoped<Modules.Projects.Application.ProjectSupportEndingReader>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
@@ -338,6 +340,8 @@ internal static class ProjectsRegistration
             Modules.Projects.Application.ListUnbilledTimeHandler>();
         // Tarjeta 790: lo comparten los caminos que cambian los minutos o el estimado; guarda y avisa bajo el candado del proyecto.
         services.AddScoped<Modules.Projects.Application.ProjectHoursWriter>();
+        // Tarjeta 806: el único que marca y publica el aviso del plazo de soporte; lo usan el cierre y el barrido.
+        services.AddScoped<Modules.Projects.Application.ProjectSupportNoticeWriter>();
         // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.

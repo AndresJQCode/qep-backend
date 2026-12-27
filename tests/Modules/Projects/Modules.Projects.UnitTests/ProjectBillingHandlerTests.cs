@@ -55,7 +55,7 @@ public sealed class ProjectBillingHandlerTests
             }
 
             _projects.Add(project);
-            _plans.Plans[quotation] = new ProjectsBillingPlan(mode, "COP", false, [], null, [], null, null);
+            _plans.Plans[quotation] = new ProjectsBillingPlan(mode, "COP", false, [], null, [], null, null, 0);
             return project;
         }
 
@@ -162,7 +162,7 @@ public sealed class ProjectBillingHandlerTests
     [Fact]
     public async Task TheCutDayOfTheFrozenPlanTravelsAndMovesTheNextCut()
     {
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "USD", false, [], null, [], 15, null);
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "USD", false, [], null, [], 15, null, 0);
 
         // El 22 de diciembre el corte del día 15 ya pasó: el próximo es el 15 de enero.
         var billing = await BillingOfAsync(ProjectFromQuotation());
@@ -327,7 +327,7 @@ public sealed class ProjectBillingHandlerTests
             false,
             [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
             null,
-            [], null, null);
+            [], null, null, 0);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -346,7 +346,7 @@ public sealed class ProjectBillingHandlerTests
                     AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
             null,
-            [], null, null);
+            [], null, null, 0);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -382,7 +382,7 @@ public sealed class ProjectBillingHandlerTests
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
             new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m, null),
-            [], null, null);
+            [], null, null, 0);
 
     private ProjectCharge Marked(Project project, long number, Guid? milestoneId, ProjectsBillingAmounts amounts, string concept = "Anticipo")
     {
@@ -550,7 +550,7 @@ public sealed class ProjectBillingHandlerTests
             null,
             [],
             null,
-            null);
+            null, 0);
         var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
         _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Executed, withAdvance: true);
         var project = ProjectFromQuotation();

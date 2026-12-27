@@ -50,12 +50,13 @@ public sealed class InAppProjectsModuleOffTests
                 nameof(InAppNotificationKind.ProjectQuotationClientResponded),
                 nameof(InAppNotificationKind.ProjectQuotationExpiring),
                 nameof(InAppNotificationKind.ProjectQuotationScopeSubmitted),
+                nameof(InAppNotificationKind.ProjectSupportEnding),
             ],
             entries.Select(entry => entry.Kind).Order(StringComparer.Ordinal));
     }
 
-    // Un evento de cada uno, como los escribe el productor; la persona es responsable del proyecto en el de horas y líder en los de
-    // cotización.
+    // Un evento de cada uno, como los escribe el productor; la persona es responsable del proyecto en el de horas y en el del plazo de
+    // soporte, y líder en los de cotización.
     private static async Task<IReadOnlyList<Guid>> InsertPendingEventsAsync(string connectionString, Guid tenantId, Guid memberId)
     {
         var occurredAt = DateTimeOffset.UtcNow;
@@ -71,6 +72,16 @@ public sealed class InAppProjectsModuleOffTests
                 loggedMinutes = 1440,
                 estimatedMinutes = 1920,
                 notice = 1,
+                occurredAt,
+            }),
+            ("projects.support.ending.v1", new
+            {
+                tenantId,
+                projectId = Guid.CreateVersion7(),
+                projectName = "Portal de pacientes",
+                responsibleMemberId = memberId,
+                closingId = Guid.CreateVersion7(),
+                endsOn = "2027-01-02",
                 occurredAt,
             }),
             ("projects.milestone.due.v1", new

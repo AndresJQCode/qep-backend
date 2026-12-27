@@ -34,7 +34,8 @@ public sealed record CloseProjectCommand(Guid TenantId, Guid ProjectId, long Exp
     : ICommand<ProjectBoardDto>;
 
 /// <summary>
-/// Cierra un proyecto (tarjeta 804) y, en la misma transacción, deja cobrables sus hitos de cierre. Orden: permiso de gestionar (403), cuerpo
+/// Cierra un proyecto (tarjeta 804) y, en la misma transacción, deja cobrables sus hitos de cierre y avisa al responsable si el plazo de soporte
+/// ya está por vencer (tarjeta 806). Orden: permiso de gestionar (403), cuerpo
 /// (422 <c>validation.failed</c>), proyecto 404, versión 412, 409 <c>invalid_transition</c> y, ya con la fila del proyecto bloqueada, el agregado
 /// (422 <c>stories_open</c>, <c>timer_running</c> y la fecha posterior a hoy, el de la empresa). Los relojes se miran bajo ese candado: arrancar
 /// uno no sube la versión. Quien cierra puede no tener membresía activa ni <c>projects.billing.manage</c>: el cobro no depende de ese permiso y
@@ -48,6 +49,7 @@ public sealed class CloseProjectHandler(
     IStoryTimerRepository timers,
     ProjectBillingPlanReader planReader,
     ProjectChargeWriter writer,
+    ProjectSupportNoticeWriter supportNotices,
     IProjectsAuditPublisher auditPublisher,
     ProjectsCaller caller,
     ProjectBoardComposer composer,
@@ -71,7 +73,11 @@ public sealed class CloseProjectHandler(
         var memberId = await caller.FindAsync(command.TenantId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var closedOn = command.Request.ClosedOn!.Value;
-        var targets = await TargetsOfAsync(command.TenantId, project, cancellationToken);
+        // Un proyecto en blanco no tiene hitos ni soporte: no se lee el plan. Si el plan falta o no se puede leer, lanza y no se guarda nada.
+        var plan = project.QuotationId is null
+            ? null
+            : await planReader.ReadAsync(command.TenantId, project, cancellationToken);
+        var targets = plan is null ? [] : ProjectPlanMilestones.TargetsOf(plan, ProjectPlanMilestones.OfClosing(plan));
 
         await writer.SaveClosingAsync(
             command.TenantId,
@@ -83,7 +89,8 @@ public sealed class CloseProjectHandler(
             async token =>
             {
                 var running = await timers.ListByProjectAsync(command.TenantId, project.Id, token);
-                project.Close(closedOn, command.Request.Note, memberId, running.Count > 0, calendar.Today, calendar.UtcNow);
+                var closing = project.Close(
+                    closedOn, command.Request.Note, memberId, running.Count > 0, calendar.Today, calendar.UtcNow);
                 auditPublisher.Publish(
                     command.TenantId,
                     executionContext.SubjectId,
@@ -93,23 +100,12 @@ public sealed class CloseProjectHandler(
                     "success",
                     ChangedFields,
                     calendar.UtcNow);
+                await supportNotices.NotifyOnClosingAsync(
+                    command.TenantId, project, closing.Id, plan?.SupportDays ?? 0, calendar.Today, calendar.UtcNow, token);
             },
             cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
-    }
-
-    // Un proyecto en blanco no tiene hitos: no se lee el plan. Si el plan falta o no se puede leer, lanza y no se guarda nada.
-    private async Task<IReadOnlyList<ProjectChargeTarget>> TargetsOfAsync(
-        Guid tenantId, Project project, CancellationToken cancellationToken)
-    {
-        if (project.QuotationId is null)
-        {
-            return [];
-        }
-
-        return await ProjectPlanMilestones.ReadTargetsAsync(
-            planReader, tenantId, project, ProjectPlanMilestones.OfClosing, cancellationToken);
     }
 }
 

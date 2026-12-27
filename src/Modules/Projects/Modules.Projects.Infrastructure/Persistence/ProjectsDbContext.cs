@@ -134,6 +134,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal DbSet<ProjectBillingCutMark> BillingCutMarks => Set<ProjectBillingCutMark>();
 
+    internal DbSet<ProjectSupportNoticeMark> SupportNoticeMarks => Set<ProjectSupportNoticeMark>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -169,6 +171,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
+        ConfigureSupportNoticeMark(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -813,6 +816,21 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         mark.Property(value => value.TenantId).HasColumnName("tenant_id");
         mark.Property(value => value.HandledThrough).HasColumnName("handled_through").HasColumnType("date");
         mark.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        mark.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Los cierres ya avisados del plazo de soporte (tarjeta 806), fuera del agregado. closing_id no lleva FK a project_status_changes: al cerrar,
+    // la marca se escribe antes de que SaveChangesAsync inserte esa fila. CASCADE porque el purgador de un pod viejo no conoce la tabla y borra
+    // los proyectos.
+    private static void ConfigureSupportNoticeMark(ModelBuilder modelBuilder)
+    {
+        var mark = modelBuilder.Entity<ProjectSupportNoticeMark>();
+        mark.ToTable("project_support_notices", Schema);
+        mark.HasKey(value => value.ClosingId);
+        mark.Property(value => value.ClosingId).HasColumnName("closing_id").ValueGeneratedNever();
+        mark.Property(value => value.TenantId).HasColumnName("tenant_id");
+        mark.Property(value => value.ProjectId).HasColumnName("project_id");
+        mark.Property(value => value.NotifiedAt).HasColumnName("notified_at");
         mark.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 

@@ -65,7 +65,7 @@ public sealed class ProjectAdvanceHandlerTests
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
             ],
             null,
-            [], null, null);
+            [], null, null, 0);
 
     private Project ProjectFromQuotation(Guid? quotationId = null)
     {
@@ -352,7 +352,7 @@ public sealed class ProjectAdvanceHandlerTests
         new(id, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, 0m, null));
 
     private void SeedMilestones(params ProjectsBillingMilestone[] milestones) =>
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", true, milestones, null, [], null, null);
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", true, milestones, null, [], null, null, 0);
 
     [Fact]
     public async Task TheBoardShowsTheHoldWithItsAmountsToWhoBills()
@@ -479,6 +479,8 @@ public sealed class ProjectAdvanceHandlerTests
             _members,
             new FakeProjectsQuotationSource(),
             Advances(),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _addedMilestones),
+            new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)),
             new FakeTimeEntryRepository(),
             new ListProjectsValidator(),
             NullLogger<ListProjectsHandler>.Instance);
@@ -656,8 +658,9 @@ public sealed class ProjectAdvanceHandlerTests
         Assert.False(Assert.Single(finished.Items).WaitingAdvance);
         Assert.Empty(waiting.Items);
         Assert.Equal([project.Id], notWaiting.Items.Select(item => item.Id));
-        // Un terminado no pregunta por el anticipo: ni planes, ni exigencias quitadas, ni pagos.
-        Assert.Empty(_plans.ManyCalls);
+        // Un terminado no pregunta por el anticipo: ni exigencias quitadas, ni pagos. Los planes sí se leen, una vez por petición: el plazo de
+        // soporte de un cerrado sale de ahí (tarjeta 806).
+        Assert.Equal(3, _plans.ManyCalls.Count);
         Assert.Equal(0, _waivers.Calls);
         Assert.Equal(0, _charges.PaidMilestoneCalls);
     }

@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using Modules.Projects.Infrastructure;
 using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
 using static Modules.Projects.IntegrationTests.ProjectChargesApiTests;
@@ -20,6 +22,8 @@ namespace Modules.Projects.IntegrationTests;
 public sealed class ProjectClosingApiTests
 {
     private const string DueEvent = "projects.milestone.due.v1";
+
+    private const string SupportEvent = "projects.support.ending.v1";
 
     private const string ClosedOn = "2026-01-15";
 
@@ -48,10 +52,11 @@ public sealed class ProjectClosingApiTests
     }
 
     // Un proyecto de cobro fijo cuyo hito «Cierre» se cobra al cerrar; el tablero queda en la versión 1 con cuatro historias sin hacer.
-    private static async Task<Opened> OpenProjectAsync()
+    private static async Task<Opened> OpenProjectAsync(int supportDays = 0)
     {
         var (database, factory) = await ProjectsApiHarness.OpenAsync();
-        var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed, QuotationTrigger.Closing);
+        var setup = await SetUpApprovedWithBillingAsync(
+            factory, QuotationBillingMode.Fixed, QuotationTrigger.Closing, supportDays: supportDays);
         var projectId = await CreateProjectAsync(factory, setup);
         return new Opened(
             factory, setup, projectId, CreateManagerMemberClient(factory, setup.Members.Lead),
@@ -115,7 +120,7 @@ public sealed class ProjectClosingApiTests
                 "closingMilestones", "closingNote", "customerId", "customerName", "epics", "estimatedMinutes", "hoursStatus", "id",
                 "loggedMinutes", "myRunningTimer", "name", "outOfScopeCount", "pausedActions", "pausedAt", "pausedByName",
                 "quotationId", "quotationNumber", "responsibleMemberId", "responsibleName", "status", "stories", "storiesDone",
-                "storiesTotal", "version",
+                "storiesTotal", "support", "version",
             ],
             board.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("Closed", board.GetProperty("status").GetString());
@@ -144,6 +149,35 @@ public sealed class ProjectClosingApiTests
         Assert.Equal(ClosedOn, notice.GetProperty("dueOn").GetString());
         Assert.Equal(1, await CountAuditEntriesAsync(opened.Factory, "projects.charge.created", chargeId.ToString()));
         Assert.Equal(1, await CountAuditEntriesAsync(opened.Factory, "projects.project.closed", opened.ProjectId.ToString()));
+    }
+
+    // Tarjeta 806: un plazo de siete días o menos lo avisa el propio cierre, y el barrido de después no lo repite. La fecha de cierre es la de
+    // hoy en Bogotá (UTC−5, sin horario de verano): con una pasada el plazo ya habría vencido.
+    [Fact]
+    public async Task ClosingWithAShortTermNotifiesInTheSameRequest()
+    {
+        await using var opened = await OpenProjectAsync(supportDays: 7);
+        await FinishStoriesAsync(opened);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-5));
+        var endsOn = today.AddDays(7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        var board = await OkAsync(CloseAsync(
+            opened, 1, new { closedOn = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), note = (string?)null }));
+
+        var support = board.GetProperty("support");
+        Assert.Equal(7, support.GetProperty("days").GetInt32());
+        Assert.Equal(endsOn, support.GetProperty("endsOn").GetString());
+        Assert.Equal("Active", support.GetProperty("status").GetString());
+        var notice = Assert.Single(await OutboxPayloadsAsync(opened.Factory, SupportEvent));
+        Assert.Equal(opened.ProjectId, notice.GetProperty("projectId").GetGuid());
+        Assert.Equal(opened.Setup.Members.Worker.MembershipId, notice.GetProperty("responsibleMemberId").GetGuid());
+        Assert.Equal(endsOn, notice.GetProperty("endsOn").GetString());
+        // El único cobro es el del hito de cierre: el soporte no se cobra solo.
+        Assert.Single(await ChargesAsync(opened));
+
+        var sweep = ActivatorUtilities.CreateInstance<ProjectsSupportEndingWorker>(opened.Factory.Services);
+        Assert.Equal(0, await sweep.RunOnceAsync(DateTimeOffset.UtcNow, Ct));
+        Assert.Single(await OutboxPayloadsAsync(opened.Factory, SupportEvent));
     }
 
     [Fact]

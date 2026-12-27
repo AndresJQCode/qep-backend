@@ -25,7 +25,7 @@ public sealed class PreviewProjectScheduleHandlerTests
 
     private static FakeProjectsBillingPlanSource PlansWith(params ProjectsBillingMilestone[] milestones) => new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, milestones, null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, milestones, null, [], null, null, 0),
     };
 
     private static DateOnly March(int day) => new(2027, 3, day);

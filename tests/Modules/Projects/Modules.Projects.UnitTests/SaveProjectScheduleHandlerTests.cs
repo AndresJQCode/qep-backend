@@ -23,7 +23,7 @@ public sealed class SaveProjectScheduleHandlerTests
 
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null, 0),
     };
 
     private Project Quoted(int stories)

@@ -262,12 +262,14 @@ public sealed class ProjectBillingApiTests
         await using var _ = database;
         using var __ = factory;
         // Con el anticipo exigido (tarjeta 638): el tablero trae el aviso, pero sin dinero para quien no tiene projects.billing.manage. La
-        // cotización congela además una tarifa trampa por rol (tarjeta 645): sólo sale por GET …/team y nunca por el tablero.
+        // cotización congela además una tarifa trampa por rol (tarjeta 645): sólo sale por GET …/team y nunca por el tablero. Y lleva días y
+        // precio de soporte (tarjeta 806): el tablero y la lista traen el plazo y nada de su precio.
         using var setup = await SetUpApprovedWithBillingAsync(
             factory,
             ProjectBillingMode.Fixed,
             advanceRequired: true,
-            rates: [new ProjectRoleRate(DevelopmentRole, "Desarrollo", TrapRate)]);
+            rates: [new ProjectRoleRate(DevelopmentRole, "Desarrollo", TrapRate)],
+            supportDays: 90);
         var projectId = await CreateProjectAsync(factory, setup);
         using var manager = CreateManager(factory);
 
@@ -286,6 +288,17 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(JsonValueKind.Null, hold.GetProperty("amount").ValueKind);
         Assert.Equal(JsonValueKind.Null, hold.GetProperty("currency").ValueKind);
         Assert.False(hold.GetProperty("waivable").GetBoolean());
+
+        // El plazo de soporte son días, no dinero: exactamente estas tres propiedades, en el tablero y en la lista.
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+        var row = Assert.Single((await JsonOfAsync(list, HttpStatusCode.OK)).GetProperty("items").EnumerateArray().ToList());
+        using var again = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{projectId}");
+        foreach (var support in new[] { row.GetProperty("support"), (await JsonOfAsync(again, HttpStatusCode.OK)).GetProperty("support") })
+        {
+            Assert.Equal(
+                ["days", "endsOn", "status"],
+                support.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        }
     }
 
     private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];

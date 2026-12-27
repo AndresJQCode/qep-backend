@@ -16,7 +16,7 @@ public sealed class ProjectAddedMilestoneTests
         new(Guid.CreateVersion7(), name, trigger, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, amount * 19m / 100m, null));
 
     private static ProjectsBillingPlan Plan(params ProjectsBillingMilestone[] milestones) =>
-        new(ProjectBillingMode.Fixed, "COP", true, milestones, null, [], null, null);
+        new(ProjectBillingMode.Fixed, "COP", true, milestones, null, [], null, null, 0);
 
     private static ProjectsBillingPlan FiveAndFive() => Plan(
         Approved("Anticipo", 50m, 5m, ProjectMilestoneTrigger.Approval),

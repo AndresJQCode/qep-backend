@@ -7769,10 +7769,10 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). Cada fila lleva además `closedOn`, `closingNote`, `cancelledAt` y `cancelReason` (tarjeta 804). `status`: `Active`, `Paused`, `Closed`, `Cancelled` o `Finished` (por nombre; otro valor es `422 validation.failed` en `status`); sin él, sólo `Active` y `Paused` (ver [Proyectos (cerrar, cancelar y reabrir)](#proyectos-cerrar-cancelar-y-reabrir)). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
+| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus, support }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). Cada fila lleva además `closedOn`, `closingNote`, `cancelledAt` y `cancelReason` (tarjeta 804). `status`: `Active`, `Paused`, `Closed`, `Cancelled` o `Finished` (por nombre; otro valor es `422 validation.failed` en `status`); sin él, sólo `Active` y `Paused` (ver [Proyectos (cerrar, cancelar y reabrir)](#proyectos-cerrar-cancelar-y-reabrir)). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas); `support` (tarjeta 806), en [Proyectos (plazo de soporte)](#proyectos-plazo-de-soporte) |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)). No trae dinero |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)) y, desde la 806, `support` (ver [Proyectos (plazo de soporte)](#proyectos-plazo-de-soporte)). No trae dinero |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
@@ -8062,7 +8062,7 @@ sólo existe como filtro de la lista.
 
 | Método y ruta (bajo `/api/v1/tenants/{tenantId}/projects`) | Política | Qué hace |
 | --- | --- | --- |
-| `POST /{id}/close` `{ closedOn, note? }` | `projects.manage` | `closedOn` obligatoria y no posterior a hoy en la zona de la empresa; `note` hasta 2000. Exige `If-Match`. `200` con el tablero. Deja cobrables los hitos de cierre. Audita `projects.project.closed` (`status`, `closedOn`, `closingNote`) |
+| `POST /{id}/close` `{ closedOn, note? }` | `projects.manage` | `closedOn` obligatoria y no posterior a hoy en la zona de la empresa; `note` hasta 2000. Exige `If-Match`. `200` con el tablero. Deja cobrables los hitos de cierre y, si el [plazo de soporte](#proyectos-plazo-de-soporte) ya está por vencer, avisa al responsable. Audita `projects.project.closed` (`status`, `closedOn`, `closingNote`) |
 | `POST /{id}/cancel` `{ reason }` | `projects.manage` | `reason` obligatorio, hasta 2000. Exige `If-Match`. Detiene los cronómetros que corran, de cualquier persona, y guarda su tiempo. No crea ni anula cobros. Audita `projects.project.cancelled` (`status`, `cancelledAt`, `cancelReason`), más `projects.timer.stopped` y `projects.time_entry.created` por cada reloj |
 | `POST /{id}/reopen` | `projects.manage` | Sin cuerpo; exige `If-Match`. Vuelve a `Active` y limpia fecha, nota y motivo. No anula cobros ni vuelve a arrancar relojes. Audita `projects.project.reopened` |
 
@@ -8095,7 +8095,8 @@ tablero gana además `closingMilestones`: los nombres, sin montos, de los hitos 
 terminado o si no hay). `allowedActions` suma `Close` y `Cancel` en `Active` y `Paused`, y en un terminado sólo trae `Reopen`. `GET /projects` sin
 `status` trae los vivos (`Active` y `Paused`); `status` acepta `Active`, `Paused`, `Closed`, `Cancelled` y `Finished`.
 
-**Los procesos.** En un cerrado siguen los hitos por fecha y el corte mensual. En un cancelado nada nace solo: ni el cobro de un hito por fecha ni el
+**Los procesos.** En un cerrado siguen los hitos por fecha y el corte mensual, y corre el aviso del
+[plazo de soporte](#proyectos-plazo-de-soporte). En un cancelado nada nace solo: ni el cobro de un hito por fecha ni el
 borrador del corte, que además no mueve su marca; al reabrirlo, la corrida siguiente los atiende. A mano se sigue pudiendo cobrar. Cobros todavía
 muestra `nextCutOn` en un cancelado, aunque ese corte no cree borrador.
 
@@ -8110,6 +8111,45 @@ La tabla entra a `ProjectsTenantDataPurger` y su `actor_member_id` a `ProjectsUs
 empresa y ese proyecto fallan en el pod viejo hasta que se retire. Vale igual para un rollback después del primer cierre: antes de volver atrás hay que
 reabrir los proyectos terminados. Además, durante el despliegue (o en un rollback) un pod viejo sí puede cobrar un hito por fecha de un proyecto
 cancelado, porque su feed no lee el estado. No corrompe datos: lo que queda es un cobro que no debía nacer y que se puede anular.
+
+### Proyectos (plazo de soporte)
+
+Tarjeta 806 (spec `docs/superpowers/specs/2026-12-26-project-support-term-806-design.md`). El **plazo de soporte** son los días de soporte que se
+cotizaron, contados de calendario desde el cierre. **No hay rutas ni permisos nuevos** y no viaja dinero. El cobro del soporte
+(`…/support/charge`) no cambia y nada se cobra solo.
+
+**Lo que ve la pantalla.** `GET /` en cada fila, y `GET /{id}` y toda respuesta que devuelve el tablero en la raíz, traen
+`support`: `{ days, endsOn, status }` o `null`. Viaja para cualquiera con `projects.read`.
+
+| Proyecto | `support` |
+| --- | --- |
+| En blanco, sin días cotizados (también con soporte con precio y cero días) o cancelado | `null` |
+| `Active` o `Paused`, 90 días | `{ "days": 90, "endsOn": null, "status": "NotStarted" }` |
+| Cerrado el 2026-12-26 con 30 días, hasta el 2027-01-25 inclusive | `{ "days": 30, "endsOn": "2027-01-25", "status": "Active" }` |
+| El mismo, desde el 2027-01-26 | `{ "days": 30, "endsOn": "2027-01-25", "status": "Ended" }` |
+| Reabierto | Vuelve a `NotStarted`; al cerrarlo otra vez se cuenta desde la fecha nueva |
+
+`status` se calcula al leer con «hoy» en la zona de la empresa; `endsOn` y `status` no se guardan. Si el plan de cobro de un proyecto no se puede
+leer, `GET /` responde `200`, esa fila sale con `support: null` y queda el error registrado; su tablero sigue fallando.
+
+**El aviso.** Siete días antes de `endsOn` el responsable recibe **un** aviso en la campana por cada cierre, también con varias réplicas. Si al
+cerrar ya faltan siete días o menos (un plazo corto, o una fecha de cierre pasada), lo emite el propio cierre en su transacción. Un plazo ya vencido
+no avisa. `ProjectsSupportEndingWorker` corre cada `Projects:Workers:SupportEndingIntervalMinutes` minutos (15 por defecto, mínimo 1) y atiende los
+demás; `Projects:Workers:Enabled` lo apaga junto con los otros procesos de Proyectos. No toca una empresa con la eliminación pedida, con Proyectos
+apagado o que no esté activa: al volver, avisa si el plazo sigue activo.
+
+El evento es `projects.support.ending.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn, occurredAt }`).
+`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` (el último valor del enum) con `resourceId` = el proyecto,
+`data { projectId, projectName, endsOn }` y la clave `project-support-ending:{closingId}`. Sólo lo crea si, en ese momento, Proyectos está
+encendido, la membresía del responsable está activa y alguno de sus roles concede `projects.read`; si no, no se le avisa a nadie más. Reabrir no
+retira el aviso ya entregado.
+
+**Migración `AddProjectSupportNotices`:** aditiva. Su `Up` sólo crea `projects.project_support_notices` (una fila por cierre avisado, FK al proyecto
+en `CASCADE`) y su índice; no borra ni pisa datos. El `Down` la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue y rollback.** Los proyectos ya cerrados avisan una vez si les quedan siete días o menos, y nada si el plazo venció. Un pod viejo no
+conoce la tabla ni el evento: lo que cierre lo recoge el barrido de un pod nuevo. Tampoco sabe leer una fila con el `kind` nuevo: la lista de la
+campana de ese responsable falla en ese pod hasta que se retire (también en un rollback posterior al primer aviso).
 
 ### Proyectos (cambiar el nombre y el responsable)
 
@@ -8657,7 +8697,8 @@ viajan siempre: `advanceHold` es `null` si nada bloquea y, si no, `{ percent, am
 **Es la única excepción a «el tablero no muestra dinero»** y la fija `TheBoardRoutesStillCarryNoMoney`.
 
 **La lista** pide los planes en un solo lote y filtra en memoria (no pagina): una consulta de planes, una de exigencias quitadas y una de pagos
-para toda la lista, nunca una por fila. Una cotización sin plan congelado no tumba la lista: esa fila sale con `waitingAdvance: false`.
+para toda la lista, nunca una por fila. Esos mismos planes dan el `support` de cada fila (tarjeta 806). Una cotización sin plan congelado no tumba la
+lista: esa fila sale con `waitingAdvance: false` y `support: null`.
 
 **Quitar la exigencia.** Orden: permiso (403), validador (`422 validation.failed` en `reason`, obligatorio y de hasta 500 caracteres, recortado),
 proyecto (`404 projects.project.not_found`) y, si no espera el anticipo (en blanco, sin la exigencia, ya pagado o ya quitada), `422

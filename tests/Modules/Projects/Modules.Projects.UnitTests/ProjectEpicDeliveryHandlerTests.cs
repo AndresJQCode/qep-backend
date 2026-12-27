@@ -85,7 +85,7 @@ public sealed class ProjectEpicDeliveryHandlerTests
             milestones.Length > 0
                 ? milestones
                 : [Milestone(DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase)],
-            null, [], null, null);
+            null, [], null, null, 0);
 
     private static QuotedItem Item(string text) =>
         new(Guid.CreateVersion7(), text, null, ServiceType, [new QuotedEstimate(Guid.CreateVersion7(), 2m)]);
@@ -285,7 +285,7 @@ public sealed class ProjectEpicDeliveryHandlerTests
     {
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Executed, "COP", false,
-            [Milestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval)], null, [], null, null);
+            [Milestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval)], null, [], null, null, 0);
         var project = DonePhase();
 
         await RecordAsync(project);

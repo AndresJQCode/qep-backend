@@ -14,7 +14,7 @@ public sealed class ProjectPlanMilestonesTests
         new(id ?? Guid.CreateVersion7(), name, trigger, phaseId, null, null, new ProjectsBillingAmounts(1000m, 1000m, 0m, 190m, null));
 
     private static ProjectsBillingPlan Plan(params ProjectsBillingMilestone[] milestones) =>
-        new(ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null);
+        new(ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null, 0);
 
     private static List<string> NamesOf(ProjectsBillingPlan plan, Guid phaseId) =>
         ProjectPlanMilestones.OfPhase(plan, phaseId).Select(milestone => milestone.Name).ToList();

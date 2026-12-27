@@ -188,6 +188,40 @@ public sealed class ProjectsReadApiTests
         Assert.Equal(JsonValueKind.Null, cancelledRow.GetProperty("closedOn").ValueKind);
     }
 
+    // Tarjeta 806: la lista lleva el plazo de soporte cotizado. 2026-01-15 más 90 días es 2026-04-15, ya vencido.
+    [Fact]
+    public async Task TheListCarriesTheSupportTerm()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(
+            factory, Modules.Quotations.Domain.ProjectBillingMode.Fixed, supportDays: 90);
+        using var manager = CreateManager(factory);
+        var quoted = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        var blank = await InsertBlankProjectAsync(factory, setup.Members.Worker.MembershipId);
+
+        async Task<Dictionary<Guid, JsonElement>> SupportsAsync(string query)
+        {
+            using var response = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}{query}");
+            return (await JsonOfAsync(response)).GetProperty("items").EnumerateArray()
+                .ToDictionary(item => item.GetProperty("id").GetGuid(), item => item.GetProperty("support"));
+        }
+
+        var live = await SupportsAsync(string.Empty);
+        Assert.Equal(90, live[quoted].GetProperty("days").GetInt32());
+        Assert.Equal(JsonValueKind.Null, live[quoted].GetProperty("endsOn").ValueKind);
+        Assert.Equal("NotStarted", live[quoted].GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, live[blank].ValueKind);
+
+        await ExecuteSqlAsync(
+            factory, $"UPDATE projects.projects SET status = 'Closed', closed_on = '2026-01-15' WHERE id = '{quoted}'");
+
+        var closed = (await SupportsAsync("?status=Closed"))[quoted];
+        Assert.Equal("2026-04-15", closed.GetProperty("endsOn").GetString());
+        Assert.Equal("Ended", closed.GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task ASearchLongerThan200CharactersIs422WithTheSearchField()
     {

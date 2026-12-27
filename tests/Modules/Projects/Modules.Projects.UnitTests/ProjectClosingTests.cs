@@ -41,6 +41,16 @@ public sealed class ProjectClosingTests
     }
 
     [Fact]
+    public void ClosingReturnsItsStatusChange()
+    {
+        var project = Blank();
+
+        var returned = project.Close(Today, null, Lina, hasRunningTimer: false, Today, Now);
+
+        Assert.Same(Assert.Single(project.PullStatusChanges()), returned);
+    }
+
+    [Fact]
     public void ABlankClosingNoteIsNoNote()
     {
         var project = Blank();

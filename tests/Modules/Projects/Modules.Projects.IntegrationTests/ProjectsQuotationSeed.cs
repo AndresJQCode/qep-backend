@@ -288,7 +288,8 @@ internal static class ProjectsQuotationSeed
     /// que se note de dónde sale), <c>project_plan_pricing</c> y <c>project_approval</c>. <c>Fixed</c> siembra los cuatro hitos y el soporte de la
     /// tabla del spec; <c>Executed</c>, sólo el anticipo del 20 %. En <c>project_plan_pricing</c> los mismos ids llevan nombres y montos trampa.
     /// <see cref="ApproveAsync"/> no cambia. <paramref name="closingTrigger"/> (tarjeta 633) es el disparador de «Cierre»: por defecto la fecha
-    /// 2027-03-31 de la 631; con <see cref="ProjectMilestoneTrigger.Closing"/> el hito no lleva fecha.
+    /// 2027-03-31 de la 631; con <see cref="ProjectMilestoneTrigger.Closing"/> el hito no lleva fecha. <paramref name="supportDays"/>
+    /// (tarjeta 806) son los días de soporte cotizados en <c>project_plan_pricing</c>, con un precio; 0 es sin soporte cotizado.
     /// </summary>
     public static async Task<Guid> ApproveWithBillingAsync(
         QepApiFactory factory,
@@ -300,7 +301,8 @@ internal static class ProjectsQuotationSeed
         int? cutDay = null,
         string currency = "USD",
         bool chargesVat = true,
-        IReadOnlyList<ProjectServiceTypeSnapshot>? serviceTypes = null)
+        IReadOnlyList<ProjectServiceTypeSnapshot>? serviceTypes = null,
+        int supportDays = 0)
     {
         var company = await ProjectsApiHarness.SeedCompanyAsync(
             factory, Guid.Parse(TenantId), chargesVat, accountCurrencies: [currency]);
@@ -316,7 +318,7 @@ internal static class ProjectsQuotationSeed
             mode,
             rates ?? [],
             serviceTypes ?? [],
-            new ProjectSupport(0, null, null),
+            new ProjectSupport(supportDays, supportDays > 0 ? 500000m : null, null),
             trapMilestones,
             ProjectClientViewSettings.Default,
             cutDay,
@@ -373,13 +375,15 @@ internal static class ProjectsQuotationSeed
         bool advanceRequired = false,
         IReadOnlyList<ProjectRoleRate>? rates = null,
         int? cutDay = null,
-        string currency = "USD")
+        string currency = "USD",
+        int supportDays = 0)
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired, rates, cutDay, currency);
+        await ApproveWithBillingAsync(
+            factory, quotation.Id, mode, closingTrigger, advanceRequired, rates, cutDay, currency, supportDays: supportDays);
         return new Setup(members, lead, customerId, quotation);
     }
 

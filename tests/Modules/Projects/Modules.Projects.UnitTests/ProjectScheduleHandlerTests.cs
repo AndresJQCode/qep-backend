@@ -22,7 +22,7 @@ public sealed class ProjectScheduleHandlerTests
 
     private static FakeProjectsBillingPlanSource PlansWith(params ProjectsBillingMilestone[] milestones) => new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, milestones, null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, milestones, null, [], null, null, 0),
     };
 
     private static ProjectsBillingMilestone Milestone(string name, ProjectMilestoneTrigger trigger, DateOnly? date) =>

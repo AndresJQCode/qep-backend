@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-26 — **Proyectos: el tablero y la lista dicen hasta cuándo va el soporte cotizado tras el cierre, y el responsable recibe un aviso siete días antes.**
+  Migración aditiva `AddProjectSupportNotices`, integración sin correr (809); rama `feat/project-support-term-806`, tarjeta https://trello.com/c/J2FsiHp1.
 - 2026-12-26 — **Clientes: un dato inválido en el Excel (razón social, correo, documento, etiquetas) sale como error de su fila y ya no tumba el archivo; quedan dos límites aceptados por el owner.**
   Sin migración; rama `fix/customer-import-row-errors-854`, tarjeta https://trello.com/c/yWbd9H40.
 - 2026-12-26 — **Clientes: importar por Excel una fila sin CUC ya no duplica al cliente que tiene ese teléfono: lo actualiza y le suma las etiquetas.**

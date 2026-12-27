@@ -882,7 +882,7 @@ internal static class TestBoardComposer
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null, 0),
     };
 }
 
@@ -1525,4 +1525,44 @@ internal static class ShallowCopy
         (T)typeof(object)
             .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(value, null)!;
+}
+
+/// <summary>El feed del plazo de soporte en memoria (tarjeta 806): sólo el cierre vigente de cada proyecto. Las páginas del barrido las prueba la
+/// integración.</summary>
+internal sealed class FakeProjectSupportFeed : IProjectSupportFeed
+{
+    /// <summary>El cierre vigente por proyecto; sin entrada, el proyecto no está cerrado.</summary>
+    public Dictionary<Guid, Guid> ClosingIds { get; } = [];
+
+    public Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
+        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(ClosingIds.TryGetValue(projectId, out var closingId) ? closingId : (Guid?)null);
+}
+
+/// <summary>La marca de los cierres avisados: como la llave primaria de la tabla, sólo la primera de cada cierre gana. Que dos réplicas a la vez
+/// dejen una sola marca lo prueba la integración con Postgres.</summary>
+internal sealed class FakeProjectSupportNoticeMarks : IProjectSupportNoticeMarks
+{
+    public HashSet<Guid> Marked { get; } = [];
+
+    public Task<bool> TryMarkAsync(
+        Guid tenantId, Guid projectId, Guid closingId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult(Marked.Add(closingId));
+}
+
+internal sealed class FakeProjectSupportEventPublisher : IProjectSupportEventPublisher
+{
+    public sealed record Ending(
+        Guid TenantId, Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
+
+    public List<Ending> Events { get; } = [];
+
+    public void PublishEnding(
+        Guid tenantId, Guid projectId, string projectName, Guid responsibleMemberId, Guid closingId, DateOnly endsOn,
+        DateTimeOffset occurredAt) =>
+        Events.Add(new Ending(tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn));
 }

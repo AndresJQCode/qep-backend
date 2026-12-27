@@ -19,7 +19,7 @@ public sealed class ProjectPreInvoicePdfHandlerTests
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
         DefaultPlan = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "USD", false, [], null, [], null, new ProjectsBillingIssuer(Company, "Bancolombia", "100-USD", "USD", "CO", true)),
+            ProjectBillingMode.Fixed, "USD", false, [], null, [], null, new ProjectsBillingIssuer(Company, "Bancolombia", "100-USD", "USD", "CO", true), 0),
     };
     private readonly FakeProjectChargeRepository _charges = new();
     private readonly FakeProjectBillingSettingsRepository _settings = new();

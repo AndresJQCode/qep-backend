@@ -65,7 +65,7 @@ public sealed class ProjectChargeDraftHandlerTests
         project.PullActivity();
         _projects.Add(project);
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            mode, "COP", false, [], null, [], cutDay, withIssuer ? new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true) : null);
+            mode, "COP", false, [], null, [], cutDay, withIssuer ? new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true) : null, 0);
         return project;
     }
 

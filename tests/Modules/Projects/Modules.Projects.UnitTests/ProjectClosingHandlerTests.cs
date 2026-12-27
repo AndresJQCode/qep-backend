@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Application;
@@ -32,6 +33,8 @@ public sealed class ProjectClosingHandlerTests
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectHoursNoticeRepository _notices = new();
     private readonly FakeProjectHoursEventPublisher _hoursEvents = new();
+    private readonly FakeProjectSupportNoticeMarks _supportMarks = new();
+    private readonly FakeProjectSupportEventPublisher _supportEvents = new();
     private readonly FakeStoryTimerRepository _timers;
 
     public ProjectClosingHandlerTests() => _timers = new FakeStoryTimerRepository(_projects);
@@ -94,6 +97,7 @@ public sealed class ProjectClosingHandlerTests
             _timers,
             Reader(),
             Writer(context),
+            new ProjectSupportNoticeWriter(_unitOfWork, new FakeProjectSupportFeed(), _supportMarks, _supportEvents),
             _audit,
             new ProjectsCaller(new FakeMembershipDirectory(Walter), context),
             Composer(context),
@@ -110,7 +114,12 @@ public sealed class ProjectClosingHandlerTests
 
     private void SeedPlan(params ProjectsBillingMilestone[] milestones) =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null);
+            ProjectBillingMode.Fixed, "COP", false, milestones, null, [], null, null, 0);
+
+    // Un plan sin hitos y con los días de soporte cotizados: cerrar no cobra nada.
+    // El soporte lleva su monto: sin él, un cierre que lo cobrara por error seguiría en verde.
+    private void SeedSupportPlan(int days) => _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+        ProjectBillingMode.Fixed, "COP", false, [], new ProjectsBillingAmounts(900m, 900m, 0m, 0m, null), [], null, null, days);
 
     private void SeedClosingPlan() => SeedPlan(Milestone(ClosingId, "Saldo final", ProjectMilestoneTrigger.Closing));
 
@@ -228,7 +237,7 @@ public sealed class ProjectClosingHandlerTests
     {
         if (kind == "Executed")
         {
-            _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null);
+            _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null, 0);
         }
         else
         {
@@ -529,5 +538,89 @@ public sealed class ProjectClosingHandlerTests
         Assert.Equal("projects.project.finished", finished.Code);
         Assert.Equal("Diseño", project.Epics[0].Name);
         Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Theory]
+    [InlineData(1, 0, "2026-12-27")]
+    [InlineData(7, 0, "2027-01-02")]
+    [InlineData(15, -10, "2026-12-31")]
+    public async Task AShortTermIsNotifiedWithTheClosing(int days, int closedDaysFromToday, string endsOn)
+    {
+        SeedSupportPlan(days);
+        var project = Quoted();
+
+        await CloseAsync(project, Today.AddDays(closedDaysFromToday));
+
+        var closing = Assert.Single(project.PullStatusChanges());
+        Assert.Equal(
+            new FakeProjectSupportEventPublisher.Ending(
+                Tenant, project.Id, "Portal", Responsible, closing.Id, DateOnly.Parse(endsOn, CultureInfo.InvariantCulture)),
+            Assert.Single(_supportEvents.Events));
+        Assert.Equal((1, 1), (_unitOfWork.Saves, _unitOfWork.Commits));
+        Assert.Empty(_charges.Stored);
+    }
+
+    [Theory]
+    [InlineData(8, 0)]
+    [InlineData(0, 0)]
+    [InlineData(5, -10)]
+    public async Task ALongerOrFinishedTermIsNotNotifiedOnClosing(int days, int closedDaysFromToday)
+    {
+        SeedSupportPlan(days);
+        var project = Quoted();
+
+        await CloseAsync(project, Today.AddDays(closedDaysFromToday));
+
+        Assert.Empty(_supportEvents.Events);
+        Assert.Empty(_supportMarks.Marked);
+    }
+
+    [Fact]
+    public async Task ClosingAgainOnTheSameDateNotifiesAgain()
+    {
+        SeedSupportPlan(7);
+        var project = Quoted();
+
+        await CloseAsync(project);
+        await ReopenAsync(project);
+        await CloseAsync(project);
+
+        Assert.Equal(2, _supportEvents.Events.Count);
+        Assert.Single(_supportEvents.Events.Select(published => published.EndsOn).Distinct());
+        Assert.NotEqual(_supportEvents.Events[0].ClosingId, _supportEvents.Events[1].ClosingId);
+    }
+
+    [Fact]
+    public async Task AClosingThatFailsNotifiesNothing()
+    {
+        SeedSupportPlan(7);
+        var project = Quoted();
+        _unitOfWork.OnStatusLock = _ => _timers.Stored.Add(project.StartTimer(project.Stories[0].Id, Walter, Now));
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => CloseAsync(project));
+
+        Assert.Equal("projects.project.timer_running", error.Code);
+        Assert.Empty(_supportMarks.Marked);
+        Assert.Empty(_supportEvents.Events);
+    }
+
+    [Fact]
+    public async Task ABlankProjectClosesWithoutReadingAPlan()
+    {
+        await CloseAsync(StoredProject());
+
+        Assert.Equal(0, _plans.FindCalls);
+        Assert.Empty(_supportEvents.Events);
+    }
+
+    [Fact]
+    public async Task CancellingNotifiesNothing()
+    {
+        SeedSupportPlan(7);
+
+        await CancelAsync(Quoted());
+
+        Assert.Empty(_supportMarks.Marked);
+        Assert.Empty(_supportEvents.Events);
     }
 }

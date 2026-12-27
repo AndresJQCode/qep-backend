@@ -63,4 +63,8 @@ public enum InAppNotificationKind
     // Se guardan por nombre (varchar(64), sin CHECK): sin migración. Van al final del enum.
     ProjectQuotationAwaitingReply,
     ProjectQuotationExpiring,
+
+    // Tarjeta 806 (Proyectos): al plazo de soporte de un proyecto cerrado le quedan siete días o menos y se avisa a su responsable.
+    // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
+    ProjectSupportEnding,
 }

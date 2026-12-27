@@ -159,6 +159,8 @@ internal static class InAppNotificationMapper
         // Las cifras son las del momento del aviso, en minutos; nunca dinero.
         InAppNotificationKind.ProjectHoursAtRisk or InAppNotificationKind.ProjectHoursOver =>
             ["projectId", "projectName", "loggedMinutes", "estimatedMinutes"],
+        // Sin dinero: sólo de qué proyecto es y el último día del plazo. El nombre se guarda porque un proyecto cerrado no se renombra.
+        InAppNotificationKind.ProjectSupportEnding => ["projectId", "projectName", "endsOn"],
         _ => [],
     };
 
