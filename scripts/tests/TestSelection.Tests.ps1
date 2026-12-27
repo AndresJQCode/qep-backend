@@ -229,22 +229,16 @@ try {
     Assert-Equal "tope 1: salidas" "3,0" "$($results['a'].ExitCode),$($results['b'].ExitCode)"
 
     # Si algo falla a mitad de camino, los procesos ya lanzados no quedan huérfanos.
-    # El proceso lento anota su PID: se mira sólo ése, nunca el `powershell` de otra sesión o del developer.
-    $slowPid = Join-Path $tmp "lento.pid"
-    $slow = [pscustomobject]@{ Name = "lento"; Arguments = @("-NoProfile", "-Command", "Set-Content -LiteralPath '$slowPid' -Value `$PID; Start-Sleep 30"); LogPath = Join-Path $tmp "lento.log" }
+    # El proceso lento lleva en su línea de comando una marca única de esta corrida. Se buscan sólo hijos propios que la
+    # lleven: Windows recicla los PID y con el padre solo se podría señalar el proceso de otra sesión o del developer.
+    $mark = Split-Path -Leaf $tmp
+    $slow = [pscustomobject]@{ Name = "lento"; Arguments = @("-NoProfile", "-Command", "Start-Sleep 30 # $mark"); LogPath = Join-Path $tmp "lento.log" }
     $bad = [pscustomobject]@{ Name = "malo"; Arguments = @("-NoProfile"); LogPath = Join-Path $tmp "no-existe\malo.log" }
     try { $null = Invoke-ParallelRuns -Runs @($slow, $bad) -FilePath $shell -Limit 2 } catch { }
-    # Sin archivo tras el plazo, el proceso murió antes de escribirlo: también está bien.
-    $slowId = $null
-    $wait = [Diagnostics.Stopwatch]::StartNew()
-    while (-not $slowId -and $wait.Elapsed.TotalSeconds -lt 5) {
-        Start-Sleep -Milliseconds 100
-        $slowId = Get-Content -LiteralPath $slowPid -ErrorAction SilentlyContinue
-    }
     Start-Sleep -Milliseconds 500
-    $alive = if ($slowId) { Get-Process -Id ([int]$slowId) -ErrorAction SilentlyContinue }
-    Assert-Equal "falla a mitad: no deja procesos vivos" $true ($null -eq $alive)
-    if ($alive) { Stop-Process -Id $alive.Id -Force -ErrorAction SilentlyContinue }
+    $left = @(Get-LiveProcesses | Where-Object { $_.ParentProcessId -eq $PID -and $_.CommandLine -and $_.CommandLine.Contains($mark) })
+    Assert-Equal "falla a mitad: no deja procesos vivos" 0 $left.Count
+    $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 

@@ -105,12 +105,14 @@ Verde es `OK` y salida 0. **No la corras antes de terminar el paso 0:** hoy deti
 
 0. **La prueba «falla a mitad: no deja procesos vivos» sólo mira y detiene su propio proceso.** Hoy toma cualquier `powershell` o `pwsh`
    nuevo de la máquina, falla por él y lo mata con `Stop-Process -Force`: puede ser la terminal del developer o la de otra sesión. El
-   2026-12-27 salió roja así dos veces, sin cambios. Cambio, sólo en ese bloque: el proceso «lento» escribe su `$PID` en un archivo de `$tmp`
-   antes de dormir; después del `catch`, la prueba espera un tiempo corto y acotado a que ese archivo aparezca, y sólo si aparece mira ese pid.
-   Sin archivo, el proceso murió antes de escribirlo y también está bien. Si el pid sigue vivo, la prueba falla y detiene **ese** proceso, ninguno
-   más. Se quitan `$before` y la búsqueda por nombre. Vale en 5.1 y en `pwsh`.
-   RED: sin correr la versión vieja completa. Comprueba en un script aparte del scratchpad, sólo con ese bloque nuevo, que detecta un proceso
-   propio que sí queda vivo (lanza el «lento» sin pasar por `Invoke-ParallelRuns`) y que ignora otro `powershell` propio, ajeno al bloque.
+   2026-12-27 salió roja así dos veces, sin cambios. Cambio, sólo en ese bloque: el `-Command` del proceso «lento» lleva una marca única de la
+   corrida (el nombre de la carpeta `$tmp`, en un comentario); después del `catch`, la prueba busca con `Get-LiveProcesses` los procesos que
+   cumplan **las dos** condiciones: `ParentProcessId -eq $PID` y `CommandLine` (puede venir nula) que contenga la marca, comparada literal con
+   `Contains`. Las dos hacen falta: Windows recicla los PID y sólo con el padre se podría señalar un proceso ajeno. Afirma que no queda ninguno
+   y, si queda, detiene **sólo** esos. No depende de que el hijo haya terminado de arrancar. Se quitan `$before` y la búsqueda por nombre. Vale
+   en 5.1 y en `pwsh`.
+   RED: sin correr la versión vieja completa. Comprueba en un script aparte del scratchpad, con esa búsqueda, que detecta un hijo propio vivo
+   con la marca y que no señala otro `powershell` hijo sin ella.
 1. **El filtro va entre el motor y los hilos.** Prueba primero, junto a los casos «suite…»: con `-Filter "FullyQualifiedName~.A."`, Kiri e hilos,
    `Get-SuiteTestArguments` da `test,p.csproj,--no-build,-e,DOCKER_HOST=npipe://./pipe/kiri,--filter,FullyQualifiedName~.A.,--,xUnit.MaxParallelThreads=4`.
    RED: el parámetro `Filter` no existe. Cambio: §2.2, punto 1. Los cuatro casos «suite…» de hoy siguen verdes sin tocarlos.
