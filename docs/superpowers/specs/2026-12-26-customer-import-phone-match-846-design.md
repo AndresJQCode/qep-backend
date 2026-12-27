@@ -231,16 +231,15 @@ Decisión tomada: si el cliente se inactiva o se fusiona durante la importación
 Decisión tomada: el documento no permitido en el país se reporta por fila sólo cuando la fila llegó por teléfono; alternativa: también con CUC, donde hoy tumba el archivo con 422; se deshace con: quitar la condición `PhoneMatch is not null`.
 Decisión tomada: completar desde el Excel no publica `customers.customer.completed` por cliente; alternativa: publicarlo como el `PUT`; se deshace con: un `auditPublisher.Publish` en la rama que completa.
 
-### 2.10 Pendiente del owner: celdas vacías que borran
+### 2.10 Celdas vacías que conservan (decisión del owner, 2026-12-26: «aprobado»)
 
-«Las mismas reglas de una fila con CUC» incluye que una celda vacía de `Email` y `Razon Social` **borra** lo guardado, que `Excedente Iva` vacío
-lo pasa a «No» y que `Retefuente` vacía quita la tasa (si la columna viene). La tarjeta sólo nombra documento, dirección y ciudad como lo que se
-conserva. Con CUC la persona sabe que edita; por teléfono, una lista de nombre, celular y etiqueta borraría esos datos sin avisar, y no se pueden
-recuperar.
+En una fila **reconocida por teléfono** (`PhoneMatch` con `TargetId`), una celda vacía de `Email`, `Razon Social`, `Excedente Iva` o `Retefuente`
+conserva lo que el cliente ya tiene, igual que documento, dirección y ciudad. Vale para `Update` y para `Complete`. Una fila con CUC sigue como
+hoy: ahí vacío borra el correo y la razón social, pasa «Excedente Iva» a «No» y, si la columna viene, quita la retefuente. Una celda con valor
+escribe ese valor en los dos casos, también un «No» explícito.
 
-No se cierra aquí. El plan sigue el contrato literal. Recomendación: que en una fila por teléfono esas cuatro celdas vacías conserven lo
-guardado; la fila con CUC no cambiaría. Se debe responder antes del paso 4. Si se aprueba, el cambio cabe en `MergedContact` y en los argumentos
-de `Update`, `Complete` y `SetWithholdingTaxRates`, con su prueba en ese paso.
+Cabe en `MergedContact` y en los argumentos de `Update`, `Complete` y `SetWithholdingTaxRates`. «Excedente Iva» necesita distinguir vacío de «No»:
+si la fila ya llega con el valor resuelto, se conserva la celda original hasta la escritura; no se deduce «vacío» de un `false`.
 
 ### 2.11 Alternativas descartadas
 
@@ -343,6 +342,9 @@ visible para `TU`: `PlusNormalizer` antepone `+57` a todo y no distingue formato
    RED en `ImportCustomersPhoneMatchTests`, con la política por defecto:
    - `ARowWithNamePhoneAndTagUpdatesTheCustomerWithThatPhone`: ninguno creado; importado `updated` con su CUC; conserva documento, dirección y
      ciudad; tiene la etiqueta que tenía y la nueva.
+   - `BlankCellsOfARowMatchedByPhoneKeepWhatTheCustomerHas`: correo, razón social, «Excedente Iva» en «Sí» y retefuente siguen igual con las
+     cuatro celdas vacías y la columna de retefuente presente; y con valor (también «No») se escriben.
+   - `BlankCellsOfARowWithACucStillClear`: guarda de hoy, nace en verde y se declara así.
    - `APhoneOfTwoCustomersIsARowErrorAndTheRestIsImported`: código, `Field` `Phone` y `RowData`; los dos clientes sin cambios; la otra fila
      `created`.
    - `ADifferentDocumentCreatesAnotherCustomer`: uno creado; el existente conserva nombre, documento y versión.
@@ -377,6 +379,7 @@ visible para `TU`: `PlusNormalizer` antepone `+57` a todo y no distingue formato
      esa fila recibe `company_not_found`.
    - `TheStoredDocumentOfAnIncompleteSurvivesItsCompletion`: incompleto del POS con CC, política que no exige documento, fila sin documento:
      queda completo con su CC.
+   - `CompletingByPhoneKeepsWhatBlankCellsDoNotSend`: un incompleto con correo se completa con una fila sin correo y lo conserva.
    - `CompletingReservesOneCucPerCustomer`: una fila nueva y dos que completan al mismo incompleto: se reservan 2, y los CUC son distintos.
 
    GREEN: `MeetsCreationRules`, `TagsOnly`, la rama `Complete`, el conteo de CUC y `ImportedCustomerRow.Cuc` nulo.
