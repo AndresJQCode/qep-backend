@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
@@ -29,7 +28,8 @@ public sealed class ProjectQuotationBillingOptionsApiTests(SharedQuotationsHost 
         using var __ = setup.Estimator;
         var quotation = await InPricingAsync(setup);
         var withAccount = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
-        var withoutAccounts = await CreateCompanyWithoutAccountsAsync(setup, "Verde sin cuentas S.A.S.");
+        var withoutAccounts = await CreateCompanyAsync(
+            setup.Manager, setup.TenantId, "Verde sin cuentas S.A.S.", "901.555.222-3", "facturacion@verde.example.co", []);
         var deactivated = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
         using var deactivation = await SendAsync(
             setup.Manager,
@@ -126,26 +126,5 @@ public sealed class ProjectQuotationBillingOptionsApiTests(SharedQuotationsHost 
 
         await ProblemAsync(missing, HttpStatusCode.NotFound, "quotation.quotation.not_found");
         await ProblemAsync(notAPlan, HttpStatusCode.NotFound, "quotation.quotation.not_found");
-    }
-
-    private static async Task<Guid> CreateCompanyWithoutAccountsAsync(Setup setup, string name)
-    {
-        using var response = await setup.Manager.PostAsJsonAsync(
-            $"/api/v1/tenants/{setup.TenantId}/companies",
-            new
-            {
-                name,
-                bankAccounts = Array.Empty<object>(),
-                taxId = "901.555.222-3",
-                country = "CO",
-                documentType = "NIT",
-                cityId = await EnsureCityIdAsync(setup.Manager),
-                phone = "6015550000",
-                email = "facturacion@verde.example.co",
-                address = "Carrera 7 # 71-21",
-            },
-            Ct);
-        var body = await JsonOfAsync(response, HttpStatusCode.Created);
-        return body.GetProperty("id").GetGuid();
     }
 }

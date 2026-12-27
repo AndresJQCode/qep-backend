@@ -17,17 +17,13 @@ public sealed class GetProjectBillingOptionsHandlerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>Las empresas son de <see cref="TenantId"/>: otro tenant no tiene ninguna.</summary>
     private sealed class StubBillingOptions(params ProjectQuotationBillingCompanyOption[] companies)
         : IProjectQuotationBillingOptions
     {
-        public List<Guid> RequestedTenantIds { get; } = [];
-
         public Task<IReadOnlyList<ProjectQuotationBillingCompanyOption>> ListAsync(
-            Guid tenantId, CancellationToken cancellationToken)
-        {
-            RequestedTenantIds.Add(tenantId);
-            return Task.FromResult<IReadOnlyList<ProjectQuotationBillingCompanyOption>>(companies);
-        }
+            Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ProjectQuotationBillingCompanyOption>>(tenantId == TenantId ? companies : []);
     }
 
     private static ProjectQuotationBillingCompanyOption Company(
@@ -84,7 +80,6 @@ public sealed class GetProjectBillingOptionsHandlerTests
             dto,
             Company(Verde, "Verde S.A.S.", Account("010", "USD"), Account("009")),
             Company(Azul, "Azul Ltda."));
-        Assert.Equal([TenantId], options.RequestedTenantIds);
     }
 
     [Fact]
@@ -100,7 +95,6 @@ public sealed class GetProjectBillingOptionsHandlerTests
             () => ReadAsync(quotation, options, tenantId: Guid.CreateVersion7()));
 
         Assert.Equal(("authorization.denied", "authorization.denied"), (denied.Code, foreign.Code));
-        Assert.Empty(options.RequestedTenantIds);
     }
 
     [Fact]
@@ -129,11 +123,20 @@ public sealed class GetProjectBillingOptionsHandlerTests
     {
         var options = new StubBillingOptions(Company(Azul, "Azul Ltda."));
 
-        var estimating = await ReadAsync(Estimating(), options);
-        var ready = await ReadAsync(ProjectClientResponseTests.Ready(), options);
+        Quotation[] quotations =
+        [
+            Estimating(),
+            new ProjectPricingFixtures().UnpricedQuotation(),
+            ProjectClientResponseTests.Ready(),
+        ];
+        // Una etapa nueva sin su cotización hace fallar la prueba.
+        Assert.Equal(
+            Enum.GetValues<ProjectQuotationStage>(), quotations.Select(quotation => quotation.ProjectStage!.Value));
 
-        AssertCompanies(estimating, Company(Azul, "Azul Ltda."));
-        AssertCompanies(ready, Company(Azul, "Azul Ltda."));
+        foreach (var quotation in quotations)
+        {
+            AssertCompanies(await ReadAsync(quotation, options), Company(Azul, "Azul Ltda."));
+        }
     }
 
     [Fact]
