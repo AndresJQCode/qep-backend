@@ -211,17 +211,20 @@ function Get-SuiteTestArguments {
     return @($Base) + @($Hang) + @($Containers.TestArguments) + $filtering + @($Threads)
 }
 
+# Hilos de xUnit para la integración del nivel rápido que no declara los suyos.
+$script:StepMaxThreads = 4
+
 # Los argumentos de `dotnet test` de un paso del nivel rápido. A la integración que no declara su tope se le manda
-# $MaxThreads: sin tope xUnit usa un hilo por procesador y los hosts saturan la máquina. Los demás pasos no lo reciben,
-# y para mirar la declaración sólo cuentan las fuentes de la carpeta de ese proyecto.
+# $StepMaxThreads: sin tope xUnit usa un hilo por procesador y los hosts saturan la máquina. Los demás pasos no lo
+# reciben, y para mirar la declaración sólo cuentan las fuentes de la carpeta de ese proyecto.
 function Get-StepTestArguments {
-    param($Step, [string[]]$Base, [hashtable]$TestSources, $Containers, [int]$MaxThreads = 4)
+    param($Step, [string[]]$Base, [hashtable]$TestSources, $Containers)
 
     $threads = @()
     if ($Step.Project -like "*.IntegrationTests.csproj") {
         $dir = $Step.Project.Substring(0, $Step.Project.LastIndexOf('/'))
         $sources = @($TestSources.Keys | Where-Object { $_.StartsWith("$dir/") } | ForEach-Object { $TestSources[$_] })
-        $threads = @(Get-ThreadArguments -Sources $sources -MaxThreads $MaxThreads -Explicit $false)
+        $threads = @(Get-ThreadArguments -Sources $sources -MaxThreads $script:StepMaxThreads -Explicit $false)
     }
     return Get-SuiteTestArguments -Base $Base -Threads $threads -Containers $Containers -Filter $Step.Filter
 }

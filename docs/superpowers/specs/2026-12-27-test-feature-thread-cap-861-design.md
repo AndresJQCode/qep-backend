@@ -44,8 +44,8 @@ En `scripts/TestSelection.psm1`:
 
 1. `Get-SuiteTestArguments` gana `[string]$Filter = ""`. El orden queda: `Base`, `Hang`, `Containers.TestArguments`, `--filter <Filter>` (sólo
    si no está vacío), `Threads`. Sin `-Filter`, el resultado es el de hoy y `run-all-tests.ps1` no cambia.
-2. Función nueva y exportada `Get-StepTestArguments -Step -Base -TestSources -Containers [-MaxThreads 4]`, que devuelve los argumentos de un
-   paso del plan:
+2. Función nueva y exportada `Get-StepTestArguments -Step -Base -TestSources -Containers`, que devuelve los argumentos de un
+   paso del plan (el tope, 4, es una constante con nombre del módulo):
    - si `Step.Project` casa con `*.IntegrationTests.csproj`, toma de `TestSources` sólo lo que empieza por `<carpeta del proyecto>/` y llama
      `Get-ThreadArguments -Explicit $false`; si no casa, no hay hilos;
    - arma todo con `Get-SuiteTestArguments`, pasándole `Step.Filter`.
@@ -58,7 +58,7 @@ Envuelve la llamada en `@(...)`, como `run-all-tests.ps1:152`, o se colará un a
 
 Decisión tomada: una función del módulo arma los argumentos del paso completos; alternativa: calcular los hilos y el filtro sueltos en `test-feature.ps1`, sin prueba que los ejercite; se deshace con: revertir el commit.
 
-Decisión tomada: el 4 es el valor por defecto de `-MaxThreads` en la función y `test-feature.ps1` no gana un parámetro nuevo; alternativa: exponer `-MaxThreads` como en `run-all-tests.ps1`, que la tarjeta no pide; se deshace con: agregar el parámetro al script y pasarlo.
+Decisión tomada: el 4 es una constante del módulo y ni la función ni `test-feature.ps1` ganan un parámetro, porque nadie lo pasaría; alternativa: exponer `-MaxThreads` como en `run-all-tests.ps1`, que la tarjeta no pide; se deshace con: agregar el parámetro a la función y al script y pasarlo.
 
 ### 2.3 Descartado
 
