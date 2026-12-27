@@ -323,13 +323,15 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   un hecho cobra salen de `ProjectPlanMilestones` y se crean en `ProjectChargeWriter.ChargeMilestonesAsync` (entregar y cerrar). En un cancelado
   nada nace solo (`Project.IsChargedAutomatically`) y su corte no mueve la marca; Cobros sigue mostrando su `nextCutOn` aunque ese corte no cree
   borrador. El motivo y la nota viven en `project_status_changes`, nunca en la auditoría.
-- **`project_support_windows` es sólo el filtro del barrido del soporte** (spec `2026-12-27-support-sweep-reread-848-design.md`, tarjeta 848):
+- **`project_support_notice_windows` es sólo el filtro del barrido del soporte** (spec `2026-12-27-support-sweep-reread-848-design.md`, tarjeta 848):
   guarda, por cierre, del primer al último día en que puede avisar (`SupportNoticeWindow`), para no releer su plan cuando hoy queda fuera. No es la
   fuente de `endsOn` ni significa «avisado», y nadie más la lee. Un plan ausente o ilegible no la escribe: se relee y registra su error en cada
   corrida. La fila no se actualiza porque las fechas de un cierre son fijas: quien cambie `NoticeDays` o la cuenta de `SupportTerm`, o haga
   editables los días cotizados o la fecha de un cierre, tiene que decidir qué pasa con las filas guardadas.
 - **El plazo de soporte no se guarda y sale sólo de `SupportTerm`** (spec `2026-12-26-project-support-term-806-design.md`, tarjeta 806): no
-  repitas la cuenta ni compares `endsOn` en otro sitio. Los días vienen de `ProjectsBillingPlan.SupportDays` (`ProjectPricing`), **no** del monto
+  repitas la cuenta ni compares `endsOn` en otro sitio. **Una excepción** (tarjeta 848): `project_support_notice_windows.notify_until` guarda ese
+  mismo día, sólo como filtro del barrido, y el SQL de `ProjectSupportFeed` repite los bordes de `SupportNoticeWindow.Contains` (los dos días
+  incluidos): cambian juntos. Los días vienen de `ProjectsBillingPlan.SupportDays` (`ProjectPricing`), **no** del monto
   `plan.Support`, que es `null` sin precio. La marca (`project_support_notices`) y la clave de la campana son el **cierre**
   (`project_status_changes.id`), nunca el proyecto ni la fecha: reabrir y cerrar el mismo día avisa otra vez. Marcar y publicar pasa sólo por
   `ProjectSupportNoticeWriter`, en la misma transacción, y el barrido relee el cierre con la fila del proyecto retenida. Un plazo vencido no avisa

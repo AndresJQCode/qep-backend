@@ -8135,7 +8135,8 @@ cotizaron, contados de calendario desde el cierre. **No hay rutas ni permisos nu
 | El mismo, desde el 2027-01-26 | `{ "days": 30, "endsOn": "2027-01-25", "status": "Ended" }` |
 | Reabierto | Vuelve a `NotStarted`; al cerrarlo otra vez se cuenta desde la fecha nueva |
 
-`status` se calcula al leer con «hoy» en la zona de la empresa; `endsOn` y `status` no se guardan. Si el plan de cobro de un proyecto no se puede
+`status` se calcula al leer con «hoy» en la zona de la empresa; `endsOn` y `status` no se guardan, con una excepción: la ventana del aviso guarda
+ese último día sólo como filtro del barrido (ver «Qué relee el barrido», abajo), y la consulta repite sus bordes, así que cambian juntos. Si el plan de cobro de un proyecto no se puede
 leer, `GET /` responde `200`, esa fila sale con `support: null` y queda el error registrado; su tablero sigue fallando.
 
 **El aviso.** Siete días antes de `endsOn` el responsable recibe **un** aviso en la campana por cada cierre, también con varias réplicas. Si al
@@ -8168,14 +8169,14 @@ leído.
 | Proceso apagado varios días | La consulta compara con el hoy de la vuelta: si sigue en la ventana, avisa |
 | Reabrir y volver a cerrar | Es otro cierre: no hereda ventana ni marca y se lee de nuevo |
 | Se reabre entre leer la página y guardar la ventana | Queda la ventana de un cierre que ya no es el vigente; no estorba |
-| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda; al volver, como la fila anterior |
+| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda; al volver, lee los cierres sin ventana y los de ventana abierta: avisa los que sigan en ella y los vencidos ya no |
 | La empresa cambia de zona | Las fechas son de calendario y no se recalculan; si «hoy» retrocede al último día, el cierre vuelve a salir |
 | Dos réplicas | Calculan la misma ventana y la segunda no inserta; el aviso único lo sigue dando la marca |
 | Falla al avisar | El cierre sale en la corrida siguiente |
-| Falla al guardar las ventanas | Falla la empresa en esa corrida, se registra y se repite en la siguiente |
+| Falla al guardar las ventanas | La corrida avisa igual y registra el error con la empresa; esos cierres se releen en la siguiente |
 | Plan ausente o ilegible | No se guarda ventana: se relee en cada corrida, con su error en el registro, y avisa si se repara a tiempo |
 
-**Migración `AddProjectSupportWindows`:** aditiva. Su `Up` sólo crea `projects.project_support_windows` (una fila por cierre leído, FK al proyecto
+**Migración `AddProjectSupportNoticeWindows`:** aditiva. Su `Up` sólo crea `projects.project_support_notice_windows` (una fila por cierre leído, FK al proyecto
 en `CASCADE`) y su índice; no borra, no pisa ni rellena datos. El `Down` la borra. La tabla entra a `ProjectsTenantDataPurger`.
 
 **Despliegue y rollback.** La primera corrida lee una vez todos los cierres sin avisar y guarda sus ventanas. Un pod viejo no conoce la tabla:
