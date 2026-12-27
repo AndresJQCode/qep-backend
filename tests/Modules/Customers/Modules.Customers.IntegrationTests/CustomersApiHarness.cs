@@ -348,6 +348,45 @@ internal static class CustomersApiHarness
             CustomersPermissions.ClassificationRead,
             CustomersPermissions.ClassificationManage);
 
+    /// <summary>Crea una etiqueta en el catálogo y devuelve su id.</summary>
+    public static async Task<Guid> CreateTagAsync(HttpClient client, string name, string tenantId = TenantId)
+    {
+        var response = await client.PostAsJsonAsync(
+            $"{CustomersUrl(tenantId)}/tags", new { name, color = "blue" }, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var tag = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        return tag.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Deja al cliente exactamente con esas etiquetas.</summary>
+    public static async Task AssignTagsAsync(HttpClient client, Guid customerId, Guid[] tagIds, string tenantId = TenantId) =>
+        (await client.PutAsJsonAsync(
+            $"{CustomersUrl(tenantId)}/{customerId}/tags", new { tagIds }, TestContext.Current.CancellationToken))
+        .EnsureSuccessStatusCode();
+
+    /// <summary>Un gestor de clientes que además administra etiquetas.</summary>
+    public static HttpClient CreateTagger(QepApiFactory factory, string subjectId = SubjectId, string tenantId = TenantId) =>
+        CreateClient(
+            factory,
+            subjectId,
+            tenantId,
+            CustomersPermissions.CustomerRead,
+            CustomersPermissions.CustomerManage,
+            CustomersPermissions.TagManage,
+            CustomersPermissions.ClassificationRead,
+            CustomersPermissions.ClassificationManage);
+
+    /// <summary>Un cliente incompleto, como el que deja el primer mensaje de WhatsApp.</summary>
+    public static async Task<Guid> SeedIncompleteAsync(QepApiFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ICustomerWhatsAppDirectory>();
+        return (await directory.EnsureAsync(
+            Guid.Parse(TenantId),
+            new WhatsAppContact("CO.1349120865530274", "+573001234567", "Laura Pérez", null),
+            TestContext.Current.CancellationToken)).CustomerId;
+    }
+
     public static HttpClient CreateImporter(QepApiFactory factory) =>
         CreateClient(
             factory,

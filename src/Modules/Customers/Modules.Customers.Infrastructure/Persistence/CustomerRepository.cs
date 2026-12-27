@@ -59,15 +59,16 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
     // terminaria evaluando el filtro en memoria en vez de en la base.
     private IQueryable<Customer> FilteredQuery(
         Guid tenantId,
-        string? searchPattern,
-        string? phoneSearchPattern,
-        string? namePattern,
-        string? identificationPattern,
-        string? cucPattern,
-        string? phonePattern,
-        bool includeContacts,
+        CustomerListCriteria criteria,
         bool matchBusinessName)
     {
+        var searchPattern = LikePattern(criteria.Search);
+        var phoneSearchPattern = PhoneDigitsPattern(criteria.Search);
+        var namePattern = LikePattern(criteria.Name);
+        var identificationPattern = LikePattern(criteria.IdentificationNumber);
+        var cucPattern = LikePattern(criteria.Cuc);
+        var phonePattern = PhoneFilterPattern(criteria.Phone);
+
         var query = dbContext.Customers
             .AsNoTracking()
             .Include(customer => customer.Addresses)
@@ -76,7 +77,7 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
 
         // Spec 2026-11-10 §5: un contacto es una persona de una empresa, no un cliente más del padrón. Sin una búsqueda que lo
         // pida, la grilla muestra a la empresa y no a cada una de sus personas (y el total coincide con las filas).
-        if (!includeContacts)
+        if (!criteria.IncludeContacts)
         {
             query = query.Where(customer => customer.CompanyId == null);
         }
@@ -144,76 +145,12 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
                 EF.Functions.ILike(customer.PhoneE164, phonePattern, LikeEscapeCharacter));
         }
 
-        return query;
-    }
-
-    // Orden por CUC y no por relevancia como SearchAsync. Recorrer en lotes un orden que empata
-    // puede saltear o repetir filas entre una consulta y la siguiente, y eso en un archivo
-    // exportado no lo ve nadie. El CUC era unico y desempataba solo; un incompleto lo tiene nulo
-    // (spec 2026-10-10 §6.2), asi que el id desempata (P18).
-    public async Task<IReadOnlyList<Customer>> ListForExportAsync(
-        Guid tenantId,
-        string? search,
-        string? name,
-        string? identificationNumber,
-        string? cuc,
-        string? phone,
-        int skip,
-        int take,
-        bool includeContacts,
-        CancellationToken cancellationToken) =>
-        await FilteredQuery(
-                tenantId,
-                LikePattern(search),
-                PhoneDigitsPattern(search),
-                LikePattern(name),
-                LikePattern(identificationNumber),
-                LikePattern(cuc),
-                PhoneFilterPattern(phone),
-                includeContacts,
-                matchBusinessName: true)
-            .OrderBy(customer => customer.Cuc)
-            .ThenBy(customer => customer.Id)
-            .Skip(skip)
-            .Take(take)
-            .ToListAsync(cancellationToken);
-
-    public async Task<(IReadOnlyList<Customer> Items, int Total)> SearchAsync(
-        Guid tenantId,
-        string? search,
-        string? name,
-        string? identificationNumber,
-        string? cuc,
-        string? phone,
-        IReadOnlyCollection<Guid>? cityIds,
-        bool? isComplete,
-        int page,
-        int pageSize,
-        bool includeContacts,
-        CancellationToken cancellationToken)
-    {
-        var searchPattern = LikePattern(search);
-        var namePattern = LikePattern(name);
-        var identificationPattern = LikePattern(identificationNumber);
-        var cucPattern = LikePattern(cuc);
-        var query = FilteredQuery(
-            tenantId,
-            searchPattern,
-            PhoneDigitsPattern(search),
-            namePattern,
-            identificationPattern,
-            cucPattern,
-            PhoneFilterPattern(phone),
-            includeContacts,
-            matchBusinessName: true);
-
         // `null` es "sin filtro"; una coleccion (incluso vacia) filtra por esos ids exactos —
-        // Departamento ya se tradujo a ids de ciudad en ListCustomersHandler, asi que aca no hay
-        // nada que resolver, solo aplicar el IN. Va aca y no en FilteredQuery porque la
-        // exportacion no filtra por ciudad. Filtra por la ciudad del **domicilio** del cliente
+        // Departamento ya se tradujo a ids de ciudad en CustomerListing, asi que aca no hay
+        // nada que resolver, solo aplicar el IN. Filtra por la ciudad del **domicilio** del cliente
         // (spec 2026-09-18), no por sus direcciones de envio: es la misma ciudad que la fila
         // muestra, y filtrar por una columna y mostrar otra deja filas que no parecen coincidir.
-        if (cityIds is not null)
+        if (criteria.CityIds is { } cityIds)
         {
             // `customer.CityId.Value` detras del HasValue: un cliente de afuera no tiene ciudad
             // DIVIPOLA, asi que nunca coincide con un filtro de ciudad — lo correcto, porque el
@@ -223,11 +160,49 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         }
 
         // Spec 2026-10-10 §5.2: el filtro usa IX_customers_tenant_incomplete.
-        if (isComplete is { } complete)
+        if (criteria.IsComplete is { } complete)
         {
             var completeness = complete ? CustomerCompleteness.Complete : CustomerCompleteness.Incomplete;
             query = query.Where(customer => customer.Completeness == completeness);
         }
+
+        // Al menos una de las etiquetas, con EXISTS y no con un join para no repetir al que tiene dos. El tenant de la
+        // asignación deja sin resultados a la etiqueta de otro, y borrar una etiqueta borra sus asignaciones (CASCADE).
+        if (criteria.TagIds is { } tagIds)
+        {
+            var tags = tagIds.Select(id => new TagId(id)).ToArray();
+            query = query.Where(customer => dbContext.CustomerTagAssignments.Any(assignment =>
+                assignment.TenantId == tenantId && assignment.CustomerId == customer.Id && tags.Contains(assignment.TagId)));
+        }
+
+        return query;
+    }
+
+    // Orden por CUC y no por relevancia como SearchAsync. Recorrer en lotes un orden que empata
+    // puede saltear o repetir filas entre una consulta y la siguiente, y eso en un archivo
+    // exportado no lo ve nadie. El CUC era unico y desempataba solo; un incompleto lo tiene nulo
+    // (spec 2026-10-10 §6.2), asi que el id desempata (P18).
+    public async Task<IReadOnlyList<Customer>> ListForExportAsync(
+        Guid tenantId,
+        CustomerListCriteria criteria,
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
+        await FilteredQuery(tenantId, criteria, matchBusinessName: true)
+            .OrderBy(customer => customer.Cuc)
+            .ThenBy(customer => customer.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
+    public async Task<(IReadOnlyList<Customer> Items, int Total)> SearchAsync(
+        Guid tenantId,
+        CustomerListCriteria criteria,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = FilteredQuery(tenantId, criteria, matchBusinessName: true);
 
         // El total se cuenta sobre la consulta **ya filtrada** y antes de paginar: es cuantos
         // clientes coinciden con la busqueda, no cuantos tiene el tenant. Contar despues del Skip
@@ -235,7 +210,11 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         var total = await query.CountAsync(cancellationToken);
 
         var orderedQuery = OrderByRelevance(
-            query, search, searchPattern, name, namePattern, identificationNumber, identificationPattern, cuc, cucPattern,
+            query,
+            criteria.Search, LikePattern(criteria.Search),
+            criteria.Name, LikePattern(criteria.Name),
+            criteria.IdentificationNumber, LikePattern(criteria.IdentificationNumber),
+            criteria.Cuc, LikePattern(criteria.Cuc),
             matchBusinessName: true);
 
         var items = await orderedQuery
@@ -323,9 +302,10 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         // tiene clientes completos sin el), en la consulta y no despues: los incompletos de WhatsApp sin documento son
         // los mas nuevos y, con el orden por fecha, llenarian el `Take` antes de llegar a un cliente que la caja si puede elegir.
         // El POS busca como siempre (G4): ve a los contactos y no mira la razón social.
-        var query = FilteredQuery(
-                tenantId, searchPattern, PhoneDigitsPattern(search), null, null, null, null,
-                includeContacts: true, matchBusinessName: false)
+        var criteria = new CustomerListCriteria(
+            Search: search, Name: null, IdentificationNumber: null, Cuc: null, Phone: null,
+            CityIds: null, IsComplete: null, TagIds: null, IncludeContacts: true);
+        var query = FilteredQuery(tenantId, criteria, matchBusinessName: false)
             .Where(customer => customer.IsActive
                 && ((customer.IdentificationNumber != null && customer.IdentificationType != null)
                     || customer.Completeness == CustomerCompleteness.Complete

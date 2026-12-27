@@ -84,7 +84,7 @@ public sealed class CopilotDirectoryToolsTests
         var result = await Tool("search_customers").ExecuteAsync(Call(Arguments(Tool("search_customers"), new { search = "acme" }), dispatcher), Ct);
 
         var query = Assert.IsType<ListCustomersQuery>(Assert.Single(dispatcher.Queries));
-        Assert.Equal(("acme", 1, CopilotReportTools.PageSize), (query.Search, query.Page, query.PageSize));
+        Assert.Equal(("acme", 1, CopilotReportTools.PageSize), (query.Filter.Search, query.Page, query.PageSize));
         using var json = JsonDocument.Parse(result.ResultJson);
         Assert.Equal((20, 45, true), (json.RootElement.GetProperty("items").GetArrayLength(), json.RootElement.GetProperty("total").GetInt32(), json.RootElement.GetProperty("truncated").GetBoolean()));
         Assert.All(result.Refs, reference => Assert.Equal(CopilotCitationKinds.Customer, reference.Kind));
