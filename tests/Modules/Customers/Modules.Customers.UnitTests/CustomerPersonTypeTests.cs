@@ -177,4 +177,17 @@ public sealed class CustomerPersonTypeTests
         Assert.Equal("Natural", PersonType.Natural.ToWireValue());
         Assert.Equal("Juridica", PersonType.Juridica.ToWireValue());
     }
+
+    [Theory]
+    [InlineData(IdentificationType.CedJur, PersonType.Juridica, "CR", true)]
+    [InlineData(IdentificationType.Pasaporte, PersonType.Juridica, "CR", false)]
+    [InlineData(IdentificationType.CedJur, PersonType.Natural, "CR", false)]
+    [InlineData(IdentificationType.Nif, PersonType.Juridica, "ES", true)]
+    [InlineData(IdentificationType.Cc, null, "ES", false)]
+    [InlineData(IdentificationType.Nit, PersonType.Juridica, "CO", true)]
+    [InlineData(IdentificationType.Cc, PersonType.Juridica, "CO", false)]
+    [InlineData(IdentificationType.Cc, null, "CO", true)]
+    public void AcceptsIdentificationFollowsTheCountryAndThePerson(
+        IdentificationType document, PersonType? personType, string country, bool accepted) =>
+        Assert.Equal(accepted, Customer.AcceptsIdentification(document, personType, country));
 }

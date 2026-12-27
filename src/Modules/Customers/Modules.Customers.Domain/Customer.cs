@@ -72,11 +72,7 @@ public sealed class Customer
     {
         // Antes de cualquier asignación: el país que cuenta es el del contacto ya normalizado.
         var country = contact.Normalized().Country;
-        if (identification is not null)
-        {
-            EnsureDocumentAllowedForCountry(identification.Type, country);
-            EnsurePersonTypeMatches(personType, identification.Type, country);
-        }
+        EnsureIdentificationAllowed(identification, personType, country);
 
         Id = id;
         TenantId = tenantId;
@@ -189,7 +185,7 @@ public sealed class Customer
 
     /// <summary>
     /// Natural o jurídica (spec 2026-10-26). Nulo es «no se sabe»: un cliente viejo, uno incompleto o uno
-    /// que el tenant no obliga a clasificar. Ver <see cref="EnsurePersonTypeMatches"/> para la regla con el NIT.
+    /// que el tenant no obliga a clasificar. Ver <see cref="IdentificationErrorFor"/> para la regla con el NIT.
     /// </summary>
     public PersonType? PersonType { get; private set; }
 
@@ -440,10 +436,8 @@ public sealed class Customer
         var normalizedIdentification = identification?.Normalized();
         // Sin país, Colombia: la caja del POS y los cobros no lo mandan. Un distribuidor de Mayorista sí (spec 2026-11-18).
         var registerCountry = string.IsNullOrWhiteSpace(country) ? ColombiaCountryCode : country.Trim().ToUpperInvariant();
-        if (normalizedIdentification is not null)
-        {
-            EnsureDocumentAllowedForCountry(normalizedIdentification.Type, registerCountry);
-        }
+        // Sin tipo de persona sólo corre la regla del país.
+        EnsureIdentificationAllowed(normalizedIdentification, null, registerCountry);
 
         var normalizedPhone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
         if (normalizedPhone?.Length > CustomerContactInfo.PhoneMaxLength)
@@ -1553,7 +1547,14 @@ public sealed class Customer
             normalized.RegionId);
     }
 
-    // Con documento corren las dos reglas de pais; sin documento no hay nada que comprobar.
+    /// <summary>
+    /// Si <c>Create</c>, <c>Update</c> y <c>Complete</c> aceptarían este documento para ese tipo de persona y ese país.
+    /// La consulta la importación por Excel, para rechazar la fila en vez de que el dominio tumbe el archivo.
+    /// </summary>
+    public static bool AcceptsIdentification(IdentificationType type, PersonType? personType, string country) =>
+        IdentificationErrorFor(type, personType, country) is null;
+
+    // Con documento corren las reglas de pais y persona; sin documento no hay nada que comprobar.
     private static void EnsureIdentificationAllowed(
         CustomerIdentification? identification, PersonType? personType, string country)
     {
@@ -1562,68 +1563,61 @@ public sealed class Customer
             return;
         }
 
-        EnsureDocumentAllowedForCountry(identification.Type, country);
-        EnsurePersonTypeMatches(personType, identification.Type, country);
-    }
-
-    /// <summary>
-    /// El tipo de documento tiene que estar en la lista del país del cliente
-    /// (<see cref="IdentificationTypeParser.IsAllowedFor"/>). Va **antes** de
-    /// <see cref="EnsurePersonTypeMatches"/>: una jurídica colombiana con NIF es un problema de país
-    /// antes que un problema de NIT. Sólo en escrituras: nunca en el constructor de EF, para que un
-    /// cliente guardado con un par que ya no cumple se siga leyendo. Marca <c>IdentificationType</c>,
-    /// el campo que la persona corrige en el formulario.
-    /// </summary>
-    private static void EnsureDocumentAllowedForCountry(IdentificationType type, string country)
-    {
-        if (type.IsAllowedFor(country))
+        if (IdentificationErrorFor(identification.Type, personType, country) is { } error)
         {
-            return;
+            throw error;
         }
-
-        const string message = "The identification type is not allowed for the country.";
-        throw new CustomersDomainException(
-            CustomersErrorCodes.DocumentTypeNotAllowed,
-            message,
-            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["IdentificationType"] = [message] });
     }
 
     /// <summary>
+    /// Por qué ese documento no se acepta, o null si se acepta.
+    /// <para>
+    /// El tipo de documento tiene que estar en la lista del país del cliente
+    /// (<see cref="IdentificationTypeParser.IsAllowedFor"/>). Va **antes** que el tipo de persona: una jurídica
+    /// colombiana con NIF es un problema de país antes que un problema de NIT. Sólo en escrituras: nunca en el
+    /// constructor de EF, para que un cliente guardado con un par que ya no cumple se siga leyendo.
+    /// </para>
+    /// <para>
     /// Spec 2026-10-26: en Colombia una persona jurídica se identifica con NIT. Fuera de Colombia el NIT no
     /// aplica y la regla tampoco. Se comprueba **antes** de asignar nada, dentro de la garantía de
-    /// todo-o-nada de <see cref="Update"/> y <see cref="Complete"/>. Marca <c>IdentificationType</c> porque es el
-    /// campo que la persona corrige en el formulario.
+    /// todo-o-nada de <see cref="Update"/> y <see cref="Complete"/>.
+    /// </para>
     /// <para>
     /// Spec 2026-11-28: en Costa Rica pasa lo mismo con la cédula jurídica: una jurídica se identifica con
     /// <c>CED_JUR</c>, y una persona natural no puede usarla. Un cliente sin tipo de persona no entra en la regla.
     /// </para>
     /// </summary>
-    private static void EnsurePersonTypeMatches(
-        PersonType? personType, IdentificationType identificationType, string country)
+    private static CustomersDomainException? IdentificationErrorFor(
+        IdentificationType type, PersonType? personType, string country)
     {
-        if (personType == Domain.PersonType.Natural && identificationType == Domain.IdentificationType.CedJur)
+        if (!type.IsAllowedFor(country))
         {
-            throw IdentificationTypeError(
+            return IdentificationTypeError(
+                CustomersErrorCodes.DocumentTypeNotAllowed, "The identification type is not allowed for the country.");
+        }
+
+        if (personType == Domain.PersonType.Natural && type == Domain.IdentificationType.CedJur)
+        {
+            return IdentificationTypeError(
                 CustomersErrorCodes.CedJurRequiresJuridica, "The legal entity identification is only for legal entities.");
         }
 
         if (personType != Domain.PersonType.Juridica)
         {
-            return;
+            return null;
         }
 
         if (string.Equals(country, ColombiaCountryCode, StringComparison.OrdinalIgnoreCase)
-            && identificationType != Domain.IdentificationType.Nit)
+            && type != Domain.IdentificationType.Nit)
         {
-            throw IdentificationTypeError(CustomersErrorCodes.PersonTypeRequiresNit, "A legal entity is identified by its NIT.");
+            return IdentificationTypeError(CustomersErrorCodes.PersonTypeRequiresNit, "A legal entity is identified by its NIT.");
         }
 
-        if (string.Equals(country, DocumentTypesByCountry.CostaRicaCountryCode, StringComparison.OrdinalIgnoreCase)
-            && identificationType != Domain.IdentificationType.CedJur)
-        {
-            throw IdentificationTypeError(
-                CustomersErrorCodes.PersonTypeRequiresCedJur, "A legal entity is identified by its CED_JUR.");
-        }
+        return string.Equals(country, DocumentTypesByCountry.CostaRicaCountryCode, StringComparison.OrdinalIgnoreCase)
+            && type != Domain.IdentificationType.CedJur
+                ? IdentificationTypeError(
+                    CustomersErrorCodes.PersonTypeRequiresCedJur, "A legal entity is identified by its CED_JUR.")
+                : null;
     }
 
     // Marca IdentificationType, el campo que la persona corrige en el formulario.
