@@ -416,6 +416,8 @@ internal static class QuotationsRegistration
         services.AddScoped<IProjectCommentAttachmentStorage, ProjectCommentAttachmentStorage>();
         services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
         services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
+        // Lo que ofrece «Precio y pagos» de la cotización de proyecto (tarjeta 880): la regla compartida de cuentas de cobro.
+        services.AddScoped<IProjectQuotationBillingOptions, ProjectQuotationBillingOptions>();
         // Mismo patron (CAT-05) entre `quotations` y `geography`: resuelve la ciudad de una parte
         // con datos propios para el Excel de pedidos.
         services.AddScoped<IQuotationGeographyLookup, QuotationGeographyLookup>();
