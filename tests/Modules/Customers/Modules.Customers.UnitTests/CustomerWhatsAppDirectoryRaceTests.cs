@@ -92,6 +92,10 @@ public sealed class CustomerWhatsAppDirectoryRaceTests
         public Task<IReadOnlyList<Customer>> ListByPhoneE164Async(Guid tenantId, string phoneE164, int take, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+            Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlySet<string>> FindExistingPhonesE164Async(Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 

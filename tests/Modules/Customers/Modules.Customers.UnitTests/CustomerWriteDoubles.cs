@@ -474,6 +474,30 @@ internal static class CustomerWriteDoubles
         public Task<IReadOnlyList<Customer>> ListByPhoneE164Async(Guid tenantId, string phoneE164, int take, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+        /// <summary>Los números que se pidieron en cada <see cref="FindActiveOwnersByPhoneE164Async"/>: el lote es uno solo por
+        /// archivo.</summary>
+        public List<IReadOnlyCollection<string>> PhoneOwnerLookups { get; } = [];
+
+        /// <summary>Para simular la carrera en que un cliente se inactiva entre la búsqueda por teléfono y la lectura de la
+        /// fila.</summary>
+        public bool IncludeInactiveInPhoneLookup { get; set; }
+
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+            Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken)
+        {
+            PhoneOwnerLookups.Add(phonesE164);
+            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>>(
+                Everyone(tenantId)
+                    .Where(item => item.PhoneE164 is not null && phonesE164.Contains(item.PhoneE164)
+                        && (IncludeInactiveInPhoneLookup || item.IsActive) && item.MergedIntoId is null)
+                    .GroupBy(item => item.PhoneE164!)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => (IReadOnlyList<CustomerPhoneOwner>)group
+                            .Select(item => new CustomerPhoneOwner(item.Id, item.IdentificationType, item.IdentificationNumber))
+                            .ToArray()));
+        }
+
         public Task<IReadOnlySet<string>> FindExistingPhonesE164Async(Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 
