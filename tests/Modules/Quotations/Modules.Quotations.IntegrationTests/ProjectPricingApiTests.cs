@@ -704,8 +704,9 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         using var viewWrite = await SendAsync(
             setup.Manager, HttpMethod.Put, $"{url}/client-view", new { showPhasePrices = true, showHours = true }, ifMatch: version);
         using var pdf = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/pdf");
+        using var billingOptions = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/billing-options");
 
-        foreach (var response in new[] { save, preview, ready, viewRead, viewWrite, pdf })
+        foreach (var response in new[] { save, preview, ready, viewRead, viewWrite, pdf, billingOptions })
         {
             await ProblemAsync(response, HttpStatusCode.Forbidden, "tenancy.module_not_enabled");
         }

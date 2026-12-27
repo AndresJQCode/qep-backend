@@ -109,6 +109,13 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Las empresas y cuentas que «Precio y pagos» ofrece (tarjeta 880): sólo de quien gestiona, sin el permiso de empresas.
+        group.MapGet("/{quotationId:guid}/billing-options", GetBillingOptionsAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<ProjectQuotationBillingOptionsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/{quotationId:guid}/ready", MarkReadyAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)
             .Produces<ProjectQuotationDto>()
@@ -443,6 +450,13 @@ public static class ProjectQuotationEndpoints
             new SendProjectQuotationCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
+
+    private static async Task<IResult> GetBillingOptionsAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingOptionsQuery(tenantId, quotationId), cancellationToken));
 
     private static async Task<IResult> GetClientViewAsync(
         Guid tenantId,
