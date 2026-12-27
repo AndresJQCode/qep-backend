@@ -412,7 +412,8 @@ public sealed class ProjectBoardComposer(
             epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString(),
             delivery,
             ProjectBoardActions.ForEpic(
-                executionContext, project.Status, project.CanDeliverEpic(epic), epic.IsDelivered && !charged));
+                executionContext, project.Status, project.CanDeliverEpic(epic), epic.IsDelivered && !charged),
+            project.OpenStoriesOfDelivery(epic).Select(story => story.Id).ToList());
     }
 
     // Las épicas entregadas con un cobro vivo en alguno de sus hitos: una sola consulta para todo el tablero, y sólo cuando cambia la
