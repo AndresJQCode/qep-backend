@@ -586,16 +586,7 @@ public sealed class OrphanUserCleanupTests
         var tick = Worker(factory).TickAsync(TestContext.Current.CancellationToken);
         try
         {
-            await WaitUntilAsync(async () =>
-            {
-                // Si el tick falló, que se vea su error y no «Condition was not met».
-                if (tick.IsFaulted)
-                {
-                    await tick;
-                }
-
-                return await CountWaitingForOurLockAsync(connection) > 0;
-            });
+            await AdvisoryLockQueue.WaitBehindAsync(connection, 1, tick, PollTimeout);
             Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
             Assert.Equal(0, await CountInboxAsync(connection, member.Id));
 
@@ -1068,17 +1059,6 @@ public sealed class OrphanUserCleanupTests
             connection,
             "SELECT COUNT(*) FROM tenancy.memberships WHERE user_id = @id",
             ("id", userId));
-
-    // Quienes esperan el mismo candado asesor que esta conexión tiene tomado: se cruza por su clave, así que un
-    // candado asesor ajeno no cuenta.
-    private static Task<long> CountWaitingForOurLockAsync(NpgsqlConnection connection) =>
-        ScalarAsync(
-            connection,
-            """
-            SELECT COUNT(*) FROM pg_locks waiting
-            JOIN pg_locks held USING (locktype, database, classid, objid, objsubid)
-            WHERE held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.granted AND NOT waiting.granted
-            """);
 
     private static Task<long> CountSessionsAsync(NpgsqlConnection connection, Guid userId) =>
         ScalarAsync(
