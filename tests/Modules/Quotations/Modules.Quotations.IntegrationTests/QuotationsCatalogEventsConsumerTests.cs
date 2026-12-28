@@ -9,6 +9,7 @@ using Modules.Catalog.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Persistence;
+using Npgsql;
 using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 using ProductDto = Modules.Quotations.IntegrationTests.QuotationsApiHarness.ProductDto;
@@ -293,6 +294,63 @@ public sealed class QuotationsCatalogEventsConsumerTests(SharedQuotationsHost sh
         await ExportPdfAsync(fx, created.Id);
 
         Assert.Equal(238_000m, fx.Factory.PdfRenderer.LastDocument?.Total);
+    }
+
+    // Spec 903 §3.8: el borrador que ya estaba viejo (su evento nunca salió) lo arregla el script de ops. Préstamo propio: el
+    // script lee toda la base.
+    [Fact]
+    public async Task TheBackfillScriptRefreshesAStaleDraft()
+    {
+        await using var lease = await RentAsync();
+        var fx = await SetUpAsync(lease.Factory);
+        var created = await DraftAsync(fx);
+        await PutProductAsync(fx, 238_000m);
+        Assert.Equal(1, await ExecuteSqlAsync(
+            fx.Factory,
+            $"DELETE FROM platform.outbox_messages WHERE event_name = '{ChangedEvent}' AND payload ->> 'tenantId' = '{fx.TenantId}'"));
+        await DrainAsync(fx.Factory);
+        Assert.Equal(119_000m, (await GetAsync(fx, created.Id)).Total);
+        var script = await File.ReadAllTextAsync(BackfillScriptPath(), Ct);
+        Assert.EndsWith("ROLLBACK;", script.TrimEnd(), StringComparison.Ordinal);
+
+        // Tal como está en el repo no deja nada.
+        await RunScriptAsync(lease.Database.GetConnectionString(), script);
+        Assert.Equal(0, await PendingAsync(fx));
+
+        var committing = $"{script.TrimEnd()[..^"ROLLBACK;".Length]}COMMIT;";
+        await RunScriptAsync(lease.Database.GetConnectionString(), committing);
+        Assert.Equal(1, await PendingAsync(fx));
+        await DrainAsync(fx.Factory);
+        var saved = await GetAsync(fx, created.Id);
+        Assert.Equal((238_000m, created.Version + 1), (saved.Total, saved.Version));
+
+        // Una segunda corrida no cambia nada.
+        await RunScriptAsync(lease.Database.GetConnectionString(), committing);
+        await DrainAsync(fx.Factory);
+        Assert.Equal(saved.Version, (await GetAsync(fx, created.Id)).Version);
+        await AssertNothingPendingAsync(fx);
+    }
+
+    private static async Task RunScriptAsync(string connectionString, string script)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(script, connection);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private static string BackfillScriptPath()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "ops", "2026-12-28-refresh-draft-catalog-prices.sql");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException($"ops/2026-12-28-refresh-draft-catalog-prices.sql not found above {AppContext.BaseDirectory}.");
     }
 
     private sealed record Fixture(
