@@ -45,7 +45,7 @@ public sealed class OrphanUserCleanupTests
 {
     private const string Consumer = OrphanUserCleanupWorker.Consumer;
     private const string RemovedEvent = OrphanUserCleanupWorker.RemovedEvent;
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PollTimeout = OrphanUserCleanupWorker.PollInterval * 3;
     private static readonly string[] AdvisorRoles = ["advisor"];
 
     [Fact]
@@ -64,6 +64,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
+        // La única de la clase que espera al timer, sin correr ticks: es la que prueba que el worker corre solo.
         await WaitUntilAsync(async () => await CountUsersAsync(connection, member.UserId) == 0);
 
         Assert.Equal(0, await CountSessionsAsync(connection, member.UserId));
@@ -99,7 +100,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountUsersAsync(connection, member.UserId) == 0);
+        await TickUntilAsync(factory, async () => await CountUsersAsync(connection, member.UserId) == 0);
 
         Assert.Equal(0, await CountRowsAsync(connectionString, "identity.password_credentials", member.UserId));
         Assert.Equal(0, await CountRowsAsync(connectionString, "identity.email_tokens", member.UserId));
@@ -133,7 +134,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountUsersAsync(connection, member.UserId) == 0);
+        await TickUntilAsync(factory, async () => await CountUsersAsync(connection, member.UserId) == 0);
 
         Assert.Equal(0, await CountRowsAsync(connectionString, "identity.user_table_preferences", member.UserId));
     }
@@ -158,7 +159,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () =>
+        await TickUntilAsync(factory, async () =>
             await CountUsersAsync(connection, member.UserId) == 0 &&
             await CountMembershipsAsync(connection, member.UserId) == 0);
 
@@ -187,7 +188,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
         Assert.Equal(1, await CountMembershipsAsync(connection, member.UserId));
@@ -219,7 +220,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () =>
+        await TickUntilAsync(factory, async () =>
             await CountUsersAsync(connection, member.UserId) == 0 &&
             await CountMembershipsAsync(connection, member.UserId) == 0);
 
@@ -250,7 +251,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, first.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, first.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, first.UserId));
     }
@@ -274,7 +275,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, first.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, first.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, first.UserId));
     }
@@ -295,7 +296,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
     }
@@ -324,7 +325,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, approver.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, approver.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, approver.UserId));
     }
@@ -353,7 +354,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, canceller.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, canceller.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, canceller.UserId));
     }
@@ -383,7 +384,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, biller.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, biller.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, biller.UserId));
     }
@@ -404,7 +405,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
     }
@@ -428,7 +429,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
     }
@@ -455,7 +456,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
         Assert.Equal(1, await CountMembershipsAsync(connection, member.UserId));
@@ -484,11 +485,11 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountUsersAsync(connection, member.UserId) == 0);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountUsersAsync(connection, member.UserId) == 0);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         await DeleteInboxAsync(connection, member.Id);
-        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
 
         Assert.Equal(0, await CountUsersAsync(connection, member.UserId));
         Assert.Equal(1, await CountAuditAsync(connection, member.UserId, "identity.user.deleted"));
@@ -579,9 +580,11 @@ public sealed class OrphanUserCleanupTests
         var removal = await RemoveAsync(ownerClient, tenantId, member.Id);
         Assert.Equal(HttpStatusCode.OK, removal.StatusCode);
 
-        // El worker corre cada 3 s: a los 8 s ya reclamó el mensaje y tiene que estar bloqueado
-        // en el lock, sin haber borrado ni marcado nada. Sin lock, acá el usuario ya no existe.
-        await Task.Delay(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        // Un tick sin esperarlo: reclama el mensaje y se queda en el lock. El del timer puede ganarle el reclamo y
+        // también sirve, porque entonces es ese el que espera. Cuando alguien espera nuestro lock, el mensaje ya está
+        // reclamado y no se pudo borrar ni marcar nada. Sin lock en el worker nadie espera y la prueba falla acá.
+        var tick = Worker(factory).TickAsync(TestContext.Current.CancellationToken);
+        await WaitUntilAsync(async () => await CountWaitingForOurLockAsync(connection) > 0);
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
         Assert.Equal(0, await CountInboxAsync(connection, member.Id));
 
@@ -600,7 +603,9 @@ public sealed class OrphanUserCleanupTests
             ("tenantId", Guid.Parse(secondTenant)),
             ("sourceId", member.Id));
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        await tick;
 
+        // Si el reclamo lo ganó el timer, nuestro tick volvió sin hacer nada y falta que el otro termine.
         await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
         Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
         Assert.Equal(0, await CountAuditAsync(connection, member.UserId, "identity.user.deleted"));
@@ -642,7 +647,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () =>
+        await TickUntilAsync(factory, async () =>
             await CountUsersAsync(connection, second.UserId) == 0 &&
             await CountMembershipsAsync(connection, second.UserId) == 0);
 
@@ -1042,6 +1047,17 @@ public sealed class OrphanUserCleanupTests
             "SELECT COUNT(*) FROM tenancy.memberships WHERE user_id = @id",
             ("id", userId));
 
+    // Quienes esperan el mismo candado asesor que esta conexión tiene tomado: se cruza por su clave, así que un
+    // candado asesor ajeno no cuenta.
+    private static Task<long> CountWaitingForOurLockAsync(NpgsqlConnection connection) =>
+        ScalarAsync(
+            connection,
+            """
+            SELECT COUNT(*) FROM pg_locks waiting
+            JOIN pg_locks held USING (locktype, database, classid, objid, objsubid)
+            WHERE held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.granted AND NOT waiting.granted
+            """);
+
     private static Task<long> CountSessionsAsync(NpgsqlConnection connection, Guid userId) =>
         ScalarAsync(
             connection,
@@ -1175,8 +1191,8 @@ public sealed class OrphanUserCleanupTests
     private static OrphanUserCleanupWorker Worker(QepApiFactory factory) =>
         factory.Services.GetServices<IHostedService>().OfType<OrphanUserCleanupWorker>().Single();
 
-    // Corre ticks del worker hasta que la condición se cumpla. Las pruebas que cuentan ticks no pueden
-    // esperar al timer: tarda el PollInterval del worker (15 s desde e7ea2083), lo mismo que PollTimeout.
+    // Corre ticks del worker hasta que la condición se cumpla, sin esperar al timer: cada prueba pagaría hasta un
+    // PollInterval entero, y las que cuentan ticks necesitan correrlos ellas.
     // Un tick del timer a la vez no molesta: el reclamo deja procesar el mensaje a uno solo.
     private static async Task TickUntilAsync(QepApiFactory factory, Func<Task<bool>> condition)
     {
