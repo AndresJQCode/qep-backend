@@ -586,7 +586,7 @@ public sealed class OrphanUserCleanupTests
         var tick = Worker(factory).TickAsync(TestContext.Current.CancellationToken);
         try
         {
-            await AdvisoryLockQueue.WaitBehindAsync(connection, 1, tick, PollTimeout);
+            await AdvisoryLockQueue.WaitBehindAsync(connection, tick, PollTimeout);
             Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
             Assert.Equal(0, await CountInboxAsync(connection, member.Id));
 

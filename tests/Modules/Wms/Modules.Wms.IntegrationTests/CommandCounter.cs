@@ -22,7 +22,7 @@ internal sealed class CommandCounter : DbCommandInterceptor
         }
     }
 
-    /// <summary>Todos los comandos: los de <see cref="Reads"/> y los sin resultado.</summary>
+    /// <summary>Los comandos de <see cref="Reads"/> y los sin resultado. No ve los escalares ni los síncronos.</summary>
     public int Count
     {
         get

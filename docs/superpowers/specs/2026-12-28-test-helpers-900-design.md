@@ -28,8 +28,8 @@ Prototipo: no aplica. Necesidad: ninguna. Evidencia: ninguna.
 `Reads` separado de `Count` porque cuatro de las cinco pruebas afirman sobre lecturas y dos comparan conteos exactos en un host vivo: si
 su lista incluyera los comandos sin resultado, cambiaría lo que afirman. Sólo `WarehouseLayoutWriteApiTests` usa `Count`.
 
-**Candado.** `AdvisoryLockQueue` recibe una segunda entrada, `WaitBehindAsync(NpgsqlConnection holder, long count, Task request, TimeSpan timeout)`:
-espera a que `count` transacciones esperen un candado asesor que `holder` tiene tomado. Cruza `pg_locks` consigo mismo por la clave, con la
+**Candado.** `AdvisoryLockQueue` recibe una segunda entrada, `WaitBehindAsync(NpgsqlConnection holder, Task request, TimeSpan timeout)`:
+espera a que alguna transacción espere un candado asesor que `holder` tiene tomado. Cruza `pg_locks` consigo mismo por la clave, con la
 consulta que hoy está en `OrphanUserCleanupTests`, así que no le importa si la clave salió de `hashtext` o de `hashtextextended`. Diferencias
 con `WaitAsync`, dichas en su comentario:
 
@@ -79,7 +79,7 @@ commitean y se deshacen con la herramienta de edición.
    `CommandCounter`. Crea `CommandCounter.cs`. GREEN: el build y estas cinco pruebas:
    `TheBatchProbeAnswersTwoHundredVariantsInOneQuery`, `TheListMixesStatesWithTheRightCountAndItsQueriesDoNotGrowWithTheOrders`,
    `TheInheritedAvailabilityIsOneQueryForEveryone`, `TheNumberOfQueriesDoesNotDependOnThePeople`,
-   `GeneratingExactlyTheCapDoesNotSendACommandPerLocation`. Mutación: con el registro de lecturas apagado, las cinco fallan.
+   `GeneratingExactlyTheCapDoesNotSendACommandPerLocation`. Mutación: con el registro de lecturas apagado fallan cuatro; con el de comandos sin resultado también apagado, la quinta (usa `Count`).
 2. **C2.** Cambia la espera de `AnInviteCommittedWhileTheLockIsHeldKeepsTheUser` por `WaitBehindAsync` con `PollTimeout`. RED: `CS0117`.
    Agrega la entrada. GREEN: esa prueba y, por `WaitAsync`, una consumidora: las de `ProjectsCustomerReferencesApiTests` que lo usan.
    Mutación: sin el `pg_advisory_xact_lock` de `OrphanUserCleanupWorker`, la prueba de la invitación falla.
