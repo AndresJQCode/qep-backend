@@ -44,6 +44,9 @@ internal sealed class CustomersUnitOfWork(CustomersDbContext dbContext) : ICusto
     {
         try
         {
+            // Spec 901 §3.1: el aviso de cambio tributario sale de aquí y no de cada handler. Hoy lo escriben tres caminos (editar,
+            // importar y fusionar) y uno nuevo que olvidara publicarlo dejaría los borradores viejos sin ningún error.
+            dbContext.Outbox.AddRange(CustomerTaxDataChanges.Collect(dbContext.ChangeTracker));
             return await dbContext.SaveChangesAsync(cancellationToken);
         }
         // Un deadlock o una falla de serialización (CustomersWriteRaces): 412, no 500 ni 409. La estrategia de Npgsql lo
