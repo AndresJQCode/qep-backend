@@ -287,13 +287,13 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
     }
 
     // Un borrador que choca no frena a los demás: el mensaje queda pendiente y el reintento termina. Host propio: deriva el host para
-    // meter el interceptor que hace de «el asesor guardó a la vez».
+    // meter el interceptor que provoca el conflicto de versión al guardar.
     [Fact]
     public async Task ADraftSavedMeanwhileIsRetriedAndTheOthersAreUpdated()
     {
         await using var database = await StartDatabaseAsync();
         await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
-        var interceptor = new ConcurrentSaveInterceptor(database.GetConnectionString());
+        var interceptor = new ConcurrentSaveInterceptor();
         await using var draining = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
         var fx = await SetUpAsync(factory);
@@ -307,7 +307,7 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
 
         Assert.False(interceptor.Armed);
         var skipped = await GetAsync(fx, older.Id);
-        Assert.Equal((false, 119_000m, older.Version + 1), (skipped.CustomerVatSurplus, skipped.Total, skipped.Version));
+        Assert.Equal((false, 119_000m, older.Version), (skipped.CustomerVatSurplus, skipped.Total, skipped.Version));
         Assert.Equal(100_000m, (await GetAsync(fx, newer.Id)).Total);
         Assert.Equal(1, await PendingAsync(factory, fx.TenantId));
 
@@ -319,6 +319,50 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         Assert.Equal(100_000m, (await GetAsync(fx, older.Id)).Total);
         Assert.Single(await SystemEditsAsync(fx, newer.Id));
         Assert.Equal(0, await PendingAsync(factory, fx.TenantId));
+    }
+
+    // Dos réplicas: A leyó el borrador y al cliente con excedente y no ha guardado; el cliente vuelve atrás y B procesa el segundo
+    // evento. B no ve cambio (el borrador sigue en la versión 1), así que sin candado marcaba su evento y A guardaba encima el dato
+    // viejo, sin conflicto y sin nada pendiente. Host propio: deriva el host para frenar a A justo antes de guardar.
+    [Fact]
+    public async Task ASecondReplicaWaitsForTheFirstToSaveBeforeReadingTheDraft()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var interceptor = new HoldSaveInterceptor();
+        await using var first = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
+        var fx = await SetUpAsync(factory);
+        var customer = await CustomerAsync(fx);
+        var draft = await DraftAsync(fx, customer.Id);
+        await ChangeCustomerAsync(fx, customer, vatSurplus: true);
+
+        interceptor.Armed = true;
+        var replicaA = Task.Run(() => DrainAsync(first), Ct);
+        await interceptor.Reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        await ChangeCustomerAsync(fx, customer, vatSurplus: false);
+        var replicaB = Task.Run(() => DrainAsync(factory), Ct);
+        await FinishedOrWaitingOnALockAsync(replicaB, database.GetConnectionString());
+        interceptor.Release();
+        await Task.WhenAll(replicaA, replicaB).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+
+        var stored = await GetAsync(fx, draft.Id);
+        Assert.Equal((false, 119_000m), (stored.CustomerVatSurplus, stored.Total));
+        Assert.Equal(0, await PendingAsync(factory, fx.TenantId));
+    }
+
+    private static async Task FinishedOrWaitingOnALockAsync(Task replica, string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", connection);
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!replica.IsCompleted && (long)(await command.ExecuteScalarAsync(Ct))! == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The second replica neither finished nor waited on a lock.");
+            await Task.Delay(50, Ct);
+        }
     }
 
     // Sin IVA el total cabe (900.000.000.000); con IVA no (1.071.000.000.000): reintentar daría lo mismo.
@@ -653,8 +697,35 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
             .ToListAsync(Ct)).Single();
     }
 
-    // «El asesor guardó a la vez»: justo antes de que el consumidor guarde un borrador, le sube la versión por otra conexión, una vez.
-    private sealed class ConcurrentSaveInterceptor(string connectionString) : SaveChangesInterceptor
+    // Frena el primer guardado de un borrador hasta Release, una vez.
+    private sealed class HoldSaveInterceptor : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Armed { get; set; }
+
+        public Task Reached => reached.Task;
+
+        public void Release() => released.TrySetResult();
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && eventData.Context!.ChangeTracker.Entries<Quotation>().Any(entry => entry.State == EntityState.Modified))
+            {
+                Armed = false;
+                reached.SetResult();
+                await released.Task.WaitAsync(cancellationToken);
+            }
+
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    // Un conflicto de versión al guardar: justo antes de que el consumidor guarde un borrador, le sube la versión, una vez. En su
+    // misma transacción, porque desde otra conexión esperaría el candado de la fila (y el rollback deshace también la subida).
+    private sealed class ConcurrentSaveInterceptor : SaveChangesInterceptor
     {
         public bool Armed { get; set; }
 
@@ -666,12 +737,9 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
             if (Armed && saving is not null)
             {
                 Armed = false;
-                await using var connection = new NpgsqlConnection(connectionString);
-                await connection.OpenAsync(cancellationToken);
-                await using var command = new NpgsqlCommand(
-                    "UPDATE quotations.quotations SET version = version + 1 WHERE id = @id", connection);
-                command.Parameters.AddWithValue("id", saving.Entity.Id.Value);
-                await command.ExecuteNonQueryAsync(cancellationToken);
+                await eventData.Context!.Database.ExecuteSqlAsync(
+                    $"UPDATE quotations.quotations SET version = version + 1 WHERE id = {saving.Entity.Id.Value}",
+                    cancellationToken);
             }
 
             return await base.SavingChangesAsync(eventData, result, cancellationToken);

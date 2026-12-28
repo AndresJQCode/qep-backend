@@ -26,6 +26,11 @@ public interface IQuotationRepository
     Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 
+    /// <summary>Toma el candado de la fila de la cotización hasta que termine la transacción abierta
+    /// (<c>IQuotationsUnitOfWork.BeginTransactionAsync</c>, obligatoria): otro que lo pida, o que quiera escribir la fila, espera.
+    /// Quien decide sobre lo que va a leer lo toma <b>antes</b> de leerlo (spec 901). Sin fila de ese tenant no hace nada.</summary>
+    Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
+
     /// <summary>La cotización con plan cuya tarea de estimación es esa (spec 2026-12-15 §2), rastreada y sin líneas ni partes
     /// (el plan no las usa), o <c>null</c>. Sólo ve el tenant pedido.</summary>
     Task<Quotation?> FindByEstimationTaskAsync(

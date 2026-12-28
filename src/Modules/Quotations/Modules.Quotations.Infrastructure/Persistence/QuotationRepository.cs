@@ -36,6 +36,20 @@ internal sealed partial class QuotationRepository(QuotationsDbContext dbContext,
                 quotation => quotation.TenantId == tenantId && quotation.Id == quotationId,
                 cancellationToken);
 
+    // SELECT 1 y no FromSql: sólo se quiere el candado, sin mapear la fila. Sin transacción se soltaría al terminar la
+    // sentencia y no protegería nada.
+    public Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The quotation row lock needs an open transaction.");
+        }
+
+        return dbContext.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM quotations.quotations WHERE id = {quotationId.Value} AND tenant_id = {tenantId} FOR UPDATE",
+            cancellationToken);
+    }
+
     // Con tracking: el consumidor de Soporte cambia el estimador de la cotización que encuentra. Sin Include: el plan no
     // usa líneas ni partes.
     public Task<Quotation?> FindByEstimationTaskAsync(

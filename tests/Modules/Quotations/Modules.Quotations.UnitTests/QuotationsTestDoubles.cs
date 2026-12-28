@@ -527,6 +527,9 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         Task.FromResult(quotation.ProjectEstimationTaskId == taskId ? quotation : null);
 
+    // En memoria no hay filas que bloquear.
+    public Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
         Guid tenantId, Guid clientId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<QuotationId>>(
@@ -885,6 +888,9 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
     public Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         Task.FromResult(quotations.FirstOrDefault(value => value.ProjectEstimationTaskId == taskId));
+
+    public Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
         Guid tenantId, Guid clientId, CancellationToken cancellationToken) =>

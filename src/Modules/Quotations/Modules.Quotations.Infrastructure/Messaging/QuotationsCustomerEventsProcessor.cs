@@ -20,7 +20,8 @@ namespace Modules.Quotations.Infrastructure.Messaging;
 /// sus datos tributarios vigentes (<see cref="CustomerTaxDataApplier"/>). El lote y el reclamo son del <c>ClaimedOutboxConsumer</c> de
 /// BuildingBlocks. Singleton.
 /// <para>A diferencia del de Soporte, <b>no es una sola transacción</b>: un cliente puede tener muchos borradores, así que cada uno va en su
-/// propio scope y su propio guardado, y una falla en uno no deshace ni frena a los demás. Es seguro porque aplicar dos veces no cambia nada.
+/// propio scope, su propia transacción y su propio guardado, y una falla en uno no deshace ni frena a los demás. Es seguro porque aplicar dos
+/// veces no cambia nada, y dos réplicas no se pisan porque el aplicador toma el candado de la fila antes de leer.
 /// El mensaje se marca procesado sólo si ningún borrador quedó pendiente; si alguno falla (un <c>RequestConcurrencyException</c>: el asesor
 /// guardó a la vez) se reintenta siempre (5 s, 30 s, 5 min). Un total que no cabe (<see cref="QuotationsDomainException"/>) se registra y se
 /// salta: reintentar daría lo mismo.</para>
@@ -96,13 +97,18 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
         {
             try
             {
-                // Un scope por borrador: su DbContext, su lectura del cliente y su guardado.
+                // Un scope por borrador: su DbContext, su transacción (la del candado de la fila que toma el aplicador), su
+                // lectura del cliente y su guardado.
                 await using var scope = scopeFactory.CreateAsyncScope();
+                var unitOfWork = scope.ServiceProvider.GetRequiredService<IQuotationsUnitOfWork>();
+                await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
                 var applier = scope.ServiceProvider.GetRequiredService<CustomerTaxDataApplier>();
                 if (await applier.ApplyAsync(changed.TenantId, id, message.Now, cancellationToken))
                 {
-                    await scope.ServiceProvider.GetRequiredService<IQuotationsUnitOfWork>().SaveChangesAsync(cancellationToken);
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
                 }
+
+                await transaction.CommitAsync(cancellationToken);
             }
             catch (QuotationsDomainException exception)
             {
