@@ -1808,6 +1808,51 @@ public sealed class Quotation
     }
 
     /// <summary>
+    /// Si este documento sigue los datos tributarios vigentes de su cliente (spec 901 §3.2): un borrador que nunca salió,
+    /// sin eliminar, que no es de proyecto. Los demás conservan la foto que el cliente vio o la que se pactó.
+    /// </summary>
+    public bool FollowsCustomerTaxData =>
+        Status == QuotationStatus.Draft && SentAt is null && DeletedAt is null && Kind == QuotationKind.Standard
+        && ProjectStage is null;
+
+    /// <summary>
+    /// Trae el excedente de IVA y las retenciones vigentes del cliente a la fuente <c>Customer</c> (spec 901 §3.3) y recalcula.
+    /// La facturación propia no se toca. Devuelve <c>null</c>, sin mover nada, si el documento no sigue al cliente o si nada
+    /// cambió. No hay persona detrás: <see cref="UpdatedBy"/> conserva el último editor, como en <see cref="Expire"/>.
+    /// </summary>
+    public CustomerTaxSync? SyncCustomerTaxData(
+        bool customerVatSurplus,
+        IReadOnlyList<WithholdingRate> customerWithholdings,
+        MunicipalContext municipal,
+        DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(customerWithholdings);
+        ArgumentNullException.ThrowIfNull(municipal);
+        if (!FollowsCustomerTaxData)
+        {
+            return null;
+        }
+
+        var (rates, added, removed) = MunicipalReResolver.FollowCustomer(
+            [.. CustomerWithholdings.Select(row => row.Rate)], customerWithholdings, municipal, OperationCityId);
+        var surplusChanged = CustomerVatSurplus != customerVatSurplus;
+        var ratesChanged = added.Count > 0 || removed.Count > 0;
+        if (!surplusChanged && !ratesChanged)
+        {
+            return null;
+        }
+
+        CustomerVatSurplus = customerVatSurplus;
+        if (ratesChanged)
+        {
+            ReplaceWithholdings(WithholdingSource.Customer, rates);
+        }
+
+        Touch(null, occurredAt);
+        return new CustomerTaxSync(surplusChanged ? customerVatSurplus : null, added, removed);
+    }
+
+    /// <summary>
     /// Cambia el porcentaje efectivo de la retención municipal de <paramref name="type"/> en la fuente vigente (spec
     /// ReteICA por empresa §7.7, owner R7); <c>null</c> vuelve al del catálogo. El del catálogo no se mueve. Devuelve el
     /// cambio para el historial, o null si el porcentaje ya era ese.
