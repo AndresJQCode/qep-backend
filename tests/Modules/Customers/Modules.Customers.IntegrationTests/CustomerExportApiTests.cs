@@ -242,16 +242,6 @@ public sealed class CustomerExportApiTests
         return columns;
     }
 
-    private static async Task<Guid> SeedIncompleteAsync(QepApiFactory factory)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var directory = scope.ServiceProvider.GetRequiredService<ICustomerWhatsAppDirectory>();
-        return (await directory.EnsureAsync(
-            Guid.Parse(TenantId),
-            new WhatsAppContact("CO.1349120865530274", "+573001234567", "Laura Pérez", null),
-            TestContext.Current.CancellationToken)).CustomerId;
-    }
-
     [Fact]
     public async Task ExportWithoutReadPermissionIsForbidden()
     {
@@ -400,6 +390,106 @@ public sealed class CustomerExportApiTests
         var unknown = await client.PostAsync(
             ExportUrl() + "?contacts=all", content: null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+    }
+
+    // Spec 844 CA5: el Excel trae a los mismos clientes que la grilla con los mismos filtros, también Departamento, Ciudad y Ficha.
+    [Fact]
+    public async Task TheExportBringsTheSameCustomersAsTheList()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = Factory(database, storage);
+        using var client = CreateManager(factory);
+        await SeedTenantAsync(factory);
+        var cities = await EnsureCitiesAsync(client, 2);
+        var (north, south) = (cities[0], cities[1]);
+        var classification = await CreateClassificationAsync(client);
+        await CreateCustomerAsync(client, north.CityId, classification.Id, "Alfa del Norte", "900.111.111-1");
+        await CreateCustomerAsync(client, south.CityId, classification.Id, "Beta del Sur", "900.222.222-2");
+        await CreateCustomerAsync(client, north.CityId, classification.Id, "Gama del Norte", "900.333.333-3");
+        await SeedIncompleteAsync(factory);
+
+        // Antes de la primera exportación que sale bien, para que «ningún archivo» hable sólo de esta petición.
+        var unknown = await client.PostAsync(
+            ExportUrl() + "?isComplete=yes", content: null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+        Assert.Contains("isComplete", await ValidationFieldsAsync(unknown), StringComparer.OrdinalIgnoreCase);
+        Assert.Null(storage.Content);
+
+        await SameAsTheListAsync(client, storage, $"?departmentIds={north.DepartmentId}", "Alfa del Norte", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, $"?cityIds={south.CityId}", "Beta del Sur");
+        await SameAsTheListAsync(
+            client, storage,
+            $"?departmentIds={north.DepartmentId}&departmentIds={south.DepartmentId}&cityIds={south.CityId}", "Beta del Sur");
+        await SameAsTheListAsync(client, storage, "?isComplete=true", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, "?isComplete=false", "Laura Pérez");
+    }
+
+    // Spec 844 CA3 y CA5: con etiquetas, el Excel trae a los mismos clientes que la grilla, sin repetir y con la regla de contactos.
+    [Fact]
+    public async Task TheExportFollowsTheTagFilterLikeTheList()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = Factory(database, storage);
+        using var client = CreateTagger(factory);
+        await SeedTenantAsync(factory);
+        var cities = await EnsureCitiesAsync(client, 2);
+        var (north, south) = (cities[0], cities[1]);
+        var classification = await CreateClassificationAsync(client);
+        var wholesale = await CreateTagAsync(client, "Mayorista");
+        var fair = await CreateTagAsync(client, "Feria");
+        var onPerson = await CreateTagAsync(client, "Decisor");
+        var deleted = await CreateTagAsync(client, "Temporal");
+        var alfa = await CreateCustomerAsync(client, north.CityId, classification.Id, "Alfa del Norte", "900.111.111-1");
+        var beta = await CreateCustomerAsync(client, south.CityId, classification.Id, "Beta del Sur", "900.222.222-2");
+        var gama = await CreateCustomerAsync(client, north.CityId, classification.Id, "Gama del Norte", "900.333.333-3");
+        await CreateCustomerAsync(client, north.CityId, classification.Id, "Delta sin Etiqueta", "900.444.444-4");
+        var contact = await CreateCustomerAsync(client, north.CityId, classification.Id, "Laura Pérez", "900.555.555-5");
+        (await client.PutAsJsonAsync(
+            $"{CustomersUrl()}/{contact.Id}/company", new { companyId = alfa.Id }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+        await AssignTagsAsync(client, alfa.Id, [wholesale]);
+        await AssignTagsAsync(client, beta.Id, [fair]);
+        await AssignTagsAsync(client, gama.Id, [wholesale, fair]);
+        await AssignTagsAsync(client, contact.Id, [onPerson]);
+        await AssignTagsAsync(client, beta.Id, [fair, deleted]);
+        (await client.DeleteAsync($"{CustomersUrl()}/tags/{deleted}", TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        await SameAsTheListAsync(
+            client, storage, $"?tagIds={wholesale}&tagIds={fair}", "Alfa del Norte", "Beta del Sur", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, $"?tagIds={fair}&departmentIds={north.DepartmentId}", "Gama del Norte");
+        await SameAsTheListAsync(client, storage, $"?tagIds={onPerson}", "Laura Pérez");
+
+        foreach (var query in new[] { $"?tagIds={onPerson}&contacts=exclude", $"?tagIds={deleted}" })
+        {
+            var empty = await client.PostAsync(ExportUrl() + query, content: null, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+            Assert.Equal("customers.export.empty", await ProblemCodeAsync(empty));
+        }
+    }
+
+    // La lista y el Excel traen, con ese query, exactamente a esos clientes.
+    private static async Task SameAsTheListAsync(
+        HttpClient client, CapturingExportStorage storage, string query, params string[] expected)
+    {
+        var listed = await ListAsync(client, query);
+        Assert.Equal(expected, listed.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(expected, await ExportedNamesAsync(client, storage, query));
+    }
+
+    // Los nombres de la columna «Nombre» del Excel que deja la exportación con ese query, en orden alfabético.
+    private static async Task<string[]> ExportedNamesAsync(HttpClient client, CapturingExportStorage storage, string query)
+    {
+        var response = await client.PostAsync(
+            ExportUrl() + query, content: null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.NotNull(storage.Content);
+        using var workbook = new XLWorkbook(new MemoryStream(storage.Content));
+        var sheet = workbook.Worksheets.First();
+        var column = HeaderColumns(sheet)[CustomerImportColumns.Name];
+        return [.. sheet.RowsUsed().Skip(1).Select(row => row.Cell(column).GetString()).Order(StringComparer.Ordinal)];
     }
 
     private static QepApiFactory Factory(

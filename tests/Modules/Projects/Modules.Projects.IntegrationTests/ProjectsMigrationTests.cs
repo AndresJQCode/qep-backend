@@ -228,6 +228,47 @@ public sealed class ProjectsMigrationTests
         Assert.Equal("project_advance_waivers", create.Name);
     }
 
+    /// <summary>La migración <c>AddProjectSupportNotices</c> (spec 2026-12-26, tarjeta 806): su <c>Up</c> sólo crea la tabla de los cierres ya
+    /// avisados, con su llave por cierre y en cascada con el proyecto, y el índice de esa llave. No altera nada, no corre SQL y no borra ni rellena
+    /// filas.</summary>
+    [Fact]
+    public void TheSupportNoticesUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectSupportNotices().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var create = Assert.IsType<CreateTableOperation>(operations[0]);
+        Assert.Equal(("projects", "project_support_notices"), (create.Schema, create.Name));
+        Assert.Equal(["closing_id"], create.PrimaryKey!.Columns);
+        var foreignKey = Assert.Single(create.ForeignKeys);
+        Assert.Equal(("projects", ReferentialAction.Cascade), (foreignKey.PrincipalTable, foreignKey.OnDelete));
+        Assert.Equal(["project_id"], foreignKey.Columns);
+        var index = Assert.IsType<CreateIndexOperation>(operations[1]);
+        Assert.Equal("project_support_notices", index.Table);
+        Assert.Equal(["project_id"], index.Columns);
+    }
+
+    /// <summary>La migración <c>AddProjectSupportNoticeWindows</c> (spec 2026-12-27, tarjeta 848): su <c>Up</c> sólo crea la tabla de las ventanas del
+    /// aviso, con su llave por cierre, en cascada con el proyecto y con las dos fechas anulables, y el índice de esa llave. No altera nada, no corre
+    /// SQL y no borra ni rellena filas.</summary>
+    [Fact]
+    public void TheSupportNoticeWindowsUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectSupportNoticeWindows().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var create = Assert.IsType<CreateTableOperation>(operations[0]);
+        Assert.Equal(("projects", "project_support_notice_windows"), (create.Schema, create.Name));
+        Assert.Equal(["closing_id"], create.PrimaryKey!.Columns);
+        var foreignKey = Assert.Single(create.ForeignKeys);
+        Assert.Equal(("projects", ReferentialAction.Cascade), (foreignKey.PrincipalTable, foreignKey.OnDelete));
+        Assert.Equal(["project_id"], foreignKey.Columns);
+        Assert.Equal(["notify_from", "notify_until"], create.Columns.Where(column => column.IsNullable).Select(column => column.Name).Order());
+        var index = Assert.IsType<CreateIndexOperation>(operations[1]);
+        Assert.Equal("project_support_notice_windows", index.Table);
+        Assert.Equal(["project_id"], index.Columns);
+    }
+
     /// <summary>La migración <c>AddProjectAddedMilestones</c> (spec 2026-12-23, tarjeta 670): su <c>Up</c> sólo crea la tabla de los hitos agregados
     /// y su índice único por proyecto y fase. No altera nada, no corre SQL y no borra ni rellena filas: las fases agregadas antes quedan sin hito.</summary>
     [Fact]
@@ -373,6 +414,65 @@ public sealed class ProjectsMigrationTests
         Assert.True(column.IsNullable);
         Assert.Null(column.DefaultValue);
         Assert.Null(column.DefaultValueSql);
+    }
+
+    /// <summary>La migración <c>AddEpicDelivery</c> (tarjeta 802): su <c>Up</c> sólo agrega a <c>project_epics</c> las cinco columnas nulas de la
+    /// entrega de una fase.</summary>
+    [Fact]
+    public void TheEpicDeliveryUpOnlyAddsNullableColumns()
+    {
+        var operations = new AddEpicDelivery().UpOperations;
+
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.All(columns, column =>
+        {
+            Assert.Equal(("projects", "project_epics"), (column.Schema, column.Table));
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
+        Assert.Equal(
+            [
+                ("delivery_accepted_by_name", "character varying(200)", 200),
+                ("delivery_accepted_on", "date", null),
+                ("delivery_note", "character varying(2000)", 2000),
+                ("delivery_recorded_at", "timestamp with time zone", null),
+                ("delivery_recorded_by_member_id", "uuid", null),
+            ],
+            columns.Select(column => (column.Name, column.ColumnType!, column.MaxLength)).OrderBy(column => column.Name, StringComparer.Ordinal));
+    }
+
+    /// <summary>La migración <c>AddProjectClosing</c> (tarjeta 804): su <c>Up</c> sólo agrega cuatro columnas nulas y crea la tabla de los pasos de
+    /// estado con su índice. Ninguna fila cambia de estado.</summary>
+    [Fact]
+    public void TheProjectClosingUpOnlyAdds()
+    {
+        var operations = new AddProjectClosing().UpOperations;
+
+        Assert.Equal(6, operations.Count);
+        var columns = operations.OfType<AddColumnOperation>().ToList();
+        Assert.All(columns, column =>
+        {
+            Assert.Equal(("projects", "projects"), (column.Schema, column.Table));
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+            Assert.Null(column.DefaultValueSql);
+        });
+        Assert.Equal(
+            [
+                ("cancel_reason", "character varying(2000)", 2000),
+                ("cancelled_at", "timestamp with time zone", null),
+                ("closed_on", "date", null),
+                ("closing_note", "character varying(2000)", 2000),
+            ],
+            columns.Select(column => (column.Name, column.ColumnType!, column.MaxLength)).OrderBy(column => column.Name, StringComparer.Ordinal));
+        var table = Assert.Single(operations.OfType<CreateTableOperation>());
+        Assert.Equal(("projects", "project_status_changes"), (table.Schema, table.Name));
+        // CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+        Assert.Equal(ReferentialAction.Cascade, Assert.Single(table.ForeignKeys).OnDelete);
+        var index = Assert.Single(operations.OfType<CreateIndexOperation>());
+        Assert.Equal(("projects", "project_status_changes"), (index.Schema, index.Table));
+        Assert.Equal(["project_id", "occurred_at"], index.Columns);
     }
 
     /// <summary>La migración <c>AddProjectHoursNotices</c> (tarjeta 790): su <c>Up</c> sólo crea la tabla del aviso de horas.</summary>

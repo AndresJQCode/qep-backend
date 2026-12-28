@@ -43,7 +43,7 @@ public sealed record RevenueChargeDto(Guid ChargeId, long Number, string Kind, s
 public sealed record MemberTotalsDto(decimal? ValueAtRate, decimal? Margin);
 
 /// <summary>La fila de una fase; <c>epicId</c> y <c>name</c> son <c>null</c> en la suelta. <c>status</c> viaja por nombre
-/// (<c>NotStarted</c>, <c>InProgress</c>, <c>Done</c>). <c>margin</c> sólo con la fase hecha, con valor y sin minutos sin costo: mostrarlo así
+/// (<c>NotStarted</c>, <c>InProgress</c>, <c>Done</c>, <c>Delivered</c>). <c>margin</c> sólo con la fase hecha o entregada, con valor y sin minutos sin costo: mostrarlo así
 /// los contaría como costo cero. <c>marginPercent</c> (<c>margin</c> sobre <c>value</c>; <c>null</c> sin margen o con valor 0) viaja calculado para
 /// que lleve el mismo redondeo y los mismos nulos que el de la raíz. <c>minutesOverEstimate</c> (0 si no lo supera, <c>null</c> sin estimado) viaja
 /// porque la pantalla lo escribe como texto y qué horas cuentan lo decide el backend.</summary>

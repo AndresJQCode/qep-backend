@@ -108,8 +108,7 @@ foreach ($step in $plan.Steps) {
     $name = [IO.Path]::GetFileNameWithoutExtension($step.Project)
     $dir = Join-Path $out $name
     New-Item -ItemType Directory $dir -Force | Out-Null
-    $arguments = @("test", $step.Project, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) + $containers.TestArguments
-    if ($step.Filter) { $arguments += @("--filter", $step.Filter) }
+    $arguments = Get-StepTestArguments -Step $step -Base @("test", $step.Project, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) -TestSources $sources -Containers $containers
     $runs[$step.Project] = [pscustomobject]@{ Name = $name; Arguments = $arguments; LogPath = Join-Path $dir "output.log"; Dir = $dir }
 }
 $groups = Split-TestSteps -Steps $plan.Steps

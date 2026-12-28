@@ -83,7 +83,7 @@ public sealed class ProjectPauseHandlerTests
         Assert.Equal(2, board.Version);
         Assert.Equal(Now, board.PausedAt);
         Assert.Equal("Lina Líder", board.PausedByName);
-        Assert.Equal(["Update", "Resume"], board.AllowedActions);
+        Assert.Equal(["Update", "Resume", "Close", "Cancel"], board.AllowedActions);
         var entry = Assert.Single(_audit.Entries);
         Assert.Equal((Tenant, "projects.project.paused", "project", project.Id.ToString(), "success"), entry);
         Assert.Equal(["status", "pausedAt", "pausedByMemberId"], Assert.Single(_audit.ChangedFields));
@@ -97,7 +97,7 @@ public sealed class ProjectPauseHandlerTests
 
         var board = await PauseHandler(Lina).HandleAsync(new PauseProjectCommand(Tenant, project.Id, 1), CancellationToken.None);
 
-        Assert.Equal(["Update", "Resume"], board.AllowedActions);
+        Assert.Equal(["Update", "Resume", "Close", "Cancel"], board.AllowedActions);
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], board.PausedActions);
     }
 
@@ -149,7 +149,7 @@ public sealed class ProjectPauseHandlerTests
         Assert.Equal(3, board.Version);
         Assert.Null(board.PausedAt);
         Assert.Null(board.PausedByName);
-        Assert.Equal("Pause", board.AllowedActions[^1]);
+        Assert.Equal(["Pause", "Close", "Cancel"], board.AllowedActions.TakeLast(3));
         var entry = Assert.Single(_audit.Entries);
         Assert.Equal((Tenant, "projects.project.resumed", "project", project.Id.ToString(), "success"), entry);
         Assert.Equal(["status", "pausedAt", "pausedByMemberId"], Assert.Single(_audit.ChangedFields));
@@ -165,6 +165,32 @@ public sealed class ProjectPauseHandlerTests
             .HandleAsync(new ResumeProjectCommand(Tenant, project.Id, 1), CancellationToken.None));
 
         Assert.Equal("projects.project.not_paused", error.Code);
+        AssertNothingHappened();
+    }
+
+    [Theory]
+    [InlineData(ProjectStatus.Closed)]
+    [InlineData(ProjectStatus.Cancelled)]
+    public async Task PausingOrResumingAFinishedProjectIs409InvalidTransition(ProjectStatus status)
+    {
+        var project = StoredProject();
+        if (status == ProjectStatus.Closed)
+        {
+            project.Close(DateOnly.FromDateTime(Now.UtcDateTime), null, null, false, DateOnly.FromDateTime(Now.UtcDateTime), Now);
+        }
+        else
+        {
+            project.Cancel("Sin presupuesto", null, Now);
+        }
+
+        var pause = await Assert.ThrowsAsync<ResourceConflictException>(() => PauseHandler(Lina)
+            .HandleAsync(new PauseProjectCommand(Tenant, project.Id, project.Version), CancellationToken.None));
+        var resume = await Assert.ThrowsAsync<ResourceConflictException>(() => ResumeHandler()
+            .HandleAsync(new ResumeProjectCommand(Tenant, project.Id, project.Version), CancellationToken.None));
+
+        Assert.Equal("projects.project.invalid_transition", pause.Code);
+        Assert.Equal("projects.project.invalid_transition", resume.Code);
+        Assert.Equal(status, project.Status);
         AssertNothingHappened();
     }
 

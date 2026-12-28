@@ -15,6 +15,16 @@ namespace Modules.Projects.Application;
 public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance, string? HoursStatus)
     : IQuery<ProjectListDto>;
 
+/// <summary>El filtro <c>status</c> de la lista: los cuatro estados y <c>Finished</c>, que junta los dos terminados y sólo existe acá.</summary>
+public enum ProjectStatusFilter
+{
+    Active,
+    Paused,
+    Closed,
+    Cancelled,
+    Finished,
+}
+
 /// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
 public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
 {
@@ -33,6 +43,8 @@ public sealed class ListProjectsHandler(
     IProjectsMemberDirectory members,
     IProjectsQuotationSource quotations,
     ProjectAdvanceReader advances,
+    ProjectBillingPlanReader planReader,
+    ITenantClock clock,
     ITimeEntryRepository timeEntries,
     IValidator<ListProjectsQuery> validator,
     ILogger<ListProjectsHandler> logger)
@@ -43,13 +55,23 @@ public sealed class ListProjectsHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
-        var status = ParseByName<ProjectStatus>(query.Status, "status");
+        var statuses = StatusesOf(ParseByName<ProjectStatusFilter>(query.Status, "status"));
         var hoursFilter = ParseByName<HoursStatus>(query.HoursStatus, "hoursStatus");
         var waitingFilter = ParseWaitingAdvance(query.WaitingAdvance);
 
-        var listed = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
-        // El anticipo se calcula para toda la lista en un solo lote (la lista no pagina) y el filtro se aplica en memoria sobre ese resultado.
-        var waiting = await advances.ListWaitingAsync(query.TenantId, listed, cancellationToken);
+        var listed = await projects.ListAsync(query.TenantId, statuses, query.Search, cancellationToken);
+        // Los planes se leen una sola vez para toda la lista (la lista no pagina) y sirven al anticipo y al plazo de soporte. Sólo los cotizados:
+        // un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad. Uno ilegible no viene: el lector
+        // lo registra y la fila sale sin anticipo pendiente y sin soporte.
+        var plans = await planReader.ReadManyAsync(
+            query.TenantId,
+            listed.Where(row => row.QuotationId is not null)
+                .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
+                .ToList(),
+            cancellationToken);
+        // El filtro del anticipo se aplica en memoria sobre el resultado del lote.
+        var waiting = await advances.ListWaitingAsync(query.TenantId, listed, plans, cancellationToken);
+        var today = (await clock.GetAsync(query.TenantId, cancellationToken)).Today;
         // Igual con las horas (tarjeta 790): una sola suma para toda la lista y el filtro en memoria.
         var logged = await timeEntries.SumInScopeMinutesByProjectAsync(
             query.TenantId, listed.Select(row => row.Id).ToList(), cancellationToken);
@@ -77,7 +99,14 @@ public sealed class ListProjectsHandler(
                 waiting.Contains(row.Id),
                 hours[row.Id].LoggedMinutes,
                 hours[row.Id].EstimatedMinutes,
-                hours[row.Id].Status?.ToString()))
+                hours[row.Id].Status?.ToString(),
+                row.ClosedOn,
+                row.ClosingNote,
+                row.CancelledAt,
+                row.CancelReason,
+                plans.TryGetValue(row.Id, out var plan)
+                    ? ProjectSupportTermDto.Of(SupportTerm.Of(plan.SupportDays, row.Status, row.ClosedOn), today)
+                    : null))
             .ToList();
 
         return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
@@ -96,6 +125,18 @@ public sealed class ListProjectsHandler(
                 quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? ProjectBoardComposer.NoName))
             .ToList();
     }
+
+    // Sin filtro, los vivos: los terminados se piden por su nombre o con Finished.
+    private static IReadOnlyCollection<ProjectStatus> StatusesOf(ProjectStatusFilter? filter) => filter switch
+    {
+        null => Project.LiveStatuses,
+        ProjectStatusFilter.Active => [ProjectStatus.Active],
+        ProjectStatusFilter.Paused => [ProjectStatus.Paused],
+        ProjectStatusFilter.Closed => [ProjectStatus.Closed],
+        ProjectStatusFilter.Cancelled => [ProjectStatus.Cancelled],
+        ProjectStatusFilter.Finished => Project.FinishedStatuses,
+        _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "The filter has no statuses."),
+    };
 
     // true o false sin distinguir mayúsculas; vacío es «sin filtro». Otro valor es un 422 con el campo en `errors`, como el estado (con bool? el
     // binder respondería 400). Calco de ParseVisibleInStore de Catalog.
@@ -243,6 +284,7 @@ public sealed class ProjectBoardComposer(
     ProjectsCaller caller,
     ProjectBillingPlanReader plans,
     ProjectAdvanceReader advances,
+    IProjectChargeRepository charges,
     ITenantClock clock)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
@@ -256,6 +298,7 @@ public sealed class ProjectBoardComposer(
             .Select(story => story.AssigneeMemberId!.Value)
             .Append(project.ResponsibleMemberId)
             .Concat(project.PausedByMemberId is { } pausedBy ? [pausedBy] : [])
+            .Concat(project.Epics.Where(epic => epic.DeliveryRecordedByMemberId is not null).Select(epic => epic.DeliveryRecordedByMemberId!.Value))
             .Distinct()
             .ToList();
         var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
@@ -270,10 +313,13 @@ public sealed class ProjectBoardComposer(
 
         var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
         var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
-        var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
+        // En un proyecto terminado ya no se mueve ninguna historia: no espera nada y no se consulta (tarjeta 835).
+        var pending = project.IsFinished ? null : await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
         // «Hoy» en la zona de la empresa, una sola vez para todo el tablero.
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
         var hours = project.HoursOf(logged);
+        var charged = await ChargedEpicsAsync(tenantId, project, plan, cancellationToken);
+        var chargeable = await EventMilestonesAsync(tenantId, project, plan, cancellationToken);
 
         return new ProjectBoardDto(
             project.Id,
@@ -288,7 +334,8 @@ public sealed class ProjectBoardComposer(
             names.GetValueOrDefault(project.ResponsibleMemberId) ?? NoName,
             project.Epics
                 .OrderBy(epic => epic.Position)
-                .Select(epic => EpicOf(project, epic, logged))
+                .Select(epic => EpicOf(
+                    project, epic, logged, names, charged.Contains(epic.Id), chargeable.ByEpic.GetValueOrDefault(epic.Id) ?? []))
                 .ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
@@ -314,15 +361,110 @@ public sealed class ProjectBoardComposer(
             HoldOf(pending),
             hours.LoggedMinutes,
             hours.EstimatedMinutes,
-            hours.Status?.ToString());
+            hours.Status?.ToString(),
+            project.ClosedOn,
+            project.ClosingNote,
+            project.CancelledAt,
+            project.CancelReason,
+            chargeable.Closing,
+            ProjectSupportTermDto.Of(SupportTerm.Of(plan.SupportDays, project.Status, project.ClosedOn), today));
     }
 
-    private static ProjectEpicDto EpicOf(Project project, ProjectEpic epic, IReadOnlyDictionary<Guid, int> logged)
+    // Los nombres de los hitos que un hecho dejaría cobrables ahora: cerrar, y entregar cada fase (por id de épica; sin entrada, ninguno).
+    private sealed record EventMilestones(IReadOnlyList<string> Closing, IReadOnlyDictionary<Guid, IReadOnlyList<string>> ByEpic);
+
+    // Con las mismas reglas con que se cobra: una consulta para el cierre y todas las entregas, y sólo cuando cambia la respuesta (quien puede
+    // gestionar, un proyecto vivo y algún hito que mirar). Sólo nombres: el tablero no muestra dinero.
+    private async Task<EventMilestones> EventMilestonesAsync(
+        Guid tenantId, Project project, ProjectsBillingPlan plan, CancellationToken cancellationToken)
+    {
+        var none = new EventMilestones([], new Dictionary<Guid, IReadOnlyList<string>>());
+        if (project.IsFinished || !executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            return none;
+        }
+
+        var closing = ProjectPlanMilestones.OfClosing(plan);
+        var deliveries = PhaseMilestonesOf(project, plan, epic => OffersRecordDelivery(project, epic));
+        var ids = closing.Concat(deliveries.SelectMany(epic => epic.Milestones)).Select(milestone => milestone.Id).ToList();
+        if (ids.Count == 0)
+        {
+            return none;
+        }
+
+        var latest = await charges.ListLatestOfMilestonesAsync(tenantId, project.Id, ids, cancellationToken);
+        IReadOnlyList<string> ChargedNames(IReadOnlyList<ProjectsBillingMilestone> milestones) => milestones
+            .Where(milestone => ProjectCharge.IsChargedOnEvent(latest.GetValueOrDefault(milestone.Id)))
+            .Select(milestone => milestone.Name)
+            .ToList();
+        return new EventMilestones(
+            ChargedNames(closing), deliveries.ToDictionary(epic => epic.Id, epic => ChargedNames(epic.Milestones)));
+    }
+
+    // Se le pregunta a la fuente de las acciones para no repetir cuándo se ofrece la entrega.
+    private bool OffersRecordDelivery(Project project, ProjectEpic epic) => ProjectBoardActions
+        .ForEpic(executionContext, project.Status, project.CanDeliverEpic(epic), canRevert: false)
+        .Contains(nameof(ProjectBoardAction.RecordDelivery));
+
+    private ProjectEpicDto EpicOf(
+        Project project,
+        ProjectEpic epic,
+        IReadOnlyDictionary<Guid, int> logged,
+        IReadOnlyDictionary<Guid, string> names,
+        bool charged,
+        IReadOnlyList<string> deliveryMilestones)
     {
         var hours = project.HoursOf(epic, logged);
+        var delivery = epic.Delivery is { } delivered
+            ? new ProjectEpicDeliveryDto(
+                delivered.AcceptedOn,
+                delivered.AcceptedByName,
+                delivered.Note,
+                delivered.RecordedByMemberId is { } recorder ? names.GetValueOrDefault(recorder) ?? NoName : null)
+            : null;
         return new ProjectEpicDto(
-            epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString());
+            epic.Id, epic.Name, epic.Position, epic.SourcePhaseId, hours.LoggedMinutes, hours.EstimatedMinutes, hours.Status?.ToString(),
+            delivery,
+            ProjectBoardActions.ForEpic(
+                executionContext, project.Status, project.CanDeliverEpic(epic), epic.IsDelivered && !charged),
+            project.OpenStoriesOfDelivery(epic).Select(story => story.Id).ToList(),
+            deliveryMilestones);
     }
+
+    // Las épicas entregadas con un cobro vivo en alguno de sus hitos: una sola consulta para todo el tablero, y sólo cuando cambia la
+    // respuesta (se puede revertir: projects.manage y proyecto activo, y hay una entrega con hito).
+    private async Task<IReadOnlySet<Guid>> ChargedEpicsAsync(
+        Guid tenantId, Project project, ProjectsBillingPlan plan, CancellationToken cancellationToken)
+    {
+        if (project.Status != ProjectStatus.Active || !executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            return new HashSet<Guid>();
+        }
+
+        var milestonesByEpic = PhaseMilestonesOf(project, plan, epic => epic.IsDelivered);
+        if (milestonesByEpic.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var live = await charges.ListLiveMilestonesAsync(
+            tenantId,
+            project.Id,
+            milestonesByEpic.SelectMany(epic => epic.Milestones).Select(milestone => milestone.Id).ToList(),
+            cancellationToken);
+        return milestonesByEpic
+            .Where(epic => epic.Milestones.Any(milestone => live.Contains(milestone.Id)))
+            .Select(epic => epic.Id)
+            .ToHashSet();
+    }
+
+    // Las épicas de una fase que cumplen la condición y tienen algún hito por entrega, con esos hitos.
+    private static List<(Guid Id, IReadOnlyList<ProjectsBillingMilestone> Milestones)> PhaseMilestonesOf(
+        Project project, ProjectsBillingPlan plan, Func<ProjectEpic, bool> predicate) => project.Epics
+        .Where(epic => epic.SourcePhaseId is not null && predicate(epic))
+        .Select(epic => (epic.Id, Milestones: ProjectPlanMilestones.OfPhase(plan, epic.SourcePhaseId!.Value)))
+        .Where(epic => epic.Milestones.Count > 0)
+        .ToList();
 
     private static ProjectStoryDto StoryOf(Project project, ProjectStory story, string? assigneeName, int loggedMinutes, DateOnly today)
     {

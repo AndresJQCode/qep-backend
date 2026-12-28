@@ -2,11 +2,17 @@ using BuildingBlocks.Domain;
 
 namespace Modules.Projects.Domain;
 
-/// <summary><c>Paused</c> lo escriben <see cref="Project.Pause"/> y <see cref="Project.Resume"/>; con <c>Paused</c> el agregado rechaza toda escritura del tablero (<see cref="Project.EnsureNotPaused"/>).</summary>
+/// <summary><c>Paused</c> lo escriben <see cref="Project.Pause"/> y <see cref="Project.Resume"/>; con <c>Paused</c> el agregado rechaza toda escritura del tablero (<see cref="Project.EnsureWritable()"/>).</summary>
 public enum ProjectStatus
 {
     Active,
     Paused,
+
+    /// <summary>Cerrado: el trabajo se terminó (<see cref="Project.Close"/>).</summary>
+    Closed,
+
+    /// <summary>Cancelado: no se va a terminar (<see cref="Project.Cancel"/>).</summary>
+    Cancelled,
 }
 
 /// <summary>Los campos del proyecto que cambia <see cref="Project.Update"/>. El orden es el del contrato.</summary>
@@ -27,7 +33,7 @@ public sealed record StoryScheduleEdit(Guid StoryId, IReadOnlyList<StoryEditFiel
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
 /// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). El nombre y el responsable se cambian con
 /// <see cref="Update"/>. Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
-/// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). Crea el cronómetro y los registros de tiempo
+/// el tablero no admite escrituras (<see cref="EnsureWritable()"/>). Crea el cronómetro y los registros de tiempo
 /// (<see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/>, <see cref="RemoveTimeEntry"/>) pero no los guarda ni sube su versión:
 /// viven fuera del agregado. El nombre del cliente es una
 /// foto (<see cref="SnapshotText.Fit"/>, como <c>ServiceVariantSnapshot</c>): la lista lo muestra y lo busca sin cruzar a Customers.
@@ -37,6 +43,12 @@ public sealed class Project
     public const int NameMaxLength = 200;
 
     public const int CustomerNameMaxLength = 200;
+
+    public const int ClosingNoteMaxLength = 2000;
+
+    public const int CancelReasonMaxLength = 2000;
+
+    private readonly List<ProjectStatusChange> _pendingStatusChanges = [];
 
     private readonly List<ProjectEpic> _epics = [];
 
@@ -83,6 +95,29 @@ public sealed class Project
     /// <summary>La membresía que pausó; <c>null</c> en <c>Active</c> y también si quien pausó no tiene membresía activa o pausó el sistema.</summary>
     public Guid? PausedByMemberId { get; private set; }
 
+    /// <summary>Los estados en que el proyecto sigue vivo.</summary>
+    public static IReadOnlyList<ProjectStatus> LiveStatuses { get; } = [ProjectStatus.Active, ProjectStatus.Paused];
+
+    /// <summary>Los estados finales: «terminado» es los dos juntos.</summary>
+    public static IReadOnlyList<ProjectStatus> FinishedStatuses { get; } = [ProjectStatus.Closed, ProjectStatus.Cancelled];
+
+    /// <summary>La fecha de cierre; <c>null</c> salvo en <c>Closed</c>.</summary>
+    public DateOnly? ClosedOn { get; private set; }
+
+    public string? ClosingNote { get; private set; }
+
+    /// <summary>Cuándo se canceló; <c>null</c> salvo en <c>Cancelled</c>.</summary>
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    public string? CancelReason { get; private set; }
+
+    public bool IsFinished => IsFinishedStatus(Status);
+
+    public static bool IsFinishedStatus(ProjectStatus status) => FinishedStatuses.Contains(status);
+
+    /// <summary>Si en este estado nacen cobros solos (hitos por fecha y corte mensual): todos menos un cancelado.</summary>
+    public static bool IsChargedAutomatically(ProjectStatus status) => status != ProjectStatus.Cancelled;
+
     /// <summary>Cuándo se fijó la línea base; <c>null</c> sin ella.</summary>
     public DateTimeOffset? BaselineSetAt { get; private set; }
 
@@ -118,6 +153,9 @@ public sealed class Project
 
     /// <summary>Las historias en la columna Hecha. Es la misma regla que cuenta la lista de proyectos.</summary>
     public int StoriesDone => Stories.Count(story => story.Column == StoryColumn.Done);
+
+    /// <summary>Las que no están hechas, también las de fuera del alcance: con alguna, el proyecto no se cierra.</summary>
+    public int StoriesOpen => Stories.Count - StoriesDone;
 
     /// <summary>Las horas cotizadas de la historia, en minutos: todos los roles del ítem del que nació, leído de la foto del alcance. Un ítem
     /// da una sola historia, así que el estimado va entero y no se reparte. <c>null</c> si la historia se agregó en el proyecto o su ítem no
@@ -250,7 +288,7 @@ public sealed class Project
     /// agregado (el handler ya respondió 404).</summary>
     public bool MoveStory(Guid storyId, StoryColumn column, bool advancePending, Guid actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         var story = RequireStory(storyId);
         var from = story.Column;
         if (advancePending && column == StoryColumn.InProgress && from != column)
@@ -280,7 +318,7 @@ public sealed class Project
     public IReadOnlyList<StoryEditField> EditStory(
         Guid storyId, Guid? assigneeMemberId, StoryEdit edit, Guid actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         ArgumentNullException.ThrowIfNull(edit);
         var story = RequireStory(storyId);
         if (edit.EpicId is { } epicId && _epics.All(epic => epic.Id != epicId))
@@ -289,6 +327,11 @@ public sealed class Project
                 ProjectsErrorCodes.StoryEpicNotFound,
                 "The epic does not belong to this project.",
                 new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa épica ya no está en el proyecto."] });
+        }
+
+        if (edit.EpicId != story.EpicId)
+        {
+            EnsureEpicAcceptsStory(edit.EpicId, story.OutOfScope, story);
         }
 
         EnsureStoryAcceptsServiceType(storyId, edit.ServiceTypeId);
@@ -323,7 +366,7 @@ public sealed class Project
     public IReadOnlyList<StoryScheduleEdit> RescheduleStories(
         IReadOnlyList<StoryScheduleChange> changes, Guid actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         EnsureScheduleChanges(changes);
         var stories = _stories.ToDictionary(story => story.Id);
         var edits = new List<StoryScheduleEdit>();
@@ -387,7 +430,7 @@ public sealed class Project
     public bool SetStoryDependencies(
         Guid storyId, IReadOnlyList<Guid> dependsOnStoryIds, Guid actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         ArgumentNullException.ThrowIfNull(dependsOnStoryIds);
         var story = RequireStory(storyId);
         var known = _stories.Select(candidate => candidate.Id).ToHashSet();
@@ -440,7 +483,7 @@ public sealed class Project
     /// dos fechas es 422 <c>nothing_scheduled</c> y nada cambia. La versión sube una vez; no deja actividad porque ninguna historia cambió.</summary>
     public void SetScheduleBaseline(Guid actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         if (!_stories.Any(story => story.StartDate is not null && story.DueDate is not null))
         {
             throw new ProjectsDomainException(
@@ -478,7 +521,7 @@ public sealed class Project
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
     /// <c>from_quoted_scope</c> en <c>ServiceTypeId</c>. Reenviar el mismo, o no enviar ninguno, no es un cambio; completar el de una que no lo
     /// traía sí se permite, una vez. Una agregada fuera del alcance, o de un proyecto en blanco, sí lo cambia. Application la llama antes de
-    /// buscar el tipo (como <see cref="EnsureNotPaused"/>) para que una cotizada responda este código y no <c>service_type_not_found</c>;
+    /// buscar el tipo (como <see cref="EnsureWritable()"/>) para que una cotizada responda este código y no <c>service_type_not_found</c>;
     /// <see cref="EditStory"/> la repite porque la regla es del agregado.</summary>
     public void EnsureStoryAcceptsServiceType(Guid storyId, Guid? serviceTypeId)
     {
@@ -511,7 +554,7 @@ public sealed class Project
     /// y en uno en blanco no lleva marca; en los dos exige el tipo de servicio y lo guarda. Una épica ajena o un tipo faltante fallan antes de tocar nada.</summary>
     public ProjectStory AddStory(string title, Guid? epicId, Guid? serviceTypeId, Guid actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         if (epicId is { } epic && _epics.All(candidate => candidate.Id != epic))
         {
             throw new ProjectsDomainException(
@@ -521,6 +564,7 @@ public sealed class Project
         }
 
         var fromQuotation = QuotationId is not null;
+        EnsureEpicAcceptsStory(epicId, fromQuotation, existing: null);
         if (serviceTypeId is null)
         {
             throw new ProjectsDomainException(
@@ -546,7 +590,7 @@ public sealed class Project
     /// <see cref="LastStoryNumber"/>.</summary>
     public void RemoveStory(Guid storyId, bool hasTime, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         var story = RequireStory(storyId);
         if (!CanRemoveStory(story))
         {
@@ -582,11 +626,13 @@ public sealed class Project
     }
 
     /// <summary>Cambia el nombre y el responsable, y devuelve lo que cambió en el orden de <see cref="ProjectEditField"/> (vacía si nada: no
-    /// sube la versión). El nombre se guarda recortado y se compara de forma ordinal. A propósito no llama a <see cref="EnsureNotPaused"/>: no
+    /// sube la versión). El nombre se guarda recortado y se compara de forma ordinal. A propósito no llama a <see cref="EnsureWritable()"/>: no
     /// es una escritura del tablero y el contrato la admite con el proyecto pausado. Tampoco deja actividad, que es de las historias, ni toca
-    /// historias, horas o cotización. Que el responsable pueda trabajar en proyectos lo decide Application.</summary>
+    /// historias, horas o cotización. Terminado no se edita (<see cref="EnsureNotFinished()"/>). Que el responsable pueda trabajar en proyectos
+    /// lo decide Application.</summary>
     public IReadOnlyList<ProjectEditField> Update(string name, Guid responsibleMemberId, DateTimeOffset now)
     {
+        EnsureNotFinished();
         var normalized = NormalizeName(name);
         var changed = new List<ProjectEditField>();
         if (!string.Equals(Name, normalized, StringComparison.Ordinal))
@@ -614,6 +660,7 @@ public sealed class Project
     /// la entrada a «En progreso», no pausa.</summary>
     public void Pause(Guid? actorMemberId, DateTimeOffset now)
     {
+        EnsureTransition(!IsFinished);
         if (Status == ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.AlreadyPaused, "The project is already paused.");
@@ -628,6 +675,7 @@ public sealed class Project
     /// <summary>Reanuda el proyecto y borra la pausa vigente (el historial de pausas vive en la auditoría). Sin pausar es 422 <c>not_paused</c>.</summary>
     public void Resume(DateTimeOffset now)
     {
+        EnsureTransition(!IsFinished);
         if (Status != ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.NotPaused, "The project is not paused.");
@@ -639,16 +687,119 @@ public sealed class Project
         Touch(now);
     }
 
-    /// <summary>El guardián de toda escritura del tablero: con el proyecto pausado es 422 <c>projects.project.paused</c>, sin mapa de campos.
-    /// Es la primera línea de cada método que escribe el tablero, antes de cualquier otra regla y del «no cambió nada», así que ni una
-    /// escritura sin cambios pasa sobre un proyecto pausado. Es público porque Application lo anticipa para fijar el orden de los errores.
-    /// Lo llaman también <see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/> y <see cref="RemoveTimeEntry"/>; detener el
-    /// cronómetro no lo llama, porque se permite con el proyecto pausado.</summary>
-    public void EnsureNotPaused()
+    /// <summary>Cierra el proyecto. Falla antes de tocar nada, en este orden: terminado (<c>invalid_transition</c>, la red; el 409 lo da antes
+    /// Application), alguna historia sin hacer (422 <c>stories_open</c>), un cronómetro corriendo (<paramref name="hasRunningTimer"/> lo
+    /// responde Application, 422 <c>timer_running</c>) y fecha posterior a <paramref name="today"/>, la del tenant (422
+    /// <c>validation.failed</c> en <c>ClosedOn</c>). Cerrar uno pausado borra la pausa. No deja actividad, que es de las historias.</summary>
+    public ProjectStatusChange Close(
+        DateOnly closedOn, string? note, Guid? actorMemberId, bool hasRunningTimer, DateOnly today, DateTimeOffset now)
     {
-        if (Status == ProjectStatus.Paused)
+        EnsureTransition(!IsFinished);
+        if (StoriesOpen > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.StoriesOpen, $"{StoriesOpen} stories are not done.");
+        }
+
+        if (hasRunningTimer)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.TimerRunning, "Someone has a timer running on the project.");
+        }
+
+        if (closedOn > today)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                "The closing date is after today in the tenant time zone.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["ClosedOn"] = ["La fecha de cierre no puede ser posterior a hoy."],
+                });
+        }
+
+        var trimmed = note?.Trim();
+        ClosedOn = closedOn;
+        ClosingNote = string.IsNullOrEmpty(trimmed) ? null : trimmed;
+        Finish(ProjectStatus.Closed, ClosingNote, actorMemberId, now);
+        return _pendingStatusChanges[^1];
+    }
+
+    /// <summary>Cancela el proyecto, con su motivo. Sólo mira la transición: ni las historias ni el tiempo lo frenan. Los cronómetros los
+    /// detiene Application.</summary>
+    public void Cancel(string reason, Guid? actorMemberId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        EnsureTransition(!IsFinished);
+        CancelledAt = now;
+        CancelReason = reason.Trim();
+        Finish(ProjectStatus.Cancelled, CancelReason, actorMemberId, now);
+    }
+
+    /// <summary>Vuelve un proyecto terminado a <c>Active</c> y borra cómo terminó; el historial queda en los
+    /// <see cref="ProjectStatusChange"/>.</summary>
+    public void Reopen(Guid? actorMemberId, DateTimeOffset now)
+    {
+        EnsureTransition(IsFinished);
+        Status = ProjectStatus.Active;
+        ClosedOn = null;
+        ClosingNote = null;
+        CancelledAt = null;
+        CancelReason = null;
+        _pendingStatusChanges.Add(ProjectStatusChange.Of(this, null, actorMemberId, now));
+        Touch(now);
+    }
+
+    /// <summary>Los pasos de estado que el agregado dejó pendientes, una sola vez (calco de <see cref="PullActivity"/>).</summary>
+    public IReadOnlyList<ProjectStatusChange> PullStatusChanges()
+    {
+        var pending = _pendingStatusChanges.ToArray();
+        _pendingStatusChanges.Clear();
+        return pending;
+    }
+
+    private void Finish(ProjectStatus status, string? reason, Guid? actorMemberId, DateTimeOffset now)
+    {
+        Status = status;
+        PausedAt = null;
+        PausedByMemberId = null;
+        _pendingStatusChanges.Add(ProjectStatusChange.Of(this, reason, actorMemberId, now));
+        Touch(now);
+    }
+
+    private static void EnsureTransition(bool allowed)
+    {
+        if (!allowed)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.InvalidTransition, "That step does not apply to the status of the project.");
+        }
+    }
+
+    /// <summary>Con el proyecto cerrado o cancelado es <c>projects.project.finished</c>: la red del dominio, el 409 lo da antes
+    /// Application. Sola la llama <see cref="Update"/>, que en pausa sí se admite.</summary>
+    public void EnsureNotFinished() => EnsureNotFinished(Status);
+
+    /// <summary>El guardián de toda escritura del tablero y del tiempo: primero que no esté terminado y después que no esté pausado (422
+    /// <c>projects.project.paused</c>), sin mapa de campos. Es la primera línea de cada método que escribe el tablero, antes de cualquier otra
+    /// regla y del «no cambió nada», así que ni una escritura sin cambios pasa. Es público porque Application lo anticipa para fijar el orden
+    /// de los errores. Lo llaman también <see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/> y
+    /// <see cref="RemoveTimeEntry"/>; detener el cronómetro no lo llama, porque se permite siempre.</summary>
+    public void EnsureWritable() => EnsureWritable(Status);
+
+    /// <summary>La misma comprobación sobre un estado suelto, para el que se relee con la fila retenida.</summary>
+    public static void EnsureWritable(ProjectStatus status)
+    {
+        EnsureNotFinished(status);
+        if (status == ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.ProjectPaused, "The project is paused.");
+        }
+    }
+
+    private static void EnsureNotFinished(ProjectStatus status)
+    {
+        if (IsFinishedStatus(status))
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ProjectFinished, "The project is finished.");
         }
     }
 
@@ -657,7 +808,7 @@ public sealed class Project
     /// con el proyecto pausado. La historia tiene que ser del agregado (el handler ya respondió 404).</summary>
     public StoryTimer StartTimer(Guid storyId, Guid memberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         var story = RequireStory(storyId);
         return StoryTimer.Start(story, memberId, now);
     }
@@ -669,7 +820,7 @@ public sealed class Project
     public TimeEntry LogTime(
         Guid storyId, Guid memberId, TimeEntryValues values, DateOnly today, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         var story = RequireStory(storyId);
         return TimeEntry.Manual(story, memberId, values, today, now);
     }
@@ -680,7 +831,7 @@ public sealed class Project
     public IReadOnlyList<TimeEntryField> EditTimeEntry(
         TimeEntry entry, TimeEntryValues values, DateOnly today, DateTimeOffset now, ProjectChargeStatus? chargeStatus)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         RequireEntry(entry);
         EnsureNotBilled(entry, chargeStatus);
         return entry.Edit(values, today, now);
@@ -690,7 +841,7 @@ public sealed class Project
     /// handler lo saca del repositorio cuando el guardián deja pasar. El registro tiene que ser de este proyecto.</summary>
     public void RemoveTimeEntry(TimeEntry entry, ProjectChargeStatus? chargeStatus)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         RequireEntry(entry);
         EnsureNotBilled(entry, chargeStatus);
     }
@@ -749,7 +900,7 @@ public sealed class Project
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
     public ProjectEpic AddEpic(string name, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         var epic = ProjectEpic.Create(TenantId, Id, NextEpicPosition(), name);
         _epics.Add(epic);
         Touch(now);
@@ -763,7 +914,7 @@ public sealed class Project
     /// Falla antes de tocar nada.</summary>
     public ProjectEpic AddOptionalPhase(Guid phaseId, Guid? actorMemberId, DateTimeOffset now)
     {
-        EnsureNotPaused();
+        EnsureWritable();
         var phase = QuotedScope?.FindPhase(phaseId);
         if (phase is null || !phase.Optional)
         {
@@ -795,9 +946,8 @@ public sealed class Project
     /// agregado (el handler ya respondió 404).</summary>
     public bool RenameEpic(Guid epicId, string name, DateTimeOffset now)
     {
-        EnsureNotPaused();
-        var epic = _epics.FirstOrDefault(candidate => candidate.Id == epicId)
-            ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
+        EnsureWritable();
+        var epic = RequireEpic(epicId);
         if (!epic.Rename(name))
         {
             return false;
@@ -806,6 +956,148 @@ public sealed class Project
         Touch(now);
         return true;
     }
+
+    /// <summary>Una épica se puede entregar si no está entregada ya, hay al menos una historia que cuente y todas están hechas. Cuentan, dentro
+    /// del alcance, las que están en ella y las que nacieron en su fase estén donde estén (tarjeta 832): mover una historia cotizada no cobra el
+    /// hito con trabajo pendiente. Si no cuenta ninguna: una fase de la cotización (con <c>SourcePhaseId</c>, también una opcional agregada) no
+    /// se entrega, porque entregarla cobra su hito sin nada de lo cotizado; una épica creada en el proyecto cuenta todas las suyas.</summary>
+    public bool CanDeliverEpic(ProjectEpic epic)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        return !epic.IsDelivered && StoriesBlockingDelivery(epic) is null;
+    }
+
+    /// <summary>Registra la entrega de la fase. Falla antes de tocar nada, en este orden: pausado, ya entregada (la red del agregado, el 409 lo
+    /// da antes el handler), historias abiertas (422 <c>stories_open</c>) y fecha posterior a <paramref name="today"/>, la del tenant (422
+    /// <c>validation.failed</c> en <c>AcceptedOn</c>). No deja actividad, que es de las historias.</summary>
+    public void DeliverEpic(
+        Guid epicId, DateOnly acceptedOn, string acceptedByName, string? note, Guid? actorMemberId, DateOnly today, DateTimeOffset now)
+    {
+        EnsureWritable();
+        var epic = RequireEpic(epicId);
+        if (epic.IsDelivered)
+        {
+            throw new InvalidOperationException($"Epic {epicId} is already delivered.");
+        }
+
+        if (StoriesBlockingDelivery(epic) is { } blocker)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.EpicStoriesOpen, blocker);
+        }
+
+        if (acceptedOn > today)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                "The acceptance date is after today in the tenant time zone.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["AcceptedOn"] = ["La fecha de la entrega no puede ser posterior a hoy."],
+                });
+        }
+
+        var trimmedNote = note?.Trim();
+        epic.Deliver(new PhaseDelivery(
+            acceptedOn,
+            acceptedByName.Trim(),
+            string.IsNullOrEmpty(trimmedNote) ? null : trimmedNote,
+            actorMemberId,
+            now));
+        Touch(now);
+    }
+
+    /// <summary>Borra la entrega de la fase y devuelve si había una: sin entrega no toca nada. Los cobros no son del agregado.</summary>
+    public bool RevertEpicDelivery(Guid epicId, DateTimeOffset now)
+    {
+        EnsureWritable();
+        var epic = RequireEpic(epicId);
+        if (!epic.IsDelivered)
+        {
+            return false;
+        }
+
+        epic.RevertDelivery();
+        Touch(now);
+        return true;
+    }
+
+    // La única regla de entrada a una fase entregada: una historia dentro del alcance no entra, porque sería trabajo que el cliente no aceptó.
+    // Vuelve la que nació en esa fase y está hecha (tarjeta 832), con la columna guardada; una de fuera del alcance entra siempre (en un proyecto
+    // cotizado toda historia agregada lo es). <paramref name="existing"/> es null en una historia nueva.
+    private void EnsureEpicAcceptsStory(Guid? epicId, bool outOfScope, ProjectStory? existing)
+    {
+        if (outOfScope || epicId is not { } id)
+        {
+            return;
+        }
+
+        var epic = RequireEpic(id);
+        if (!epic.IsDelivered)
+        {
+            return;
+        }
+
+        var bornHere = existing is not null && IsBornIn(existing, epic);
+        if (bornHere && existing!.Column == StoryColumn.Done)
+        {
+            return;
+        }
+
+        var message = bornHere
+            ? "Esa fase ya se entregó. Termina la historia antes de devolverla."
+            : "Esa fase ya se entregó.";
+        throw new ProjectsDomainException(
+            ProjectsErrorCodes.EpicAlreadyDelivered,
+            "The epic is already delivered.",
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = [message] });
+    }
+
+    // Nació en la fase de la épica: su ítem de origen está en esa fase de la foto. Falsa en una épica creada en el proyecto y en un proyecto en
+    // blanco.
+    private bool IsBornIn(ProjectStory story, ProjectEpic epic) =>
+        epic.SourcePhaseId is { } source
+        && story.SourceItemId is { } itemId
+        && QuotedScope?.Locate(itemId)?.Phase?.Id == source;
+
+    // Las que cuentan para entregarla. La única definición: de aquí salen CanDeliverEpic, el 422 y OpenStoriesOfDelivery.
+    private List<ProjectStory> StoriesOfDelivery(ProjectEpic epic)
+    {
+        var counted = _stories.Where(story => !story.OutOfScope && (story.EpicId == epic.Id || IsBornIn(story, epic))).ToList();
+        return counted.Count == 0 && epic.SourcePhaseId is null
+            ? _stories.Where(story => story.EpicId == epic.Id).ToList()
+            : counted;
+    }
+
+    /// <summary>Las historias que cuentan para entregar la épica y no están hechas, por número; vacía si ya está entregada, si todas las que
+    /// cuentan están hechas y también si no cuenta ninguna (una épica sin historias, una fase de la foto sin ítems), que no se entrega. Si se puede
+    /// entregar lo dice <see cref="CanDeliverEpic"/>, no la lista vacía.</summary>
+    public IReadOnlyList<ProjectStory> OpenStoriesOfDelivery(ProjectEpic epic)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        return epic.IsDelivered
+            ? []
+            : StoriesOfDelivery(epic).Where(story => story.Column != StoryColumn.Done).OrderBy(story => story.Number).ToList();
+    }
+
+    // Por qué sus historias no dejan entregar la épica (que no está entregada), o null si la dejan. La regla y el mensaje del 422 salen de aquí.
+    private string? StoriesBlockingDelivery(ProjectEpic epic)
+    {
+        if (StoriesOfDelivery(epic).Count == 0)
+        {
+            return epic.SourcePhaseId is null
+                ? "The epic has no stories to deliver."
+                : "The quoted phase has no quoted stories to deliver.";
+        }
+
+        var open = OpenStoriesOfDelivery(epic);
+        return open.Count == 0
+            ? null
+            : $"Stories that count for this delivery are not done: {string.Join(", ", open.Select(story => story.Key))}.";
+    }
+
+    private ProjectEpic RequireEpic(Guid epicId) =>
+        _epics.FirstOrDefault(epic => epic.Id == epicId)
+        ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
 
     /// <summary>El siguiente número: nunca uno ya entregado ni uno en uso. El <c>Max</c> con las historias cubre al pod viejo que no escribe
     /// la columna durante el despliegue.</summary>

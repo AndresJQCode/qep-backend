@@ -27,7 +27,8 @@ public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount, str
 /// La lectura del anticipo, en un solo sitio para que mover una historia, el tablero, la lista y quitar la exigencia vean lo mismo (spec
 /// 2026-12-22, tarjeta 638). La regla vive en <see cref="ProjectAdvance.IsPending"/>; acá sólo se juntan sus tres datos: la exigencia en el plan
 /// congelado de la cotización, la exigencia quitada y los hitos pagados. Nada se guarda como estado. Sin la exigencia no hay consultas de más:
-/// no se leen cobros ni exigencias quitadas.
+/// no se leen cobros ni exigencias quitadas. La excepción es un proyecto terminado (tarjeta 835): el tablero y la lista no preguntan, porque ya no
+/// se mueve ninguna historia, y <see cref="FindPendingAsync(Guid, Project, CancellationToken)"/> sigue respondiendo para quitar la exigencia.
 /// </summary>
 public sealed class ProjectAdvanceReader(
     ProjectBillingPlanReader planReader,
@@ -60,25 +61,22 @@ public sealed class ProjectAdvanceReader(
             plan.Currency);
     }
 
-    /// <summary>Los proyectos de la lista que esperan el anticipo, con una consulta de planes, una de exigencias quitadas y una de pagos para
-    /// toda la lista, nunca una por fila. Una cotización sin plan congelado no tumba la lista: esa fila no espera nada (un proyecto en blanco
-    /// tampoco).</summary>
-    public async Task<IReadOnlySet<Guid>> ListWaitingAsync(
-        Guid tenantId, IReadOnlyList<ProjectListRow> rows, CancellationToken cancellationToken)
+    /// <summary>Los proyectos de la lista que esperan el anticipo, con los planes que la lista ya leyó en un solo lote y, para todos, una consulta
+    /// de exigencias quitadas y una de pagos, nunca una por fila. Una fila sin plan (en blanco, o con la cotización sin plan congelado) no
+    /// espera nada, y una de un proyecto terminado tampoco, porque ya no mueve historias (tarjeta 835).</summary>
+    public Task<IReadOnlySet<Guid>> ListWaitingAsync(
+        Guid tenantId,
+        IReadOnlyList<ProjectListRow> rows,
+        IReadOnlyDictionary<Guid, ProjectsBillingPlan> plans,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        // Sólo los cotizados: un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad.
-        var quoted = rows
-            .Where(row => row.QuotationId is not null)
-            .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
+        ArgumentNullException.ThrowIfNull(plans);
+        var listed = rows
+            .Where(row => !Project.IsFinishedStatus(row.Status) && plans.ContainsKey(row.Id))
+            .Select(row => (row.Id, plans[row.Id]))
             .ToList();
-        if (quoted.Count == 0)
-        {
-            return new HashSet<Guid>();
-        }
-
-        var found = await planReader.ReadManyAsync(tenantId, quoted, cancellationToken);
-        return await WaitingAsync(tenantId, found.Select(pair => (pair.Key, pair.Value)).ToList(), cancellationToken);
+        return WaitingAsync(tenantId, listed, cancellationToken);
     }
 
     /// <summary>La única lectura del anticipo pendiente, para uno o para toda la lista (tarjeta 694): aplica la guarda (la cotización lo exige y
@@ -116,7 +114,7 @@ public sealed class ProjectAdvanceReader(
 /// validador (422 <c>validation.failed</c> en <c>reason</c>), proyecto 404 y, si no espera el anticipo, 422 <c>advance_not_pending</c> (un
 /// proyecto en blanco, una cotización sin la exigencia, ya pagado o ya quitada; sin campo). Después guarda la exigencia quitada y la auditoría
 /// en el mismo <c>SaveChanges</c>. No pide <c>If-Match</c> ni sube la versión del proyecto: cobrar no choca con quien mueve historias. Se puede
-/// con el proyecto pausado. Dos a la vez las separa la llave primaria de la tabla. El motivo se guarda en Proyectos y no viaja a la auditoría,
+/// con el proyecto pausado o terminado. Dos a la vez las separa la llave primaria de la tabla. El motivo se guarda en Proyectos y no viaja a la auditoría,
 /// que sólo lleva nombres de campos. Responde 204.
 /// </summary>
 public sealed class WaiveProjectAdvanceHandler(

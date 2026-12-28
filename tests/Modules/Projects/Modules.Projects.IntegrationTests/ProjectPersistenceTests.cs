@@ -131,6 +131,121 @@ public sealed class ProjectPersistenceTests
     private static readonly Guid Walter = Guid.Parse("01900000-0000-7000-8000-0000000000b3");
 
     [Fact]
+    public async Task TheDeliveryOfAnEpicRoundTrips()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var now = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 12, 22);
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
+        var epicId = saved.Epics[0].Id;
+        foreach (var story in saved.Stories.Where(story => story.EpicId == epicId).ToList())
+        {
+            saved.MoveStory(story.Id, StoryColumn.Done, advancePending: false, Responsible, now);
+        }
+
+        await SaveAsync(factory.Services, saved);
+
+        await ChangeAsync(factory, saved.Id, project =>
+            project.DeliverEpic(epicId, today, "Marta Ruiz", "Acta firmada", Walter, today, now));
+
+        var delivered = await ReadEpicAsync(factory, saved.Id, epicId);
+        Assert.Equal(new PhaseDelivery(today, "Marta Ruiz", "Acta firmada", Walter, now), delivered.Delivery);
+
+        await ChangeAsync(factory, saved.Id, project => Assert.True(project.RevertEpicDelivery(epicId, now)));
+
+        Assert.Null((await ReadEpicAsync(factory, saved.Id, epicId)).Delivery);
+    }
+
+    [Fact]
+    public async Task TheEndingOfAProjectRoundTrips()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var now = new DateTimeOffset(2026, 12, 26, 15, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 12, 26);
+        var saved = Project.CreateBlank(
+            Tenant, "Interno", Responsible, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), "Verde Esencial S.A.S.", now);
+        await SaveAsync(factory.Services, saved);
+
+        await ChangeAsync(factory, saved.Id, project =>
+            project.Close(today, "Entregado y firmado", Walter, hasRunningTimer: false, today, now));
+        var closed = await ReadProjectAsync(factory, saved.Id);
+        Assert.Equal((ProjectStatus.Closed, (DateOnly?)today, "Entregado y firmado"), (closed.Status, closed.ClosedOn, closed.ClosingNote));
+
+        await ChangeAsync(factory, saved.Id, project => project.Reopen(Walter, now.AddMinutes(1)));
+        await ChangeAsync(factory, saved.Id, project => project.Cancel("El cliente no sigue", Walter, now.AddMinutes(2)));
+
+        var cancelled = await ReadProjectAsync(factory, saved.Id);
+        Assert.Equal(ProjectStatus.Cancelled, cancelled.Status);
+        Assert.Null(cancelled.ClosedOn);
+        Assert.Null(cancelled.ClosingNote);
+        Assert.Equal(now.AddMinutes(2), cancelled.CancelledAt);
+        Assert.Equal("El cliente no sigue", cancelled.CancelReason);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var changes = await scope.ServiceProvider.GetRequiredService<ProjectsDbContext>().StatusChanges
+            .AsNoTracking()
+            .Where(change => change.ProjectId == saved.Id)
+            .OrderBy(change => change.OccurredAt)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(
+            [
+                (ProjectStatus.Closed, (DateOnly?)today, "Entregado y firmado", (Guid?)Walter),
+                (ProjectStatus.Active, (DateOnly?)null, (string?)null, (Guid?)Walter),
+                (ProjectStatus.Cancelled, (DateOnly?)null, "El cliente no sigue", (Guid?)Walter),
+            ],
+            changes.Select(change => (change.Status, change.ClosedOn, change.Reason, change.ActorMemberId)));
+    }
+
+    [Fact]
+    public async Task TheStatusLocksNeedATransaction()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => unitOfWork.HoldStatusAsync(Tenant, Guid.CreateVersion7(), cancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => unitOfWork.LockStatusAsync(Tenant, Guid.CreateVersion7(), cancellationToken));
+    }
+
+    private static async Task<Project> ReadProjectAsync(QepApiFactory factory, Guid projectId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Tenant, projectId, TestContext.Current.CancellationToken);
+        Assert.NotNull(project);
+        return project;
+    }
+
+    private static async Task ChangeAsync(QepApiFactory factory, Guid projectId, Action<Project> change)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Tenant, projectId, TestContext.Current.CancellationToken);
+        Assert.NotNull(project);
+        change(project);
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<ProjectEpic> ReadEpicAsync(QepApiFactory factory, Guid projectId, Guid epicId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Tenant, projectId, TestContext.Current.CancellationToken);
+        Assert.NotNull(project);
+        return project.Epics.Single(epic => epic.Id == epicId);
+    }
+
+    [Fact]
     public async Task AStoryRoundTripsWithItsCriteriaAndActivity()
     {
         var (database, factory) = await OpenAsync();

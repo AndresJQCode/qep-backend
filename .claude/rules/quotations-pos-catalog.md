@@ -298,7 +298,8 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   con plan sale sólo de `ProjectPricingTotals.Of(Quotation)` (el del plan, o el congelado si está aprobada): lo leen el detalle, la vista del
   cliente y la fila; no se usa `quotations.total`, que queda viejo al devolver a estimación (`TheRowCarriesTheTotalOnlyForWhoManagesAndWithAPrice`,
   `TheRowFollowsTheQuotationFromPriceToSentExpiredAndApproved`). El atraso y el vencimiento son del dominio (`IsProjectOverdue`,
-  `IsPastValidity`), y el enlace del cliente usa la misma regla de vigencia.
+  `IsPastValidity`), y el enlace del cliente usa la misma regla de vigencia. El `expired` del detalle (tarjeta 847) lo calcula
+  `ProjectQuotationComposer` con su propio `ITenantClock`: un handler que devuelve el detalle no pasa «hoy».
 - **Aprobar a mano una cotización con plan congela el plan de pagos en `project_approval`, aparte de `project_plan` y de `project_plan_pricing`, y no
   se recalcula nunca** (spec 2026-12-15 de aprobación, tarjeta 495). `Quotation.ApproveProject` reparte el documento una sola vez con
   `ProjectMilestoneAllocation.Allocate` sobre las tarifas y las tasas que ya están en la foto del precio (no relee el catálogo ni la configuración de
@@ -388,3 +389,9 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   clave ya guardada se deja seguir para que responda la ganadora (`LosingTheRaceOnTheLastSlotReturnsTheWinner`).
   Límite aceptado: el candado es la fila (empresa, año) del consecutivo, así que dos altas simultáneas justo en el cambio de año
   del formato (o al cambiar `IncludeYear`) bloquean filas distintas y pueden pasar del tope por las que coincidan.
+- **Qué se ofrece para cobrar y qué se acepta son dos reglas en dos sitios** (tarjeta 880). Lo que se ofrece sale de
+  `ActiveBillingAccountOptions` (tienda, agentes de IA y la cotización de proyecto, `GET …/billing-options`); la cotización de
+  proyecto además quita, en su handler (`GetProjectBillingOptionsHandler`) y no en la regla compartida, las cuentas con moneda
+  fuera del catálogo. Lo que se acepta al guardar sale de `QuotationBillingAccountVerifier`, que no mira `IsActive` a
+  propósito. Si cambia una, revisa la otra
+  (spec `docs/superpowers/specs/2026-12-27-project-quotation-billing-options-880-design.md`).

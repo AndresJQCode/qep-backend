@@ -1579,33 +1579,49 @@ internal static class QuotationsApiHarness
             string country = "CO",
             string documentType = "NIT")
     {
+        const string bankName = "Bancolombia";
+        var accountNumber = $"{Random.Shared.Next(100000000, 999999999)}";
+        var taxId = country == "CO"
+            ? $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2"
+            : $"B{Random.Shared.Next(10000000, 99999999)}";
+
+        var companyId = await CreateCompanyAsync(
+            client, tenantId, "QEP Comercial S.A.S.", taxId, "facturacion@qep.example.co",
+            [new { bankName, accountNumber, currency }], cityId, country, documentType);
+        return (companyId, bankName, accountNumber, currency);
+    }
+
+    /// <summary>El alta de una empresa por HTTP, con lo que cambia entre pruebas. Devuelve su id.</summary>
+    public static async Task<Guid> CreateCompanyAsync(
+        HttpClient client,
+        Guid tenantId,
+        string name,
+        string taxId,
+        string email,
+        object[] bankAccounts,
+        Guid? cityId = null,
+        string country = "CO",
+        string documentType = "NIT")
+    {
         var isColombian = country == "CO";
         if (isColombian)
         {
             cityId ??= await EnsureCityIdAsync(client);
         }
 
-        const string bankName = "Bancolombia";
-        var accountNumber = $"{Random.Shared.Next(100000000, 999999999)}";
-
         var response = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/companies",
             new
             {
-                name = "QEP Comercial S.A.S.",
-                bankAccounts = new[]
-                {
-                    new { bankName, accountNumber, currency },
-                },
-                taxId = isColombian
-                    ? $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2"
-                    : $"B{Random.Shared.Next(10000000, 99999999)}",
+                name,
+                bankAccounts,
+                taxId,
                 country,
                 documentType,
                 cityId = isColombian ? cityId : null,
                 cityName = isColombian ? null : "Madrid",
                 phone = "6015550000",
-                email = "facturacion@qep.example.co",
+                email,
                 address = "Carrera 7 # 71-21",
             },
             TestContext.Current.CancellationToken);
@@ -1613,7 +1629,7 @@ internal static class QuotationsApiHarness
         var body = await response.Content.ReadFromJsonAsync<CompanyResponseDto>(
             TestContext.Current.CancellationToken);
         Assert.NotNull(body);
-        return (body.Id, bankName, accountNumber, currency);
+        return body.Id;
     }
 
     /// <param name="variantId">La variante de la única línea (spec 2026-10-20 §4). Para un producto sin

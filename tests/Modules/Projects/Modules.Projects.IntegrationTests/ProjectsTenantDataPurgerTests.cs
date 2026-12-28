@@ -130,8 +130,20 @@ public sealed class ProjectsTenantDataPurgerTests
         var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
         charges.Add(confirmed);
         charges.AddLines(lines);
+        // Un paso de estado (tarjeta 804): la tabla nueva también llega con filas.
+        saved.Cancel("El cliente no sigue", actor, DateTimeOffset.UtcNow);
         await unitOfWork.SaveChangesAsync(Ct);
         await transaction.CommitAsync(Ct);
+        // Un cierre ya avisado de soporte (tarjeta 806): la tabla nueva también llega con filas.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            "INSERT INTO projects.project_support_notices (closing_id, tenant_id, project_id, notified_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{tenantId}', '{project.Id}', now())");
+        // La ventana del aviso de un cierre (tarjeta 848): la tabla nueva también llega con filas.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            "INSERT INTO projects.project_support_notice_windows (closing_id, tenant_id, project_id, notify_from, notify_until, recorded_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{tenantId}', '{project.Id}', '2027-01-18', '2027-01-25', now())");
         // Horas cobradas (tarjeta 647): el registro lo reclama el cobro. El purgador borra los cobros antes que los registros, y la FK SET NULL deja
         // que ese orden pase; con una FK sin acción la purga de una empresa con horas cobradas fallaría.
         await ProjectsQuotationSeed.ExecuteSqlAsync(
@@ -153,7 +165,7 @@ public sealed class ProjectsTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(candidate => candidate.Source == "projects");
         Assert.Equal(
-            ["projects.client_purchase_orders", "projects.project_added_milestones", "projects.project_advance_waivers", "projects.project_billing_cuts", "projects.project_billing_settings", "projects.project_charge_lines", "projects.project_charge_number_counters", "projects.project_charges", "projects.project_epics", "projects.project_hours_notices", "projects.project_pre_invoice_links", "projects.project_pre_invoice_number_counters", "projects.project_pre_invoices", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.project_story_dependencies", "projects.project_story_timers", "projects.project_team_members", "projects.project_time_entries", "projects.projects", "projects.role_costs", "projects.roles", "projects.scope_templates", "projects.service_types"],
+            ["projects.client_purchase_orders", "projects.project_added_milestones", "projects.project_advance_waivers", "projects.project_billing_cuts", "projects.project_billing_settings", "projects.project_charge_lines", "projects.project_charge_number_counters", "projects.project_charges", "projects.project_epics", "projects.project_hours_notices", "projects.project_pre_invoice_links", "projects.project_pre_invoice_number_counters", "projects.project_pre_invoices", "projects.project_status_changes", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.project_story_dependencies", "projects.project_story_timers", "projects.project_support_notice_windows", "projects.project_support_notices", "projects.project_team_members", "projects.project_time_entries", "projects.projects", "projects.role_costs", "projects.roles", "projects.scope_templates", "projects.service_types"],
             purger.Tables.Select(table => $"{table.Schema}.{table.Table}").Order());
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant);

@@ -94,7 +94,9 @@ public static class ProjectScheduleShift
             ? []
             : ProjectSchedule.WorkingDaysOf(window, nonWorkingDays.ToHashSet()).ToArray();
         var moved = new List<Guid>();
-        foreach (var story in InDependencyOrder(project, graph, fixedRows))
+        // Por número: las fechas no dependen del orden, y si varias no caben el error nombra una de forma estable.
+        var reachable = graph.WithDependents(fixedRows).Select(id => graph[id]).OrderBy(story => story.Number).ToList();
+        foreach (var story in graph.InDependencyOrder(reachable))
         {
             var current = dates[story.Id];
             if (fixedRows.Contains(story.Id)
@@ -111,12 +113,7 @@ public static class ProjectScheduleShift
                 continue;
             }
 
-            // Las hechas ya terminaron y las sin fechas no tienen fin: ninguna de las dos cuenta.
-            // La del fin más tardío y, si dos terminan el mismo día, la de menor número: es la que nombra el error.
-            var latest = previous
-                .Where(other => other.Column != StoryColumn.Done)
-                .OrderBy(other => other.Number)
-                .MaxBy(other => EndOf(dates[other.Id]))!;
+            var latest = LatestPreviousOf(previous, dates)!;
             // Un choque implica una fila del cuerpo que chocó primero, así que la ventana existe.
             dates[story.Id] = MovedAfter(current, EndOf(dates[latest.Id])!.Value, window!, workingDays)
                 ?? throw DoesNotFit(story, latest);
@@ -130,15 +127,29 @@ public static class ProjectScheduleShift
                 .OrderBy(id => graph[id].Number)
                 .Select(id => new ShiftedStory(id, dates[id].StartDate, dates[id].DueDate, true)))
             .ToList();
-        var conflicts = ConflictsOf(project, dates)
-            .Where(conflict => touched.Contains(conflict.StoryId) || touched.Contains(conflict.DependsOnStoryId))
-            .ToList();
+        var conflicts = ConflictsTouching(project, dates, touched);
         var range = ProjectSchedule.RangeOf(dates.Values.SelectMany(row => new[] { row.StartDate, row.DueDate }));
         return new ProjectScheduleShiftResult(rows, conflicts, range?.EndsOn);
     }
 
+    /// <summary>La anterior no hecha que termina más tarde; empatadas, la de menor número, que es la que nombra el error. <c>null</c> si
+    /// ninguna tiene fin: las hechas ya terminaron y las sin fechas no tienen fin.</summary>
+    internal static ProjectStory? LatestPreviousOf(
+        IEnumerable<ProjectStory> previous, IReadOnlyDictionary<Guid, StoryScheduleChange> dates) =>
+        previous
+            .Where(other => other.Column != StoryColumn.Done && EndOf(dates[other.Id]) is not null)
+            .OrderBy(other => other.Number)
+            .MaxBy(other => EndOf(dates[other.Id]));
+
+    /// <summary>Los choques con esas fechas que tocan alguna de <paramref name="touched"/>, por número.</summary>
+    internal static IReadOnlyList<StoryDependencyConflict> ConflictsTouching(
+        Project project, IReadOnlyDictionary<Guid, StoryScheduleChange> dates, IReadOnlySet<Guid> touched) =>
+        ConflictsOf(project, dates)
+            .Where(conflict => touched.Contains(conflict.StoryId) || touched.Contains(conflict.DependsOnStoryId))
+            .ToList();
+
     private static List<StoryDependencyConflict> ConflictsOf(
-        Project project, Dictionary<Guid, StoryScheduleChange> dates)
+        Project project, IReadOnlyDictionary<Guid, StoryScheduleChange> dates)
     {
         var graph = new StoryDependencyGraph(project.Stories);
         return project.Stories
@@ -148,33 +159,6 @@ public static class ProjectScheduleShift
                 .Where(previous => Clash(dates[story.Id], dates[previous.Id], previous.Column == StoryColumn.Done))
                 .Select(previous => new StoryDependencyConflict(story.Id, previous.Id)))
             .ToList();
-    }
-
-    /// <summary>Las historias de <paramref name="roots"/> y las que dependen de ellas, cada una después de todas sus anteriores alcanzables. Con
-    /// cola y sin recursión.</summary>
-    private static List<ProjectStory> InDependencyOrder(Project project, StoryDependencyGraph graph, HashSet<Guid> roots)
-    {
-        var reachable = graph.WithDependents(roots);
-        var waiting = reachable.ToDictionary(
-            id => id, id => graph.PreviousOf(graph[id]).Count(previous => reachable.Contains(previous.Id)));
-        var ready = new Queue<Guid>(reachable.Where(id => waiting[id] == 0));
-        var ordered = new List<ProjectStory>(reachable.Count);
-        while (ready.TryDequeue(out var current))
-        {
-            ordered.Add(graph[current]);
-            foreach (var dependent in graph.DependentsOf(current))
-            {
-                if (--waiting[dependent] == 0)
-                {
-                    ready.Enqueue(dependent);
-                }
-            }
-        }
-
-        // La aplicación no deja guardar un ciclo: si hay uno, ni se cuelga ni se responde algo inventado.
-        return ordered.Count == reachable.Count
-            ? ordered
-            : throw new InvalidOperationException($"Project {project.Id} has a cycle of story dependencies.");
     }
 
     /// <summary>La historia corrida: empieza el primer día hábil después de <paramref name="latestEnd"/>. Con una sola fecha mueve ésa; la otra
@@ -214,9 +198,9 @@ public static class ProjectScheduleShift
     }
 
     /// <summary>Una historia no puede terminar antes de empezar: sin fecha objetivo, su fin es el inicio.</summary>
-    private static DateOnly? EndOf(StoryScheduleChange dates) => dates.DueDate ?? dates.StartDate;
+    internal static DateOnly? EndOf(StoryScheduleChange dates) => dates.DueDate ?? dates.StartDate;
 
-    private static StoryScheduleChange DatesOf(ProjectStory story) => new(story.Id, story.StartDate, story.DueDate);
+    internal static StoryScheduleChange DatesOf(ProjectStory story) => new(story.Id, story.StartDate, story.DueDate);
 
     /// <summary>Nombra las dos historias porque la fecha culpable puede estar guardada en cualquiera de ellas, no sólo entre las que la
     /// persona cambió.</summary>

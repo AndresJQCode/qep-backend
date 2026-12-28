@@ -538,6 +538,35 @@ public sealed class ProjectsMilestoneDueWorkerTests
         Assert.Equal(3, (await EventsAsync(factory)).Count);
     }
 
+    // Tarjeta 804: en un cancelado ninguna fecha se vuelve cobrable sola; al reabrirlo, la corrida siguiente cobra la vencida.
+    [Fact]
+    public async Task ACancelledProjectIsChargedOnlyAfterReopening()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var lina = CreateManagerMemberClient(factory, setup.Members.Lead);
+        var version = await BoardVersionAsync(factory, projectId);
+        using var cancelled = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/cancel", new { reason = "El cliente no sigue" },
+            ifMatch: $"\"{version}\"");
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, await ChargeCountAsync(factory, projectId));
+
+        using var reopened = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/reopen", ifMatch: $"\"{version + 1}\"");
+        Assert.Equal(HttpStatusCode.OK, reopened.StatusCode);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, await ChargeCountAsync(factory, projectId));
+    }
+
     [Fact]
     public async Task APausedProjectIsChargedToo()
     {

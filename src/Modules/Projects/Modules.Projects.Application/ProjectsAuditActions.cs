@@ -28,6 +28,12 @@ internal static class ProjectsAuditActions
 
     public const string ProjectResumed = "projects.project.resumed";
 
+    public const string ProjectClosed = "projects.project.closed";
+
+    public const string ProjectCancelled = "projects.project.cancelled";
+
+    public const string ProjectReopened = "projects.project.reopened";
+
     public const string ProjectUpdated = "projects.project.updated";
 
     /// <summary>Se fijó o se reemplazó la línea base del cronograma (tarjeta 788).</summary>
@@ -55,6 +61,11 @@ internal static class ProjectsAuditActions
     public const string EpicCreated = "projects.epic.created";
 
     public const string EpicRenamed = "projects.epic.renamed";
+
+    // Tarjeta 802: sólo nombres de campos (la fecha, quién aceptó y la nota).
+    public const string EpicDeliveryRecorded = "projects.epic.delivery_recorded";
+
+    public const string EpicDeliveryReverted = "projects.epic.delivery_reverted";
 
     public const string TimerStarted = "projects.timer.started";
 

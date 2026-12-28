@@ -87,6 +87,43 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal([ProjectChargeStatus.Confirmed, ProjectChargeStatus.Voided], all.Select(charge => charge.Status));
     }
 
+    // Tarjeta 802: lo que bloquea revertir una entrega y lo que el tablero usa para no ofrecerlo.
+    [Fact]
+    public async Task OnlyTheMilestonesWithALiveChargeAreListed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Tienda en línea");
+        ProjectChargeStatus[] statuses =
+        [
+            ProjectChargeStatus.Draft, ProjectChargeStatus.Confirmed, ProjectChargeStatus.Invoiced, ProjectChargeStatus.Paid,
+            ProjectChargeStatus.Voided,
+        ];
+        var milestones = statuses.Select(status => Guid.CreateVersion7()).ToArray();
+        for (var index = 0; index < statuses.Length; index++)
+        {
+            var charge = Charge(project.Id, index + 1, milestones[index]);
+            await SaveChargeAsync(factory, charge);
+            await ProjectsQuotationSeed.ExecuteSqlAsync(
+                factory, $"UPDATE projects.project_charges SET status = '{statuses[index]}' WHERE id = '{charge.Id}'");
+        }
+
+        var elsewhere = Guid.CreateVersion7();
+        await SaveChargeAsync(factory, Charge(other.Id, 6, elsewhere));
+        Guid[] asked = [.. milestones, elsewhere, Guid.CreateVersion7()];
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var live = await repository.ListLiveMilestonesAsync(Tenant, project.Id, asked, ct);
+
+        Assert.Equal(milestones.Take(4).Order(), live.Order());
+        Assert.Empty(await repository.ListLiveMilestonesAsync(Guid.Parse(OtherTenantId), project.Id, asked, ct));
+        Assert.Equal([elsewhere], await repository.ListLiveMilestonesAsync(Tenant, other.Id, asked, ct));
+    }
+
     private static async Task<ProjectCharge> ReadChargeAsync(QepApiFactory factory, Guid projectId, Guid chargeId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -138,6 +175,36 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal("FV-1024", tracked.InvoiceNumber);
         Assert.NotEqual(readVersion, tracked.Version);
         Assert.Equal(readVersion, read.Version);
+    }
+
+    // Tarjeta 804: con lo que el tablero dice qué hitos dejaría cobrables cerrar: el cobro de número mayor de cada hito, anulado o no.
+    [Fact]
+    public async Task TheLatestChargeOfEachMilestoneIsListed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Tienda en línea");
+        var voided = Charge(project.Id, 1, AdvanceMilestone);
+        await SaveChargeAsync(factory, voided);
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"UPDATE projects.project_charges SET status = 'Voided' WHERE id = '{voided.Id}'");
+        await SaveChargeAsync(factory, Charge(project.Id, 2, AdvanceMilestone));
+        await SaveChargeAsync(factory, Charge(project.Id, 3, DeliveryMilestone));
+        var elsewhere = Guid.CreateVersion7();
+        await SaveChargeAsync(factory, Charge(other.Id, 4, elsewhere));
+        Guid[] asked = [AdvanceMilestone, DeliveryMilestone, elsewhere, Guid.CreateVersion7()];
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var latest = await repository.ListLatestOfMilestonesAsync(Tenant, project.Id, asked, ct);
+
+        Assert.Equal(2, latest.Count);
+        Assert.Equal(2L, latest[AdvanceMilestone].Number);
+        Assert.Equal(3L, latest[DeliveryMilestone].Number);
+        Assert.Empty(await repository.ListLatestOfMilestonesAsync(Guid.Parse(OtherTenantId), project.Id, asked, ct));
     }
 
     // Tarjeta 739: la foto se lee antes de la llamada al proveedor; si dejara el cobro rastreado, marcar recibiría los valores viejos.

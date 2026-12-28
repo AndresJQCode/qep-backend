@@ -122,6 +122,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectHoursNotice> HoursNotices => Set<ProjectHoursNotice>();
 
+    public DbSet<ProjectStatusChange> StatusChanges => Set<ProjectStatusChange>();
+
     public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
 
     public DbSet<ProjectRoleCost> RoleCosts => Set<ProjectRoleCost>();
@@ -131,6 +133,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     public DbSet<ProjectTeamMember> TeamMembers => Set<ProjectTeamMember>();
 
     internal DbSet<ProjectBillingCutMark> BillingCutMarks => Set<ProjectBillingCutMark>();
+
+    internal DbSet<ProjectSupportNoticeMark> SupportNoticeMarks => Set<ProjectSupportNoticeMark>();
+
+    internal DbSet<ProjectSupportNoticeWindowRow> SupportNoticeWindows => Set<ProjectSupportNoticeWindowRow>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -163,9 +169,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
         ConfigureHoursNotice(modelBuilder);
+        ConfigureStatusChange(modelBuilder);
         ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
+        ConfigureSupportNoticeMark(modelBuilder);
+        ConfigureSupportNoticeWindow(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -342,12 +351,18 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
                     (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
                     value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
                     value => value == null ? null : JsonSerializer.Deserialize<QuotedScope>(JsonSerializer.Serialize(value, json), json)));
+        project.Property(value => value.ClosedOn).HasColumnName("closed_on").HasColumnType("date");
+        project.Property(value => value.ClosingNote).HasColumnName("closing_note").HasMaxLength(Project.ClosingNoteMaxLength);
+        project.Property(value => value.CancelledAt).HasColumnName("cancelled_at");
+        project.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(Project.CancelReasonMaxLength);
         project.Property(value => value.LastStoryNumber).HasColumnName("last_story_number").HasDefaultValue(0);
         project.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         project.Property(value => value.CreatedAt).HasColumnName("created_at");
         project.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         project.Ignore(value => value.OutOfScopeCount);
         project.Ignore(value => value.StoriesDone);
+        project.Ignore(value => value.StoriesOpen);
+        project.Ignore(value => value.IsFinished);
         project.Ignore(value => value.AvailableOptionalPhases);
         // Calculada: sin esto EF la toma por una navegación.
         project.Ignore(value => value.ScheduleBaseline);
@@ -379,6 +394,15 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         epic.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectEpic.NameMaxLength);
         epic.Property(value => value.Position).HasColumnName("position");
         epic.Property(value => value.SourcePhaseId).HasColumnName("source_phase_id");
+        epic.Property(value => value.DeliveryAcceptedOn).HasColumnName("delivery_accepted_on").HasColumnType("date");
+        epic.Property(value => value.DeliveryAcceptedByName)
+            .HasColumnName("delivery_accepted_by_name")
+            .HasMaxLength(PhaseDelivery.AcceptedByNameMaxLength);
+        epic.Property(value => value.DeliveryNote).HasColumnName("delivery_note").HasMaxLength(PhaseDelivery.NoteMaxLength);
+        epic.Property(value => value.DeliveryRecordedByMemberId).HasColumnName("delivery_recorded_by_member_id");
+        epic.Property(value => value.DeliveryRecordedAt).HasColumnName("delivery_recorded_at");
+        epic.Ignore(value => value.Delivery);
+        epic.Ignore(value => value.IsDelivered);
         epic.HasIndex(value => new { value.ProjectId, value.Position })
             .IsUnique()
             .HasDatabaseName(ProjectEpicPositionIndex);
@@ -597,6 +621,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.CanEditPayment);
         charge.Ignore(value => value.CanRemovePayment);
         charge.Ignore(value => value.CanChargeAgain);
+        charge.Ignore(value => value.CanChargeOnEvent);
+        charge.Ignore(value => value.WasBornVoided);
         charge.Ignore(value => value.CanRespondPreInvoice);
         charge.Ignore(value => value.CanSendPreInvoice);
         charge.Ignore(value => value.LatestPreInvoice);
@@ -739,6 +765,27 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         notice.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
+    // Los pasos de estado (tarjeta 804), append-only y fuera del agregado. CASCADE porque el purgador de un pod viejo no conoce la tabla y
+    // borra los proyectos.
+    private static void ConfigureStatusChange(ModelBuilder modelBuilder)
+    {
+        var change = modelBuilder.Entity<ProjectStatusChange>();
+        change.ToTable("project_status_changes", Schema);
+        change.HasKey(value => value.Id);
+        change.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        change.Property(value => value.TenantId).HasColumnName("tenant_id");
+        change.Property(value => value.ProjectId).HasColumnName("project_id");
+        change.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        change.Property(value => value.ClosedOn).HasColumnName("closed_on").HasColumnType("date");
+        change.Property(value => value.Reason)
+            .HasColumnName("reason")
+            .HasMaxLength(Math.Max(Project.ClosingNoteMaxLength, Project.CancelReasonMaxLength));
+        change.Property(value => value.ActorMemberId).HasColumnName("actor_member_id");
+        change.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        change.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        change.HasIndex(value => new { value.ProjectId, value.OccurredAt }).HasDatabaseName("IX_project_status_changes_project");
+    }
+
     // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las
     // separa la versión del proyecto y, si el INSERT llega antes que su UPDATE, este índice. CASCADE porque el purgador de un pod viejo no
     // conoce la tabla y borra los proyectos.
@@ -773,6 +820,36 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         mark.Property(value => value.HandledThrough).HasColumnName("handled_through").HasColumnType("date");
         mark.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         mark.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Los cierres ya avisados del plazo de soporte (tarjeta 806), fuera del agregado. closing_id no lleva FK a project_status_changes: al cerrar,
+    // la marca se escribe antes de que SaveChangesAsync inserte esa fila. CASCADE porque el purgador de un pod viejo no conoce la tabla y borra
+    // los proyectos.
+    private static void ConfigureSupportNoticeMark(ModelBuilder modelBuilder)
+    {
+        var mark = modelBuilder.Entity<ProjectSupportNoticeMark>();
+        mark.ToTable("project_support_notices", Schema);
+        mark.HasKey(value => value.ClosingId);
+        mark.Property(value => value.ClosingId).HasColumnName("closing_id").ValueGeneratedNever();
+        mark.Property(value => value.TenantId).HasColumnName("tenant_id");
+        mark.Property(value => value.ProjectId).HasColumnName("project_id");
+        mark.Property(value => value.NotifiedAt).HasColumnName("notified_at");
+        mark.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // La ventana del aviso de cada cierre (tarjeta 848). CASCADE: el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+    private static void ConfigureSupportNoticeWindow(ModelBuilder modelBuilder)
+    {
+        var window = modelBuilder.Entity<ProjectSupportNoticeWindowRow>();
+        window.ToTable("project_support_notice_windows", Schema);
+        window.HasKey(value => value.ClosingId);
+        window.Property(value => value.ClosingId).HasColumnName("closing_id").ValueGeneratedNever();
+        window.Property(value => value.TenantId).HasColumnName("tenant_id");
+        window.Property(value => value.ProjectId).HasColumnName("project_id");
+        window.Property(value => value.NotifyFrom).HasColumnName("notify_from");
+        window.Property(value => value.NotifyUntil).HasColumnName("notify_until");
+        window.Property(value => value.RecordedAt).HasColumnName("recorded_at");
+        window.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Los ajustes de cobro viven fuera del agregado Project (tarjeta 645), con su propia versión: guardar el equipo no choca con quien mueve

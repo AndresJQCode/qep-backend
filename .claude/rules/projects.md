@@ -26,7 +26,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   cliente: `CreateProjectFromQuotationHandler` lo traduce. No agregues ahí una comprobación previa ni hagas que la unidad de trabajo elija la
   clave mirando `QuotationId`.
 - **Cambiar el nombre y el responsable** (tarjeta 800, spec `2026-12-25-project-update-800-design.md`). `Project.Update` no llama a
-  `EnsureNotPaused` a propósito. El responsable se valida sólo si cambia. Nadie copia el nombre en otra tabla, y quien copie el nombre o el
+  `EnsureWritable` a propósito (en pausa se edita): llama a `EnsureNotFinished`. El responsable se valida sólo si cambia. Nadie copia el nombre en otra tabla, y quien copie el nombre o el
   responsable tiene que decidir qué pasa al cambiarlo.
 - **El cobro facturado congela al responsable del proyecto, y a él le cuenta la venta el informe** (tarjeta 817, spec
   `2026-12-25-project-charge-advisor-817-design.md`). `ProjectCharge.InvoicedResponsibleMemberId` lo asignan sólo `SetInvoice` (si el cobro estaba
@@ -107,7 +107,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
   así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
   fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
-  quien registra; la lista muestra ese proyecto sin anticipo pendiente. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
+  quien registra; la lista muestra ese proyecto sin anticipo pendiente y sin plazo de soporte. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
   lee los `quoted_scope` en una consulta aparte y, ante un jsonb ilegible, relee proyecto por proyecto; el estimado que no se puede calcular lo aísla
   `ProjectEstimate.MinutesOf`. Ese proyecto sale sin estimado y registrado, y su tablero sigue fallando: no vuelvas tolerante el converter ni el dominio.
   La relectura de a una vive sólo en `ReadableRows` (`BuildingBlocks.Infrastructure`): no la copies. Las cotizaciones aprobadas sin proyecto pasan por
@@ -117,8 +117,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
   anticipo» ni lo actualices desde los handlers de pago: se desincroniza, y sube la versión del tablero con cada pago. Los pagos se buscan por
   **proyecto e hito**, nunca sólo por hito (los ids de hito salen de la foto de cada cotización y la siembra los repite). La regla de mover vive en
-  `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`, y la lista la pide en lote (una
-  consulta de planes, de exigencias quitadas y de pagos, nunca una por fila). Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
+  `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`. La lista la pide en lote (una
+  consulta de planes, de exigencias quitadas y de pagos, nunca una por fila): los planes los lee `ListProjectsHandler` una vez y los pasa a
+  `ListWaitingAsync`, porque también dan el plazo de soporte. Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
+  En un proyecto terminado el tablero y la lista no lo preguntan (tarjeta 835); `FindPendingAsync` sigue respondiendo ahí porque quitar la
+  exigencia es dinero: no muevas la guarda a él.
 - **Quitar la exigencia no pide `If-Match` ni sube la versión del proyecto, y vale para siempre.** Su fila vive fuera del agregado
   (`ProjectAdvanceWaiver`, llave primaria por proyecto) justo para no usar el token de versión del tablero: quien cobra chocaría con quien mueve
   historias. El motivo se guarda ahí y no viaja a la auditoría (sólo nombres de campos). Dos quitas a la vez las separa la llave primaria, que
@@ -176,8 +179,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
 - **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
-  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas y los cuatro al líder de una
-  cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
+  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas, el del plazo de soporte y los
+  cuatro al líder de una cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
   y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
   `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con
   `RegisterProjectsOwnerAsync` (ninguna nace con `projects`): con `RegisterOwnerAsync`, la que espera «ningún aviso» pasa sin probar nada.
@@ -253,7 +256,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
   deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
   `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
-  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.
+  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler. Un envío
+  en curso es 409 `projects.pre_invoice.send_in_progress` y se mira **después** de la versión: con la versión vieja es el 412 de siempre (tarjeta 872).
 - **Lo que impide facturar un cobro sale de `ProjectCharge.InvoiceBlockers(gate)`** (spec `2026-12-23-project-charge-invoice-preview-676-design.md`,
   tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
   de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
@@ -279,13 +283,16 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   alguna y sube la versión una sola vez (ninguna si no cambia nada); no llames a `EditStory` en un bucle. Audita una entrada `projects.story.updated`
   por historia que cambió. En el lote una fecha ausente borra, a diferencia del `PUT` de una historia. `suggest` no escribe, y su orden y sus filas
   viven sólo en `ProjectScheduleSuggestion`: 0 minutos es sin estimado y la ventana es de cinco años desde `startsOn`, con 422 en `hoursPerDay` si no cabe.
+  El orden es el de dependencias y, dentro de él, épica y número (tarjeta 872); una historia con fechas no se mueve: si queda en choque se nombra en
+  `conflicts`.
 - **Dependencias y corrimiento** (spec `2026-12-25-project-story-dependencies-786-design.md`, tarjeta 786). La regla de choque vive sólo en
   `ProjectScheduleShift.Clash` (la usan `dependencyConflict`, `conflicts` y el corrimiento): no compares fechas en otro sitio. El ciclo lo mira el
   agregado (`Project.SetStoryDependencies`) y `projects.version` cubre la carrera; las foráneas de la tabla son `CASCADE` porque un pod viejo borra
   historias sin conocerla. El `PUT …/schedule` no corre nada: guarda lo que recibe. En `preview` las filas del cuerpo son fijas; una historia hecha no
   empuja a las que dependen de ella y una sin fechas corta la cadena. Para mostrar o recorrer dependencias usa `StoryDependencyGraph` (desde
   Application, `Project.DependsOnByStory`), no `ProjectStory.Dependencies` contra un diccionario de historias: la carga va partida en consultas y con
-  una carrera llega una dependencia sin su historia.
+  una carrera llega una dependencia sin su historia. La propuesta de fechas usa los mismos `Clash` (vía `ConflictsTouching`),
+  `LatestPreviousOf` e `InDependencyOrder` (tarjeta 872).
 - **La línea base y el atraso** (spec `2026-12-25-project-schedule-baseline-788-design.md`, tarjeta 788). La línea base son columnas de `projects` y
   `project_stories` y sólo la escribe `Project.SetScheduleBaseline`. El atraso no se guarda: se calcula al leer, y sólo en `ScheduleDelay`. El fin del
   proyecto que se compara es `Project.StoriesEndOn`, sin los hitos de pago, en los dos lados; no lo cambies por el `endsOn` de la raíz, que un pago
@@ -299,3 +306,39 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `IProjectNoticeRecipients` (adaptador `ProjectNoticeRecipients`: módulo Proyectos encendido, tarjeta 815, `projects.read` y membresía activa; tarjeta 812) antes de crear la
   entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje). Guardar horas nunca falla por el alcance roto:
   `ProjectHoursWriter` usa `ProjectEstimate.MinutesOf` y `FindHoursFactsAsync` devuelve `null` si no lo puede leer (tarjeta 812); sale sin aviso.
+- **La entrega de una fase y su cobro** (spec `2026-12-25-project-phase-delivery-802-design.md`, tarjeta 802). El cobro del hito nace `Confirmed` con
+  la entrega, bajo el candado del consecutivo y en la misma transacción. Revertir nunca anula ni borra un cobro: con uno vivo es 409. Entregar vuelve
+  a cobrar un cobro que se marcó y se anuló, al revés que el proceso por fecha, pero no el que nació anulado (`ProjectCharge.CanChargeOnEvent`).
+  Los hitos de una fase salen sólo de `ProjectPlanMilestones.OfPhase`, que quita los ids repetidos antes de filtrar. `Delivered` no se quita al reabrir
+  una historia. `Project.EnsureEpicAcceptsStory` es la única regla de entrada a una fase entregada: fuera del alcance entra siempre; dentro, sólo la
+  que nació en esa fase y está en `Done` (spec `2026-12-27-phase-delivery-moved-stories-832-design.md`, tarjeta 832). Cuáles historias cuentan para
+  entregar lo define sólo `Project.StoriesOfDelivery`: las de dentro del alcance que están en la épica o nacieron en su fase, estén donde estén; de ahí
+  salen `CanDeliverEpic`, el 422 y `deliveryOpenStoryIds`. En qué fase nació se deduce de `SourceItemId` contra la foto, sin columna. Una fase de la
+  cotización (`SourcePhaseId`) en la que no cuenta ninguna no se entrega, para no cobrar el hito sin nada de lo cotizado. El estado de la fase en
+  Rentabilidad no sigue esta regla: agrupa por dónde está hoy cada historia. Lo que el tablero avisa que se va a cobrar, `deliveryMilestones` y
+  `closingMilestones`, sale de una sola lectura en `ProjectBoardComposer` con `ProjectPlanMilestones` e `IsChargedOnEvent`, las mismas reglas que
+  cobran; no los calcules aparte (spec `2026-12-27-phase-delivery-milestone-859-design.md`, tarjeta 859).
+- **Cerrar, cancelar y reabrir** (spec `2026-12-26-project-close-cancel-804-design.md`, tarjeta 804). `Project.EnsureWritable` es la única comprobación
+  de estado de las escrituras (terminado y después pausado) y qué es «terminado» lo responde `Project.IsFinishedStatus`: no compares `Status` con
+  `Closed` o `Cancelled` en un handler, el composer o un lector. El 409 sale de `ProjectConflicts` en Application; el dominio repite la guarda como red.
+  Arrancar o registrar tiempo no sube la versión: quien escribe tiempo guarda por `ProjectHoursWriter.SaveTimeAsync`, que relee el estado con la fila
+  del proyecto retenida (`HoldStatusAsync`), y quien cambia el estado mira los relojes sólo después de `LockStatusAsync`. **Orden de candados:**
+  cerrar toma el contador de cobros (sólo con hitos), la fila del proyecto y el contador de prefacturas si aplica; cancelar y quien escribe tiempo,
+  la fila del proyecto y después las horas. `SaveDeliveryAsync` no llama a `LockStatusAsync`: toma el contador de cobros, el de prefacturas si
+  aplica y la fila del proyecto al final, en el `UPDATE`; no hay ciclo con el cierre porque el contador de cobros los pone en fila. Los hitos que
+  un hecho cobra salen de `ProjectPlanMilestones` y se crean en `ProjectChargeWriter.ChargeMilestonesAsync` (entregar y cerrar). En un cancelado
+  nada nace solo (`Project.IsChargedAutomatically`) y su corte no mueve la marca; Cobros sigue mostrando su `nextCutOn` aunque ese corte no cree
+  borrador. El motivo y la nota viven en `project_status_changes`, nunca en la auditoría.
+- **`project_support_notice_windows` es sólo el filtro del barrido del soporte** (spec `2026-12-27-support-sweep-reread-848-design.md`, tarjeta 848):
+  guarda, por cierre, del primer al último día en que puede avisar (`SupportNoticeWindow`), para no releer su plan cuando hoy queda fuera. No es la
+  fuente de `endsOn` ni significa «avisado», y nadie más la lee. Un plan ausente o ilegible no la escribe: se relee y registra su error en cada
+  corrida. La fila no se actualiza porque las fechas de un cierre son fijas: quien cambie `NoticeDays` o la cuenta de `SupportTerm`, o haga
+  editables los días cotizados o la fecha de un cierre, tiene que decidir qué pasa con las filas guardadas.
+- **El plazo de soporte no se guarda y sale sólo de `SupportTerm`** (spec `2026-12-26-project-support-term-806-design.md`, tarjeta 806): no
+  repitas la cuenta ni compares `endsOn` en otro sitio. **Una excepción** (tarjeta 848): `project_support_notice_windows.notify_until` guarda ese
+  mismo día, sólo como filtro del barrido, y el SQL de `ProjectSupportFeed` repite los bordes de `SupportNoticeWindow.Contains` (los dos días
+  incluidos): cambian juntos. Los días vienen de `ProjectsBillingPlan.SupportDays` (`ProjectPricing`), **no** del monto
+  `plan.Support`, que es `null` sin precio. La marca (`project_support_notices`) y la clave de la campana son el **cierre**
+  (`project_status_changes.id`), nunca el proyecto ni la fecha: reabrir y cerrar el mismo día avisa otra vez. Marcar y publicar pasa sólo por
+  `ProjectSupportNoticeWriter`, en la misma transacción, y el barrido relee el cierre con la fila del proyecto retenida. Un plazo vencido no avisa
+  ni se marca.

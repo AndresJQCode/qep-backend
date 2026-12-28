@@ -39,6 +39,8 @@ internal static partial class ProjectEstimate
 /// commit del primero y su suma lo incluye. El estimado también se relee ahí: el <see cref="Project"/> cargado puede ser anterior a una fase
 /// agregada en paralelo. Es el último candado que se toma, así que después sólo se escriben la fila del aviso y el outbox. Pasar el estimado
 /// nunca rechaza el cambio, y un alcance roto tampoco (tarjeta 812): sin estimado calculable o sin poder leerlo, se registra y se guarda sin aviso.
+/// Quien escribe tiempo entra por <c>SaveTimeAsync</c>, que antes de guardar retiene la fila del proyecto y relee su estado (tarjeta 804): el
+/// tiempo no sube la versión, así que sólo esa fila lo separa de cerrar, cancelar o pausar. La fila va antes que el candado de las horas.
 /// </summary>
 public sealed class ProjectHoursWriter(
     IProjectsUnitOfWork unitOfWork,
@@ -48,12 +50,40 @@ public sealed class ProjectHoursWriter(
     IProjectHoursEventPublisher events,
     ILogger<ProjectHoursWriter> logger)
 {
-    public async Task SaveAsync(Guid tenantId, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
+    public Task SaveAsync(Guid tenantId, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        SaveAsync(tenantId, projectId, static _ => Task.CompletedTask, now, cancellationToken);
+
+    /// <summary>Guarda tiempo de <paramref name="writtenProjectId"/> sólo si, con su fila retenida, admite trabajo (404, 409 <c>finished</c> o 422
+    /// <c>paused</c>). <paramref name="countedProjectId"/> es el proyecto cuyas horas cambian, que puede ser otro (el cronómetro que se detuvo al
+    /// arrancar) o ninguno (no cambian minutos).</summary>
+    internal Task SaveTimeAsync(
+        Guid tenantId, Guid writtenProjectId, Guid? countedProjectId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        SaveAsync(
+            tenantId,
+            countedProjectId,
+            async token => ProjectConflicts.EnsureWritable(
+                await unitOfWork.HoldStatusAsync(tenantId, writtenProjectId, token) ?? throw ProjectsNotFound.Project(writtenProjectId)),
+            now,
+            cancellationToken);
+
+    /// <summary>El cuerpo único: <paramref name="before"/> corre ya con la transacción abierta y antes de guardar; sin
+    /// <paramref name="countedProjectId"/> no se toma el candado de las horas ni se decide aviso.</summary>
+    internal async Task SaveAsync(
+        Guid tenantId,
+        Guid? countedProjectId,
+        Func<CancellationToken, Task> before,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await before(cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await unitOfWork.LockHoursAsync(tenantId, projectId, cancellationToken);
-        await NotifyAsync(tenantId, projectId, now, cancellationToken);
+        if (countedProjectId is { } projectId)
+        {
+            await unitOfWork.LockHoursAsync(tenantId, projectId, cancellationToken);
+            await NotifyAsync(tenantId, projectId, now, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
     }
 

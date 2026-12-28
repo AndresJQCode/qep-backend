@@ -39,11 +39,16 @@ public enum ProjectBoardAction
     CreateStory,
     CreateEpic,
     RenameEpic,
+    RecordDelivery,
+    RevertDelivery,
     DeleteStory,
     AddOptionalPhase,
     Update,
     Pause,
     Resume,
+    Close,
+    Cancel,
+    Reopen,
     EditSchedule,
     SetBaseline,
 }
@@ -55,10 +60,11 @@ public sealed record ProjectActionLists(IReadOnlyList<string> Allowed, IReadOnly
 /// <summary>Una sola fuente de <c>allowedActions</c> y <c>pausedActions</c> para el tablero y el detalle de una historia (calco de
 /// <c>ProjectQuotationActions</c>): ambos ofrecen mover, editar y registrar tiempo (<c>LogTime</c>: arrancar el cronómetro y registrar a mano,
 /// que tienen el mismo permiso y la misma regla de estado) con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas,
-/// agregar una fase opcional, editar el proyecto (<c>Update</c>) y pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada.
+/// agregar una fase opcional, editar el proyecto (<c>Update</c>), pausar, cerrar y cancelar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada.
 /// El estado manda sobre el permiso y se decide sólo en <see cref="ByStatus"/>: con el proyecto pausado no se ofrece ninguna escritura del tablero
-/// (sólo <c>Update</c> y <c>Resume</c>, con <c>projects.manage</c>) y lo que se ofrecería al reanudar va en <c>pausedActions</c>, sin <c>Pause</c> ni
-/// lo que ya está permitido, para que la pantalla dibuje esos controles apagados con su motivo. La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
+/// (sólo <c>Update</c>, <c>Resume</c>, <c>Close</c> y <c>Cancel</c>, con <c>projects.manage</c>) y lo que se ofrecería al reanudar va en
+/// <c>pausedActions</c>, sin <c>Pause</c> ni lo que ya está permitido, para que la pantalla dibuje esos controles apagados con su motivo. Con el
+/// proyecto terminado sólo queda <c>Reopen</c>, con <c>projects.manage</c>, en el tablero; el detalle, el cronograma y las épicas no ofrecen nada. La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
     public static ProjectActionLists ForBoard(IExecutionContext executionContext, ProjectStatus status)
@@ -66,6 +72,7 @@ public static class ProjectBoardActions
         var active = new List<string>();
         AddWork(executionContext, active);
         List<string> resume = [];
+        List<string> reopen = [];
         if (executionContext.HasPermission(ProjectsPermissions.Manage))
         {
             active.Add(nameof(ProjectBoardAction.CreateStory));
@@ -74,11 +81,16 @@ public static class ProjectBoardActions
             active.Add(nameof(ProjectBoardAction.AddOptionalPhase));
             active.Add(nameof(ProjectBoardAction.Update));
             active.Add(nameof(ProjectBoardAction.Pause));
+            active.Add(nameof(ProjectBoardAction.Close));
+            active.Add(nameof(ProjectBoardAction.Cancel));
             resume.Add(nameof(ProjectBoardAction.Update));
             resume.Add(nameof(ProjectBoardAction.Resume));
+            resume.Add(nameof(ProjectBoardAction.Close));
+            resume.Add(nameof(ProjectBoardAction.Cancel));
+            reopen.Add(nameof(ProjectBoardAction.Reopen));
         }
 
-        return ByStatus(status, active, resume);
+        return ByStatus(status, active, resume, reopen);
     }
 
     /// <summary><paramref name="canDelete"/> es la regla de borrado (permiso, alcance y tiempo); se consulta una vez por detalle, con el proyecto
@@ -94,7 +106,7 @@ public static class ProjectBoardActions
             active.Add(nameof(ProjectBoardAction.DeleteStory));
         }
 
-        return ByStatus(status, active, []);
+        return ByStatus(status, active, [], []);
     }
 
     /// <summary>Las acciones del cronograma, con <c>projects.manage</c> y el proyecto en ejecución: <c>EditSchedule</c> (tarjeta 782) habilita
@@ -110,13 +122,44 @@ public static class ProjectBoardActions
             active.Add(nameof(ProjectBoardAction.SetBaseline));
         }
 
-        return ByStatus(status, active, []);
+        return ByStatus(status, active, [], []);
     }
 
-    private static ProjectActionLists ByStatus(ProjectStatus status, List<string> active, List<string> whilePaused) =>
-        status == ProjectStatus.Paused
+    /// <summary>Las acciones de una épica (tarjeta 802), con <c>projects.manage</c> y el proyecto en ejecución. No van en las del tablero:
+    /// <paramref name="canDeliver"/> es <see cref="Project.CanDeliverEpic"/> y <paramref name="canRevert"/>, que esté entregada sin un cobro
+    /// vivo.</summary>
+    public static IReadOnlyList<string> ForEpic(
+        IExecutionContext executionContext, ProjectStatus status, bool canDeliver, bool canRevert)
+    {
+        List<string> active = [];
+        if (executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            if (canDeliver)
+            {
+                active.Add(nameof(ProjectBoardAction.RecordDelivery));
+            }
+
+            if (canRevert)
+            {
+                active.Add(nameof(ProjectBoardAction.RevertDelivery));
+            }
+        }
+
+        return ByStatus(status, active, [], []).Allowed;
+    }
+
+    private static ProjectActionLists ByStatus(
+        ProjectStatus status, List<string> active, List<string> whilePaused, List<string> whileFinished)
+    {
+        if (Project.IsFinishedStatus(status))
+        {
+            return new(whileFinished, []);
+        }
+
+        return status == ProjectStatus.Paused
             ? new(whilePaused, [.. active.Where(action => action != nameof(ProjectBoardAction.Pause) && !whilePaused.Contains(action))])
             : new(active, []);
+    }
 
     private static void AddWork(IExecutionContext executionContext, List<string> actions)
     {
@@ -425,15 +468,16 @@ internal static class ProjectStoryEditFields
         }).ToList();
 }
 
-/// <summary>La versión que el cliente leyó (412) y, después, que el proyecto no esté pausado (422 <c>projects.project.paused</c>): el orden de toda
-/// escritura del tablero. La regla vive en el agregado (<see cref="Project.EnsureNotPaused"/>, que cada método de escritura llama primero); acá sólo
-/// se anticipa para que el 422 salga antes de las reglas propias de cada handler.</summary>
+/// <summary>La versión que el cliente leyó (412) y, después, que el proyecto admita trabajo (409 <c>projects.project.finished</c> o 422
+/// <c>projects.project.paused</c>): el orden de toda escritura del tablero. La regla vive en el agregado (<see cref="Project.EnsureWritable()"/>, que
+/// cada método de escritura llama primero); acá sólo se anticipa para que salga antes de las reglas propias de cada handler, y el terminado como
+/// 409 (<see cref="ProjectConflicts"/>).</summary>
 internal static class ProjectBoardWriteGate
 {
     public static void Ensure(Project project, long expectedVersion)
     {
         ProjectVersions.Ensure(project, expectedVersion);
-        project.EnsureNotPaused();
+        ProjectConflicts.EnsureWritable(project.Status);
     }
 }
 

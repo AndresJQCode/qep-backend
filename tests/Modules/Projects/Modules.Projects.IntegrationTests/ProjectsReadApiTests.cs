@@ -135,6 +135,93 @@ public sealed class ProjectsReadApiTests
         Assert.Contains("status", errors.Keys);
     }
 
+    // Tarjeta 804: sin status sólo los vivos, y Finished junta los dos terminados. Los estados van por SQL: acá se prueba la consulta.
+    [Fact]
+    public async Task TheListBringsTheLiveOnesAndFiltersTheFinishedOnes()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var active = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        var paused = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        var closed = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        var cancelled = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        await ExecuteSqlAsync(factory, $"UPDATE projects.projects SET status = 'Paused' WHERE id = '{paused}'");
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.projects SET status = 'Closed', closed_on = '2026-01-15', closing_note = 'Entregado' WHERE id = '{closed}'");
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            UPDATE projects.projects SET status = 'Cancelled', cancelled_at = '2026-01-16T15:00:00Z', cancel_reason = 'El cliente no sigue'
+            WHERE id = '{cancelled}'
+            """);
+        using var reader = CreateReader(factory);
+
+        async Task<List<JsonElement>> ItemsAsync(string query)
+        {
+            using var response = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}{query}");
+            return [.. (await JsonOfAsync(response)).GetProperty("items").EnumerateArray()];
+        }
+
+        async Task AssertListsAsync(string query, params Guid[] expected) =>
+            Assert.Equal(expected.Order(), (await ItemsAsync(query)).Select(item => item.GetProperty("id").GetGuid()).Order());
+
+        await AssertListsAsync(string.Empty, active, paused);
+        await AssertListsAsync("?status=Active", active);
+        await AssertListsAsync("?status=Paused", paused);
+        await AssertListsAsync("?status=Closed", closed);
+        await AssertListsAsync("?status=Cancelled", cancelled);
+        await AssertListsAsync("?status=Finished", closed, cancelled);
+        await AssertListsAsync("?status=finished", closed, cancelled);
+
+        var closedRow = Assert.Single(await ItemsAsync("?status=Closed"));
+        Assert.Equal("2026-01-15", closedRow.GetProperty("closedOn").GetString());
+        Assert.Equal("Entregado", closedRow.GetProperty("closingNote").GetString());
+        Assert.Equal(JsonValueKind.Null, closedRow.GetProperty("cancelledAt").ValueKind);
+        Assert.Equal(JsonValueKind.Null, closedRow.GetProperty("cancelReason").ValueKind);
+        var cancelledRow = Assert.Single(await ItemsAsync("?status=Cancelled"));
+        Assert.Equal(
+            new DateTimeOffset(2026, 1, 16, 15, 0, 0, TimeSpan.Zero), cancelledRow.GetProperty("cancelledAt").GetDateTimeOffset());
+        Assert.Equal("El cliente no sigue", cancelledRow.GetProperty("cancelReason").GetString());
+        Assert.Equal(JsonValueKind.Null, cancelledRow.GetProperty("closedOn").ValueKind);
+    }
+
+    // Tarjeta 806: la lista lleva el plazo de soporte cotizado. 2026-01-15 más 90 días es 2026-04-15, ya vencido.
+    [Fact]
+    public async Task TheListCarriesTheSupportTerm()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(
+            factory, Modules.Quotations.Domain.ProjectBillingMode.Fixed, supportDays: 90);
+        using var manager = CreateManager(factory);
+        var quoted = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        var blank = await InsertBlankProjectAsync(factory, setup.Members.Worker.MembershipId);
+
+        async Task<Dictionary<Guid, JsonElement>> SupportsAsync(string query)
+        {
+            using var response = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}{query}");
+            return (await JsonOfAsync(response)).GetProperty("items").EnumerateArray()
+                .ToDictionary(item => item.GetProperty("id").GetGuid(), item => item.GetProperty("support"));
+        }
+
+        var live = await SupportsAsync(string.Empty);
+        Assert.Equal(90, live[quoted].GetProperty("days").GetInt32());
+        Assert.Equal(JsonValueKind.Null, live[quoted].GetProperty("endsOn").ValueKind);
+        Assert.Equal("NotStarted", live[quoted].GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, live[blank].ValueKind);
+
+        await ExecuteSqlAsync(
+            factory, $"UPDATE projects.projects SET status = 'Closed', closed_on = '2026-01-15' WHERE id = '{quoted}'");
+
+        var closed = (await SupportsAsync("?status=Closed"))[quoted];
+        Assert.Equal("2026-04-15", closed.GetProperty("endsOn").GetString());
+        Assert.Equal("Ended", closed.GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task ASearchLongerThan200CharactersIs422WithTheSearchField()
     {
@@ -220,7 +307,7 @@ public sealed class ProjectsReadApiTests
         Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
         // Gestionar no concede trabajar el tablero: sin projects.work el gerente no ve mover ni editar, sólo las de gestionar.
         Assert.Equal(
-            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"],
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause", "Close", "Cancel"],
             (await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
     }
 
@@ -247,9 +334,9 @@ public sealed class ProjectsReadApiTests
 
         static string[] ActionsOf(JsonElement board) =>
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
-        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"], ActionsOf(await JsonOfAsync(asManager)));
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause", "Close", "Cancel"], ActionsOf(await JsonOfAsync(asManager)));
         Assert.Equal(
-            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause"], ActionsOf(await JsonOfAsync(asEverything)));
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Update", "Pause", "Close", "Cancel"], ActionsOf(await JsonOfAsync(asEverything)));
         Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
     }
 
@@ -382,7 +469,10 @@ public sealed class ProjectsReadApiTests
                 Assert.DoesNotContain(number, text, StringComparison.Ordinal);
             }
 
-            foreach (var name in AllPropertyNames(JsonDocument.Parse(text).RootElement))
+            // closingMilestones (tarjeta 804) y deliveryMilestones (tarjeta 859) son nombres de hitos para los diálogos de cerrar y de registrar
+            // la entrega, sin montos: son las dos únicas excepciones a «milestone».
+            foreach (var name in AllPropertyNames(JsonDocument.Parse(text).RootElement)
+                         .Where(name => name is not ("closingMilestones" or "deliveryMilestones")))
             {
                 foreach (var word in forbidden)
                 {

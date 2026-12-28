@@ -5,8 +5,8 @@ using Modules.Tenancy.Domain;
 namespace Modules.Projects.Infrastructure;
 
 /// <summary>
-/// Lo que hacen igual, dentro de una empresa, los procesos programados que crean cobros (hitos por fecha y corte mensual): no tocar una que no
-/// está activa, recorrer <b>todas</b> las páginas de proyectos y atender cada vencido en su propio scope, sin que el fallo de uno frene a los
+/// Lo que hacen igual, dentro de una empresa, los procesos programados que recorren proyectos (hitos por fecha, corte mensual y plazo de soporte
+/// que vence): no tocar una que no está activa, recorrer <b>todas</b> las páginas de proyectos y atender cada vencido en su propio scope, sin que el fallo de uno frene a los
 /// demás. El ciclo, las guardas (<c>TenantSweep</c>) y los mensajes de log son de cada worker.
 /// </summary>
 internal static class ProjectDueSweep

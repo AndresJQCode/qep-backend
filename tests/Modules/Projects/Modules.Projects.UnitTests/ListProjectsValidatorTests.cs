@@ -33,6 +33,9 @@ public sealed class ListProjectsValidatorTests
             new FakeProjectsMemberDirectory(),
             new FakeProjectsQuotationSource(),
             TestAdvanceReader.Create(),
+            new ProjectBillingPlanReader(
+                new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+            new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)),
             new FakeTimeEntryRepository(),
             _validator,
             NullLogger<ListProjectsHandler>.Instance);

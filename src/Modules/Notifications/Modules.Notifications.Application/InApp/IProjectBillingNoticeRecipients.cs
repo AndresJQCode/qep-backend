@@ -1,8 +1,8 @@
 namespace Modules.Notifications.Application;
 
 /// <summary>
-/// Spec 2026-12-22 §2 (tarjeta 641): quién recibe el aviso de un hito por fecha listo para cobrar. Notifications no ve Tenancy ni Projects,
-/// así que lo pregunta por este puerto, que adapta Bootstrapper.
+/// Spec 2026-12-22 §2 (tarjeta 641): quién recibe el aviso de un hito listo para cobrar (por fecha o, desde la tarjeta 802, el de una
+/// fase entregada). Notifications no ve Tenancy ni Projects, así que lo pregunta por este puerto, que adapta Bootstrapper.
 /// </summary>
 public interface IProjectBillingNoticeRecipients
 {

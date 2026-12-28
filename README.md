@@ -1552,7 +1552,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/catalog/price-lists`                                      | `GET` (todas, por nombre), `POST` (201 + `Location`), y por lista `GET`, `PUT` y `DELETE` (`If-Match`; 409 `catalog.price_list.in_use` si un canal o un distribuidor la usa), `overrides` (`GET` paginado con `search`; `PUT` por lote `{ set, remove }`, `If-Match`, hasta 500 filas). Ver [Listas de precios por canal](#listas-de-precios-por-canal)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `catalog.price_list.manage`                                                                                                                                        |
 | `/api/v1/tenants/{tenantId}/catalog/channel-prices`                                   | `GET` y `PUT` (la lista de `Pos`, `Store` y `Quotations`; `null` = precio base; sin `If-Match`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `catalog.price_list.manage`                                                                                                                                        |
 | `/api/v1/tenants/{tenantId}/files`                                                    | `GET`, `POST`, y `complete`, `metadata`, `download-url`, `publication`, borrado por archivo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `storage.file.read` / `.upload` / `.publish` / `.delete`                                                                                                           |
-| `/api/v1/tenants/{tenantId}/customers`                                                | `identification-matches` (`GET`) y `anomalies` (`GET`); el resto del módulo está en sus secciones (ver [Clientes: documento repetido](#clientes-documento-repetido-coincidencias-y-anomalías))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `customers.customer.read`                                                                                                                                          |
+| `/api/v1/tenants/{tenantId}/customers`                                                | `identification-matches` (`GET`) y `anomalies` (`GET`); el resto del módulo está en sus secciones (ver [Clientes: filtros](#clientes-filtros-de-la-lista-y-de-la-exportación) y [Clientes: documento repetido](#clientes-documento-repetido-coincidencias-y-anomalías))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `customers.customer.read`                                                                                                                                          |
 | `/api/v1/tenants/{tenantId}/customers/{customerId}`                                   | `merge-preview` (`GET`) y `merge` (`POST`, `If-Match`); ver [Clientes: fusión](#clientes-fusión)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `customers.customer.merge`                                                                                                                                         |
 | `/api/v1/tenants/{tenantId}/orders`                                                   | `GET` (filtros, entre ellos `source` y `timeZone`), `POST` (pedido manual), `preview` (`POST`), `export` (`POST`, mismos filtros), y por pedido `GET`, `PUT` (`If-Match`), `preview`, `mark-paid`, `unmark-paid`, `prepare`, `unprepare`, `archive`, `unarchive`, `approve` (pedido `Wholesale`), `cancel`, `invoice`, `uninvoice`, `proofs` (`POST`, `DELETE`), `items` (`POST`), `send` (`POST`, cuerpo opcional); el `GET` de la lista acepta `wholesaleApproval`=`Pending`\|`Approved` y responde `pendingWholesaleApprovals` (ver [Pedidos](#pedidos-datos-propios-y-pedido-manual), [Enviar el pedido por WhatsApp](#enviar-el-pedido-por-whatsapp) y [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `quotations.order.read` / `.manage` (`prepare`, `unprepare`, `archive`, `unarchive`, `approve`) / `.approve` (`mark-paid`, `unmark-paid`) / `.cancel` / `.invoice` |
 | `/api/v1/tenants/{tenantId}/orders-settings`                                          | `GET`, `PUT` (los tres ajustes del pedido; ver [Pedidos](#pedidos-datos-propios-y-pedido-manual))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `tenancy.settings.read` / `.update`                                                                                                                                |
@@ -2853,6 +2853,18 @@ el spec del slice; esta tabla es el inventario.
 | `GET /sales`                       | `pos.sale.read`        | Lista paginada de ventas; `number` y `customerDocument` buscan por un pedazo                                                                                                                                                 |
 | `POST /sales/{saleId}/void`        | `pos.sale.void`        | Anula una venta, con motivo; sólo si su caja sigue abierta                                                                                                                                                                   |
 
+### Clientes: filtros de la lista y de la exportación
+
+`GET /api/v1/tenants/{tenantId}/customers` y `POST /api/v1/tenants/{tenantId}/customers/export` (permiso
+`customers.customer.read`) aceptan los mismos filtros en el query, para que se exporte lo que se está viendo: `search`, `name`,
+`identificationNumber`, `cuc`, `phone`, `departmentIds`, `cityIds`, `isComplete`, `contacts` y `tagIds`. Se combinan en AND.
+
+- `tagIds` es un uuid repetido (`?tagIds=a&tagIds=b`): trae los clientes con al menos una de esas etiquetas. Sin la clave no
+  filtra. Una etiqueta borrada o de otro tenant no encuentra a nadie y no da error.
+- Sin `contacts`, una búsqueda por texto o un `tagIds` incluyen a los contactos de empresas; `contacts=exclude` los oculta.
+- `isComplete` distinto de `true` o `false` es 422 `validation.failed` con la clave `isComplete`.
+- La exportación sin resultados responde 422 `customers.export.empty`, y con más de 50.000, `customers.export.too_many_rows`.
+
 ### Clientes: documento repetido, coincidencias y anomalías
 
 Spec `2026-10-24-clientes-duplicados`. Tres reglas, cada una con su respuesta:
@@ -2886,13 +2898,57 @@ archivo de filas a corregir y la exportación escriben las mismas cabeceras, en 
 vuelve a subir.
 
 - **Qué exige una fila que crea.** `Nombre` y `Telefono` siempre. Documento (tipo y número) y Departamento + Ciudad sólo si la
-  política del tenant los pide al guardar (`CustomerFieldPolicy`); sin ellos el cliente nace `Incomplete`. `Direccion` es
+  política del tenant los pide al guardar (`CustomerFieldPolicy`); sin ellos el cliente nace completo, sin documento o sin
+  ciudad. `Direccion` es
   opcional (spec 2026-11-17): sin calle el cliente nace sin domicilio y sin libreta, como en el formulario. Una lista de
   contactos con sólo nombre y celular entra, con la política relajada.
+- **Fila sin `Cuc` cuyo teléfono ya es de un cliente** (tarjeta 846). El teléfono se normaliza a E.164 como colombiano y se
+  compara, en una sola consulta por archivo, con los clientes activos y sin fusionar del tenant:
+  - **Un solo cliente:** la fila lo actualiza (`action: "updated"`) y le suma las etiquetas. Las celdas vacías de documento,
+    dirección, ciudad, `Email`, `Razon Social`, `Excedente Iva` y `Retefuente` conservan lo guardado; no exige documento ni
+    ciudad. En una fila con `Cuc` esas reglas no cambian.
+  - **Cliente incompleto:** si la fila trae lo que exige un alta queda completo, con su CUC; si no, sólo se le suman las
+    etiquetas, sigue incompleto, «Empresa» no se aplica e `imported[].tagsOnly` va en `true`. `imported[].cuc` va en `null`,
+    salvo que una fila anterior del mismo archivo haya completado a ese cliente: ahí trae su CUC. En las demás filas
+    `tagsOnly` es `false`.
+  - **Documento distinto al que el cliente tiene o va a recibir de una fila anterior del archivo:** es otra persona y se crea un
+    cliente; si la fila no trae lo que exige un alta, salen los errores de un alta. Lo mismo si el cliente cambió de teléfono
+    mientras corría la importación, o si una fila anterior con `Cuc` se lo cambia.
+  - **Varios clientes:** error de fila `customers.import.row.phone_ambiguous`, campo `Phone`; se agrega el `Cuc` del que se
+    quiere actualizar. Las demás filas se importan.
+  - **Ninguno, o teléfono que no se puede normalizar:** crea, como siempre.
+  - Error propio de estas filas: `customers.import.row.customer_inactive` con campo `Phone` (se inactivó durante la
+    importación).
+- **Lo que el dominio no admite es error de su fila** (tarjeta 854) y las demás se importan:
+  - `Razon Social` de más de 160 caracteres (sin contar espacios a los lados): `customers.import.row.business_name_too_long`,
+    campo `BusinessName`.
+  - `Email` que no es una dirección (`a@b`, con espacios): `customers.import.row.email_invalid`, con la misma comprobación del
+    dominio.
+  - Documento que no vale para el país o el tipo de persona con que quedaría el cliente, con `Cuc` o por teléfono, campo
+    `IdentificationType`: `identification_type_invalid` (el país no admite ese tipo), `person_type_requires_nit` (jurídica
+    que queda en Colombia), `person_type_requires_ced_jur` (jurídica en Costa Rica sin `CED_JUR`) o
+    `ced_jur_requires_juridica` (persona natural con `CED_JUR`), todos con el prefijo `customers.import.row.`.
+  - `Nombre` de más de 120 caracteres cuando la fila crea la primera dirección del cliente (lo crea o completa a un incompleto,
+    con dirección y ciudad): `customers.import.row.name_too_long`, campo `Name`. En las demás filas el tope es 160.
+  - Celda `Etiquetas` de más de 840 caracteres: `customers.import.row.tag_limit_per_customer`, campo `Tags`.
+- **Una fila rechazada en el plan no cuenta para las demás** (tarjeta 854): no les deja su documento, su país, su teléfono ni
+  sus etiquetas. «Empresa» se busca por cliente y no por fila, así que varias filas del mismo cliente no la vuelven ambigua, y
+  un cliente del archivo que es empresa de otro se rechaza como empresa sólo si se rechazaron todas sus filas. Excepciones:
+  - `duplicate_in_file` se decide antes que el plan y cuenta también filas que luego se rechazan.
+  - Las filas cuyos clientes se nombran en ciclo como «Empresa» se rechazan todas (`company_is_contact`).
+  - Cuando filas con «Empresa» dependen unas de otras sin solución, o el archivo necesita más de 100 pasadas, no se cae: se
+    escribe lo que ya es válido y las que quedaron sin decidir salen con su último error o con
+    `customers.import.row.too_many_dependent_rows`, campo `companyIdentificationNumber`. Volver a importarlas las resuelve o
+    les da su error definitivo.
+  - **Límite conocido, aceptado por el owner el 2026-12-26:** si una fila cualquiera se rechaza por «Empresa», otra que también
+    trae «Empresa» puede quedar rechazada de más, y entonces una fila posterior con el mismo teléfono y otro documento se escribe
+    sobre el cliente que lo tenía, en vez de crear otro.
+  - **Otro límite conocido, también aceptado:** un contacto de una empresa inactiva en dos filas (la primera le cambia la
+    empresa, la segunda nombra a la inactiva) todavía responde 422 para todo el archivo.
 - **`Etiquetas`** (spec 2026-11-17): varios nombres separados por `;` (`Evento macel; VIP`). Cada nombre casa sin distinguir
   mayúsculas con las etiquetas del tenant; la que no existe **se crea**, en gris y en tipo oración (`evento MACEL` →
   `Evento macel`, `TagNameFormat.SentenceCase`); la que existe conserva su nombre. La celda **suma y nunca quita**: en una fila
-  de actualización (con `Cuc`) el cliente conserva las que tenía. Los errores son de fila, con `field: "Tags"` (el mismo `PropertyName` del validador):
+  de actualización (con `Cuc` o por teléfono) el cliente conserva las que tenía. Los errores son de fila, con `field: "Tags"` (el mismo `PropertyName` del validador):
   `customers.import.row.tag_name_too_long` (más de 40 caracteres), `customers.import.row.tag_limit_per_customer` (el cliente
   quedaría con más de 20) y `customers.import.row.tag_limit_reached` (crearla pasaría las 100 del tenant). Una fila con error de
   etiquetas no se importa, y una etiqueta nueva que sólo esa fila pedía no se crea. La auditoría del import lleva `tagsCreated=N`
@@ -7347,7 +7403,7 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
 | `GET /` | `projects.read` | Lista paginada con `search` (número, nombre del proyecto o nombre del cliente), `stage`, `status`, `leadMemberId` y `sort` (`created`, por defecto, de la más nueva a la más vieja; `promised` y `validUntil`, ascendentes y sin fecha al final; otro valor es `422 validation.failed` en `errors.sort`). Cada fila trae el avance, `sentAt` (último envío o `null`), `validUntil`, `overdue` (borrador con la fecha prometida ya pasada) y `expired` (vigencia pasada o `Expired`), los dos decididos con el «hoy» de la empresa. Sólo con `manage`: `pricing.{suggestedTotal, rateMissing}` (`rateMissing: true` cuando algún rol con horas no tiene tarifa en la moneda de la cotización y el sugerido es parcial) y `total.{amount, currency}`, el `pricing.totals.total` del detalle; `total` es `null` sin `manage` o sin precio guardado (global o de fase según el modo, de soporte o de algún ítem) |
-| `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
+| `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`, `expired`: la vigencia ya pasó, con la misma regla y el mismo «hoy» de la empresa que la lista, aunque `status` siga en `Sent` hasta que corra el barrido; también en las escrituras que devuelven el detalle) e historial |
 | `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
 | `POST /{id}/duplicate` `{ clientRequestId, name?, customerId? }` | `projects.manage` | Crea (201, con `ETag` y `Location`) una cotización nueva a partir de esa, en cualquier estado (ver [Duplicar](#duplicar-una-cotización-de-proyecto)) |
 | `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización. Cada fase admite `durationBusinessDays` (ver [Duración de las fases](#duración-de-las-fases)) |
@@ -7515,6 +7571,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 | --- | --- | --- |
 | `PUT /pricing` | sí | Guarda el precio. Cuerpo: `{ pricingMode: PerPhase\|Global, globalPrice, defaultServiceTypeId, billingMode: Fixed\|Executed, rates[{ roleId, hourlyRate }], phases[{ id, optional, price }], items[{ id, serviceTypeId, value }], support { days, price, serviceTypeId }, milestones[{ id, name, trigger: Approval\|PhaseDelivery\|Closing\|Date, phaseId, date, unit: Percent\|Amount, amount }], billingAccount, validUntil, pricesCurrency }`. 200 con el detalle y `ETag` |
 | `POST /pricing/preview` | no | El mismo cuerpo y los mismos pasos (`ProjectPricingApplication`) sobre un agregado leído sin rastreo; devuelve el `pricing` que quedaría. No escribe, no audita, no sube la versión |
+| `GET /billing-options` | no | Las empresas activas y sus cuentas para elegir en «Precio y pagos»: `{ companies[{ id, name, accounts[{ bankName, accountNumber, currency }] }] }`. Pide sólo `projects.manage`, no `companies.company.read`. Toda empresa admite además «sin cuenta» (`billingAccount` con banco, número y moneda nulos); las inactivas no salen (la guardada viaja en el detalle). Las cuentas con moneda fuera del catálogo tampoco: las quita el handler de esta lectura, no la regla compartida con la tienda y los agentes de IA. Sin `ETag`; responde en cualquier etapa |
 | `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`, `MilestonesInvalid`: el plan de pagos ya no cuadra con el alcance tras devolver a estimación) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
 | `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours, showSchedule }` en el `PUT`; `showSchedule` es opcional y ausente conserva). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
 | `POST /pdf` | no | El PDF de lo que ve el cliente, en `Ready`, `Sent` y `Approved` (si no, `422 quotation.project.stage_invalid`). `{ url, generatedAt }` |
@@ -7715,10 +7772,10 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
-| `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
+| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus, support }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). Cada fila lleva además `closedOn`, `closingNote`, `cancelledAt` y `cancelReason` (tarjeta 804). `status`: `Active`, `Paused`, `Closed`, `Cancelled` o `Finished` (por nombre; otro valor es `422 validation.failed` en `status`); sin él, sólo `Active` y `Paused` (ver [Proyectos (cerrar, cancelar y reabrir)](#proyectos-cerrar-cancelar-y-reabrir)). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas); `support` (tarjeta 806), en [Proyectos (plazo de soporte)](#proyectos-plazo-de-soporte) |
+| `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos (fuera de toda fase), que nacen como historias sin épica, viajan en `looseStories: [{ itemId, title }]`, en el orden del alcance (`[]` sin ninguno) |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)). No trae dinero |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)) y, desde la 806, `support` (ver [Proyectos (plazo de soporte)](#proyectos-plazo-de-soporte)). No trae dinero |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
@@ -7758,6 +7815,9 @@ sólo si el tipo cambia: uno ya guardado y archivado no impide guardar el resto;
 `errors.startDate` si no es una fecha `AAAA-MM-DD` o si el inicio queda posterior al fin, también cuando lo único que cambió fue `dueDate`) y
 `403` sin `projects.work` (también sin membresía activa de quien llama).
 
+**Proyecto terminado** (tarjeta 804): el `PUT` y `move` de una historia, y todas las escrituras del cronograma, responden `409
+projects.project.finished` en el sitio donde un proyecto pausado respondería `422 projects.project.paused`.
+
 **`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
 (`ProjectBoardActions`).
 
@@ -7775,7 +7835,7 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 | --- | --- | --- |
 | `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, overdue, dependsOnStoryIds[], dependencyConflict, baselineStartDate?, baselineDueDate?, delayBusinessDays? }], milestones[{ id, name, date }], baseline?: { setAt, setByName, endsOn }, delayBusinessDays?, allowedActions[] }`, sin `ETag` y sin dinero. `baseline` (tarjeta 788) es la línea base: `null` sin ella, y `baseline.endsOn` es el último día de las historias al fijarla, sin los hitos de pago. `delayBusinessDays` de cada historia compara su fecha objetivo de hoy contra `baselineDueDate`, y el de la raíz, el último día de las historias de hoy contra `baseline.endsOn` (no contra el `endsOn` de la raíz), en días hábiles después de la fecha acordada: positivo es atraso, negativo adelanto y `null` si no se puede medir (falta una de las fechas, o son distintas y alguna queda a más de cinco años). Con línea base, `nonWorkingDays` cubre también sus fechas. `dependsOnStoryIds` (tarjeta 786) va por número de historia; `dependencyConflict` es `true` si la historia empieza antes de que termine alguna de la que depende (terminar el día X ocupa ese día; las hechas y las sin fechas no cuentan como anteriores). `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `allowedActions`: `EditSchedule` y `SetBaseline` (haya o no fechas) con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
 | `PUT /{id}/schedule` (tarjeta 784) | `projects.manage` | Guarda varias fechas, todo o nada, con `If-Match`. Cuerpo `{ changes: [{ storyId, startDate?, dueDate? }] }`, de 1 a 500; cada fila es el par completo: la fecha ausente o `null` se borra. Responde el cronograma completo (como el `GET`), sin `ETag`; `version` sube en 1, y no sube si nada cambia. Audita `projects.story.updated` por historia que cambió. `422 validation.failed` en `changes` (vacío, más de 500 o repetidos), `changes[i]`, `changes[i].storyId` (ausente o que no es del proyecto) o `changes[i].startDate` (posterior a la fecha objetivo); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
-| `POST /{id}/schedule/suggest` (tarjeta 784) | `projects.manage` | No escribe. Cuerpo `{ startsOn, hoursPerDay? }` (`hoursPerDay` de 1 a 24; 8 si falta). Responde `{ changes: [{ storyId, startDate, dueDate }], withoutEstimate: [storyId] }`, con `changes` en la forma del cuerpo del `PUT` (puede pasar de 500: se mandan en tandas, cada una con la `version` de la anterior). Sólo propone para historias sin ninguna fecha y no hechas, en el orden de las épicas y por número, en días hábiles; dura el estimado entre `hoursPerDay`, hacia arriba, y sin estimado (o 0) un día. Las de un responsable van una tras otra; sin responsable, una tras otra dentro de su épica. Responde también con el proyecto pausado. Cubre cinco años desde `startsOn`: lo que no cabe es `422 validation.failed` en `hoursPerDay`; `422` en `startsOn` si falta; `404 projects.project.not_found` |
+| `POST /{id}/schedule/suggest` (tarjeta 784) | `projects.manage` | No escribe. Cuerpo `{ startsOn, hoursPerDay? }` (`hoursPerDay` de 1 a 24; 8 si falta). Responde `{ changes: [{ storyId, startDate, dueDate }], withoutEstimate: [storyId], conflicts: [{ storyId, dependsOnStoryId }] }`, con `changes` en la forma del cuerpo del `PUT` (puede pasar de 500: se mandan en tandas, cada una con la `version` de la anterior). Sólo propone para historias sin ninguna fecha y no hechas, en días hábiles; dura el estimado entre `hoursPerDay`, hacia arriba, y sin estimado (o 0) un día. Respeta las dependencias (tarjeta 872) con la regla de `dependencyConflict`: una historia empieza después de que terminan aquellas de las que depende, propuestas o ya fechadas (las hechas no cuentan). El orden es el de dependencias y, dentro de él, épica y número, así que en `changes` una anterior sale antes que la que depende de ella. Las de un responsable van una tras otra; sin responsable, una tras otra dentro de su épica; el hueco que deja una espera no se rellena. Las historias que ya tienen fechas no se mueven: `conflicts` nombra las que quedarían en choque con lo propuesto (siempre viaja, `[]` sin ninguna). Responde también con el proyecto pausado. Cubre cinco años desde `startsOn`: lo que no cabe es `422 validation.failed` en `hoursPerDay` (si sin las fechas guardadas sí cabía, el texto nombra la historia que no cabe y la fechada de la que viene la espera); `422` en `startsOn` si falta; `404 projects.project.not_found` |
 | `PUT /{id}/stories/{storyId}/dependencies` (tarjeta 786) | `projects.manage` | Reemplaza las historias de las que depende una: una historia empieza cuando otra termina. Cuerpo `{ dependsOnStoryIds: [] }`, hasta 20; `[]` las quita todas. No mueve fechas. Con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, y no sube si el conjunto no cambia. Audita `projects.story.updated` con `dependsOnStoryIds`. `422 validation.failed` en `dependsOnStoryIds` (ausente o `null`, más de 20 o repetidos) o `dependsOnStoryIds[i]` (vacío o que no es del proyecto); `422 projects.schedule.dependency_cycle`, con `errors["dependsOnStoryIds[i]"]`, si depende de sí misma o cierra un ciclo, directo o indirecto; `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` o `projects.story.not_found`. Borrar una historia borra sus dependencias en los dos sentidos |
 | `POST /{id}/schedule/preview` (tarjeta 786) | `projects.manage` | No escribe. Mismo cuerpo y mismos `422` de forma que el `PUT …/schedule`. Responde `{ changes: [{ storyId, startDate?, dueDate?, moved }], conflicts: [{ storyId, dependsOnStoryId }], endsOn?, previousEndsOn? }`: primero las filas del cuerpo, en su orden y con `moved: false`; después las que corre la cadena, por número y con `moved: true`. Sólo corre hacia adelante y sólo si hay choque con una historia tocada (una holgura no se recorta); conserva la duración en días hábiles (mínimo uno), nunca empieza en un día no laborable y no mueve las filas del cuerpo, las hechas ni las sin fechas. `conflicts` son los choques que quedan y tocan alguna historia de `changes`. `endsOn` y `previousEndsOn` cuentan los hitos por fecha, como el `GET`. `changes` se manda tal cual al `PUT` (de más de 500, en tandas, cada una con la `version` de la anterior). Responde también con el proyecto pausado. Un corrimiento que no cabe en cinco años a cada lado es `422 validation.failed` en `changes`; `404 projects.project.not_found` |
 | `POST /{id}/schedule/baseline` (tarjeta 788) | `projects.manage` | Fija la línea base: copia las fechas de hoy de todas las historias y reemplaza la anterior (hay una sola). Sin cuerpo, con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, también si las fechas no cambiaron. Audita `projects.project.baseline_set` con `baseline`, una entrada por cada vez. `422 projects.schedule.nothing_scheduled`, sin `errors`, si ninguna historia tiene las dos fechas (la anterior no se toca); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
@@ -7784,6 +7844,8 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 
 **Migración:** `Projects` `AddStoryDependencies` (tarjeta 786), aditiva: el `Up` sólo crea `projects.project_story_dependencies` y su índice; el `Down`
 la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+Con el proyecto cerrado o cancelado, guardar fechas, dependencias y la línea base responde `409 projects.project.finished` (tarjeta 804).
 
 **Migración:** `Projects` `AddScheduleBaseline` (tarjeta 788), aditiva: el `Up` sólo agrega cinco columnas nulas (`baseline_set_at`,
 `baseline_set_by_member_id` y `baseline_ends_on` en `projects`; `baseline_start_date` y `baseline_due_date` en `project_stories`); no toca ninguna
@@ -7810,9 +7872,11 @@ inexistente: `404 projects.project.not_found`):
 | `DELETE /{id}/stories/{storyId}` | sin cuerpo | `200` con el tablero entero (`ProjectBoardDto`) sin la historia |
 | `POST /{id}/epics` | `{ name }` | `201` con el tablero entero; la épica nueva va al final (`sourcePhaseId` `null`) |
 | `PUT /{id}/epics/{epicId}` | `{ name }` | `200` con el tablero entero; conserva su posición. Con el mismo nombre (sin contar espacios de borde) no sube la versión ni audita |
+| `POST /{id}/epics/{epicId}/delivery` (tarjeta 802) | `{ acceptedOn, acceptedByName, note? }` | `200` con el tablero entero; registra la entrega de la fase y deja cobrables sus hitos |
+| `DELETE /{id}/epics/{epicId}/delivery` (tarjeta 802) | sin cuerpo | `200` con el tablero entero sin la entrega; sin entrega, `200` sin cambiar la versión |
 
-Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
-`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las otras tres no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
+Las seis exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
+`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las demás no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
 
 **Historia nueva.** En un proyecto con `quotationId` nace `outOfScope: true` y `serviceTypeId` es obligatorio (la pantalla siembra el de la épica; el
 backend no pone un tipo por defecto); `quotedItem` es `null`, `outOfScopeCount` sube y la actividad trae una `Created`. En un proyecto en blanco
@@ -7834,6 +7898,46 @@ versión o por el índice único del número.
 (borrar una del alcance), `422 projects.story.has_time` (borrar con tiempo), `404 projects.epic.not_found` (épica que no es del proyecto),
 `422 validation.failed` (`title` obligatorio y hasta 2000, `epicId` y `serviceTypeId` sin `Guid.Empty`; `name` de la épica obligatorio y hasta 200)
 y `403` sin `projects.manage`.
+
+**Entrega de fase** (tarjeta 802, spec `docs/superpowers/specs/2026-12-25-project-phase-delivery-802-design.md`). Es la aceptación del cliente de una
+fase terminada. `acceptedOn` es obligatoria y no posterior a hoy en la zona de la empresa; `acceptedByName`, obligatorio y hasta 200; `note`,
+opcional y hasta 2000. Se entrega una épica con todas las historias que cuentan hechas. Cuentan, dentro del alcance, las que están en ella y, en una
+fase que viene de la cotización (también una opcional agregada), las cotizadas que nacieron en esa fase aunque hoy estén en otra épica o sin épica
+(tarjeta 832, spec `docs/superpowers/specs/2026-12-27-phase-delivery-moved-stories-832-design.md`). Una fase cotizada en la que no cuenta ninguna
+responde `422 projects.epic.stories_open`, aunque las de fuera del alcance estén hechas. Una épica creada en el proyecto sin historias dentro del alcance
+se entrega con todas las suyas hechas, y no cobra nada. Sin historias que cuenten no se entrega. El `detail` del 422 nombra las que siguen abiertas.
+
+El cobro de cada hito `PhaseDelivery` de la fase nace `Confirmed` en la misma transacción que la entrega, con su prefactura y su orden de compra si
+aplican, y publica `projects.milestone.due.v1` con `dueOn` igual a la fecha de aceptación. No crea otro si el hito ya tiene un cobro vivo ni si se
+anuló sin cobrarlo; sí vuelve a cobrar uno que se marcó y después se anuló. Quien entrega no necesita `projects.billing.manage`.
+
+Revertir nunca anula ni borra un cobro: con un cobro vivo de un hito de la fase responde `409`, y hay que anularlo antes en «Cobros».
+
+Errores de las dos rutas: `403`, `404 projects.project.not_found`, `404 projects.epic.not_found`, `412 concurrency.conflict`, `428` sin `If-Match` y
+`422 projects.project.paused`. El `POST` además: `422 validation.failed` (`errors.acceptedOn`, `errors.acceptedByName`, `errors.note`),
+`409 projects.epic.already_delivered` y `422 projects.epic.stories_open` (sin `errors`). El `DELETE` además: `409 projects.epic.delivery_charged`.
+Con el proyecto cerrado o cancelado, las dos, como las demás escrituras de esta sección, responden `409 projects.project.finished` (tarjeta 804).
+Se auditan `projects.epic.delivery_recorded` y `projects.epic.delivery_reverted`.
+
+Una fase entregada no recibe historias dentro del alcance: `POST /stories` y `PUT /stories/{storyId}` responden
+`422 projects.epic.already_delivered` (`errors.epicId`). En un proyecto con cotización una historia nueva nace fuera del alcance y sí entra. Una
+historia que nació en esa fase y está hecha puede volver a ella, sin tocar la entrega ni el cobro (tarjeta 832); en un proyecto en blanco no, porque no
+se guarda en qué épica nació.
+
+Cada épica del tablero trae `delivery: { acceptedOn, acceptedByName, note, recordedByName } | null` (`recordedByName` es `null` si la registró
+alguien sin membresía) y su `allowedActions`: `RecordDelivery` o `RevertDelivery`, con `projects.manage` y el proyecto activo.
+`RevertDelivery` no se ofrece con un cobro vivo. Trae además `deliveryOpenStoryIds`: los ids de las historias sin hacer que detienen su entrega,
+estén en la épica que estén. Vacía no significa que se pueda entregar: también viene vacía si la fase está entregada o si no cuenta ninguna historia
+(una épica sin historias, una fase de la cotización sin ítems), y ahí el `POST` responde `422`; si se puede entregar lo dice `allowedActions`. Viaja
+siempre, con cualquier permiso y estado del proyecto.
+
+Trae también `deliveryMilestones` (tarjeta 859, spec `docs/superpowers/specs/2026-12-27-phase-delivery-milestone-859-design.md`): los nombres, sin
+montos y en el orden del plan, de los hitos que registrar ahora la entrega dejaría cobrables, para que el diálogo «Registrar entrega» los nombre sin
+pedir `projects.billing.manage`. Es una lista porque una fase puede tener varios hitos. Viaja siempre; va vacía si `allowedActions` no ofrece
+`RecordDelivery` o si la fase no tiene un hito por cobrar, así que `[]` no significa que la fase no tenga hito.
+
+**Migración:** `Projects` `AddEpicDelivery`, aditiva: el `Up` sólo agrega cinco columnas nulas a `projects.project_epics` (`delivery_accepted_on`,
+`delivery_accepted_by_name`, `delivery_note`, `delivery_recorded_by_member_id` y `delivery_recorded_at`); no toca ninguna fila y el `Down` las quita.
 
 **`allowedActions`:** el tablero (`GET /{id}`) suma `CreateStory`, `CreateEpic` y `RenameEpic` con `projects.manage`; el detalle de la historia
 suma `DeleteStory` sólo si quien llama tiene `projects.manage` y la historia se puede borrar (agregada y sin tiempo). Los valores anteriores
@@ -7917,7 +8021,7 @@ en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no c
 
 **Hito del plan de pagos (tarjeta 670).** En cobro fijo, agregar la fase crea en el mismo `SaveChanges` un hito propio en
 `projects.project_added_milestones`: se dispara con la entrega de la fase (`PhaseDelivery`, con su `phaseId`, sin fecha, nunca es anticipo) y se
-marca a mano como cualquier otro. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
+cobra al registrar la entrega de la fase (tarjeta 802) o a mano. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
 servicio congelado, y el IVA se redondea al centavo una vez por tasa (lo calcula `Quotation.PendingOptionalPhaseAmount`; el puerto es
 `IProjectsBillingPlanSource.FindOptionalPhaseAsync`). Ningún monto aprobado cambia. Con `RecalculatePercentages`, los hitos aprobados (también los
 acordados por monto) y los agregados así muestran su parte de la suma de sus bases, a dos decimales y sumando 100; un agregado `FixedAmount` siempre
@@ -7938,16 +8042,17 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 | `POST /api/v1/tenants/{tenantId}/projects/{id}/resume` | `projects.manage` | Igual: `If-Match`, sin cuerpo, `200` con el tablero. Vuelve a `Active` y borra `pausedAt` y `pausedByMemberId` (quién y cuándo pausó antes queda en la auditoría). Audita `projects.project.resumed` con los mismos campos |
 
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
-pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
-(`projects.manage`) al final; `Paused` ofrece sólo `Update` y `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni
-fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
-**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause` ni `Update`, que ya
-está permitida), para que la pantalla dibuje esos controles apagados.
+pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Update`,
+`Pause`, `Close` y `Cancel` (`projects.manage`) al final; `Paused` ofrece sólo `Update`, `Resume`, `Close` y `Cancel` (`projects.manage`) y
+ninguna acción de escritura de historias, épicas ni fases. El detalle de una historia también sale con `allowedActions` vacía estando pausado. Los
+dos llevan además `pausedActions: string[]`, que viaja **siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al
+reanudar (en el tablero, sin `Pause` ni las que ya están permitidas: `Update`, `Close` y `Cancel`), para que la pantalla dibuje esos controles
+apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
-una vez, en `Project.EnsureNotPaused`, primera línea de cada método del agregado que escribe el tablero; `ProjectBoardWriteGate` sólo la anticipa en
-Application para fijar el orden. **Orden de los errores:** 403, 422 `validation.failed`, 404, 412, 422 `paused` y después las reglas propias de la
+una vez, en `Project.EnsureWritable` (que antes mira si el proyecto está terminado, tarjeta 804), primera línea de cada método del agregado que
+escribe el tablero; `ProjectBoardWriteGate` sólo la anticipa en Application para fijar el orden. **Orden de los errores:** 403, 422 `validation.failed`, 404, 412, 422 `paused` y después las reglas propias de la
 escritura (409 `phase_already_added`, 422 `story.service_type_not_found`, `story.assignee_not_eligible`, ...); `428 precondition.if_match_required` si
 falta `If-Match`. `pause` sobre uno pausado responde 422 `projects.project.already_paused` y `resume` sobre uno activo, 422
 `projects.project.not_paused`; ninguno pasa por la compuerta (reanudar es escribir sobre un proyecto pausado).
@@ -7961,7 +8066,129 @@ pausó retiene al usuario.
 
 **Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
 registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
-`Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+`Project.EnsureWritable` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cerrar, cancelar y reabrir)
+
+Tarjeta 804 (spec `docs/superpowers/specs/2026-12-26-project-close-cancel-804-design.md`). Un proyecto termina de dos maneras: **Cerrado**
+(`Closed`), porque su trabajo se terminó, o **Cancelado** (`Cancelled`), porque no se va a terminar. «Terminado» (`Finished`) son los dos juntos y
+sólo existe como filtro de la lista.
+
+| Método y ruta (bajo `/api/v1/tenants/{tenantId}/projects`) | Política | Qué hace |
+| --- | --- | --- |
+| `POST /{id}/close` `{ closedOn, note? }` | `projects.manage` | `closedOn` obligatoria y no posterior a hoy en la zona de la empresa; `note` hasta 2000. Exige `If-Match`. `200` con el tablero. Deja cobrables los hitos de cierre y, si el [plazo de soporte](#proyectos-plazo-de-soporte) ya está por vencer, avisa al responsable. Audita `projects.project.closed` (`status`, `closedOn`, `closingNote`) |
+| `POST /{id}/cancel` `{ reason }` | `projects.manage` | `reason` obligatorio, hasta 2000. Exige `If-Match`. Detiene los cronómetros que corran, de cualquier persona, y guarda su tiempo. No crea ni anula cobros. Audita `projects.project.cancelled` (`status`, `cancelledAt`, `cancelReason`), más `projects.timer.stopped` y `projects.time_entry.created` por cada reloj |
+| `POST /{id}/reopen` | `projects.manage` | Sin cuerpo; exige `If-Match`. Vuelve a `Active` y limpia fecha, nota y motivo. No anula cobros ni vuelve a arrancar relojes. Audita `projects.project.reopened` |
+
+**Transiciones.**
+
+| Paso | `Active` | `Paused` | `Closed` | `Cancelled` |
+| --- | --- | --- | --- | --- |
+| `pause` | `Paused` | 422 `already_paused` | 409 `invalid_transition` | 409 `invalid_transition` |
+| `resume` | 422 `not_paused` | `Active` | 409 `invalid_transition` | 409 `invalid_transition` |
+| `close` y `cancel` | `Closed` o `Cancelled` | `Closed` o `Cancelled` | 409 `invalid_transition` | 409 `invalid_transition` |
+| `reopen` | 409 `invalid_transition` | 409 `invalid_transition` | `Active` | `Active` |
+
+**Errores.** `409 projects.project.invalid_transition`; para cerrar, `422 projects.project.stories_open` (alguna historia sin hacer, también fuera del
+alcance; el mensaje dice cuántas), `422 projects.project.timer_running` y `422 validation.failed` en `closedOn`, `note` o `reason`. Orden de `close`:
+403, 422 `validation.failed` del cuerpo, 404, 412, 409 `invalid_transition`, `stories_open`, `timer_running` y fecha futura; `428` sin `If-Match`.
+
+**Un proyecto terminado no admite trabajo:** `409 projects.project.finished` al escribir el tablero (historias, épicas, fases, entregas y sus
+reversiones, cronograma, línea base y dependencias), el tiempo (arrancar, registrar, editar y borrar) y el nombre o el responsable
+(`PUT /{id}`). Detener el propio cronómetro, leer, apartar horas del cobro y todo el dinero (cobros, prefacturas, facturas, pagos, órdenes de compra,
+ajustes y equipo) siguen. El tiempo no sube la `version`, así que se separa del cierre con la fila del proyecto: quien escribe tiempo la retiene
+compartida y relee el estado, y quien cambia el estado la toma para escribir.
+
+**El cobro del cierre.** Cada hito `Closing` nace `Confirmed` en la misma transacción que el cierre, con su orden de compra y su prefactura si aplican,
+y publica `projects.milestone.due.v1` con `dueOn` igual a `closedOn`. No crea otro si el hito ya tiene un cobro vivo, ni si se anuló sin cobrarlo;
+sí vuelve a cobrar uno que se marcó y después se anuló. Reabrir y volver a cerrar no lo cobra dos veces. Quien cierra no necesita
+`projects.billing.manage`.
+
+**Lo que ve la pantalla.** El tablero y la lista ganan `closedOn`, `closingNote`, `cancelledAt` y `cancelReason` (`null` en un proyecto vivo). El
+tablero gana además `closingMilestones`: los nombres, sin montos, de los hitos que cerrar dejaría cobrables ahora (`[]` sin `projects.manage`, en un
+terminado o si no hay). `allowedActions` suma `Close` y `Cancel` en `Active` y `Paused`, y en un terminado sólo trae `Reopen`. `GET /projects` sin
+`status` trae los vivos (`Active` y `Paused`); `status` acepta `Active`, `Paused`, `Closed`, `Cancelled` y `Finished`.
+
+**Los procesos.** En un cerrado siguen los hitos por fecha y el corte mensual, y corre el aviso del
+[plazo de soporte](#proyectos-plazo-de-soporte). En un cancelado nada nace solo: ni el cobro de un hito por fecha ni el
+borrador del corte, que además no mueve su marca; al reabrirlo, la corrida siguiente los atiende. A mano se sigue pudiendo cobrar. Cobros todavía
+muestra `nextCutOn` en un cancelado, aunque ese corte no cree borrador.
+
+El motivo de cancelar y la nota de cierre no van a la auditoría (sólo nombres de campos): quedan en `projects.project_status_changes`, con quién y
+cuándo, y no se pierden al reabrir.
+
+**Migración `AddProjectClosing`:** aditiva. Su `Up` agrega a `projects.projects` `closed_on`, `closing_note`, `cancelled_at` y `cancel_reason`,
+anulables y sin valor por defecto, y crea `projects.project_status_changes` con su índice; no borra ni pisa datos y ningún proyecto cambia de estado.
+La tabla entra a `ProjectsTenantDataPurger` y su `actor_member_id` a `ProjectsUserReferenceProbe`.
+
+**Despliegue y rollback.** Un pod viejo no sabe leer `Closed` ni `Cancelled`: si alguien cierra o cancela durante el despliegue, la lista de esa
+empresa y ese proyecto fallan en el pod viejo hasta que se retire. Vale igual para un rollback después del primer cierre: antes de volver atrás hay que
+reabrir los proyectos terminados. Además, durante el despliegue (o en un rollback) un pod viejo sí puede cobrar un hito por fecha de un proyecto
+cancelado, porque su feed no lee el estado. No corrompe datos: lo que queda es un cobro que no debía nacer y que se puede anular.
+
+### Proyectos (plazo de soporte)
+
+Tarjeta 806 (spec `docs/superpowers/specs/2026-12-26-project-support-term-806-design.md`). El **plazo de soporte** son los días de soporte que se
+cotizaron, contados de calendario desde el cierre. **No hay rutas ni permisos nuevos** y no viaja dinero. El cobro del soporte
+(`…/support/charge`) no cambia y nada se cobra solo.
+
+**Lo que ve la pantalla.** `GET /` en cada fila, y `GET /{id}` y toda respuesta que devuelve el tablero en la raíz, traen
+`support`: `{ days, endsOn, status }` o `null`. Viaja para cualquiera con `projects.read`.
+
+| Proyecto | `support` |
+| --- | --- |
+| En blanco, sin días cotizados (también con soporte con precio y cero días) o cancelado | `null` |
+| `Active` o `Paused`, 90 días | `{ "days": 90, "endsOn": null, "status": "NotStarted" }` |
+| Cerrado el 2026-12-26 con 30 días, hasta el 2027-01-25 inclusive | `{ "days": 30, "endsOn": "2027-01-25", "status": "Active" }` |
+| El mismo, desde el 2027-01-26 | `{ "days": 30, "endsOn": "2027-01-25", "status": "Ended" }` |
+| Reabierto | Vuelve a `NotStarted`; al cerrarlo otra vez se cuenta desde la fecha nueva |
+
+`status` se calcula al leer con «hoy» en la zona de la empresa; `endsOn` y `status` no se guardan, con una excepción: la ventana del aviso guarda
+ese último día sólo como filtro del barrido (ver «Qué relee el barrido», abajo), y la consulta repite sus bordes, así que cambian juntos. Si el plan de cobro de un proyecto no se puede
+leer, `GET /` responde `200`, esa fila sale con `support: null` y queda el error registrado; su tablero sigue fallando.
+
+**El aviso.** Siete días antes de `endsOn` el responsable recibe **un** aviso en la campana por cada cierre, también con varias réplicas. Si al
+cerrar ya faltan siete días o menos (un plazo corto, o una fecha de cierre pasada), lo emite el propio cierre en su transacción. Un plazo ya vencido
+no avisa. `ProjectsSupportEndingWorker` corre cada `Projects:Workers:SupportEndingIntervalMinutes` minutos (15 por defecto, mínimo 1) y atiende los
+demás; `Projects:Workers:Enabled` lo apaga junto con los otros procesos de Proyectos. No toca una empresa con la eliminación pedida, con Proyectos
+apagado o que no esté activa: al volver, avisa si el plazo sigue activo.
+
+El evento es `projects.support.ending.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn, occurredAt }`).
+`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` (el último valor del enum) con `resourceId` = el proyecto,
+`data { projectId, projectName, endsOn }` y la clave `project-support-ending:{closingId}`. Sólo lo crea si, en ese momento, Proyectos está
+encendido, la membresía del responsable está activa y alguno de sus roles concede `projects.read`; si no, no se le avisa a nadie más. Reabrir no
+retira el aviso ya entregado.
+
+**Migración `AddProjectSupportNotices`:** aditiva. Su `Up` sólo crea `projects.project_support_notices` (una fila por cierre avisado, FK al proyecto
+en `CASCADE`) y su índice; no borra ni pisa datos. El `Down` la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue y rollback.** Los proyectos ya cerrados avisan una vez si les quedan siete días o menos, y nada si el plazo venció. Un pod viejo no
+conoce la tabla ni el evento: lo que cierre lo recoge el barrido de un pod nuevo. Tampoco sabe leer una fila con el `kind` nuevo: la lista de la
+campana de ese responsable falla en ese pod hasta que se retire (también en un rollback posterior al primer aviso).
+
+**Qué relee el barrido** (tarjeta 848, spec `docs/superpowers/specs/2026-12-27-support-sweep-reread-848-design.md`). La primera vez que lee el plan
+de un cierre guarda su **ventana del aviso**: del primer al último día en que puede avisar (sin fechas si tiene cero días de soporte). Desde ahí
+sólo vuelve a leerlo si «hoy», en la zona de la empresa, cae dentro. Es un filtro: quién avisa lo sigue decidiendo el plazo calculado con el plan
+leído.
+
+| Caso | Qué pasa |
+| --- | --- |
+| Cero días, plazo vencido o ventana sin empezar | No se relee; el de la ventana sin empezar vuelve solo cuando se abre |
+| Proceso apagado varios días | La consulta compara con el hoy de la vuelta: si sigue en la ventana, avisa |
+| Reabrir y volver a cerrar | Es otro cierre: no hereda ventana ni marca y se lee de nuevo |
+| Se reabre entre leer la página y guardar la ventana | Queda la ventana de un cierre que ya no es el vigente; no estorba |
+| Módulo apagado, empresa suspendida o con eliminación pedida | No se lee ni se guarda; al volver, lee los cierres sin ventana y los de ventana abierta: avisa los que sigan en ella y los vencidos ya no |
+| La empresa cambia de zona | Las fechas son de calendario y no se recalculan; si «hoy» retrocede al último día, el cierre vuelve a salir |
+| Dos réplicas | Calculan la misma ventana y la segunda no inserta; el aviso único lo sigue dando la marca |
+| Falla al avisar | El cierre sale en la corrida siguiente |
+| Falla al guardar las ventanas | La corrida avisa igual y registra el error con la empresa; esos cierres se releen en la siguiente |
+| Plan ausente o ilegible | No se guarda ventana: se relee en cada corrida, con su error en el registro, y avisa si se repara a tiempo |
+
+**Migración `AddProjectSupportNoticeWindows`:** aditiva. Su `Up` sólo crea `projects.project_support_notice_windows` (una fila por cierre leído, FK al proyecto
+en `CASCADE`) y su índice; no borra, no pisa ni rellena datos. El `Down` la borra. La tabla entra a `ProjectsTenantDataPurger`.
+
+**Despliegue y rollback.** La primera corrida lee una vez todos los cierres sin avisar y guarda sus ventanas. Un pod viejo no conoce la tabla:
+relee todo y avisa con su marca; lo que cierre queda sin fila y lo lee un pod nuevo. En un rollback la tabla sobra sin estorbar.
 
 ### Proyectos (cambiar el nombre y el responsable)
 
@@ -7976,8 +8203,8 @@ El nombre se recorta y admite hasta 200 caracteres; cambiar sólo mayúsculas o 
 trabajar en proyectos. **Se permite con el proyecto pausado**, y `allowedActions` lleva `Update` (`projects.manage`) en los dos estados.
 
 **Orden de los errores:** 403 y `428 precondition.if_match_required`; 422 `validation.failed` (`errors.name`, `errors.responsibleMemberId`); 404
-`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 422 `projects.project.responsible_not_eligible`
-(`errors.responsibleMemberId`).
+`projects.project.not_found`; 412 `concurrency.conflict`, también sin cambios; 409 `projects.project.finished` si el proyecto está cerrado o cancelado
+(tarjeta 804); 422 `projects.project.responsible_not_eligible` (`errors.responsibleMemberId`).
 
 Cambia el nombre del proyecto, no el de la cotización. Historias, horas, equipo y cronómetros siguen de quien eran. Los avisos que salgan después
 van al responsable nuevo; los que ya salieron no cambian. En el informe de ventas, **los cobros ya facturados siguen siendo de quien era responsable
@@ -8027,7 +8254,8 @@ de esa historia, `404 projects.time_entry.not_found`. La política compuesta `pr
 `work`; no es un permiso y no se asigna a roles. `canEdit` es verdadero para el autor con `work` o para quien gestiona, y **falso con el proyecto
 pausado** y **falso si el registro está cobrado** (un cobro confirmado, facturado o pagado lo reclama), aun para quien gestiona.
 
-**Pausa.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`); detener funciona. **Orden de los
+**Pausa y fin.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`) y, con el proyecto cerrado
+o cancelado, `409 projects.project.finished` en el mismo sitio (tarjeta 804); detener funciona. **Orden de los
 errores:** 403 permiso o tenant, 422 `validation.failed`, 403 sin membresía (arrancar y registrar), 404 proyecto, historia y registro, 403
 `not_owner`, 422 `paused`, 422 `projects.time_entry.billed` (editar o borrar un registro cobrado, tampoco con `projects.manage`) y 422 `future_date` (el 422 de minutos que cambian a más de 1440 en el `PUT` sale aquí, después de `future_date`). Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
 la historia mientras alguien registra o arranca en ella (FK `NoAction`).
@@ -8154,8 +8382,8 @@ minutesWithoutCost, marginPercent, minutesOverEstimate }`, `outOfScope { minutes
 - **Costo** de cada hora (facturable o no, cobrada o no): el del rol que la persona tiene **hoy**, vigente en la fecha de la hora, redondeado por
   registro. Sin costo (sin rol, rol sin costo en esa moneda y fecha) los minutos van a `minutesWithoutCost` y no suman cero.
 - **Fase** (una por épica y la suelta, sólo si tiene algo): `value` es el precio cotizado de sus ítems (por cotización) o sus horas facturables a
-  tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress` o `Done`. `margin` sólo si está
-  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen.
+  tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress`, `Done` o `Delivered` (tarjeta 802: la fase
+  con entrega registrada, aunque después se reabra una historia). `margin` sólo si está `Done` o `Delivered`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen.
 - **`byPhase[].marginPercent`** es `margin / value × 100`, con el redondeo del de la raíz; `null` sin `margin` o con `value` 0.
   **`minutesOverEstimate`** es cuánto pasan los `minutes` de la fila de su `estimatedMinutes` (0 si no lo pasan, `null` sin estimado), en cualquier
   estado de la fase.
@@ -8293,7 +8521,8 @@ hasta `through`, también las que hoy no se pueden valorar, y sube la `Version` 
 
 **Mientras está abierto, el borrador no guarda montos ni líneas: se calculan al leer** (`ProjectChargeDraftReader` y `ChargeDraftCalculator`); en la base sus montos valen
 `0`. El detalle trae `charge`, `currency`, `billingCompany`, `lines[]` (valor redondeado por registro, `rateSource`, `late`, `included`),
-`unpriceable[]` (`NoRole`, `NoRate`, `NoServiceType`; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
+`unpriceable[]` (cada una con `reason`, que es `NoRole`, `NoRate` o `NoServiceType`, y `excluded`, `true` si está desmarcada en el borrador, tarjeta
+881; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
 sin épica sólo si hay algo que mostrar) y `taxes[]`. El IVA es el del producto del tipo de servicio si la empresa cobra IVA y su país lo discrimina en
 esa moneda; con cotización manda el «cobra IVA» que ésta congeló. Un cobro de hito o soporte responde las cuatro listas vacías. `GET …/billing`
 suma `billingCompany`, `billingAccount` y las acciones `EditBillingSettings`, `ChooseBillingCompany` y `CreateChargeDraft`. `POST …/void` sobre un
@@ -8324,7 +8553,8 @@ el cobro y se confirma; desde ahí sigue el camino de un hito: factura y pago. B
 
 Orden común: 403, `422 validation.failed`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `412 concurrency.conflict`,
 `422 projects.charge.not_draft` y las reglas propias. `excludedEntryIds` es la lista **completa** (vacía vuelve a marcar todo); ausente, con un id
-vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `note`
+vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. También acepta
+una hora sin precio: quien guarda debe reenviar las de `unpriceable[]` con `excluded: true`, o su exclusión se pierde (tarjeta 881). `note`
 (tarjeta 668) es la nota para el cliente, hasta 500 caracteres recortados: ausente o `null` conserva la guardada y vacía la borra (422 en `note`). `confirm`
 también responde `422 projects.charge.company_required` y `422 projects.billing.company_invalid` (la empresa se borró en ese instante).
 
@@ -8482,7 +8712,9 @@ funcionan como siempre.
 **La regla se calcula al leer, no se guarda.** El proyecto espera el anticipo si la cotización lo exige, nadie quitó la exigencia en ese proyecto
 y algún hito del anticipo no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). Por eso pagar desbloquea y quitar el pago vuelve a bloquear sin
 otro paso. Un cobro anulado no es un pago. Con dos hitos al aprobar, hay que pagar los dos. Un proyecto en blanco, o de una cotización sin la
-exigencia, nunca se bloquea. La exigencia se lee de la cotización por `IProjectsBillingPlanSource` (`ProjectsBillingPlan.AdvanceRequired` y
+exigencia, nunca se bloquea. Un proyecto cerrado o cancelado tampoco lo espera (tarjeta 835): `advanceHold` sale `null` y
+`waitingAdvance` `false` aunque el anticipo siga sin pagar, se sigue viendo en Cobros; reabrirlo
+devuelve el aviso. Mientras tanto la exigencia se puede quitar por la API, pero la pantalla no lo ofrece, porque lo saca de `advanceHold.waivable`. La exigencia se lee de la cotización por `IProjectsBillingPlanSource` (`ProjectsBillingPlan.AdvanceRequired` y
 `AdvanceMilestones`, que filtra por `ProjectMilestoneTrigger.Approval`: el disparador cruza el puerto como enum y `ProjectsBillingPlanSource.TriggerOf` lo traduce por nombre) y
 no se copia al proyecto. Mover, el tablero, la lista y quitar la exigencia usan la misma lectura (`ProjectAdvanceReader`), y los pagos se buscan
 por proyecto **e** hito, nunca sólo por hito: los ids de hito salen de la foto de cada cotización y la siembra los repite.
@@ -8506,12 +8738,13 @@ viajan siempre: `advanceHold` es `null` si nada bloquea y, si no, `{ percent, am
 **Es la única excepción a «el tablero no muestra dinero»** y la fija `TheBoardRoutesStillCarryNoMoney`.
 
 **La lista** pide los planes en un solo lote y filtra en memoria (no pagina): una consulta de planes, una de exigencias quitadas y una de pagos
-para toda la lista, nunca una por fila. Una cotización sin plan congelado no tumba la lista: esa fila sale con `waitingAdvance: false`.
+para toda la lista, nunca una por fila. Esos mismos planes dan el `support` de cada fila (tarjeta 806). Una cotización sin plan congelado no tumba la
+lista: esa fila sale con `waitingAdvance: false` y `support: null`.
 
 **Quitar la exigencia.** Orden: permiso (403), validador (`422 validation.failed` en `reason`, obligatorio y de hasta 500 caracteres, recortado),
 proyecto (`404 projects.project.not_found`) y, si no espera el anticipo (en blanco, sin la exigencia, ya pagado o ya quitada), `422
 projects.project.advance_not_pending`, sin campo. No pide `If-Match`, no sube la versión del proyecto (cobrar no choca con quien mueve historias) y
-se puede con el proyecto pausado. **Vale para siempre en ese proyecto**: no hay ruta para volver a ponerla. El motivo se guarda en
+se puede con el proyecto pausado o terminado. **Vale para siempre en ese proyecto**: no hay ruta para volver a ponerla. El motivo se guarda en
 `projects.project_advance_waivers` y **no** viaja a la auditoría, que sólo lleva nombres de campos: `projects.project.advance_waived` (recurso
 `project`, campos `advanceRequirement` y `advanceWaivedReason`), en el mismo `SaveChanges`.
 
@@ -8526,8 +8759,8 @@ bloqueo y deja mover mientras dura el despliegue, sin corromper nada. El backend
 Rebanada 5 de 21 (spec `docs/superpowers/specs/2026-12-22-project-milestone-auto-charge-640-design.md`). Un hito por fecha (`trigger` `Date`) queda
 cobrable solo el día de su fecha en la **zona de la empresa**, no en UTC: nace su cobro `Confirmed` sin que nadie lo marque. **Sin rutas, sin
 migración y sin permiso nuevo**: el cobro aparece por `GET …/billing` con la forma de siempre, y `createdByName` es `null` en el que creó el proceso
-(`CreatedByMemberId` nulo, D-16 de la 633). Los hitos que no van por fecha se siguen marcando a mano, y uno por fecha también se puede marcar a mano
-antes.
+(`CreatedByMemberId` nulo, D-16 de la 633). El hito por entrega de fase (`PhaseDelivery`) se cobra al registrar la entrega (tarjeta 802, ver las rutas de épicas); los demás se
+siguen marcando a mano, y uno por fecha o por entrega también se puede marcar a mano antes.
 
 **El proceso.** `ProjectsMilestoneDueWorker` (`PeriodicLoop`, `PeriodicSchedule.Immediately`) corre cada `Projects:Workers:MilestoneDueIntervalMinutes`
 (15 por defecto, mínimo 1): el hito queda cobrable a más tardar ese tiempo después de la medianoche de la empresa. `Projects:Workers:Enabled` lo
@@ -8541,7 +8774,8 @@ y los demás siguen.
 **Qué se cobra.** Un hito con fecha `<=` hoy (en la zona de la empresa) que **no tiene ningún cobro**, en el estado que sea: uno anulado, o cuyo
 cobro se anuló, no se vuelve a marcar solo, y uno ya marcado a mano no crea otro. La diferencia con marcar a mano es deliberada (a mano, un cobro
 anulado deja volver a marcar). El `<=` recupera los días en que el proceso estuvo apagado: el primer despliegue deja cobrables los hitos por fecha ya
-vencidos que nadie ha tocado. Un proyecto pausado también se cobra, y uno creado después de la fecha del hito, en la primera corrida. Lo congelado
+vencidos que nadie ha tocado. Un proyecto pausado o cerrado también se cobra, y uno creado después de la fecha del hito, en la primera corrida. Uno
+**cancelado** no (tarjeta 804): se quita antes de leer los planes y se vuelve a mirar con la fila retenida; al reabrirlo, la corrida siguiente cobra lo vencido. Lo congelado
 al aprobar la cotización es lo único que se lee (`IProjectsBillingPlanSource`).
 
 **Un solo cobro y un solo evento con dos réplicas.** `ProjectChargeWriter.ChargeDueMilestoneAsync` abre la transacción, toma el candado de la fila del
@@ -8552,7 +8786,8 @@ el cobro, la auditoría y el evento en un mismo `SaveChanges`. La segunda répli
 **Auditoría y evento.** `projects.charge.created` sobre `charge`, con los mismos campos que a mano, actor `Guid.Empty` y `AuditActorType.System`
 (`IProjectsAuditPublisher.PublishSystem`). El evento `projects.milestone.due.v1` (`ProjectsEventNames.MilestoneDue`) viaja por el outbox de la
 plataforma con `correlation_id` igual al id del cobro y un cuerpo `{ tenantId, projectId, projectName, milestoneId, milestoneName, chargeId, dueOn,
-occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios.
+occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios. El mismo evento se publica al
+registrar la entrega de una fase (tarjeta 802), con `dueOn` igual a la fecha de aceptación.
 
 **El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
 `ProjectMilestoneDue` (sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
@@ -8561,7 +8796,7 @@ occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que co
 `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
 consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
 módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
-`chargeId` y `dueOn` (`yyyy-MM-dd`, la fecha del hito, no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
+`chargeId` y `dueOn` (`yyyy-MM-dd`: la fecha del hito o, al entregar una fase, la de aceptación; no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
 de lo congelado al aprobar) y **no hay montos**: el permiso se revisa al crear el aviso y no al leerlo. La clave es el **cobro**
 (`project-milestone-due:{chargeId}`, por miembro), nunca el mensaje ni sólo el `milestoneId`, que se repite entre cotizaciones: un evento
 republicado no duplica y uno borrado no revive. El aviso no se resuelve solo (facturar, pagar o anular el cobro no lo cierra) y no tiene
@@ -8586,8 +8821,9 @@ Proyectos apagado) y no hace nada si su estado no es `Active`; lee **todas** las
 propio scope y transacción, y el fallo de uno se registra con el id del proyecto y el tipo de la excepción, sin nombres ni montos.
 
 **Qué se cobra.** Todo lo facturable sin cobrar con fecha hasta el día del corte, incluidas las horas registradas tarde (salen con `late`). Con el
-proceso apagado, varios cortes perdidos dan **un solo** borrador hasta el último. Un proyecto pausado también se corta. Un proyecto `Fixed` no tiene
-corte.
+proceso apagado, varios cortes perdidos dan **un solo** borrador hasta el último. Un proyecto pausado o cerrado también se corta. Un proyecto `Fixed`
+no tiene corte. Uno **cancelado** no recibe borrador **ni mueve la marca** (tarjeta 804): al reabrirlo se atiende el último corte pendiente, y sus horas
+se pueden cobrar a mano.
 
 **La marca.** `projects.project_billing_cuts` guarda, por proyecto, hasta qué corte se atendió (`handled_through`); sólo avanza. Un corte queda
 atendido si nace el borrador, si no hay horas por cobrar o si ya hay un borrador abierto (a mano o de otro corte), así que un borrador borrado no
@@ -8709,9 +8945,10 @@ guarda; sin ella va la del cobro, tarjeta 668) e `If-Match` de la `version` del 
 correo del cliente del proyecto, con el número, el concepto, el total, la cuenta y la nota. También reenvía: `allowedActions` suma `SendPreInvoice`
 (entre `GeneratePreInvoice` y `RespondPreInvoice`) mientras la prefactura está `Generated` o `Sent` y tiene cuenta. Orden: `428`, `403`,
 `422 validation.failed` (`note`), `404` del proyecto, `404 projects.charge.not_found`, `412`, `422 projects.pre_invoice.closed`,
-`422 projects.pre_invoice.billing_account_required`, `412 concurrency.conflict` (otro envío en curso),
-`422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor la rechazó: la prefactura vuelve a como
-estaba y el enlace anterior sigue abriendo, pero la `version` del cobro subió: relee el cobro antes de reintentar, o da `412`).
+`422 projects.pre_invoice.billing_account_required`, `409 projects.pre_invoice.send_in_progress` (otro envío en curso y tu `version` está al
+día; con una versión vieja es el `412`), `422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor
+la rechazó: la prefactura vuelve a como estaba y el enlace anterior sigue abriendo, pero la `version` del cobro subió: relee el cobro antes de
+reintentar, o da `412`). Después del `409` también se relee antes de reintentar, porque terminar el envío sube la versión.
 
 Con la página pública encendida (`Projects:PreInvoices:PublicLinks`, arriba) el correo lleva el enlace
 `{Notifications:AppBaseUrl}/prefactura/{slug}#token=…`; sólo se guarda el SHA-256 del token y cada envío cierra el enlace anterior. Apagada, el
@@ -10169,7 +10406,8 @@ Docker Desktop, al que apuntan el contexto activo y `/var/run/docker.sock`.
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
 compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
 tocado, `Bootstrapper.UnitTests` si tocaste `Bootstrapper` o `Api`, y **sólo las clases de integración nuevas o
-modificadas**. No corre las demás clases de integración que tu cambio pueda romper; esas aparecen en la corrida
+modificadas**; un proyecto de integración que no declara `MaxParallelThreads` corre con 4 hilos, y el que lo declara,
+con el suyo. No corre las demás clases de integración que tu cambio pueda romper; esas aparecen en la corrida
 completa. Lee los avisos: dicen qué quedó sin probar y qué «Requiere autorización del owner» antes del merge (una
 prueba de `ArchitectureTests` modificada o una referencia nueva entre módulos). El reporte queda en
 `TestResults\feature\report.md`, y sale con 1 si un paso falla, no deja `.trx` o su filtro no ejecuta ninguna prueba.

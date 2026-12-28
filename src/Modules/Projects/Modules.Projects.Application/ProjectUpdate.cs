@@ -21,7 +21,7 @@ public sealed record UpdateProjectCommand(Guid TenantId, Guid ProjectId, long Ex
 
 /// <summary>
 /// Cambia el nombre y el responsable de un proyecto (tarjeta 800). En este orden: permiso de gestionar (403), validador (422
-/// <c>validation.failed</c>), proyecto (404), versión (412, aunque no haya cambios) y, sólo si el responsable cambia, que pueda trabajar en
+/// <c>validation.failed</c>), proyecto (404), versión (412, aunque no haya cambios), que no esté terminado (409 <c>finished</c>) y, sólo si el responsable cambia, que pueda trabajar en
 /// proyectos (422 <c>responsible_not_eligible</c>): así se puede renombrar un proyecto cuyo responsable se fue. No usa
 /// <see cref="ProjectBoardWriteGate"/>: también se edita pausado. Sin cambios no audita ni guarda. No pide membresía activa, como crear y
 /// pausar. Devuelve el tablero entero, que es la pantalla que edita (BFF).
@@ -47,6 +47,7 @@ public sealed class UpdateProjectHandler(
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
         ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectConflicts.EnsureNotFinished(project.Status);
 
         // El validador ya garantizó que ninguno de los dos es nulo.
         var responsibleId = command.Request.ResponsibleMemberId!.Value;

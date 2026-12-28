@@ -8,8 +8,8 @@ namespace Modules.Projects.Application;
 public interface IProjectChargeEventPublisher
 {
     /// <summary>
-    /// <see cref="ProjectsEventNames.MilestoneDue"/>: un hito por fecha quedó cobrable. <paramref name="dueOn"/> es la fecha del hito, no el día
-    /// en que corrió el proceso. <c>correlation_id</c> es el id del cobro. No lleva montos ni destinatarios: quién avisa a quién lo decide el
+    /// <see cref="ProjectsEventNames.MilestoneDue"/>: un hito quedó cobrable sin que alguien lo marcara. <paramref name="dueOn"/> es la fecha
+    /// del hito (no el día en que corrió el proceso) o, en una entrega de fase (tarjeta 802), la fecha de aceptación, o, al cerrar (tarjeta 804), la de cierre. <c>correlation_id</c> es el id del cobro. No lleva montos ni destinatarios: quién avisa a quién lo decide el
     /// consumidor.
     /// </summary>
     void PublishMilestoneDue(

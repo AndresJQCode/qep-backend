@@ -63,6 +63,86 @@ public sealed class ProjectChargeTests
         Assert.Equal(Now, charge.UpdatedAt);
     }
 
+    // Tarjeta 802: un cobro que nace anulado no es uno que se marcó y después se anuló.
+    [Fact]
+    public void OnlyAChargeBornVoidedWasBornVoided()
+    {
+        var voidedLater = Marked();
+        voidedLater.Void("Cobro duplicado", InvoiceGates.Of(), Later);
+
+        Assert.True(
+            ProjectCharge.BornVoided(TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "No se cobra", Now)
+                .WasBornVoided);
+        Assert.False(voidedLater.WasBornVoided);
+        Assert.False(Marked().WasBornVoided);
+    }
+
+    // Tarjeta 802: al entregar una fase se vuelve a cobrar un hito anulado después de marcado, no uno anulado sin cobrarlo. El marcado es el
+    // 22 y la anulación el 23: con la misma hora los dos casos serían iguales.
+    [Theory]
+    [InlineData("Confirmed", false)]
+    [InlineData("Invoiced", false)]
+    [InlineData("Paid", false)]
+    [InlineData("Voided", true)]
+    [InlineData("BornVoided", false)]
+    public void OnlyAChargeVoidedAfterBeingMarkedIsChargedAgainOnAnEvent(string state, bool charged)
+    {
+        var charge = state == "BornVoided"
+            ? ProjectCharge.BornVoided(TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "No se cobra", Now)
+            : Marked();
+        if (state is "Invoiced" or "Paid")
+        {
+            charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Lina, InvoiceGates.Of(preInvoice: false), Later);
+        }
+
+        if (state == "Paid")
+        {
+            charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
+        }
+
+        if (state == "Voided")
+        {
+            charge.Void("Cobro duplicado", InvoiceGates.Of(), Later);
+        }
+
+        Assert.Equal(charged, charge.CanChargeOnEvent);
+    }
+
+    // Tarjeta 804: un hecho (entregar una fase o cerrar) cobra el hito que no tiene un cobro vivo, con la regla de la entrega.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("Confirmed", false)]
+    [InlineData("Invoiced", false)]
+    [InlineData("Paid", false)]
+    [InlineData("Voided", true)]
+    [InlineData("BornVoided", false)]
+    public void AnEventChargesWhatHasNoLiveCharge(string? state, bool charged)
+    {
+        var charge = state switch
+        {
+            null => null,
+            "BornVoided" => ProjectCharge.BornVoided(
+                TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "No se cobra", Now),
+            _ => Marked(),
+        };
+        if (state is "Invoiced" or "Paid")
+        {
+            charge!.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Lina, InvoiceGates.Of(preInvoice: false), Later);
+        }
+
+        if (state == "Paid")
+        {
+            charge!.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
+        }
+
+        if (state == "Voided")
+        {
+            charge!.Void("Cobro duplicado", InvoiceGates.Of(), Later);
+        }
+
+        Assert.Equal(charged, ProjectCharge.IsChargedOnEvent(charge));
+    }
+
     /// <summary>Tarjeta 687: qué permite el cobro lo dice el cobro, y de ahí lo leen sus métodos y el composer. Los esperados son literales por
     /// estado (orden: anular, facturar, corregir factura, quitar factura, marcar pago, corregir pago, quitar pago, cobrar de nuevo). El borrador y
     /// la factura electrónica no se pueden crear todavía con el agregado: esta última la cubre por HTTP <c>AnElectronicInvoiceIsNotTouchedByHand</c>.</summary>

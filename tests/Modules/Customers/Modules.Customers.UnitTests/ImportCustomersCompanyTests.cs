@@ -1,6 +1,7 @@
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
 using static Modules.Customers.UnitTests.CustomerWriteDoubles;
+using Bed = Modules.Customers.UnitTests.ImportCustomersTestBed;
 
 namespace Modules.Customers.UnitTests;
 
@@ -11,116 +12,6 @@ namespace Modules.Customers.UnitTests;
 public sealed class ImportCustomersCompanyTests
 {
     private const string Field = "companyIdentificationNumber";
-
-    private static readonly EngagementTestBed.Context Importer =
-        new(CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomersPermissions.CustomerImport);
-
-    private sealed class StubImporter(params ExcelCustomerRow[] rows) : IExcelCustomerImporter
-    {
-        public ExcelCustomerImportFile Parse(Stream content, int maxRows, CancellationToken cancellationToken) => new(true, rows);
-    }
-
-    private sealed class ColombiaGeography : ICustomerGeographyLookup
-    {
-        public Task<CustomerCityRef?> FindCityAsync(Guid cityId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public bool HasRegionCatalog(string country) => throw new NotSupportedException();
-
-        public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
-            IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, CustomerRegionRef>>(new Dictionary<Guid, CustomerRegionRef>());
-
-        public Task<IReadOnlyDictionary<Guid, CustomerCityRef>> FindCitiesAsync(IReadOnlyCollection<Guid> cityIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<CustomerCityRef?> FindCityByNameAsync(string departmentName, string cityName, CancellationToken cancellationToken) =>
-            Task.FromResult<CustomerCityRef?>(
-                new CustomerCityRef(CustomerWriteDoubles.CityId, "08001", "Barranquilla", Guid.NewGuid(), "08", "Atlantico"));
-
-        public Task<IReadOnlyList<CustomerDepartmentDto>> ListDepartmentsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<CustomerDepartmentWithCitiesDto>> ListDepartmentsWithCitiesAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyCollection<Guid>> ListCityIdsByDepartmentsAsync(IReadOnlyCollection<Guid> departmentIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class SequentialCucs : ICucGenerator
-    {
-        public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<long> NextBatchAsync(Guid tenantId, int count, CancellationToken cancellationToken) => Task.FromResult(100L);
-    }
-
-    /// <summary>Una transacción que recuerda si se confirmó: lo que importa de ella es que el bloqueo viva hasta el final.</summary>
-    private sealed class TrackedUnitOfWork : ICustomersUnitOfWork
-    {
-        public int Saves { get; private set; }
-
-        public int Commits { get; private set; }
-
-        public int Begins { get; private set; }
-
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
-        {
-            Saves++;
-            return Task.FromResult(1);
-        }
-
-        public Task<ICustomersTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
-        {
-            Begins++;
-            return Task.FromResult<ICustomersTransaction>(new Transaction(this));
-        }
-
-        private sealed class Transaction(TrackedUnitOfWork owner) : ICustomersTransaction
-        {
-            public Task CommitAsync(CancellationToken cancellationToken)
-            {
-                owner.Commits++;
-                return Task.CompletedTask;
-            }
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class Bed
-    {
-        public Bed(params Customer[] existing)
-        {
-            Repository.Known.AddRange(existing);
-            Directory = new FakeCustomerCompanyDirectory(existing);
-        }
-
-        public FakeCustomerRepository Repository { get; } = new();
-
-        public FakeCustomerCompanyDirectory Directory { get; }
-
-        public TrackedUnitOfWork Work { get; } = new();
-
-        public EngagementTestBed.FakeTags Tags { get; } = new();
-
-        public RecordingAudit Audit { get; } = new();
-
-        public IEnumerable<string> CompanyChanges =>
-            Audit.Human.Where(entry => entry.Action == CustomerAuditActions.CompanyChanged).Select(entry => entry.ResourceId);
-
-        public string ImportedResource =>
-            Assert.Single(Audit.Human, entry => entry.Action == "customers.customer.imported").ResourceId;
-
-        public Task<ImportCustomersResponse> ImportAsync(params ExcelCustomerRow[] rows) => ImportAsync("clientes.xlsx", rows);
-
-        public async Task<ImportCustomersResponse> ImportAsync(string fileName, params ExcelCustomerRow[] rows)
-        {
-            var handler = new ImportCustomersHandler(
-                Repository, Directory, Tags, new Classifications([]), new ColombiaGeography(), new CustomerWriteDoubles.TaxRates(), new SequentialCucs(), new StubImporter(rows),
-                Work, Audit, Importer, new FixedClock(), new TenantDirectory(), new PlusNormalizer(), new CustomerImportLimits(10_000));
-            return await handler.HandleAsync(
-                new ImportCustomersCommand(CustomerWriteDoubles.Tenant, fileName, 10, new MemoryStream([1])), CancellationToken.None);
-        }
-    }
 
     private static Customer Existing(string cuc, string name, string number, IdentificationType type = IdentificationType.Nit) =>
         Customer.Create(
@@ -517,6 +408,212 @@ public sealed class ImportCustomersCompanyTests
 
         Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
         Assert.Equal(0, response.ImportedCount);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("NIT", "900111111")]
+    public async Task TwoRowsOfTheSameCustomerAreOneCompany(string typeOfTheFirst, string numberOfTheFirst)
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(company);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", numberOfTheFirst, cuc: "CLI08000001", type: typeOfTheFirst),
+            Row(3, "Verde SAS", "", cuc: "CLI08000001", type: ""),
+            Row(4, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Empty(response.Errors);
+        Assert.Equal(company.Id, Created(bed, "Ana").CompanyId);
+    }
+
+    [Fact]
+    public async Task ACompanyThatAnotherOfItsRowsMakesAContactIsNotACompany()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var parent = Existing("CLI08000002", "Grupo SAS", "900222222");
+        var bed = new Bed(company, parent);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", "", "900222222", cuc: "CLI08000001", type: ""),
+            Row(3, "Verde SAS", "", cuc: "CLI08000001", type: ""),
+            Row(4, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_is_contact", Assert.Single(response.Errors).Code);
+        Assert.Equal([2, 3], response.Imported.Select(row => row.RowNumber));
+        Assert.Equal(parent.Id, company.CompanyId);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ANumberMovedByARejectedRowStillFindsItsCompany()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "800111111");
+        var bed = new Bed(company);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", "801111111", "999999999", cuc: "CLI08000001"),
+            Row(3, "Ana", "1010", "800111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_not_found", Assert.Single(response.Errors).Code);
+        Assert.Equal(company.Id, Created(bed, "Ana").CompanyId);
+        Assert.Equal("800111111", company.IdentificationNumber);
+    }
+
+    [Fact]
+    public async Task ATagSharedWithARejectedRowIsStillAssigned()
+    {
+        var customer = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(customer);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Verde SAS", "", "999999999", cuc: "CLI08000001", type: "", tags: "Nueva"),
+            Row(3, "Verde SAS", "", cuc: "CLI08000001", type: "", tags: "Nueva"));
+
+        Assert.Equal("customers.import.row.company_not_found", Assert.Single(response.Errors).Code);
+        var tag = Assert.Single(bed.Tags.Tags);
+        var assignment = Assert.Single(bed.Tags.Assignments);
+        Assert.Equal(("Nueva", customer.Id, tag.Id), (tag.Name, assignment.CustomerId, assignment.TagId));
+    }
+
+    [Fact]
+    public async Task ACompanyThatChangedItsNumberMeanwhileIsNotFound()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(company);
+        bed.Repository.AfterNumberLookup = () =>
+            typeof(Customer).GetProperty(nameof(Customer.IdentificationNumber))!.SetValue(company, "900999999");
+
+        var response = await bed.ImportAsync(Row(2, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Empty(bed.Repository.Added);
+    }
+
+    // Una fila de un cliente que ya existe, sin documento propio: sólo su CUC y la empresa que nombra.
+    private static ExcelCustomerRow Update(int rowNumber, string cuc, string? company = null, string number = "") =>
+        Row(rowNumber, cuc, number, company, cuc: cuc, type: number.Length == 0 ? "" : "NIT");
+
+    [Fact]
+    public async Task ACompanyWhoseOwnRowIsRejectedIsStillFound()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(company);
+
+        var response = await bed.ImportAsync(
+            Update(2, "CLI08000001", "999999999"),
+            Row(3, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_not_found", Assert.Single(response.Errors).Code);
+        Assert.Equal(company.Id, Created(bed, "Ana").CompanyId);
+    }
+
+    [Fact]
+    public async Task ARejectedNewCustomerDoesNotMakeACompanyAmbiguous()
+    {
+        var company = Existing("CLI08000001", "Verde SAS", "900111111");
+        var bed = new Bed(company);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Otro", "900111111", "999999999", type: "CC"),
+            Row(3, "Ana", "1010", "900111111", type: "CC"));
+
+        Assert.Equal("customers.import.row.company_not_found", Assert.Single(response.Errors).Code);
+        Assert.Equal(company.Id, Created(bed, "Ana").CompanyId);
+        Assert.Single(bed.Repository.Added);
+    }
+
+    [Fact]
+    public async Task ARejectedContactIsStillACompany()
+    {
+        var group = Existing("CLI08000001", "Grupo", "900111111");
+        var x = Existing("CLI08000002", "X", "900222222");
+        var c = Existing("CLI08000003", "C", "900333333");
+        var bed = new Bed(group, x, c);
+
+        var response = await bed.ImportAsync(
+            Update(2, "CLI08000002", "900111111"),
+            Update(3, "CLI08000003", "900222222"),
+            Row(4, "Ana", "1010", "900333333", type: "CC"));
+
+        var error = Assert.Single(response.Errors);
+        Assert.Equal((3, "customers.import.row.company_is_contact"), (error.RowNumber, error.Code));
+        Assert.Equal(group.Id, x.CompanyId);
+        Assert.Equal(c.Id, Created(bed, "Ana").CompanyId);
+    }
+
+    [Fact]
+    public async Task ACompanyThatBecomesAContactAfterAllIsNotACompany()
+    {
+        var x = Existing("CLI08000001", "X", "900111111");
+        var bed = new Bed(x);
+
+        var response = await bed.ImportAsync(
+            Update(2, "CLI08000001", "999999999", "901111111"),
+            Row(3, "Ene", "3030", "900111111", type: "CC"),
+            Row(4, "Ana", "1010", "3030", type: "CC"));
+
+        Assert.Equal(x.Id, Created(bed, "Ene").CompanyId);
+        Assert.Equal("customers.import.row.company_not_found", ErrorOf(response, 2).Code);
+        Assert.Equal("customers.import.row.company_is_contact", ErrorOf(response, 4).Code);
+    }
+
+    [Fact]
+    public async Task ARowAboveTheRejectedOneAlsoFindsItsCompany()
+    {
+        var x = Existing("CLI08000001", "X", "900111111");
+        var bed = new Bed(x);
+
+        var response = await bed.ImportAsync(
+            Row(2, "Ana", "1010", "900111111", type: "CC"),
+            Update(3, "CLI08000001", "999999999", "901111111"));
+
+        Assert.Equal(3, Assert.Single(response.Errors).RowNumber);
+        Assert.Equal(x.Id, Created(bed, "Ana").CompanyId);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task ExistingCustomersNamingEachOtherAreRejectedWithoutDraggingOthers(int length)
+    {
+        var customers = Enumerable.Range(1, length)
+            .Select(index => Existing($"CLI0800000{index}", $"C{index}", $"90011111{index}"))
+            .ToArray();
+        var bed = new Bed(customers);
+        var rows = Enumerable.Range(1, length)
+            .Select(index => Update(index + 1, $"CLI0800000{index}", $"90011111{(index % length) + 1}"))
+            .Append(Row(length + 2, "Ana", "1010", "900111111", type: "CC"))
+            .ToArray();
+
+        var response = await bed.ImportAsync(rows);
+
+        Assert.Equal(Enumerable.Range(2, length), response.Errors.Select(error => error.RowNumber));
+        Assert.All(response.Errors, error => Assert.Equal("customers.import.row.company_is_contact", error.Code));
+        Assert.Equal(customers[0].Id, Created(bed, "Ana").CompanyId);
+        Assert.All(customers, customer => Assert.Null(customer.CompanyId));
+    }
+
+    [Fact]
+    public async Task AChainOfExistingCustomersKeepsTheOnesThatFit()
+    {
+        var group = Existing("CLI08000001", "Grupo", "900111111");
+        var x = Existing("CLI08000002", "X", "900222222");
+        var c3 = Existing("CLI08000003", "C3", "900333333");
+        var c2 = Existing("CLI08000004", "C2", "900444444");
+        var c1 = Existing("CLI08000005", "C1", "900555555");
+        var bed = new Bed(group, x, c3, c2, c1);
+
+        var response = await bed.ImportAsync(
+            Update(2, "CLI08000005", "900444444"),
+            Update(3, "CLI08000004", "900333333"),
+            Update(4, "CLI08000003", "900222222"),
+            Update(5, "CLI08000002", "900111111"));
+
+        Assert.Equal([2, 4], response.Errors.Select(error => error.RowNumber));
+        Assert.All(response.Errors, error => Assert.Equal("customers.import.row.company_is_contact", error.Code));
+        Assert.Equal((group.Id, c3.Id), (x.CompanyId, c2.CompanyId));
+        Assert.Equal((null, null), (c1.CompanyId, c3.CompanyId));
     }
 
     [Fact]

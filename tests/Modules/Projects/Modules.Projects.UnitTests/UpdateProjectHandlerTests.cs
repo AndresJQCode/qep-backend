@@ -165,6 +165,22 @@ public sealed class UpdateProjectHandlerTests
     }
 
     [Fact]
+    public async Task AFinishedProjectIsNotUpdated()
+    {
+        var project = StoredProject();
+        project.Cancel("Sin presupuesto", null, Now);
+
+        var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(() => Handler().Handler.HandleAsync(
+            new UpdateProjectCommand(Tenant, project.Id, 1, new UpdateProjectRequest("Portal 2027", Lina)), CancellationToken.None));
+        var finished = await Assert.ThrowsAsync<ResourceConflictException>(() => UpdateAsync(project, "Portal 2027", Ada));
+
+        Assert.Equal("concurrency.conflict", stale.Code);
+        Assert.Equal("projects.project.finished", finished.Code);
+        Assert.Equal("Portal de pacientes", project.Name);
+        AssertNothingHappened();
+    }
+
+    [Fact]
     public async Task TheErrorsComeInTheOrderOfTheContract()
     {
         var project = StoredProject();

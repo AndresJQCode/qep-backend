@@ -75,6 +75,235 @@ public sealed class ProjectScheduleSuggestionTests
     private const string DoesNotFit =
         "El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día, revisa los estimados o elige una fecha de inicio anterior.";
 
+    private static void Stored(Project project, int number, int? start, int? due) =>
+        project.RescheduleStories(
+            [
+                new StoryScheduleChange(
+                    Story(project, number).Id,
+                    start is { } first ? December(first) : null,
+                    due is { } last ? December(last) : null),
+            ],
+            Actor,
+            Created);
+
+    private static void Depends(Project project, int number, params int[] on) =>
+        project.SetStoryDependencies(
+            Story(project, number).Id, [.. on.Select(previous => Story(project, previous).Id)], Actor, Created);
+
+    private static void Done(Project project, int number) =>
+        project.MoveStory(Story(project, number).Id, StoryColumn.Done, false, Actor, Created);
+
+    private static StoryDependencyConflict Conflict(Project project, int number, int on) =>
+        new(Story(project, number).Id, Story(project, on).Id);
+
+    [Fact]
+    public void AStoryStartsTheWorkingDayAfterTheOneItDependsOn()
+    {
+        var project = Quoted([Item(16)], [Item(8)]);
+        Depends(project, 2, 1);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal(
+            [("HU-1", December(24), December(28)), ("HU-2", December(29), December(29))],
+            Rows(project, proposal));
+        Assert.Empty(proposal.Conflicts);
+    }
+
+    [Fact]
+    public void APreviousStoryWithAHigherNumberGoesFirst()
+    {
+        var project = Quoted([Item(8), Item(16), Item(8)]);
+        Depends(project, 1, 2);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal(
+            [
+                ("HU-2", December(24), December(28)),
+                ("HU-1", December(29), December(29)),
+                ("HU-3", December(30), December(30)),
+            ],
+            Rows(project, proposal));
+    }
+
+    [Fact]
+    public void AChainCrossesTheLinesAndLeavesItsGap()
+    {
+        var project = Quoted([Item(8), Item(16), Item(8), Item(8)]);
+        AssignToLina(project, 1, 3, 4);
+        Depends(project, 2, 1);
+        Depends(project, 3, 2);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        // Lina queda libre el 28 y el 29: la HU-4 no se adelanta a llenar ese hueco.
+        Assert.Equal(
+            [
+                ("HU-1", December(24), December(24)),
+                ("HU-2", December(28), December(29)),
+                ("HU-3", December(30), December(30)),
+                ("HU-4", December(31), December(31)),
+            ],
+            Rows(project, proposal));
+    }
+
+    [Theory]
+    [InlineData(28, 29, 30)]
+    [InlineData(29, null, 30)]
+    [InlineData(null, 29, 30)]
+    // Sábado.
+    [InlineData(null, 26, 28)]
+    [InlineData(null, 24, 28)]
+    // Terminó antes de la fecha de inicio: no atrasa nada.
+    [InlineData(null, 20, 24)]
+    public void ADatedPreviousStoryHoldsTheOneThatDependsOnIt(int? start, int? due, int expected)
+    {
+        var project = Quoted([Item(8), Item(8)]);
+        Stored(project, 1, start, due);
+        Depends(project, 2, 1);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal([("HU-2", December(expected), December(expected))], Rows(project, proposal));
+    }
+
+    [Theory]
+    [InlineData(28, 29)]
+    [InlineData(null, null)]
+    public void ADonePreviousStoryDoesNotHold(int? start, int? due)
+    {
+        var project = Quoted([Item(8), Item(8)]);
+        if (start is not null)
+        {
+            Stored(project, 1, start, due);
+        }
+
+        Done(project, 1);
+        Depends(project, 2, 1);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal([("HU-2", December(24), December(24))], Rows(project, proposal));
+    }
+
+    [Fact]
+    public void TheLatestPreviousStoryDecides()
+    {
+        var project = Quoted([Item(8), Item(8), Item(8)]);
+        Stored(project, 1, 24, 28);
+        Stored(project, 2, 29, 30);
+        Depends(project, 3, 1, 2);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal([("HU-3", December(31), December(31))], Rows(project, proposal));
+    }
+
+    [Theory]
+    [InlineData(28, 29, true)]
+    [InlineData(29, 30, false)]
+    public void ADatedStoryLeftBeforeItsPreviousOneIsNamed(int start, int due, bool named)
+    {
+        var project = Quoted([Item(16), Item(8), Item(8), Item(8)]);
+        Stored(project, 2, start, due);
+        Depends(project, 2, 1);
+        // Un choque que ya estaba entre dos historias con fecha: la propuesta no lo nombra.
+        Stored(project, 3, 28, 28);
+        Stored(project, 4, 28, 28);
+        Depends(project, 4, 3);
+
+        var proposal = ProjectScheduleSuggestion.Propose(project, Start, 8, Holidays);
+
+        Assert.Equal([("HU-1", December(24), December(28))], Rows(project, proposal));
+        Assert.Equal(named ? [Conflict(project, 2, 1)] : [], proposal.Conflicts);
+    }
+
+    [Theory]
+    [InlineData("2040-01-02")]
+    [InlineData("2031-12-23")]
+    public void AFarPreviousStoryIsNamedWhenItDoesNotFit(string dueDate)
+    {
+        var project = Quoted([Item(8), Item(16)]);
+        var due = DateOnly.ParseExact(dueDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        project.RescheduleStories([new StoryScheduleChange(Story(project, 1).Id, null, due)], Actor, Created);
+        Depends(project, 2, 1);
+
+        var exception = Assert.Throws<ProjectsDomainException>(
+            () => ProjectScheduleSuggestion.Propose(project, Start, 8, []));
+
+        Assert.Equal("validation.failed", exception.Code);
+        Assert.Equal(["HoursPerDay"], exception.FieldErrors.Keys);
+        Assert.Equal(
+            [
+                "HU-2 no se puede proponer después de HU-1: no cabe en los cinco años siguientes a la fecha de inicio. "
+                + "Revisa las fechas de HU-1.",
+            ],
+            exception.FieldErrors["HoursPerDay"]);
+    }
+
+    [Fact]
+    public void AProposedPreviousStoryKeepsTheGenericMessage()
+    {
+        var project = Quoted([Item(1827)], [Item(1)]);
+        Depends(project, 2, 1);
+
+        var exception = Assert.Throws<ProjectsDomainException>(
+            () => ProjectScheduleSuggestion.Propose(project, Start, 1, []));
+
+        Assert.Equal("validation.failed", exception.Code);
+        Assert.Equal([DoesNotFit], exception.FieldErrors["HoursPerDay"]);
+    }
+
+    [Fact]
+    public void AStoryThatWouldNotFitWithoutTheSavedDatesKeepsTheGenericMessage()
+    {
+        var project = Quoted([Item(8), Item(1900)]);
+        Stored(project, 1, 24, 24);
+        Depends(project, 2, 1);
+
+        var exception = Assert.Throws<ProjectsDomainException>(
+            () => ProjectScheduleSuggestion.Propose(project, Start, 1, []));
+
+        Assert.Equal([DoesNotFit], exception.FieldErrors["HoursPerDay"]);
+    }
+
+    [Fact]
+    public void AFarDatedStoryIsNamedThroughTheProposedStoriesThatDependOnIt()
+    {
+        var project = Quoted([Item(8), Item(8)], [Item(8)]);
+        FarDate(project, 1);
+        Depends(project, 2, 1);
+        Depends(project, 3, 2);
+
+        var exception = Assert.Throws<ProjectsDomainException>(
+            () => ProjectScheduleSuggestion.Propose(project, Start, 8, []));
+
+        Assert.Equal([DoesNotFitAfterHu1("HU-3")], exception.FieldErrors["HoursPerDay"]);
+    }
+
+    [Fact]
+    public void AFarDatedStoryIsNamedForTheStoryThatItsLineLeftOut()
+    {
+        var project = Quoted([Item(8), Item(8), Item(8)]);
+        FarDate(project, 1);
+        // La HU-3 no depende de nadie: la deja sin cupo su fila, que la HU-2 corrió.
+        Depends(project, 2, 1);
+
+        var exception = Assert.Throws<ProjectsDomainException>(
+            () => ProjectScheduleSuggestion.Propose(project, Start, 8, []));
+
+        Assert.Equal([DoesNotFitAfterHu1("HU-3")], exception.FieldErrors["HoursPerDay"]);
+    }
+
+    /// <summary>Le pone a la historia como fecha objetivo el penúltimo día de la ventana: detrás de ella cabe un solo día.</summary>
+    private static void FarDate(Project project, int number) =>
+        project.RescheduleStories(
+            [new StoryScheduleChange(Story(project, number).Id, null, new DateOnly(2031, 12, 23))], Actor, Created);
+
+    private static string DoesNotFitAfterHu1(string key) =>
+        $"{key} no se puede proponer después de HU-1: no cabe en los cinco años siguientes a la fecha de inicio. Revisa las fechas de HU-1.";
+
     [Fact]
     public void EachAssigneeAndEachUnassignedEpicIsItsOwnLine()
     {

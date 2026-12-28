@@ -13,8 +13,14 @@ _Evitar:_ abono, cuota inicial.
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
+**Cancelado** (`Cancelled`):
+Estado final de un **Proyecto** que no se va a terminar; conserva sus cobros y su tiempo.
+
 **Catálogo de bancos** (`BankCatalog`):
 Lista de bancos con su código de compensación.
+
+**Cerrado** (`Closed`):
+Estado final de un **Proyecto** cuyo trabajo se terminó; deja cobrable su **Hito** de cierre.
 
 **Cobro** (`ProjectCharge`):
 Lo que se le cobra al cliente de un **Proyecto** en un momento dado, antes y después de facturarlo.
@@ -83,6 +89,9 @@ Persona con ficha en RRHH.
 Persona jurídica que factura y paga dentro de un **Espacio de trabajo**.
 _Evitar:_ compañía.
 
+**Entrega de fase** (`PhaseDelivery`):
+Aceptación del cliente de una **Fase** terminada; deja cobrable su **Hito**.
+
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
@@ -100,6 +109,10 @@ Cuenta de QEP con sus propios datos y usuarios.
 
 **Estimador** (`Estimator`):
 Quien arma el alcance y las horas de una cotización de proyecto, sin ver precios.
+
+**Etiqueta** (`Tag`):
+Marca con nombre y color del catálogo del espacio de trabajo que se asigna a los clientes para agruparlos.
+_Evitar:_ tag.
 
 **Excepción de complemento** (`topUpChoice`):
 Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Empresa**.
@@ -155,6 +168,9 @@ Cobros acordados de un proyecto y cada uno de ellos.
 
 **Plantilla de alcance** (`ScopeTemplate`):
 Fases, ítems y horas reutilizables, sin precios.
+
+**Plazo de soporte** (`SupportTerm`):
+Días cotizados de soporte, contados desde el cierre.
 
 **Por cotización** (`Fixed`):
 Forma de cobro que sigue el **Plan de pagos**.

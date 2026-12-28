@@ -31,6 +31,8 @@ public sealed class ProjectChargesHandlerTests
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsMemberDirectory _members = new();
     private readonly FakeProjectChargeElectronicInvoices _electronic = new();
+    private readonly FakeProjectChargeEventPublisher _events = new();
+    private readonly FakeProjectBillingCutMarks _cutMarks = new();
 
     public ProjectChargesHandlerTests() => _members.Names[MemberId] = "Lina Líder";
 
@@ -48,8 +50,8 @@ public sealed class ProjectChargesHandlerTests
         _numbers,
         _entries,
         _audit,
-        new FakeProjectChargeEventPublisher(),
-        new FakeProjectBillingCutMarks(),
+        _events,
+        _cutMarks,
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
         TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic),
         TestChargeComposer.PreInvoices(audit: _audit, context: context),
@@ -106,7 +108,7 @@ public sealed class ProjectChargesHandlerTests
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
             withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m, null) : null,
-            [], null, null);
+            [], null, null, 0);
 
     private Project ProjectFromQuotation()
     {
@@ -165,6 +167,48 @@ public sealed class ProjectChargesHandlerTests
 
         Assert.Equal(byHand, _charges.Stored.Single(charge => charge.MilestoneId == DeliveryId).TaxedBases);
         Assert.Equal(byDate, _charges.Stored.Single(charge => charge.MilestoneId == MarchCutId).TaxedBases);
+    }
+
+    // Tarjeta 804: la página se leyó antes de la cancelación; la defensa es el estado releído bajo el candado.
+    [Fact]
+    public async Task AMilestoneOfAProjectCancelledMeanwhileIsNotCharged()
+    {
+        SeedPlan();
+        var plan = _plans.Plans[QuotationId];
+        var project = ProjectFromQuotation();
+        _unitOfWork.StatusUnderLock = ProjectStatus.Cancelled;
+
+        var charged = await Writer(Context()).ChargeDueMilestoneAsync(
+            Tenant,
+            new ProjectDueMilestone(
+                project.Id, "Portal",
+                ProjectChargeTarget.OfMilestone(plan, plan.Milestones.Single(milestone => milestone.Id == MarchCutId)),
+                new DateOnly(2027, 3, 31)),
+            Now,
+            TestContext.Current.CancellationToken);
+
+        Assert.False(charged);
+        Assert.Empty(_charges.Stored);
+        Assert.Empty(_events.MilestonesDue);
+        Assert.Equal(0, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task TheCutOfAProjectCancelledMeanwhileStaysPending()
+    {
+        var project = ProjectFromQuotation();
+        var cutOn = new DateOnly(2026, 11, 30);
+        _unitOfWork.StatusUnderLock = ProjectStatus.Cancelled;
+
+        var drafted = await Writer(Context()).CreateCutDraftAsync(
+            Tenant, project, new ProjectDueCut(project.Id, "Portal", "COP", cutOn, new DateOnly(2026, 11, 1)), Now,
+            TestContext.Current.CancellationToken);
+
+        Assert.False(drafted);
+        Assert.Empty(_charges.Stored);
+        Assert.Equal(0, _unitOfWork.Commits);
+        // La marca no se movió: quien la mueve ahora es el primero.
+        Assert.True(await _cutMarks.TryHandleAsync(Tenant, project.Id, cutOn, Now, TestContext.Current.CancellationToken));
     }
 
     [Theory]

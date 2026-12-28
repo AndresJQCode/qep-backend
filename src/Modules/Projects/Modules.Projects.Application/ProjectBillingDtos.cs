@@ -273,7 +273,9 @@ public sealed record ProjectChargeLineDto(
     bool Late);
 
 /// <summary>Una hora que no se puede valorar, con su razón (<c>NoRole</c>, <c>NoRate</c>, <c>NoServiceType</c>) y lo necesario para que la pantalla
-/// diga a dónde ir a corregirla. No entra al total.</summary>
+/// diga a dónde ir a corregirla. No entra al total. <c>Excluded</c> es <c>true</c> en la que la persona tiene desmarcada del borrador (tarjeta 881):
+/// la lista de <c>PUT …/lines</c> es completa, así que sin este campo la pantalla no la reenviaría y el siguiente guardado borraría su exclusión.
+/// No cambia los totales: una hora sin precio nunca suma.</summary>
 public sealed record ProjectChargeUnpriceableDto(
     Guid TimeEntryId,
     Guid StoryId,
@@ -283,7 +285,8 @@ public sealed record ProjectChargeUnpriceableDto(
     string MemberName,
     DateOnly Date,
     int Minutes,
-    string Reason);
+    string Reason,
+    bool Excluded);
 
 /// <summary>Lo estimado, lo ya cobrado y este cobro de una fase, antes de IVA. <c>Estimated</c> y <c>Percent</c> son <c>null</c> sin estimado (épica
 /// creada aquí, proyecto en blanco o un rol sin tarifa); <c>EpicId</c> y <c>Name</c> nulos son las horas sin épica.</summary>

@@ -3,6 +3,42 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-27 — **Proyectos: el envío de prefactura en curso tiene su propio 409, «Proponer fechas» respeta las dependencias y la vista previa trae los ítems sueltos.**
+  Sin migración; rama `feature/projects-screen-gaps-872`, tarjeta https://trello.com/c/qsjzuS5n.
+- 2026-12-27 — **Proyectos: el borrador de un cobro dice qué horas sin precio están desmarcadas (`unpriceable[].excluded`), para que guardar no borre esa exclusión.**
+  Sin migración; rama `feature/project-charge-unpriceable-excluded-881`, tarjeta https://trello.com/c/h0wi1bbO.
+- 2026-12-27 — **Cotización de proyecto: quien gestiona proyectos elige la empresa facturadora y su cuenta sin permiso para leer empresas (`GET …/billing-options`).**
+  Sin migración; rama `feature/project-quotation-billing-options-880`, tarjeta https://trello.com/c/eOcT0img.
+- 2026-12-27 — **Pruebas: `test-feature.ps1` corre con 4 hilos la integración que no declara su tope; la prueba de los scripts ya no detiene procesos ajenos.**
+  Sin migración; rama `chore/test-feature-thread-cap-861`, tarjeta https://trello.com/c/yra3gSCS.
+- 2026-12-27 — **Proyectos: el tablero nombra los hitos que quedarán cobrables al entregar cada fase (`deliveryMilestones`), también para quien no tiene permiso de cobros.**
+  Sin migración; rama `feature/phase-delivery-milestone-859`, tarjeta https://trello.com/c/SoqXL4Bb.
+- 2026-12-27 — **Clientes: la respuesta de la importación dice qué filas sólo recibieron etiquetas (`imported[].tagsOnly`), sin que la pantalla lo deduzca de un `cuc` vacío.**
+  Sin migración; rama `feature/customer-import-tags-only-858`, tarjeta https://trello.com/c/4bLb4iW9.
+- 2026-12-27 — **Proyectos: una fase cotizada no se entrega ni se cobra mientras quede sin hacer una historia que nació en ella, aunque esté en otra épica; una hecha puede volver a su fase entregada.**
+  Sin migración; rama `fix/phase-delivery-moved-stories-832`, tarjeta https://trello.com/c/df5ufpvM.
+- 2026-12-27 — **Proyectos: la integración de las tarjetas 782 a 806 ya corrió: verde, con 110 de 632 rojas por exceso de hilos repetidas aparte en verde; se quitó la excepción que la aplazaba.**
+  Sin migración; las 33 de Proyectos aplican en base vacía y con datos; rama `test/projects-integration-809`, tarjeta https://trello.com/c/lAJvDrRN.
+- 2026-12-27 — **Proyectos: el barrido del aviso de soporte sólo relee los cierres cuya ventana de aviso está abierta, no todos los proyectos cerrados en cada pasada.**
+  Migración aditiva `AddProjectSupportNoticeWindows`; rama `fix/support-sweep-reread-848`, tarjeta https://trello.com/c/oCIVJbMz.
+- 2026-12-26 — **Proyectos: el tablero y la lista dicen hasta cuándo va el soporte cotizado tras el cierre, y el responsable recibe un aviso siete días antes.**
+  Migración aditiva `AddProjectSupportNotices`, integración sin correr (809); rama `feat/project-support-term-806`, tarjeta https://trello.com/c/J2FsiHp1.
+- 2026-12-26 — **Clientes: un dato inválido en el Excel (razón social, correo, documento, etiquetas) sale como error de su fila y ya no tumba el archivo; quedan dos límites aceptados por el owner.**
+  Sin migración; rama `fix/customer-import-row-errors-854`, tarjeta https://trello.com/c/yWbd9H40.
+- 2026-12-26 — **Clientes: importar por Excel una fila sin CUC ya no duplica al cliente que tiene ese teléfono: lo actualiza y le suma las etiquetas.**
+  Sin migración; rama `feat/customer-import-phone-match-846`, tarjeta https://trello.com/c/aQjCnPdB.
+- 2026-12-26 — **Clientes: la lista se puede filtrar por etiquetas, y el Excel exportado trae los mismos clientes que se ven, también con Departamento, Ciudad y Ficha.**
+  Sin migración; desplegar antes que el frontend de la 845; rama `feat/customer-tag-filter-844`, tarjeta https://trello.com/c/lPvbbtMs.
+- 2026-12-26 — **Cotizaciones de proyecto: el detalle también dice si la vigencia ya pasó (`expired`), como la lista, aunque el barrido no haya corrido.**
+  Sin migración; rama `feat/project-quotation-detail-expired-847`, tarjeta https://trello.com/c/M8cR70FV.
+- 2026-12-26 — **Proyectos: un proyecto cerrado o cancelado deja de salir como «espera el anticipo»; al reabrirlo, el aviso vuelve. El anticipo sin pagar sigue en Cobros.**
+  Sin migración ni cambios de contrato; rama `fix/finished-project-advance-hold-835`, tarjeta https://trello.com/c/TPFO3JjM.
+- 2026-12-26 — **Integración completa corrida sobre `6659b774f` y llevada al `main` local (`67a7b8ac7`, sin push), por pedido del owner; 802 y 804 quedan fuera.**
+  Se corrigieron dos pruebas desactualizadas de Projects y Tenancy (`d7d767b12`); rama `fix/projects-integration-tests-809`, tarjeta https://trello.com/c/lAJvDrRN.
+- 2026-12-26 — **Proyectos: un proyecto ya se puede cerrar, cancelar y reabrir; cerrar cobra solo el hito de cierre y cancelar frena los cobros automáticos.**
+  Migración aditiva `AddProjectClosing`, integración sin correr (809); rama `feat/project-close-cancel-804`, tarjeta https://trello.com/c/7Oi31XCG.
+- 2026-12-26 — **Proyectos: se registra la entrega de una fase que el cliente aceptó, y su hito de pago queda cobrado solo, con aviso a quien cobra.**
+  Migración aditiva `AddEpicDelivery`, integración sin correr (809); rama `feat/project-phase-delivery-802`, tarjeta https://trello.com/c/WhKbWaQE.
 - 2026-12-25 — **Cotizaciones de proyecto: cada fase guarda cuántos días hábiles tarda, y el líder decide si el cliente lo ve en la página y el PDF, con el total.**
   Sin migración, integración sin correr (809); rama `feat/project-quotation-phase-duration-798`, tarjeta https://trello.com/c/wf9mlyM7.
 - 2026-12-25 — **Facturación electrónica: consultar un pedido que aún no se puede facturar responde 200 con el motivo, no 422; la vista previa y la emisión siguen rechazándolo.**

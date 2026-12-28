@@ -91,7 +91,10 @@ public sealed class CustomerMergeExclusionTests
         var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
         var ct = TestContext.Current.CancellationToken;
 
-        var exported = await repository.ListForExportAsync(Tenant, null, null, null, null, null, 0, 100, true, ct);
+        var everyone = new CustomerListCriteria(
+            Search: null, Name: null, IdentificationNumber: null, Cuc: null, Phone: null,
+            CityIds: null, IsComplete: null, TagIds: null, IncludeContacts: true);
+        var exported = await repository.ListForExportAsync(Tenant, everyone, 0, 100, ct);
         var selectable = await repository.SearchSelectableAsync(Tenant, null, 50, false, ct);
         var selectableByName = await repository.SearchSelectableAsync(Tenant, "Fusionado", 50, false, ct);
 

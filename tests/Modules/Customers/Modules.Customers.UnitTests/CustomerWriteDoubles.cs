@@ -394,9 +394,9 @@ internal static class CustomerWriteDoubles
         public Task<CustomerId?> FindIdByEmailAsync(Guid tenantId, string email, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<(IReadOnlyList<Customer> Items, int Total)> SearchAsync(Guid tenantId, string? search, string? name, string? identificationNumber, string? cuc, string? phone, IReadOnlyCollection<Guid>? cityIds, bool? isComplete, int page, int pageSize, bool includeContacts, CancellationToken cancellationToken)
+        public Task<(IReadOnlyList<Customer> Items, int Total)> SearchAsync(Guid tenantId, CustomerListCriteria criteria, int page, int pageSize, CancellationToken cancellationToken)
         {
-            SearchCalls.Add(includeContacts);
+            SearchCalls.Add(criteria.IncludeContacts);
             return Task.FromResult<(IReadOnlyList<Customer> Items, int Total)>((SearchPage, SearchPage.Count));
         }
 
@@ -409,7 +409,7 @@ internal static class CustomerWriteDoubles
         public Task<IReadOnlyList<Customer>> SearchSelectableAsync(Guid tenantId, string? search, int take, bool includeIncompleteWithoutDocument, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyList<Customer>> ListForExportAsync(Guid tenantId, string? search, string? name, string? identificationNumber, string? cuc, string? phone, int skip, int take, bool includeContacts, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<Customer>> ListForExportAsync(Guid tenantId, CustomerListCriteria criteria, int skip, int take, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<bool> AnyWithClassificationAsync(Guid tenantId, ClientClassificationId classificationId, CancellationToken cancellationToken) =>
@@ -433,12 +433,16 @@ internal static class CustomerWriteDoubles
             Guid tenantId, IReadOnlyCollection<string> numbers, CancellationToken cancellationToken)
         {
             IdentificationNumberLookups.Add(numbers);
-            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerId>>>(
-                Everyone(tenantId)
+            var owners = Everyone(tenantId)
                     .Where(item => (IncludeMergedInNumberLookup || item.MergedIntoId is null) && item.IdentificationNumber is not null && numbers.Contains(item.IdentificationNumber))
                     .GroupBy(item => item.IdentificationNumber!)
-                    .ToDictionary(group => group.Key, group => (IReadOnlyList<CustomerId>)group.Select(item => item.Id).ToArray()));
+                    .ToDictionary(group => group.Key, group => (IReadOnlyList<CustomerId>)group.Select(item => item.Id).ToArray());
+            AfterNumberLookup?.Invoke();
+            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerId>>>(owners);
         }
+
+        /// <summary>Para simular lo que cambia entre la búsqueda por número y la toma de los bloqueos.</summary>
+        public Action? AfterNumberLookup { get; set; }
 
         /// <summary>Para simular la carrera en que una empresa se fusiona entre la búsqueda por número y la lectura de la fila.</summary>
         public bool IncludeMergedInNumberLookup { get; set; }
@@ -473,6 +477,26 @@ internal static class CustomerWriteDoubles
 
         public Task<IReadOnlyList<Customer>> ListByPhoneE164Async(Guid tenantId, string phoneE164, int take, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
+
+        /// <summary>Para simular la carrera en que un cliente cambia (se inactiva, cambia de teléfono) entre la búsqueda por
+        /// teléfono y la lectura de la fila.</summary>
+        public Action? AfterPhoneLookup { get; set; }
+
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>> FindActiveOwnersByPhoneE164Async(
+            Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken)
+        {
+            var owners = Everyone(tenantId)
+                    .Where(item => item.PhoneE164 is not null && phonesE164.Contains(item.PhoneE164)
+                        && item.IsActive && item.MergedIntoId is null)
+                    .GroupBy(item => item.PhoneE164!)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => (IReadOnlyList<CustomerPhoneOwner>)group
+                            .Select(item => new CustomerPhoneOwner(item.Id, item.IdentificationType, item.IdentificationNumber))
+                            .ToArray());
+            AfterPhoneLookup?.Invoke();
+            return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<CustomerPhoneOwner>>>(owners);
+        }
 
         public Task<IReadOnlySet<string>> FindExistingPhonesE164Async(Guid tenantId, IReadOnlyCollection<string> phonesE164, CancellationToken cancellationToken) =>
                 throw new NotSupportedException();

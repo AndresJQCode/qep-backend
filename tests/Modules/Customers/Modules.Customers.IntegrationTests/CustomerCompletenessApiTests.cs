@@ -14,15 +14,6 @@ namespace Modules.Customers.IntegrationTests;
 /// con la columna «Estado de la ficha».</summary>
 public sealed class CustomerCompletenessApiTests
 {
-    private static readonly Guid Tenant = Guid.Parse(TenantId);
-
-    private static async Task<Guid> SeedIncompleteAsync(QepApiFactory factory, string userId = "CO.1349120865530274", string name = "Laura Pérez")
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var directory = scope.ServiceProvider.GetRequiredService<ICustomerWhatsAppDirectory>();
-        return (await directory.EnsureAsync(Tenant, new WhatsAppContact(userId, "+573001234567", name, null), TestContext.Current.CancellationToken)).CustomerId;
-    }
-
     [Fact]
     public async Task TheDetailAndTheListSayWhetherTheRecordIsCompleteAndTheListFilters()
     {

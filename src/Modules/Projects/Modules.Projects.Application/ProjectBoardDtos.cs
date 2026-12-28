@@ -22,17 +22,22 @@ public sealed record ProjectListDto(
     IReadOnlyList<QuotationWithoutProjectDto>? QuotationsWithoutProject);
 
 /// <summary>
-/// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>): el diccionario lo tiene el frontend. Los conteos
+/// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>, <c>Closed</c>, <c>Cancelled</c>): el diccionario lo tiene el frontend.
+/// La lista se filtra por <c>?status=Active|Paused|Closed|Cancelled|Finished</c> (<c>Finished</c> junta los dos terminados); sin filtro, sólo los
+/// vivos. <c>ClosedOn</c>, <c>ClosingNote</c>, <c>CancelledAt</c> y <c>CancelReason</c> (tarjeta 804) viajan siempre, <c>null</c> en uno vivo: la
+/// pantalla dibuja cuándo y por qué terminó sin abrir cada proyecto (BFF). Los conteos
 /// <c>StoriesDone</c>, <c>StoriesTotal</c> y <c>EpicsTotal</c> los calcula el servidor porque la lista no trae las historias, y la barra
 /// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids. <c>WaitingAdvance</c>
 /// (tarjeta 638) es si el proyecto espera el anticipo (ninguna historia entra a «En progreso» hasta que se pague o se quite la exigencia): un sí
-/// o no, sin dinero, en cualquier estado del proyecto y para cualquiera con <c>projects.read</c>. Lo calcula el servidor para toda la lista en un
+/// o no, sin dinero y para cualquiera con <c>projects.read</c>; en un proyecto cerrado o cancelado es <c>false</c> (tarjeta 835). Lo calcula el servidor para toda la lista en un
 /// solo lote, porque la pantalla no tiene los cobros ni el plan para decidirlo, y la lista lo filtra por <c>?waitingAdvance=true|false</c>.
 /// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) son los del proyecto, como en el tablero:
 /// la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sin cotización, <c>EstimatedMinutes</c> y <c>HoursStatus</c> son
 /// <c>null</c>. También lo son en un proyecto cuyo alcance guardado no se puede leer o cuyo estimado no se puede calcular (tarjeta 812): sale en
 /// la lista, para que un dato roto no la tumbe, y el error queda registrado. La lista se filtra por <c>?hoursStatus=OnTrack|AtRisk|Over</c>. No es
 /// dinero.
+/// <c>Support</c> (tarjeta 806, <see cref="ProjectSupportTermDto"/>) es el plazo de soporte, como en el tablero; <c>null</c> sin soporte
+/// cotizado, cancelado o con el plan ilegible.
 /// </summary>
 public sealed record ProjectListItemDto(
     Guid Id,
@@ -48,7 +53,12 @@ public sealed record ProjectListItemDto(
     bool WaitingAdvance,
     int LoggedMinutes,
     int? EstimatedMinutes,
-    string? HoursStatus);
+    string? HoursStatus,
+    DateOnly? ClosedOn,
+    string? ClosingNote,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason,
+    ProjectSupportTermDto? Support);
 
 /// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
 /// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador
@@ -60,7 +70,8 @@ public sealed record QuotationWithoutProjectDto(Guid Id, string Number, string N
 /// Lo que la pantalla de crear muestra antes de confirmar: las épicas y las historias que nacerán y las fases opcionales que el cliente no
 /// aceptó (no son épica). <c>LeadMemberId</c> es el líder de la cotización sólo si puede ser responsable (<c>projects.work</c> o
 /// <c>projects.manage</c>), para preseleccionarlo; <c>null</c> si no, y la pantalla deja el selector vacío. Los ítems sueltos (fuera de
-/// toda fase) no se muestran acá: el contrato no tiene dónde, pero sí nacen como historias sin épica.
+/// toda fase) viajan aparte, en <c>LooseStories</c>, porque nacen como historias sin épica; la pantalla los necesita para no mostrar menos
+/// historias de las que se crean (BFF). Viaja siempre, vacía sin ninguno (tarjeta 872).
 /// </summary>
 /// <param name="Name">El nombre del plan de la cotización, que Quotations exige. Sin nombre de plan la vista previa usa el número de la
 /// cotización (<c>facts.Name ?? facts.Number</c>): es una red defensiva y no un caso de la pantalla, porque la compuerta
@@ -71,7 +82,8 @@ public sealed record ProjectPreviewDto(
     string CustomerName,
     Guid? LeadMemberId,
     IReadOnlyList<ProjectPreviewEpicDto> Epics,
-    IReadOnlyList<ProjectPreviewPhaseDto> ExcludedOptionalPhases);
+    IReadOnlyList<ProjectPreviewPhaseDto> ExcludedOptionalPhases,
+    IReadOnlyList<ProjectPreviewStoryDto> LooseStories);
 
 public sealed record ProjectPreviewEpicDto(Guid PhaseId, string Name, IReadOnlyList<ProjectPreviewStoryDto> Stories);
 
@@ -115,16 +127,25 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// épica: la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sólo cuentan las historias dentro del alcance; la raíz
 /// incluye las que no tienen épica y los ítems sueltos, así que las épicas no suman la raíz. <c>HoursStatus</c> viaja por nombre
 /// (<c>OnTrack</c>, <c>AtRisk</c>, <c>Over</c>) y es <c>null</c>, como <c>EstimatedMinutes</c>, sin estimado. No es dinero.
+/// <c>ClosedOn</c>, <c>ClosingNote</c>, <c>CancelledAt</c> y <c>CancelReason</c> (tarjeta 804) viajan siempre, <c>null</c> en un proyecto vivo: la
+/// pantalla muestra la fecha y el motivo del estado sin otra lectura. <c>ClosingMilestones</c> son los nombres de los hitos que cerrar dejaría
+/// cobrables ahora, para que el diálogo de cerrar avise sin conocer el plan ni los cobros (BFF); sin montos, porque el tablero no muestra dinero.
+/// Viaja siempre: <c>[]</c> sin <c>projects.manage</c>, con el proyecto terminado o si no hay ninguno. Cuántas historias faltan ya lo dicen
+/// <c>StoriesDone</c> y <c>StoriesTotal</c>.
+/// <c>Support</c> (tarjeta 806, <see cref="ProjectSupportTermDto"/>) viaja siempre: <c>null</c> sin soporte cotizado o en un proyecto cancelado.
 /// </summary>
-/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c> y <c>Resume</c> (con <c>projects.manage</c>), sin
-/// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
-/// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
+/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Update</c>, <c>Resume</c>, <c>Close</c> y
+/// <c>Cancel</c> (con <c>projects.manage</c>), sin ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en
+/// <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Update</c>, <c>Pause</c>, <c>Close</c> y
+/// <c>Cancel</c> van al final, con <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
 /// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>LogTime</c>
 /// (después de <c>EditStory</c>, con <c>projects.work</c>) no está en el contrato: la pantalla pinta el botón del cronómetro y el de registrar
 /// por esta acción, sin replicar el permiso ni la pausa; <c>AddOptionalPhase</c>
 /// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.
-/// <c>Update</c> (tarjeta 800), con <c>projects.manage</c>, sale también con el proyecto pausado.</param>
+/// <c>Update</c> (tarjeta 800), con <c>projects.manage</c>, sale también con el proyecto pausado.
+/// <c>Close</c> y <c>Cancel</c> (tarjeta 804), con <c>projects.manage</c>, van al final con el proyecto activo o pausado; <c>Close</c> se ofrece
+/// aunque falten historias o corran relojes (la pantalla dice cuántas faltan). Terminado sólo trae <c>Reopen</c>.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,
@@ -151,12 +172,18 @@ public sealed record ProjectBoardDto(
     ProjectAdvanceHoldDto? AdvanceHold,
     int LoggedMinutes,
     int? EstimatedMinutes,
-    string? HoursStatus);
+    string? HoursStatus,
+    DateOnly? ClosedOn,
+    string? ClosingNote,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason,
+    IReadOnlyList<string> ClosingMilestones,
+    ProjectSupportTermDto? Support);
 
 /// <summary>
 /// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
-/// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia o el
-/// proyecto es en blanco. Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
+/// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia, el
+/// proyecto es en blanco o está cerrado o cancelado (tarjeta 835; reabrirlo lo devuelve, y hasta entonces la exigencia sólo se quita por la API). Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
 /// Cobros (BFF); registrar tiempo y mover entre las demás columnas no se ven afectados. <c>Percent</c> y <c>Amount</c> (la suma de los hitos
 /// del anticipo antes de IVA, también los ya pagados) son dinero y sólo viajan con <c>projects.billing.manage</c>: sin él, <c>null</c>, y la
 /// pantalla dibuja el aviso sin cifras. <c>Currency</c> (tarjeta 702) es la moneda de <c>Amount</c>, la congelada en la cotización: el tablero no
@@ -176,8 +203,41 @@ public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int It
 /// calcula el servidor para que la pantalla no repita cuáles cuentan.</param>
 /// <param name="EstimatedMinutes">Las horas de la fase de la que nació, en minutos; <c>null</c> en una épica creada en el proyecto.</param>
 /// <param name="HoursStatus">El estado del consumo por nombre, o <c>null</c> sin estimado: la pantalla no repite los umbrales.</param>
+/// <param name="Delivery">La entrega de la fase (tarjeta 802), o <c>null</c> (viaja siempre): la pantalla dibuja «Entregada» con quién la aceptó
+/// sin pedirla aparte (BFF).</param>
+/// <param name="AllowedActions">Lo que quien lo pide puede hacer con esta épica (<c>RecordDelivery</c>, <c>RevertDelivery</c>); vacía sin
+/// <c>projects.manage</c> o con el proyecto pausado. Van por épica porque dependen de sus historias y de sus cobros, que la pantalla no conoce:
+/// <c>RevertDelivery</c> no se ofrece si respondería 409.</param>
+/// <param name="DeliveryOpenStoryIds">Las historias sin hacer que detienen la entrega de la fase (tarjeta 832), por número. Vacía no significa
+/// que se pueda entregar: también viene vacía si está entregada o si no cuenta ninguna historia (una épica sin historias, una fase de la foto sin
+/// ítems), y ahí el <c>POST</c> da 422; si se puede entregar lo dice <c>AllowedActions</c>. La pantalla no sabe de qué fase nació cada historia, y una cotizada cuenta aunque esté en otra épica: sin esto,
+/// una fase con todas sus tarjetas hechas se quedaría sin <c>RecordDelivery</c> sin decir por qué (BFF). Viaja siempre, con cualquier permiso y
+/// estado del proyecto: no es dinero ni una acción.</param>
+/// <param name="DeliveryMilestones">Los nombres, en el orden del plan, de los hitos que registrar ahora la entrega de la fase dejaría cobrables
+/// (tarjeta 859). Los obliga el diálogo «Registrar entrega», que tiene que nombrar lo que va a quedar cobrable: el plan y los cobros están en
+/// «Cobros», que pide <c>projects.billing.manage</c>, y quien entrega puede no tenerlo (BFF). Sólo nombres, porque el tablero no muestra dinero; es
+/// una lista porque una fase puede tener varios hitos. Viaja siempre, nunca <c>null</c>. <c>[]</c> no significa que la fase no tenga hito: también
+/// viene vacía si <c>AllowedActions</c> no ofrece <c>RecordDelivery</c> (fase entregada o con historias abiertas, proyecto pausado o terminado,
+/// sin <c>projects.manage</c>) y si sus hitos ya están cobrados o anulados sin cobrarse.</param>
 public sealed record ProjectEpicDto(
-    Guid Id, string Name, int Position, Guid? SourcePhaseId, int LoggedMinutes, int? EstimatedMinutes, string? HoursStatus);
+    Guid Id,
+    string Name,
+    int Position,
+    Guid? SourcePhaseId,
+    int LoggedMinutes,
+    int? EstimatedMinutes,
+    string? HoursStatus,
+    ProjectEpicDeliveryDto? Delivery,
+    IReadOnlyList<string> AllowedActions,
+    IReadOnlyList<Guid> DeliveryOpenStoryIds,
+    IReadOnlyList<string> DeliveryMilestones);
+
+/// <summary>La entrega de una fase (tarjeta 802). No trae montos: el tablero no muestra dinero.</summary>
+/// <param name="AcceptedOn">El día en que el cliente aceptó.</param>
+/// <param name="AcceptedByName">Quién aceptó, del lado del cliente: texto libre, no es un usuario.</param>
+/// <param name="RecordedByName">Quién la registró en QEP, ya resuelto para que la pantalla no cruce ids; <c>null</c> si registró alguien sin
+/// membresía y «Sin nombre» si la membresía ya no tiene, como <c>PausedByName</c>.</param>
+public sealed record ProjectEpicDeliveryDto(DateOnly AcceptedOn, string AcceptedByName, string? Note, string? RecordedByName);
 
 /// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
 /// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por

@@ -54,16 +54,21 @@ public sealed record ProjectListRow(
     int StoriesDone,
     int StoriesTotal,
     int EpicsTotal,
-    QuotedScope? QuotedScope);
+    QuotedScope? QuotedScope,
+    DateOnly? ClosedOn,
+    string? ClosingNote,
+    DateTimeOffset? CancelledAt,
+    string? CancelReason);
 
 /// <summary>Todo método recibe <c>tenantId</c>: un proyecto de otro tenant no se alcanza ni por error.</summary>
 public interface IProjectRepository
 {
     /// <summary>Sin seguimiento, de la más nueva a la más vieja (<c>CreatedAt</c> descendente, después <c>Id</c>). <paramref name="search"/> busca
     /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente. Las filas y los alcances son dos consultas para
-    /// cualquier cantidad de proyectos; si un alcance no se puede leer, se relee proyecto por proyecto y sólo ése queda sin él, registrado.</summary>
+    /// cualquier cantidad de proyectos; si un alcance no se puede leer, se relee proyecto por proyecto y sólo ése queda sin él, registrado. Sólo
+    /// salen los que están en alguno de <paramref name="statuses"/>.</summary>
     Task<IReadOnlyList<ProjectListRow>> ListAsync(
-        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
+        Guid tenantId, IReadOnlyCollection<ProjectStatus> statuses, string? search, CancellationToken cancellationToken);
 
     /// <summary>Con épicas, historias y los criterios de cada historia (una sola forma del agregado: ninguna instancia tiene historias con
     /// criterios a medio cargar). <c>null</c> si no existe en el tenant.</summary>
@@ -111,6 +116,14 @@ public interface IProjectsUnitOfWork
     /// <summary>El candado de las horas de un proyecto, hasta el commit (tarjeta 790): quien suma minutos para decidir el aviso lo toma antes de
     /// leer. Exige la transacción de <see cref="BeginTransactionAsync"/>.</summary>
     Task LockHoursAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>El estado guardado del proyecto, reteniendo su fila para compartir hasta el commit (tarjeta 804): quien escribe tiempo lo relee así,
+    /// porque no sube la versión. <c>null</c> si no existe en el tenant. Exige la transacción de <see cref="BeginTransactionAsync"/>.</summary>
+    Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Retiene la fila del proyecto para cambiar su estado, hasta el commit (tarjeta 804). Exige la transacción de
+    /// <see cref="BeginTransactionAsync"/>.</summary>
+    Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 }
 
 /// <summary>Los cobros con una factura electrónica vigente (tarjeta 677): la que existe o puede existir en el proveedor. El adaptador vive en
@@ -321,6 +334,10 @@ public interface IStoryTimerRepository
     /// <summary>Sin seguimiento: la proyección de <c>GET /projects/timer</c>.</summary>
     Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>Con seguimiento: los que corren en el proyecto, de cualquier persona, por hora de inicio e id (tarjeta 804: cerrar los mira y
+    /// cancelar los detiene).</summary>
+    Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(StoryTimer timer);
 
     void Remove(StoryTimer timer);
@@ -453,7 +470,9 @@ public sealed record ProjectsBillingIssuer(
 /// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. <c>CutDay</c> (tarjeta 648) es el día de corte de <c>ProjectPricing</c>
 /// (1 a 28); <c>null</c> es el último día del mes, y es lo que tiene un proyecto en blanco. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> ni <c>CutDay</c> ni <c>Issuer</c> llevan
 /// valor por defecto: quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración», y uno sin día de
-/// corte, «el último día del mes» sin que nadie lo decidiera).</summary>
+/// corte, «el último día del mes» sin que nadie lo decidiera). <c>SupportDays</c> (tarjeta 806) son los días de soporte cotizados, de
+/// <c>ProjectPricing</c>, y 0 sin soporte; no se deducen de <c>Support</c>, que es el monto. Tampoco lleva valor por defecto: un plan armado sin
+/// decirlo sería «no hay soporte» callado.</summary>
 public sealed record ProjectsBillingPlan(
     ProjectBillingMode BillingMode,
     string Currency,
@@ -462,7 +481,8 @@ public sealed record ProjectsBillingPlan(
     ProjectsBillingAmounts? Support,
     IReadOnlyList<ProjectsQuotedRate> RoleRates,
     int? CutDay,
-    ProjectsBillingIssuer? Issuer)
+    ProjectsBillingIssuer? Issuer,
+    int SupportDays)
 {
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>
@@ -573,6 +593,16 @@ public interface IProjectChargeRepository
     /// cobro bajo el candado del consecutivo.</summary>
     Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento (tarjeta 802). De esos hitos del proyecto, los que tienen un cobro que no está <c>Voided</c>: con alguno, la
+    /// entrega de su fase no se puede revertir.</summary>
+    Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento (tarjeta 804). De esos hitos del proyecto, el cobro más reciente (el de <c>Number</c> mayor) de cada uno, en una
+    /// sola consulta; un hito sin cobro no viene. Es para mirar, no para escribir: quien cobra lee bajo el candado del consecutivo.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectCharge>> ListLatestOfMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken);
 
     /// <summary>Sin seguimiento (tarjeta 651): las líneas congeladas de ese cobro.</summary>
     Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);

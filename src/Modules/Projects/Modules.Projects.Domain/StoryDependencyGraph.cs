@@ -1,7 +1,7 @@
 namespace Modules.Projects.Domain;
 
-/// <summary>Las dependencias de las historias cargadas de un proyecto, leídas en los dos sentidos. La usan el ciclo del agregado y
-/// <see cref="ProjectScheduleShift"/>.</summary>
+/// <summary>Las dependencias de las historias cargadas de un proyecto, leídas en los dos sentidos. La usan el ciclo del agregado,
+/// <see cref="ProjectScheduleShift"/> y <see cref="ProjectScheduleSuggestion"/>.</summary>
 internal sealed class StoryDependencyGraph
 {
     private readonly Dictionary<Guid, ProjectStory> _stories;
@@ -31,9 +31,6 @@ internal sealed class StoryDependencyGraph
         }
     }
 
-    /// <summary>Las que dependen directamente de <paramref name="storyId"/>.</summary>
-    public IEnumerable<Guid> DependentsOf(Guid storyId) => _dependents[storyId];
-
     /// <summary>Las historias de <paramref name="roots"/> y todas las que dependen de ellas, directa o indirectamente. Con cola y sin
     /// recursión.</summary>
     public HashSet<Guid> WithDependents(IEnumerable<Guid> roots)
@@ -49,5 +46,33 @@ internal sealed class StoryDependencyGraph
         }
 
         return visited;
+    }
+
+    /// <summary>Las de <paramref name="stories"/>, cada una después de sus anteriores que estén en la lista; entre las que ya pueden ir, la que
+    /// venga antes. Con cola y sin recursión.</summary>
+    public List<ProjectStory> InDependencyOrder(IReadOnlyList<ProjectStory> stories)
+    {
+        var positions = stories.Select((story, index) => (story.Id, index)).ToDictionary(pair => pair.Id, pair => pair.index);
+        var waiting = stories.ToDictionary(
+            story => story.Id, story => PreviousOf(story).Count(previous => positions.ContainsKey(previous.Id)));
+        var ready = new PriorityQueue<ProjectStory, int>(
+            stories.Where(story => waiting[story.Id] == 0).Select(story => (story, positions[story.Id])));
+        var ordered = new List<ProjectStory>(stories.Count);
+        while (ready.TryDequeue(out var current, out _))
+        {
+            ordered.Add(current);
+            foreach (var dependent in _dependents[current.Id].Where(positions.ContainsKey))
+            {
+                if (--waiting[dependent] == 0)
+                {
+                    ready.Enqueue(_stories[dependent], positions[dependent]);
+                }
+            }
+        }
+
+        // La aplicación no deja guardar un ciclo: si hay uno, ni se cuelga ni se responde algo inventado.
+        return ordered.Count == stories.Count
+            ? ordered
+            : throw new InvalidOperationException($"Project {stories[0].ProjectId} has a cycle of story dependencies.");
     }
 }

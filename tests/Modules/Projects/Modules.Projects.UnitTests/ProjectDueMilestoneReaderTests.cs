@@ -41,9 +41,10 @@ public sealed class ProjectDueMilestoneReaderTests
         ],
         null,
         [],
-        null, null);
+        null, null, 0);
 
-    private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId) => new(id, quotationId, "Portal de pacientes");
+    private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId, ProjectStatus status = ProjectStatus.Active) =>
+        new(id, quotationId, "Portal de pacientes", status);
 
     private ProjectDueMilestoneReader Reader(DateTimeOffset now, string timeZone = "America/Bogota") =>
         new(PlanReader(), _charges, new FakeTenantClock(now, timeZone));
@@ -90,6 +91,26 @@ public sealed class ProjectDueMilestoneReaderTests
         var due = await Reader(now).ListDueAsync(Tenant, now, [ProjectOf(FirstProject, FirstQuotation)], TestContext.Current.CancellationToken);
 
         Assert.Equal(new DateOnly(2027, 3, 31), Assert.Single(due).DueOn);
+    }
+
+    // Tarjeta 804: en un cancelado nada nace solo; en un cerrado sus fechas acordadas sí se cobran.
+    [Fact]
+    public async Task ACancelledProjectHasNothingDue()
+    {
+        _plans.Plans[FirstQuotation] = Plan();
+        _plans.Plans[SecondQuotation] = Plan();
+        var now = new DateTimeOffset(2027, 3, 31, 15, 0, 0, TimeSpan.Zero);
+
+        var due = await Reader(now).ListDueAsync(
+            Tenant,
+            now,
+            [
+                ProjectOf(FirstProject, FirstQuotation, ProjectStatus.Cancelled),
+                ProjectOf(SecondProject, SecondQuotation, ProjectStatus.Closed),
+            ],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(SecondProject, Assert.Single(due).ProjectId);
     }
 
     public static TheoryData<string> EveryKindOfPriorCharge => new() { "Confirmed", "VoidedAfterMarking", "BornVoided" };

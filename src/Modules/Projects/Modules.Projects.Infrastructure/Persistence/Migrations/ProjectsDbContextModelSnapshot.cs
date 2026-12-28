@@ -244,6 +244,24 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("baseline_set_by_member_id");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<DateOnly?>("ClosedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("closed_on");
+
+                    b.Property<string>("ClosingNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("closing_note");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -797,6 +815,28 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("DeliveryAcceptedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("delivery_accepted_by_name");
+
+                    b.Property<DateOnly?>("DeliveryAcceptedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("delivery_accepted_on");
+
+                    b.Property<string>("DeliveryNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("delivery_note");
+
+                    b.Property<DateTimeOffset?>("DeliveryRecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivery_recorded_at");
+
+                    b.Property<Guid?>("DeliveryRecordedByMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delivery_recorded_by_member_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1093,6 +1133,51 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_role_costs_hourly_cost", "hourly_cost >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStatusChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_member_id");
+
+                    b.Property<DateOnly?>("ClosedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("closed_on");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "OccurredAt")
+                        .HasDatabaseName("IX_project_status_changes_project");
+
+                    b.ToTable("project_status_changes", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
@@ -1586,6 +1671,64 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_pre_invoice_number_counters", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeMark", b =>
+                {
+                    b.Property<Guid>("ClosingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closing_id");
+
+                    b.Property<DateTimeOffset>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notified_at");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ClosingId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("project_support_notices", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeWindowRow", b =>
+                {
+                    b.Property<Guid>("ClosingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closing_id");
+
+                    b.Property<DateOnly?>("NotifyFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("notify_from");
+
+                    b.Property<DateOnly?>("NotifyUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("notify_until");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ClosingId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("project_support_notice_windows", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectsOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1742,6 +1885,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStatusChange", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.ProjectEpic", null)
@@ -1854,6 +2006,24 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectBillingCutMark", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeMark", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectSupportNoticeWindowRow", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
                         .WithMany()

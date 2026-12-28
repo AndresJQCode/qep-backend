@@ -55,6 +55,12 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// check as the hours notice). The key is the quotation and the link of that send (<c>linkId</c>): a republished event finds the entry, a
 /// new send notifies again. No amounts travel and the entry resolves nothing.
 /// </para>
+/// <para>
+/// Card 806: <c>projects.support.ending.v1</c> becomes <see cref="InAppNotificationKind.ProjectSupportEnding"/> for
+/// <c>responsibleMemberId</c>, with the same question about them as the hours notice and nobody in their place. The key is the
+/// <b>closing</b> (<c>closingId</c>), never the project or the date: a republished event finds the entry, and closing the project again,
+/// even with the same end date, notifies again. Reopening resolves nothing.
+/// </para>
 /// </summary>
 internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
@@ -67,7 +73,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         [
             ProjectQuotationEvents.ScopeSubmitted, ProjectQuotationEvents.ClientResponded, ProjectQuotationEvents.AwaitingReply,
             ProjectQuotationEvents.Expiring, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due, ProjectCutEvents.Ready,
-            ProjectHoursEvents.ThresholdReached,
+            ProjectHoursEvents.ThresholdReached, ProjectSupportEvents.Ending,
         ];
 
     protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
@@ -111,6 +117,11 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         if (record.EventName == ProjectHoursEvents.ThresholdReached)
         {
             return await BuildHoursThresholdAsync(record, root, context, cancellationToken);
+        }
+
+        if (record.EventName == ProjectSupportEvents.Ending)
+        {
+            return await BuildSupportEndingAsync(record, root, context, cancellationToken);
         }
 
         var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
@@ -299,7 +310,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     }
 
     /// <summary>
-    /// The question of the notices addressed to one person (the hours and the four of the lead): whether they can still read projects
+    /// The question of the notices addressed to one person (the hours, the support term and the four of the lead): whether they can still read projects
     /// (<see cref="IProjectNoticeRecipients"/>). The one of the timer (<see cref="BuildTimerRunningLong"/>) is the exception: it does not
     /// ask. Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>.
     /// </summary>
@@ -348,6 +359,41 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
                 resourceId: projectId,
                 data,
                 dedupeKey: $"project-hours:{projectId:D}:{root.GetProperty("notice").GetInt32()}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
+        ];
+    }
+
+    /// <summary>
+    /// One entry for the responsible of the closed project, only if they can still read projects (<see cref="CanReceiveAsync"/>). As with
+    /// the hours, nobody takes their place and the notice is not kept for later: the message is processed with no entry.
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> BuildSupportEndingAsync(
+        OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
+    {
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        var responsibleMemberId = root.GetProperty("responsibleMemberId").GetGuid();
+        if (!await CanReceiveAsync(tenantId, responsibleMemberId, cancellationToken))
+        {
+            return [];
+        }
+
+        var projectId = root.GetProperty("projectId").GetGuid();
+        var data = JsonSerializer.Serialize(new
+        {
+            projectId,
+            projectName = root.GetProperty("projectName").GetString(),
+            endsOn = root.GetProperty("endsOn").GetString(),
+        });
+        return
+        [
+            InAppNotification.Create(
+                tenantId,
+                responsibleMemberId,
+                InAppNotificationKind.ProjectSupportEnding,
+                resourceId: projectId,
+                data,
+                dedupeKey: $"project-support-ending:{root.GetProperty("closingId").GetGuid():D}",
                 sourceMessageId: record.Id,
                 createdAt: context.Clock.UtcNow),
         ];

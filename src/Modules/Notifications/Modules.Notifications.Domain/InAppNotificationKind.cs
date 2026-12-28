@@ -41,7 +41,8 @@ public enum InAppNotificationKind
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración.
     ProjectTimerRunningLong,
 
-    // Spec 2026-12-22 (Proyectos, tarjeta 641): un hito por fecha quedó listo para cobrar y se avisa a quien administra los cobros.
+    // Spec 2026-12-22 (Proyectos, tarjeta 641): un hito por fecha, o el de una fase entregada (tarjeta 802), quedó listo para cobrar y se
+    // avisa a quien administra los cobros.
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
     ProjectMilestoneDue,
 
@@ -62,4 +63,8 @@ public enum InAppNotificationKind
     // Se guardan por nombre (varchar(64), sin CHECK): sin migración. Van al final del enum.
     ProjectQuotationAwaitingReply,
     ProjectQuotationExpiring,
+
+    // Tarjeta 806 (Proyectos): al plazo de soporte de un proyecto cerrado le quedan siete días o menos y se avisa a su responsable.
+    // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
+    ProjectSupportEnding,
 }

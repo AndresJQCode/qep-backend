@@ -6,7 +6,7 @@ namespace Modules.Projects.Application;
 /// <summary>Un proyecto como lo ve el proceso del corte mensual: con la cotización (nula en uno en blanco) se lee su plan, y
 /// <paramref name="HandledThrough"/> es su marca, o <c>null</c> si nunca se atendió un corte.</summary>
 public sealed record ProjectBillingCutProject(
-    Guid Id, string Name, Guid? QuotationId, DateTimeOffset CreatedAt, DateOnly? HandledThrough);
+    Guid Id, string Name, Guid? QuotationId, DateTimeOffset CreatedAt, DateOnly? HandledThrough, ProjectStatus Status);
 
 /// <summary>
 /// Lo que el proceso del corte mensual lee de los proyectos (spec 2026-12-23, tarjeta 653). A diferencia de
@@ -18,7 +18,7 @@ public interface IProjectBillingCutFeed
     /// <summary>Las empresas con al menos un proyecto, en el orden de la base.</summary>
     Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Los proyectos de la empresa, de cualquier estado, ordenados por <c>Id</c>. <paramref name="afterProjectId"/> es el último
+    /// <summary>Los proyectos de la empresa, de cualquier estado (quien lee decide cuáles se cobran solos), ordenados por <c>Id</c>. <paramref name="afterProjectId"/> es el último
     /// <c>Id</c> de la página anterior (<c>null</c> para la primera).</summary>
     Task<IReadOnlyList<ProjectBillingCutProject>> ListProjectsAsync(
         Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken);
@@ -29,7 +29,8 @@ internal sealed record ProjectDueCut(Guid ProjectId, string ProjectName, string 
 
 /// <summary>
 /// De una página de proyectos, los cortes por atender (spec 2026-12-23, tarjeta 653). Los planes y los ajustes se leen una vez para toda la
-/// página. No salen los de cobro por cotización ni los que no tienen empresa que factura: ésos esperan, sin marca. «Hoy» es el de la zona de la
+/// página. No salen los de cobro por cotización ni los que no tienen empresa que factura: ésos esperan, sin marca. Tampoco los que no se cobran solos
+/// (<see cref="Project.IsChargedAutomatically"/>, el cancelado; tarjeta 804), cuya marca no se mueve. «Hoy» es el de la zona de la
 /// empresa en el instante que pasa quien llama. Es sólo lectura.
 /// </summary>
 public sealed class ProjectDueCutReader(
@@ -44,6 +45,7 @@ public sealed class ProjectDueCutReader(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        page = page.Where(project => Project.IsChargedAutomatically(project.Status)).ToList();
         if (page.Count == 0)
         {
             return [];

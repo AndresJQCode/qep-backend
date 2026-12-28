@@ -138,6 +138,28 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
+    /// <summary>El estado que la base tiene al releerlo con la fila retenida (tarjeta 804), y los proyectos cuya fila se retuvo o se
+    /// bloqueó.</summary>
+    public ProjectStatus? StatusUnderLock { get; set; } = ProjectStatus.Active;
+
+    public List<Guid> LockedStatuses { get; } = [];
+
+    /// <summary>Lo que pasa en la base justo después de bloquear la fila del proyecto: quien arrancaba un cronómetro confirma ahí.</summary>
+    public Action<Guid>? OnStatusLock { get; set; }
+
+    public Task<ProjectStatus?> HoldStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedStatuses.Add(projectId);
+        return Task.FromResult(StatusUnderLock);
+    }
+
+    public Task LockStatusAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        LockedStatuses.Add(projectId);
+        OnStatusLock?.Invoke(projectId);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
@@ -301,6 +323,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 /// (<c>ProjectsMilestoneDueWorkerTests</c>, tarjeta 640).</summary>
 internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPublisher
 {
+    /// <summary>Los hitos avisados: el aviso sale por un borde y es comportamiento (tarjeta 802).</summary>
+    public List<(Guid MilestoneId, Guid ChargeId, string MilestoneName, DateOnly DueOn)> MilestonesDue { get; } = [];
+
     public void PublishMilestoneDue(
         Guid tenantId,
         Guid projectId,
@@ -309,9 +334,7 @@ internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPubli
         string milestoneName,
         Guid chargeId,
         DateOnly dueOn,
-        DateTimeOffset occurredAt)
-    {
-    }
+        DateTimeOffset occurredAt) => MilestonesDue.Add((milestoneId, chargeId, milestoneName, dueOn));
 
     public void PublishCutReady(
         Guid tenantId, Guid projectId, string projectName, Guid chargeId, DateOnly cutOn, DateTimeOffset occurredAt)
@@ -342,10 +365,10 @@ internal sealed class FakeProjectRepository : IProjectRepository
     public List<Project> Stored { get; } = [];
 
     public Task<IReadOnlyList<ProjectListRow>> ListAsync(
-        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyCollection<ProjectStatus> statuses, string? search, CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectListRow> rows = Stored
-            .Where(project => project.TenantId == tenantId && (status is null || project.Status == status))
+            .Where(project => project.TenantId == tenantId && statuses.Contains(project.Status))
             .Select(project => new ProjectListRow(
                 project.Id,
                 project.Name,
@@ -357,7 +380,11 @@ internal sealed class FakeProjectRepository : IProjectRepository
                 project.Stories.Count(story => story.Column == StoryColumn.Done),
                 project.Stories.Count,
                 project.Epics.Count,
-                project.QuotedScope))
+                project.QuotedScope,
+                project.ClosedOn,
+                project.ClosingNote,
+                project.CancelledAt,
+                project.CancelReason))
             .ToList();
         return Task.FromResult(rows);
     }
@@ -722,6 +749,16 @@ internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects =
         return Task.FromResult(row);
     }
 
+    public Task<IReadOnlyList<StoryTimer>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoryTimer> rows = Stored
+            .Where(timer => timer.TenantId == tenantId && timer.ProjectId == projectId)
+            .OrderBy(timer => timer.StartedAt)
+            .ThenBy(timer => timer.Id)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public void Add(StoryTimer timer)
     {
         Added.Add(timer);
@@ -828,21 +865,24 @@ internal static class TestBoardComposer
         ITimeEntryRepository? entries = null,
         IStoryTimerRepository? timers = null,
         Guid? memberId = null,
-        ITenantClock? clock = null) =>
+        ITenantClock? clock = null,
+        IProjectChargeRepository? charges = null,
+        IProjectsBillingPlanSource? plans = null) =>
         new(
             context,
             members,
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
-            TestAdvanceReader.Create(NoAdvancePlans),
+            new ProjectBillingPlanReader(plans ?? NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+            TestAdvanceReader.Create(plans ?? NoAdvancePlans),
+            charges ?? new FakeProjectChargeRepository(),
             clock ?? new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null, 0),
     };
 }
 
@@ -1062,6 +1102,37 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         return Task.FromResult(rows);
     }
 
+    /// <summary>Cuántas veces se preguntó por los hitos con un cobro vivo (tarjeta 802).</summary>
+    public int LiveMilestoneCalls { get; private set; }
+
+    /// <summary>Cuántas veces se pidió el último cobro de varios hitos: el tablero lo pide una vez y sólo si hay hito que mirar.</summary>
+    public int LatestOfMilestonesCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, ProjectCharge>> ListLatestOfMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        LatestOfMilestonesCalls++;
+        IReadOnlyDictionary<Guid, ProjectCharge> latest = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.MilestoneId is { } milestone && milestoneIds.Contains(milestone))
+            .GroupBy(charge => charge.MilestoneId!.Value)
+            .ToDictionary(group => group.Key, group => group.MaxBy(charge => charge.Number)!);
+        return Task.FromResult(latest);
+    }
+
+    public Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        LiveMilestoneCalls++;
+        IReadOnlySet<Guid> found = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.Status != ProjectChargeStatus.Voided
+                && charge.MilestoneId is { } milestone && milestoneIds.Contains(milestone))
+            .Select(charge => charge.MilestoneId!.Value)
+            .ToHashSet();
+        return Task.FromResult(found);
+    }
+
     public List<ProjectChargeLine> Lines { get; } = [];
 
     public Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
@@ -1104,8 +1175,15 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
         return Task.FromResult(_last[tenantId]);
     }
 
+    /// <summary>Cuántas veces se tomó el candado del consecutivo sin gastar número.</summary>
+    public int Locks { get; private set; }
+
     // El candado sin gastar número es SQL (ClientPurchaseOrderPersistenceTests).
-    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Locks++;
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Las órdenes de compra del cliente, en memoria (tarjeta 664).</summary>
@@ -1447,4 +1525,45 @@ internal static class ShallowCopy
         (T)typeof(object)
             .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(value, null)!;
+}
+
+/// <summary>El feed del plazo de soporte en memoria (tarjeta 806): sólo el cierre vigente de cada proyecto. Las páginas del barrido las prueba la
+/// integración.</summary>
+internal sealed class FakeProjectSupportFeed : IProjectSupportFeed
+{
+    /// <summary>El cierre vigente por proyecto; sin entrada, el proyecto no está cerrado.</summary>
+    public Dictionary<Guid, Guid> ClosingIds { get; } = [];
+
+    public Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ProjectSupportProject>> ListProjectsAsync(
+        Guid tenantId, DateOnly today, Guid? afterProjectId, int take, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<Guid?> FindClosingIdAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(ClosingIds.TryGetValue(projectId, out var closingId) ? closingId : (Guid?)null);
+}
+
+/// <summary>La marca de los cierres avisados: como la llave primaria de la tabla, sólo la primera de cada cierre gana. Que dos réplicas a la vez
+/// dejen una sola marca lo prueba la integración con Postgres.</summary>
+internal sealed class FakeProjectSupportNoticeMarks : IProjectSupportNoticeMarks
+{
+    public HashSet<Guid> Marked { get; } = [];
+
+    public Task<bool> TryMarkAsync(
+        Guid tenantId, Guid projectId, Guid closingId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult(Marked.Add(closingId));
+}
+
+internal sealed class FakeProjectSupportEventPublisher : IProjectSupportEventPublisher
+{
+    public sealed record Ending(
+        Guid TenantId, Guid ProjectId, string ProjectName, Guid ResponsibleMemberId, Guid ClosingId, DateOnly EndsOn);
+
+    public List<Ending> Events { get; } = [];
+
+    public void PublishEnding(
+        Guid tenantId, Guid projectId, string projectName, Guid responsibleMemberId, Guid closingId, DateOnly endsOn,
+        DateTimeOffset occurredAt) =>
+        Events.Add(new Ending(tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn));
 }

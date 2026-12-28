@@ -197,7 +197,8 @@ public sealed class ProjectScheduleChangesApiTests
         var suggestion = await JsonOfAsync(first);
         using var second = await SendAsync(lina, HttpMethod.Post, SuggestUrl(opened), body);
 
-        Assert.Equal(["changes", "withoutEstimate"], NamesOf(suggestion));
+        Assert.Equal(["changes", "withoutEstimate", "conflicts"], NamesOf(suggestion));
+        Assert.Empty(suggestion.GetProperty("conflicts").EnumerateArray());
         var changes = suggestion.GetProperty("changes").EnumerateArray().ToList();
         Assert.All(changes, change => Assert.Equal(["storyId", "startDate", "dueDate"], NamesOf(change)));
         Assert.Equal(
@@ -215,6 +216,68 @@ public sealed class ProjectScheduleChangesApiTests
         Assert.Equal(suggestion.GetRawText(), (await JsonOfAsync(second)).GetRawText());
         Assert.Equal(1, (await GetScheduleAsync(lina, opened)).GetProperty("version").GetInt64());
         Assert.Equal(0, await AuditedAsync(factory, opened, "HU-1"));
+    }
+
+    [Fact]
+    public async Task TheSuggestionRespectsTheSavedDependencies()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        await SaveDependenciesAsync(lina, opened, "HU-1", 1, "HU-4");
+        await SaveDependenciesAsync(lina, opened, "HU-3", 2, "HU-2");
+        using var dated = await SendAsync(
+            lina,
+            HttpMethod.Put,
+            ScheduleUrl(opened),
+            Changes(Change(opened.Stories["HU-3"], "2026-12-24", "2026-12-24")),
+            ifMatch: "\"3\"");
+        await JsonOfAsync(dated);
+
+        using var response = await SendAsync(
+            lina, HttpMethod.Post, SuggestUrl(opened), new { startsOn = "2026-12-24", hoursPerDay = 8 });
+        var suggestion = await JsonOfAsync(response);
+
+        Assert.Equal(
+            [
+                (opened.Stories["HU-2"], "2026-12-24", "2026-12-24"),
+                (opened.Stories["HU-4"], "2026-12-24", "2026-12-24"),
+                (opened.Stories["HU-1"], "2026-12-28", "2026-12-28"),
+            ],
+            suggestion.GetProperty("changes").EnumerateArray().Select(change => (
+                change.GetProperty("storyId").GetGuid(),
+                change.GetProperty("startDate").GetString()!,
+                change.GetProperty("dueDate").GetString()!)));
+        var conflict = Assert.Single(suggestion.GetProperty("conflicts").EnumerateArray());
+        Assert.Equal(["storyId", "dependsOnStoryId"], NamesOf(conflict));
+        Assert.Equal(opened.Stories["HU-3"], conflict.GetProperty("storyId").GetGuid());
+        Assert.Equal(opened.Stories["HU-2"], conflict.GetProperty("dependsOnStoryId").GetGuid());
+
+        using var applied = await SendAsync(
+            lina,
+            HttpMethod.Put,
+            ScheduleUrl(opened),
+            new { changes = suggestion.GetProperty("changes") },
+            ifMatch: "\"4\"");
+        var saved = await JsonOfAsync(applied);
+        var conflicting = saved.GetProperty("stories").EnumerateArray()
+            .ToDictionary(story => story.GetProperty("key").GetString()!, story => story.GetProperty("dependencyConflict").GetBoolean());
+        Assert.False(conflicting["HU-1"]);
+        Assert.True(conflicting["HU-3"]);
+    }
+
+    private static async Task SaveDependenciesAsync(
+        HttpClient client, OpenedBoard opened, string key, long version, string dependsOn)
+    {
+        using var response = await SendAsync(
+            client,
+            HttpMethod.Put,
+            $"{opened.StoryUrl(key)}/dependencies",
+            new { dependsOnStoryIds = new[] { opened.Stories[dependsOn] } },
+            ifMatch: $"\"{version}\"");
+        await JsonOfAsync(response);
     }
 
     [Fact]

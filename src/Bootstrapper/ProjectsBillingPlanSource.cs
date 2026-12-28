@@ -21,8 +21,8 @@ namespace Bootstrapper;
 /// <b>No calcula montos.</b> El de una fase opcional agregada después (tarjeta 670) lo calcula la cotización
 /// (<c>Quotation.PendingOptionalPhaseAmount</c>). Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
 /// nunca de <c>ProjectPricing.Milestones</c> ni de <c>ProjectMilestoneAllocation.Allocate</c>, que no garantizan lo congelado. De
-/// <c>ProjectPricing</c> sólo sale la forma de cobro, si se exige el anticipo (tarjeta 638) y las tarifas por rol que el líder congeló (tarjeta 645),
-/// que la aprobación no guarda. No carga las
+/// <c>ProjectPricing</c> sólo sale la forma de cobro, si se exige el anticipo (tarjeta 638), las tarifas por rol que el líder congeló (tarjeta 645),
+/// el día de corte y los días de soporte (tarjeta 806), que la aprobación no guarda. No carga las
 /// líneas ni las partes de la cotización.
 /// </summary>
 internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quotations, ILogger<ProjectsBillingPlanSource> logger)
@@ -157,7 +157,9 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             // Una tarifa congelada por rol para todo el alcance (tarjeta 645): ya viene en pricing, que esta consulta ya carga.
             pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList(),
             pricing.CutDay,
-            IssuerOf(row.Account));
+            IssuerOf(row.Account),
+            // Los días, no el monto (tarjeta 806): la aprobación sólo trae el soporte con precio.
+            pricing.Support.Days);
     }
 
     private static ProjectsBillingIssuer? IssuerOf(QuotationBillingAccount? account) =>

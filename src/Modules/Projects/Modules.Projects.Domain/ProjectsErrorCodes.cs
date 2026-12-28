@@ -31,6 +31,18 @@ public static class ProjectsErrorCodes
 
     public const string NotPaused = "projects.project.not_paused";
 
+    /// <summary>409 (lo da Application) al escribir trabajo sobre un proyecto cerrado o cancelado; el agregado lo repite como red.</summary>
+    public const string ProjectFinished = "projects.project.finished";
+
+    /// <summary>409: cerrar, cancelar, reabrir, pausar o reanudar desde un estado que no lo admite.</summary>
+    public const string InvalidTransition = "projects.project.invalid_transition";
+
+    /// <summary>422: cerrar con historias sin hacer.</summary>
+    public const string StoriesOpen = "projects.project.stories_open";
+
+    /// <summary>422: cerrar con un cronómetro corriendo.</summary>
+    public const string TimerRunning = "projects.project.timer_running";
+
     public const string CustomerRequired = "projects.project.customer_required";
 
     /// <summary>Lo usan Application (la consulta previa del cliente) e Infrastructure (la carrera con el borrado del cliente).</summary>
@@ -137,6 +149,10 @@ public static class ProjectsErrorCodes
     /// <summary>502: el proveedor rechazó el correo de la prefactura; el envío se deshizo (tarjeta 659).</summary>
     public const string PreInvoiceEmailFailed = "projects.pre_invoice.email_failed";
 
+    /// <summary>409: enviar una prefactura mientras otro envío del mismo cobro sigue en curso (tarjeta 872). La versión que trae quien llama está
+    /// al día: no hay nada que releer, hay que esperar.</summary>
+    public const string PreInvoiceSendInProgress = "projects.pre_invoice.send_in_progress";
+
     /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
     public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
 
@@ -162,6 +178,17 @@ public static class ProjectsErrorCodes
 
     /// <summary>422: las dependencias pedidas cierran un ciclo (tarjeta 786). Marca cada <c>DependsOnStoryIds[i]</c> culpable.</summary>
     public const string ScheduleDependencyCycle = "projects.schedule.dependency_cycle";
+
+    /// <summary>422: entregar una fase con historias abiertas, sin historias, o una fase de la cotización sin historias cotizadas que cuenten
+    /// (tarjeta 802). Desde la 832 cuentan las cotizadas que nacieron en la fase estén donde estén.</summary>
+    public const string EpicStoriesOpen = "projects.epic.stories_open";
+
+    /// <summary>409 al entregar dos veces (lo da Application) y 422 del agregado al meter una historia dentro del alcance en una fase
+    /// entregada (tarjeta 802), salvo la que nació en ella y está hecha, que vuelve (tarjeta 832).</summary>
+    public const string EpicAlreadyDelivered = "projects.epic.already_delivered";
+
+    /// <summary>409: revertir una entrega cuyo hito tiene un cobro vivo (tarjeta 802).</summary>
+    public const string EpicDeliveryCharged = "projects.epic.delivery_charged";
 
     /// <summary>422: fijar la línea base sin ninguna historia con fecha de inicio y fecha objetivo (tarjeta 788).</summary>
     public const string ScheduleNothingScheduled = "projects.schedule.nothing_scheduled";

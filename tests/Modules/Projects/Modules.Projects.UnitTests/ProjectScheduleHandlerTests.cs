@@ -22,7 +22,7 @@ public sealed class ProjectScheduleHandlerTests
 
     private static FakeProjectsBillingPlanSource PlansWith(params ProjectsBillingMilestone[] milestones) => new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, milestones, null, [], null, null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, milestones, null, [], null, null, 0),
     };
 
     private static ProjectsBillingMilestone Milestone(string name, ProjectMilestoneTrigger trigger, DateOnly? date) =>
@@ -368,8 +368,14 @@ public sealed class ProjectScheduleHandlerTests
             .HandleAsync(new GetProjectStoryQuery(Tenant, project.Id, project.Stories[0].Id), CancellationToken.None);
         project.Pause(MemberId, DateTimeOffset.UtcNow);
         var paused = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+        project.Cancel("Sin presupuesto", MemberId, DateTimeOffset.UtcNow);
+        var finished = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+        var finishedDetail = await new GetProjectStoryHandler(context, new FakeTenantModules(), _projects, composer)
+            .HandleAsync(new GetProjectStoryQuery(Tenant, project.Id, project.Stories[0].Id), CancellationToken.None);
 
         Assert.Equal(["EditSchedule", "SetBaseline"], manager.AllowedActions);
+        Assert.Empty(finished.AllowedActions);
+        Assert.Empty(finishedDetail.Story.AllowedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(paused.AllowedActions);
         Assert.DoesNotContain("EditSchedule", board.AllowedActions);
