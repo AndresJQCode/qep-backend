@@ -43,6 +43,8 @@ public static class QuotationsInfrastructureExtensions
         // Spec 2026-12-15 de envío: los enlaces de aprobación (sólo el hash del token), en su tabla propia.
         services.AddScoped<IProjectApprovalLinkRepository, ProjectApprovalLinkRepository>();
         services.AddScoped<IQuotationsUnitOfWork, QuotationsUnitOfWork>();
+        // Spec 903 §3.2: la cola de borradores por actualizar desde el catálogo.
+        services.AddScoped<IDraftCatalogRefreshQueue, DraftCatalogRefreshQueue>();
         // Spec 796: las candidatas del seguimiento de cotizaciones de proyecto y la marca de cada aviso.
         services.AddScoped<IProjectQuotationFollowUpStore, ProjectQuotationFollowUpStore>();
         // Spec 2026-12-08: lo que el alta siembra y la eliminación de una empresa borra.
