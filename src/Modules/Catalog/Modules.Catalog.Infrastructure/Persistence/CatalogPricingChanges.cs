@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BuildingBlocks.Domain.Taxes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Modules.Catalog.Application;
@@ -71,7 +72,8 @@ internal static class CatalogPricingChanges
                     variants.Add((item.TenantId, item.VariantId.Value));
                     break;
 
-                case TaxRate rate when Differs(entry, nameof(TaxRate.Percentage)):
+                // Sólo el IVA está en las líneas: las retenciones de un borrador siguen al cliente (spec 901).
+                case TaxRate { Behavior: TaxBehavior.Adds } rate when Differs(entry, nameof(TaxRate.Percentage)):
                     tenants.Add(rate.TenantId);
                     break;
 

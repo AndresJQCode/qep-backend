@@ -196,6 +196,18 @@ public sealed class CatalogPricingChangesTests : IDisposable
         AssertTenant();
     }
 
+    // Una retención no va en las líneas: la elige el cliente o la empresa, y la sigue el spec 901.
+    [Fact]
+    public void ChangingAWithholdingPercentagePublishesNothing()
+    {
+        var rate = TaxRate.Create(TaxRateId.New(), TenantId, "Retefuente 2.5%", 2.5m, "Retefuente", "CO", null, null, Now);
+        _context.Attach(rate);
+
+        rate.Update(rate.Name, 3.5m, rate.MinimumBase, Now);
+
+        Assert.Empty(Collect());
+    }
+
     [Fact]
     public void ChangingAListAdjustmentPublishesTheTenant()
     {
