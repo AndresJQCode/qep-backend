@@ -43,15 +43,28 @@ Postgres a la vez). Por fases, en milisegundos acumulados: plan 34-42, `AddLocat
    `DbCommandInterceptor`, patrón de `OutboundTotalsApiTests`) y exige un máximo fijo y holgado, muy por debajo de uno por
    ubicación. Se renombra a `GeneratingExactlyTheCapDoesNotSendACommandPerLocation`. Queda un tope de reloj de 60 s como red.
 
-**Por qué 10 s no es un requisito:** sale de §8 del spec 2026-12-06 (`wms-plano-bodega`), «lo que queda al criterio del implementador»,
-copiado de la lectura del visor. Allá se eligió el reloj porque «no hay interceptor de comandos en el arnés»; hoy sí lo hay.
-Lo que se quería detectar es una ida a la base por ubicación, y contar comandos lo detecta sin depender del equipo.
+   En la suite completa el reloj sólo mide el equipo.
+6. Una prueba unitaria nueva en `WarehouseTests` agrega 5.000 ubicaciones con `Warehouse.AddLocation`, sin base ni host, y exige
+   menos de 10 s.
+
+**Por qué 10 s no es un requisito de la petición:** sale de §8 del spec 2026-12-06 (`wms-plano-bodega`), «lo que queda al criterio del
+implementador», no de producto. Servía para dos cosas, y cada una queda cubierta sin el reloj de la petición entera:
+
+- Saber si `Warehouse.AddLocation` resulta lento en memoria con 5.000 nodos, que es lo que ese §8 pregunta. Hoy tarda 0,1 a 0,3 s. Lo
+  vigila el punto 6 con el mismo umbral de 10 s, aplicado sólo a ese código: unas 30 veces lo que tarda.
+- Notar una ida a la base por ubicación, que es para lo que lo usó el visor (§7 de su spec). Lo cuenta el punto 5.
+
+**Qué sigue con `WaitUntilAsync`** (punto 3), porque no espera el siguiente ciclo o porque lo necesita: las dos `TwoReplicas*`, que ya
+corrieron sus ticks; las esperas de `AnInvite…`, con un reclamo en curso; la segunda de `RemovingAMembershipRevokes…`; y
+`AFailedMessageDoesNotLeakTrackedChangesIntoTheNextOne`, que exige los dos mensajes en un mismo lote: con un tick a mano, el del
+timer podría reclamar uno y el de la prueba el otro.
 
 ## 3. Evidencia que se exige
 
 - **Identity, RED:** con `PollInterval` en 20 s temporal, las dos pruebas de la tarjeta fallan antes del cambio. Con el cambio pasan, y se
   restaura 15 s.
 - **Candado, mutación:** sin el `pg_advisory_xact_lock` del worker, la prueba de la invitación falla. Se restaura.
+- **Wms, `AddLocation`:** con una demora temporal en `AddLocation`, la unitaria falla. Se restaura.
 - **Wms, mutación:** con `MaxBatchSize(1)` temporal en el `WmsDbContext` de la prueba, el conteo falla. Se restaura.
 
 ## 4. Fuera de alcance
