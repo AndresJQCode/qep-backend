@@ -358,6 +358,64 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
     }
 
+    // Spec 901 §3.7: el borrador que ya estaba viejo (su evento nunca salió) lo arregla el script de ops. Préstamo propio: el script
+    // lee toda la base.
+    [Fact]
+    public async Task TheRefreshScriptFixesADraftThatWasAlreadyStale()
+    {
+        await using var lease = await RentAsync();
+        var fx = await SetUpAsync(lease.Factory);
+        var customer = await CustomerAsync(fx);
+        var created = await DraftAsync(fx, customer.Id);
+        await ChangeCustomerAsync(fx, customer, vatSurplus: true);
+        Assert.Equal(1, await ExecuteSqlAsync(
+            fx.Factory,
+            $"DELETE FROM platform.outbox_messages WHERE event_name = '{ChangedEvent}' AND payload ->> 'customerId' = '{customer.Id}'"));
+        await DrainAsync(fx.Factory);
+        Assert.Equal(119_000m, (await GetAsync(fx, created.Id)).Total);
+        var script = await File.ReadAllTextAsync(RefreshScriptPath(), Ct);
+        Assert.EndsWith("ROLLBACK;", script.TrimEnd(), StringComparison.Ordinal);
+
+        // Tal como está en el repo no deja nada.
+        await RunScriptAsync(lease.Database.GetConnectionString(), script);
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+
+        var committing = $"{script.TrimEnd()[..^"ROLLBACK;".Length]}COMMIT;";
+        await RunScriptAsync(lease.Database.GetConnectionString(), committing);
+        Assert.Equal(1, await PendingAsync(fx.Factory, fx.TenantId));
+        await DrainAsync(fx.Factory);
+        var saved = await GetAsync(fx, created.Id);
+        Assert.Equal((true, 100_000m, created.Version + 1), (saved.CustomerVatSurplus, saved.Total, saved.Version));
+
+        // Una segunda corrida no cambia nada.
+        await RunScriptAsync(lease.Database.GetConnectionString(), committing);
+        await DrainAsync(fx.Factory);
+        Assert.Equal(saved.Version, (await GetAsync(fx, created.Id)).Version);
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
+    private static async Task RunScriptAsync(string connectionString, string script)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(script, connection);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private static string RefreshScriptPath()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "ops", "2026-12-28-refresh-draft-customer-tax.sql");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException($"ops/2026-12-28-refresh-draft-customer-tax.sql not found above {AppContext.BaseDirectory}.");
+    }
+
     private sealed record Fixture(
         QepApiFactory Factory,
         HttpClient Client,
