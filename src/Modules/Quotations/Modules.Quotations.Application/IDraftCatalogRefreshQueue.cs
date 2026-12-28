@@ -22,4 +22,8 @@ public interface IDraftCatalogRefreshQueue
 
     /// <summary>Suma un intento y la aplaza, salvo que un cambio posterior a <paramref name="failed"/> la haya vuelto a encolar.</summary>
     Task RescheduleAsync(DraftCatalogRefresh failed, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken);
+
+    /// <summary>Quita la fila sin actualizar el borrador, salvo que un cambio posterior a <paramref name="failed"/> la haya
+    /// vuelto a encolar.</summary>
+    Task DiscardAsync(DraftCatalogRefresh failed, CancellationToken cancellationToken);
 }

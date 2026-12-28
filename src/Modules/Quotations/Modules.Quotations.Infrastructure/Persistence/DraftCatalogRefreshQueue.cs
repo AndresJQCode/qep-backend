@@ -84,4 +84,15 @@ internal sealed class DraftCatalogRefreshQueue(QuotationsDbContext dbContext) : 
             """,
             cancellationToken);
     }
+
+    public Task DiscardAsync(DraftCatalogRefresh failed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(failed);
+        return dbContext.Database.ExecuteSqlAsync(
+            $"""
+            DELETE FROM quotations.draft_catalog_refreshes
+            WHERE quotation_id = {failed.QuotationId} AND requested_at = {failed.RequestedAt}
+            """,
+            cancellationToken);
+    }
 }

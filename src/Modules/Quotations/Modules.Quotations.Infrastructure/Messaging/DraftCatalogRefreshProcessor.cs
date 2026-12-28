@@ -53,13 +53,17 @@ internal sealed partial class DraftCatalogRefreshProcessor(
     {
         try
         {
-            return await RefreshAsync(refresh, apply: true, cancellationToken);
+            return await RefreshAsync(refresh, cancellationToken);
         }
         catch (QuotationsDomainException exception)
         {
-            // Un total que no cabe: reintentar daría lo mismo. La fila sale y el borrador queda como estaba.
+            // Un total que no cabe: reintentar daría lo mismo. La fila sale y el borrador queda como estaba, salvo que un
+            // cambio posterior la haya vuelto a encolar.
             LogDraftSkipped(logger, exception, refresh.QuotationId, refresh.TenantId);
-            return await RefreshAsync(refresh, apply: false, cancellationToken);
+            await using var scope = scopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IDraftCatalogRefreshQueue>()
+                .DiscardAsync(refresh, cancellationToken);
+            return true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -82,8 +86,8 @@ internal sealed partial class DraftCatalogRefreshProcessor(
         }
     }
 
-    // Con apply en false, y con un tenant en eliminación, la fila sólo se descarta.
-    private async Task<bool> RefreshAsync(DraftCatalogRefresh refresh, bool apply, CancellationToken cancellationToken)
+    // Con un tenant en eliminación la fila sólo se descarta.
+    private async Task<bool> RefreshAsync(DraftCatalogRefresh refresh, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -95,8 +99,7 @@ internal sealed partial class DraftCatalogRefreshProcessor(
             return false;
         }
 
-        if (apply
-            && !await services.GetRequiredService<ITenantDeletionState>()
+        if (!await services.GetRequiredService<ITenantDeletionState>()
                 .IsDeletionRequestedAsync(refresh.TenantId, cancellationToken)
             && await services.GetRequiredService<CatalogPricingApplier>()
                 .ApplyAsync(refresh.TenantId, refresh.QuotationId, cancellationToken))

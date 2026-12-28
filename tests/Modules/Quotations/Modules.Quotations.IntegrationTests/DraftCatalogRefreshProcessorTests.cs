@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure.Messaging;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
@@ -108,6 +109,31 @@ public sealed class DraftCatalogRefreshProcessorTests
         Assert.Equal(0, await QueuedAsync(fx));
     }
 
+    // El log de «no cabe» sale entre el rollback y el descarte: ahí llega la corrección del catálogo.
+    [Fact]
+    public async Task AChangeArrivingBetweenTheFailureAndTheDiscardStaysInTheQueue()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory, price: 100_000m);
+        var draft = await DraftAsync(fx, quantity: 9_000_000m);
+        await ChangePriceAsync(fx, 119_000m);
+        await EnqueueAsync(fx);
+        var fix = new OnError<DraftCatalogRefreshProcessor>(async () =>
+        {
+            await ChangePriceAsync(fx, 50_000m);
+            await EnqueueAsync(fx);
+        });
+        var processor = new DraftCatalogRefreshProcessor(factory.Services.GetRequiredService<IServiceScopeFactory>(), fix);
+
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(1, await QueuedAsync(fx));
+        await RefreshAsync(factory);
+        var saved = await GetAsync(fx, draft.Id);
+        Assert.Equal((450_000_000_000m, draft.Version + 1), (saved.Total, saved.Version));
+    }
+
     [Fact]
     public async Task ATenantBeingDeletedIsDiscarded()
     {
@@ -126,6 +152,25 @@ public sealed class DraftCatalogRefreshProcessorTests
             1,
             await ExecuteSqlAsync(
                 factory, $"UPDATE quotations.quotations SET version = version WHERE id = '{draft.Id}' AND version = {draft.Version}"));
+    }
+
+    // Corre la acción una vez, en el primer log de error.
+    private sealed class OnError<T>(Func<Task> action) : ILogger<T>
+    {
+        private Func<Task>? _pending = action;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                Interlocked.Exchange(ref _pending, null)?.Invoke().GetAwaiter().GetResult();
+            }
+        }
     }
 
     private sealed record Fixture(QepApiFactory Factory, HttpClient Client, Guid TenantId, Guid CustomerId, Guid VariantId);
