@@ -1,12 +1,16 @@
+using System.Data.Common;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
+using Modules.Wms.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -28,6 +32,30 @@ public sealed class WarehouseLayoutWriteApiTests
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>Cuenta los comandos que el <c>WmsDbContext</c> manda a la base, leídos (así guarda <c>SaveChanges</c> sus lotes) o sin resultado.</summary>
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public void Clear() => Interlocked.Exchange(ref _count, 0);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     private static string LayoutUrl(Guid warehouseId, string tenantId = TenantId) => $"{WmsUrl(tenantId)}/warehouses/{warehouseId}/layout";
 
@@ -1268,9 +1296,13 @@ public sealed class WarehouseLayoutWriteApiTests
     }
 
     [Fact]
-    public async Task GeneratingExactlyTheCapFinishesInTenSeconds()
+    public async Task GeneratingExactlyTheCapDoesNotSendACommandPerLocation()
     {
-        var (database, factory) = await OpenAsync();
+        // Muy por encima de lo que cuesta guardar por lotes y muy por debajo de un comando por ubicación (5 000).
+        const int maxCommands = 100;
+        var counter = new CommandCounter();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.ConfigureDbContext<WmsDbContext>(options => options.AddInterceptors(counter)));
         await using var _ = database;
         using var __ = factory;
         var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
@@ -1278,13 +1310,17 @@ public sealed class WarehouseLayoutWriteApiTests
 
         // 1 pasillo + 1 estantería + 1 nivel + 4 997 bins = 5 000, el tope justo.
         var body = Block(zone, racksPerSide: 1, sides: 1, baysPerRack: 1, levels: 1, positionsPerLevel: 4997);
+        counter.Clear();
         var stopwatch = Stopwatch.StartNew();
         var response = await GenerateAsync(manager, warehouse.Id, body);
         stopwatch.Stop();
+        var commands = counter.Count;
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal(before + 5000, await CountAsync(database, "locations"));
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Tardó {stopwatch.Elapsed.TotalSeconds:0.0} s.");
+        Assert.InRange(commands, 1, maxCommands);
+        // Sólo una red contra un cuelgue: el reloj depende de la carga del equipo (10 s fallaban con la suite completa).
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(60), $"Tardó {stopwatch.Elapsed.TotalSeconds:0.0} s.");
     }
 
     /// <summary>El elemento de un plano leído, como el editor lo devolvería en un <c>PUT</c>, salvo lo que se pida cambiar.</summary>
