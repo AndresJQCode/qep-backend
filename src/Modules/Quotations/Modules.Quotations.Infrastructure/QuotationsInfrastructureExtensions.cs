@@ -77,6 +77,10 @@ public static class QuotationsInfrastructureExtensions
         // Spec 901: los borradores siguen los datos tributarios de su cliente.
         services.AddSingleton<QuotationsCustomerEventsProcessor>();
         services.AddHostedService<QuotationsCustomerEventsWorker>();
+        // Spec 903: los borradores siguen el precio y el impuesto del catálogo.
+        services.AddSingleton<QuotationsCatalogEventsProcessor>();
+        services.AddSingleton<DraftCatalogRefreshProcessor>();
+        services.AddHostedService<QuotationsCatalogEventsWorker>();
         // Sin estado: una instancia por proceso alcanza. Cada export crea su propio temporal.
         services.AddSingleton<IExportWorkbookWriter, OpenXmlExportWorkbookWriter>();
         services.AddScoped<IQuotationNumberGenerator, QuotationNumberGenerator>();
