@@ -37,7 +37,7 @@ public interface IQuotationRepository
         Guid tenantId, Guid taskId, CancellationToken cancellationToken);
 
     /// <summary>Los borradores que siguen los datos tributarios de ese cliente (spec 901 §3.2, el mismo filtro que
-    /// <c>Quotation.FollowsCustomerTaxData</c>), del más viejo al más nuevo. Sólo ve el tenant pedido.</summary>
+    /// <c>Quotation.FollowsLiveData</c>), del más viejo al más nuevo. Sólo ve el tenant pedido.</summary>
     Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
         Guid tenantId, Guid clientId, CancellationToken cancellationToken);
 
