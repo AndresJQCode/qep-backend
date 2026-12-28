@@ -24,11 +24,13 @@ public sealed class DraftCatalogRefreshQueueTests
         var live = await DraftAsync(fx, fx.ProductA);
         await DraftAsync(fx, fx.ProductB);
         var sent = await DraftAsync(fx, fx.ProductA);
+        var voided = await DraftAsync(fx, fx.ProductA);
         var converted = await DraftAsync(fx, fx.ProductA);
         var deleted = await DraftAsync(fx, fx.ProductA);
         var project = await DraftAsync(fx, fx.ProductA);
         await SqlAsync(fx, $"UPDATE quotations.quotations SET sent_at = now() WHERE id = '{sent}'");
-        await SqlAsync(fx, $"UPDATE quotations.quotations SET status = 'Voided' WHERE id = '{converted}'");
+        await SqlAsync(fx, $"UPDATE quotations.quotations SET status = 'Voided' WHERE id = '{voided}'");
+        await SqlAsync(fx, $"UPDATE quotations.quotations SET status = 'Converted' WHERE id = '{converted}'");
         await SqlAsync(fx, $"UPDATE quotations.quotations SET deleted_at = now() WHERE id = '{deleted}'");
         await SqlAsync(fx, $"UPDATE quotations.quotations SET kind = 'Project', project_stage = 'Estimating' WHERE id = '{project}'");
 
