@@ -63,7 +63,7 @@ precio y la tasa vigentes, se recalculan y se guardan.
 | Precio propio en una lista | `PriceListOverride` | variante |
 | Tasa asignada al producto | `Product.TaxRateId` | variantes del producto |
 | Reactivar producto o variante | `Product.IsActive`, `ProductVariant.IsActive` | variante(s) |
-| Porcentaje de la tasa | `TaxRate.Percentage` | tenant |
+| Porcentaje de una tasa que suma (IVA); las de retención no publican | `TaxRate.Percentage` | tenant |
 | Ajuste de la lista | `PriceList.AdjustmentPercent` | tenant |
 | Lista del canal | `ChannelPriceList` con `PriceChannel.Quotations` | tenant |
 
