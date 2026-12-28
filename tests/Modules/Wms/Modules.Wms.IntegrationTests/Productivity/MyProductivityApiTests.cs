@@ -1,9 +1,7 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Availability;
@@ -411,21 +409,6 @@ public sealed class MyProductivityApiTests
         Assert.Equal((new ProductivityFiguresDto(0, 0, 0), 0, false), (absent.Mine, absent.Completed.Count, absent.CompletedTruncated));
     }
 
-    private sealed class CommandCounter : DbCommandInterceptor
-    {
-        public List<string> Texts { get; } = [];
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Texts.Add(command.CommandText);
-            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
     // §5.3: el estado heredado de todas las personas sale en una sola consulta, no una por persona; y es el último cambio de cada una.
     [Fact]
     public async Task TheInheritedAvailabilityIsOneQueryForEveryone()
@@ -456,7 +439,7 @@ public sealed class MyProductivityApiTests
         var changes = await new ProductivityReadQueries(dbContext).ListAvailabilityChangesAsync(
             f.Setup.TenantId, [me.MemberId, second.MemberId, third.MemberId], Local(12, 1, 10, 0), Local(12, 1, 11, 0), Ct);
 
-        Assert.Equal(2, counter.Texts.Count(text => text.Contains("operator_availability_events", StringComparison.Ordinal)));
+        Assert.Equal(2, counter.Reads.Count(text => text.Contains("operator_availability_events", StringComparison.Ordinal)));
         Assert.Equal(
             new HashSet<(Guid, DateTimeOffset, OperatorAvailabilityState)>
             {

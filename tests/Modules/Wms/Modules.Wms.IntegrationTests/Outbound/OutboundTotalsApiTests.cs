@@ -1,8 +1,6 @@
-using System.Data.Common;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
@@ -20,42 +18,6 @@ namespace Modules.Wms.IntegrationTests.Outbound;
 public sealed class OutboundTotalsApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    /// <summary>Cuenta los comandos que el <c>WmsDbContext</c> manda a la base (<c>ConfigureDbContext</c> lo suma a la configuración de la aplicación).</summary>
-    private sealed class CommandCounter : DbCommandInterceptor
-    {
-        private readonly List<string> _texts = [];
-
-        public IReadOnlyList<string> Texts
-        {
-            get
-            {
-                lock (_texts)
-                {
-                    return [.. _texts];
-                }
-            }
-        }
-
-        public void Clear()
-        {
-            lock (_texts)
-            {
-                _texts.Clear();
-            }
-        }
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            lock (_texts)
-            {
-                _texts.Add(command.CommandText);
-            }
-
-            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
 
     private static async Task<OutboundOrderPageDto> ListAsync(OutboundFixture f) =>
         (await f.Manager.GetFromJsonAsync<OutboundOrderPageDto>($"{f.Url}/outbound-orders?pageSize=200", Ct))!;
@@ -355,7 +317,7 @@ public sealed class OutboundTotalsApiTests
 
         counter.Clear();
         var before = await ListAsync(f);
-        var small = counter.Texts;
+        var small = counter.Reads;
 
         var (_, waitingTwo) = await AllocatedAsync(f, 1, 1);
         var (_, waitingThree) = await AllocatedAsync(f, 1, 1);
@@ -363,7 +325,7 @@ public sealed class OutboundTotalsApiTests
         Assert.True((await f.CancelRawAsync(cancelledLater.Id, cancelledLater.Version)).IsSuccessStatusCode);
         counter.Clear();
         var after = await ListAsync(f);
-        var large = counter.Texts;
+        var large = counter.Reads;
 
         Assert.Equal(4, before.Items.Count);
         Assert.Equal(7, after.Items.Count);

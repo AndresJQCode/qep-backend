@@ -1,9 +1,7 @@
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
@@ -18,21 +16,6 @@ namespace Modules.Wms.IntegrationTests;
 public sealed class StockProbeTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private sealed class CommandCounter : DbCommandInterceptor
-    {
-        public List<string> Texts { get; } = [];
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Texts.Add(command.CommandText);
-            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
 
     private static HttpRequestMessage Write(HttpMethod method, string url, object? body = null)
     {
@@ -102,7 +85,7 @@ public sealed class StockProbeTests
 
         var found = await new VariantStockProbe(dbContext).HasStockForManyAsync(s.TenantId, ids, Ct);
 
-        Assert.Equal(1, counter.Texts.Count(text => text.Contains("wms.stock_balances", StringComparison.Ordinal)));
+        Assert.Equal(1, counter.Reads.Count(text => text.Contains("wms.stock_balances", StringComparison.Ordinal)));
         Assert.Equal(new HashSet<Guid> { s.VariantId, second }, found.ToHashSet());
     }
 

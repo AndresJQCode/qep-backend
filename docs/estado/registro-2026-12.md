@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-28 — **Pruebas: un solo contador de comandos en Wms (había cinco copias) y `AdvisoryLockQueue` espera también detrás del candado que tiene una conexión.**
+  Sólo pruebas, sin migración; rama `chore/test-helpers-900`, tarjeta https://trello.com/c/drPNrA49.
 - 2026-12-28 — **Pruebas: tres de integración (Identity y Wms) ya no fallan por la carga de la suite completa; en Identity el límite era igual al ciclo del worker.**
   Sin migración; rama `fix/timing-tests-899`, tarjeta https://trello.com/c/ut4GuWKQ.
 - 2026-12-27 — **Proyectos: el envío de prefactura en curso tiene su propio 409, «Proponer fechas» respeta las dependencias y la vista previa trae los ítems sueltos.**

@@ -3,8 +3,8 @@ using Npgsql;
 
 namespace Qep.Testing;
 
-/// <summary>Las carreras contra un candado de referencias: esperar a que las peticiones estén en cola detrás de él, así el orden no
-/// depende de cuánto tarde cada una.</summary>
+/// <summary>Las carreras contra un candado asesor: esperar a que las peticiones estén en cola detrás de él, así el orden no depende
+/// de cuánto tarde cada una.</summary>
 internal static class AdvisoryLockQueue
 {
     /// <summary>Espera a que <paramref name="count"/> transacciones esperen el candado de <paramref name="key"/>. Si
@@ -21,8 +21,7 @@ internal static class AdvisoryLockQueue
             """,
             connection);
         command.Parameters.AddWithValue("key", key);
-        var clock = Stopwatch.StartNew();
-        while ((long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! < count)
+        await PollAsync(command, count, TimeSpan.FromSeconds(30), async () =>
         {
             if (request.IsCompleted)
             {
@@ -36,8 +35,39 @@ internal static class AdvisoryLockQueue
                 await request;
                 Assert.Fail("The request finished before queueing.");
             }
+        });
+    }
 
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never queued on the lock.");
+    /// <summary>Espera a que alguna transacción espere un candado asesor que <paramref name="holder"/> tiene tomado.
+    /// Se cruza por la clave del candado, así que uno ajeno no cuenta y no importa con qué función de hash se calculó.
+    /// A diferencia de <see cref="WaitAsync"/>: si <paramref name="request"/> falla, se relanza su error, pero si termina bien sin
+    /// encolarse se sigue esperando, porque otro puede estar haciendo su trabajo (un tick del timer que le ganó el reclamo); y el
+    /// límite lo da quien llama.</summary>
+    public static async Task WaitBehindAsync(NpgsqlConnection holder, Task request, TimeSpan timeout)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_locks waiting
+              JOIN pg_locks held USING (locktype, database, classid, objid, objsubid)
+             WHERE held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.granted AND NOT waiting.granted
+            """,
+            holder);
+        await PollAsync(command, 1, timeout, async () =>
+        {
+            if (request.IsFaulted)
+            {
+                await request;
+            }
+        });
+    }
+
+    private static async Task PollAsync(NpgsqlCommand waiting, long count, TimeSpan timeout, Func<Task> checkRequest)
+    {
+        var clock = Stopwatch.StartNew();
+        while ((long)(await waiting.ExecuteScalarAsync(TestContext.Current.CancellationToken))! < count)
+        {
+            await checkRequest();
+            Assert.True(clock.Elapsed < timeout, "The request never queued on the lock.");
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
     }
