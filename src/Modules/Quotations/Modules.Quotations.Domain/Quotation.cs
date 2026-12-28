@@ -241,10 +241,10 @@ public sealed class Quotation
     /// lo facturado, no lo cobrado en efectivo (ver <see cref="NetTotal"/>).</summary>
     public decimal Total { get; private set; }
 
-    /// <summary>Copia de <c>Customer.VatSurplus</c>, congelada al crear la cotización como las tasas del
-    /// cliente (spec impuestos por tipo D24): editar al cliente después no la mueve. Sólo la recopia
-    /// <see cref="ChangeClient"/>. La usa <see cref="RecalculateTotals"/> para eximir de IVA a esta
-    /// cotización entera.</summary>
+    /// <summary>Copia de <c>Customer.VatSurplus</c>, tomada al crear la cotización como las tasas del
+    /// cliente (spec impuestos por tipo D24). La recopian <see cref="ChangeClient"/> y, mientras
+    /// <see cref="FollowsCustomerTaxData"/>, <see cref="SyncCustomerTaxData"/> (spec 901); desde que sale, queda
+    /// congelada. La usa <see cref="RecalculateTotals"/> para eximir de IVA a esta cotización entera.</summary>
     public bool CustomerVatSurplus { get; private set; }
 
     /// <summary>La suma de las retenciones aplicadas (<see cref="AppliedWithholdings"/>), 0 si no aplica
@@ -493,8 +493,8 @@ public sealed class Quotation
 
     /// <summary>
     /// La foto de las tasas de retención (spec impuestos por tipo §7.5, D17): las del cliente
-    /// (<see cref="WithholdingSource.Customer"/>, copiadas al crear y sólo recopiadas por
-    /// <see cref="ChangeClient"/>) y las de los selectores de facturación propia
+    /// (<see cref="WithholdingSource.Customer"/>, copiadas al crear y recopiadas por
+    /// <see cref="ChangeClient"/> y por <see cref="SyncCustomerTaxData"/>) y las de los selectores de facturación propia
     /// (<see cref="WithholdingSource.Billing"/>, <see cref="SetBillingWithholdings"/>). Las dos fuentes
     /// conviven: pasar de un modo de facturación al otro no borra la del otro modo. Cada fila guarda lo que
     /// dio el último recálculo.
@@ -1758,7 +1758,7 @@ public sealed class Quotation
     /// caso de uso — las dos partes vuelven a "los datos del cliente" (las que había copiaron al
     /// cliente viejo: dejarlas sería facturarle a uno y entregarle a otro sin que nadie lo pidiera)
     /// y la foto de tasas de retención y el excedente de IVA pasan a ser los del cliente nuevo (spec
-    /// impuestos por tipo §7.6, la única recopia del cliente en una cotización), así que los totales
+    /// impuestos por tipo §7.6; la otra recopia es <see cref="SyncCustomerTaxData"/>, del mismo cliente), así que los totales
     /// cambian. Los selectores de facturación propia se vacían: se eligieron para otro cliente.
     ///
     /// Lo que **no** cambia: el número de cotización y sus líneas de producto. El número ya se
