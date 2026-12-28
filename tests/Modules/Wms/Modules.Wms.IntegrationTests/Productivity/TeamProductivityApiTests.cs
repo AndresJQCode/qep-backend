@@ -1,9 +1,6 @@
-using System.Collections.Concurrent;
-using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Wms.Application;
@@ -650,18 +647,6 @@ public sealed class TeamProductivityApiTests
         }
     }
 
-    private sealed class CommandCounter : DbCommandInterceptor
-    {
-        public ConcurrentQueue<string> Texts { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            Texts.Enqueue(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
     // §9: el número de consultas no crece con la gente ni con las tareas. Se cuentan las de Wms y las de Tenancy (nombres y activos).
     [Fact]
     public async Task TheNumberOfQueriesDoesNotDependOnThePeople()
@@ -685,9 +670,9 @@ public sealed class TeamProductivityApiTests
 
         async Task<(int Wms, int All)> CountAsync()
         {
-            counter.Texts.Clear();
+            counter.Clear();
             await SummaryAsync(lead, f.Setup.WarehouseId);
-            return (counter.Texts.Count(text => text.Contains("wms.", StringComparison.Ordinal)), counter.Texts.Count);
+            return (counter.Reads.Count(text => text.Contains("wms.", StringComparison.Ordinal)), counter.Reads.Count);
         }
 
         var one = await CountAsync();
