@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-28 — **Las cotizaciones en borrador siguen el excedente de IVA y las retenciones de la ficha del cliente** (antes guardaban la foto de la creación y cobraban IVA a un cliente con excedente).
+  Sin migración; rama `feature/draft-quotation-live-tax-901`, tarjeta https://trello.com/c/Md9eP6CQ.
 - 2026-12-28 — **Pruebas: un solo contador de comandos en Wms (había cinco copias) y `AdvisoryLockQueue` espera también detrás del candado que tiene una conexión.**
   Sólo pruebas, sin migración; rama `chore/test-helpers-900`, tarjeta https://trello.com/c/drPNrA49.
 - 2026-12-28 — **Pruebas: tres de integración (Identity y Wms) ya no fallan por la carga de la suite completa; en Identity el límite era igual al ciclo del worker.**
