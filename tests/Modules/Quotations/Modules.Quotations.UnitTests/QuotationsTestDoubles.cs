@@ -535,7 +535,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Task.FromResult<IReadOnlyList<QuotationId>>(
         [
             .. Stored.Prepend(quotation)
-                .Where(stored => stored.TenantId == tenantId && stored.ClientId == clientId && stored.FollowsCustomerTaxData)
+                .Where(stored => stored.TenantId == tenantId && stored.ClientId == clientId && stored.FollowsLiveData)
                 .OrderBy(stored => stored.CreatedAt)
                 .Select(stored => stored.Id),
         ]);

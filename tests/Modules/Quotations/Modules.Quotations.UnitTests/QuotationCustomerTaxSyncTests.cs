@@ -308,7 +308,7 @@ public sealed class QuotationCustomerTaxSyncTests
 
         var version = quotation.Version;
 
-        Assert.False(quotation.FollowsCustomerTaxData);
+        Assert.False(quotation.FollowsLiveData);
         Assert.Null(Sync(quotation, vatSurplus: true, rates: [ReteIva]));
         Assert.False(quotation.CustomerVatSurplus);
         Assert.Equal(version, quotation.Version);

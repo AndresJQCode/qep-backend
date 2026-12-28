@@ -243,7 +243,7 @@ public sealed class Quotation
 
     /// <summary>Copia de <c>Customer.VatSurplus</c>, tomada al crear la cotización como las tasas del
     /// cliente (spec impuestos por tipo D24). La recopian <see cref="ChangeClient"/> y, mientras
-    /// <see cref="FollowsCustomerTaxData"/>, <see cref="SyncCustomerTaxData"/> (spec 901); desde que sale, queda
+    /// <see cref="FollowsLiveData"/>, <see cref="SyncCustomerTaxData"/> (spec 901); desde que sale, queda
     /// congelada. La usa <see cref="RecalculateTotals"/> para eximir de IVA a esta cotización entera.</summary>
     public bool CustomerVatSurplus { get; private set; }
 
@@ -1808,12 +1808,46 @@ public sealed class Quotation
     }
 
     /// <summary>
-    /// Si este documento sigue los datos tributarios vigentes de su cliente (spec 901 §3.2): un borrador que nunca salió,
-    /// sin eliminar, que no es de proyecto. Los demás conservan la foto que el cliente vio o la que se pactó.
+    /// Si este documento sigue los datos vigentes de su cliente (spec 901 §3.2) y del catálogo (spec 903): un borrador que
+    /// nunca salió, sin eliminar, que no es de proyecto. Los demás conservan la foto que el cliente vio o la que se pactó.
+    /// <para>Las consultas <c>ListDraftIdsFollowingCustomerAsync</c> y <c>DraftCatalogRefreshQueue.EnqueueAsync</c> repiten
+    /// esta condición: si cambia una, cambian las tres.</para>
     /// </summary>
-    public bool FollowsCustomerTaxData =>
+    public bool FollowsLiveData =>
         Status == QuotationStatus.Draft && SentAt is null && DeletedAt is null && Kind == QuotationKind.Standard
         && ProjectStage is null;
+
+    /// <summary>
+    /// Pone en cada línea el precio de lista y la tasa vigentes de su variante (spec 903 §3.3), redondeados con la regla del
+    /// documento, y rehace los totales. Una línea que no está en <paramref name="prices"/> conserva lo que tenía. El descuento no
+    /// se toca: lo rehace el recálculo. No es una edición: <see cref="Version"/> la sube quien compruebe que algo cambió.
+    /// </summary>
+    public void RepriceFromCatalog(IReadOnlyDictionary<Guid, CatalogLinePrice> prices, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(prices);
+        if (!FollowsLiveData)
+        {
+            return;
+        }
+
+        foreach (var item in _items)
+        {
+            if (prices.TryGetValue(item.VariantId, out var price))
+            {
+                item.Reprice(
+                    new QuotationItemPricing(price.UnitPrice, item.DiscountPercentage, price.TaxPercentage),
+                    Currency, BillingAccount?.Country, ChargesVat, PriceRounding, at);
+            }
+        }
+
+        RecalculateTotals();
+    }
+
+    /// <summary>
+    /// Sube la versión de un borrador que cambió al tomar el catálogo (spec 903 §3.3). No hay persona detrás:
+    /// <see cref="UpdatedBy"/> conserva el último editor, como en <see cref="Expire"/>.
+    /// </summary>
+    public void RecordCatalogSync(DateTimeOffset at) => Touch(null, at);
 
     /// <summary>
     /// Trae el excedente de IVA y las retenciones vigentes del cliente a la fuente <c>Customer</c> (spec 901 §3.3) y recalcula.
@@ -1828,7 +1862,7 @@ public sealed class Quotation
     {
         ArgumentNullException.ThrowIfNull(customerWithholdings);
         ArgumentNullException.ThrowIfNull(municipal);
-        if (!FollowsCustomerTaxData)
+        if (!FollowsLiveData)
         {
             return null;
         }

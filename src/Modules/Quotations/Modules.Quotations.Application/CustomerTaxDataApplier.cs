@@ -28,7 +28,7 @@ public sealed class CustomerTaxDataApplier(
     {
         await repository.LockAsync(tenantId, quotationId, cancellationToken);
         var quotation = await repository.FindAsync(tenantId, quotationId, cancellationToken);
-        if (quotation is null || !quotation.FollowsCustomerTaxData)
+        if (quotation is null || !quotation.FollowsLiveData)
         {
             return false;
         }

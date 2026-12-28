@@ -19,4 +19,9 @@ public static class QuotationsSubscribedEvents
     /// municipios de agente de un cliente. Copia del que publica <c>Modules.Customers</c>
     /// (<c>CustomersIntegrationEvents</c>), amarrada por <c>CustomerTaxDataChangedEventParityTests</c>.</summary>
     public const string CustomerTaxDataChanged = "customers.customer.tax-data-changed.v1";
+
+    /// <summary><c>catalog.pricing.changed.v1</c> (spec 903 §3.1): cambió algo que fija el precio o el impuesto de una línea. Copia
+    /// del que publica <c>Modules.Catalog</c> (<c>CatalogIntegrationEvents</c>), amarrada por
+    /// <c>CatalogPricingChangedEventParityTests</c>.</summary>
+    public const string CatalogPricingChanged = "catalog.pricing.changed.v1";
 }
