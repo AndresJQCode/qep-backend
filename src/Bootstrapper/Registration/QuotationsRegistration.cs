@@ -129,6 +129,8 @@ internal static class QuotationsRegistration
         // Spec 901 §3.4: lo que hace un borrador cuando cambian los datos tributarios de su cliente (lo usa
         // QuotationsCustomerEventsProcessor).
         services.AddScoped<CustomerTaxDataApplier>();
+        // Spec 903 §3.3: lo mismo cuando cambia el catálogo (lo usa DraftCatalogRefreshProcessor).
+        services.AddScoped<CatalogPricingApplier>();
         // Mayorista fase 3 (D-1, D-2): aprobar el pedido de un distribuidor.
         services.AddScoped<ICommandHandler<ApproveWholesaleOrderCommand, OrderDto>, ApproveWholesaleOrderHandler>();
         services.AddScoped<ICommandHandler<UndoOrderPreparationCommand, OrderDto>, UndoOrderPreparationHandler>();

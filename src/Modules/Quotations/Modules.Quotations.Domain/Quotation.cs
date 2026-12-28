@@ -1844,6 +1844,12 @@ public sealed class Quotation
     }
 
     /// <summary>
+    /// Sube la versión de un borrador que cambió al tomar el catálogo (spec 903 §3.3). No hay persona detrás:
+    /// <see cref="UpdatedBy"/> conserva el último editor, como en <see cref="Expire"/>.
+    /// </summary>
+    public void RecordCatalogSync(DateTimeOffset at) => Touch(null, at);
+
+    /// <summary>
     /// Trae el excedente de IVA y las retenciones vigentes del cliente a la fuente <c>Customer</c> (spec 901 §3.3) y recalcula.
     /// La facturación propia no se toca. Devuelve <c>null</c>, sin mover nada, si el documento no sigue al cliente o si nada
     /// cambió. No hay persona detrás: <see cref="UpdatedBy"/> conserva el último editor, como en <see cref="Expire"/>.
