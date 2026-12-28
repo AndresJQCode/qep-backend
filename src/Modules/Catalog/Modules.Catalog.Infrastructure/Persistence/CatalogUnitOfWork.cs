@@ -34,6 +34,10 @@ internal sealed class CatalogUnitOfWork(CatalogDbContext dbContext, IClock clock
 
         try
         {
+            // Spec 903 §3.1: aquí y no en cada handler, porque todo lo que escribe un precio o un impuesto (formulario,
+            // importación, copia de escalas, Shopify, Compras, tasas, listas y canales) pasa por este guardado. Un camino nuevo
+            // queda cubierto sin acordarse, y el aviso se confirma o se pierde junto con el cambio.
+            dbContext.Outbox.AddRange(CatalogPricingChanges.Collect(dbContext.ChangeTracker, clock.UtcNow));
             return await dbContext.SaveChangesAsync(cancellationToken);
         }
         // Va antes que la rama de DbUpdateException porque DbUpdateConcurrencyException hereda
