@@ -31,6 +31,11 @@ public interface IQuotationRepository
     Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken);
 
+    /// <summary>Los borradores que siguen los datos tributarios de ese cliente (spec 901 §3.2, el mismo filtro que
+    /// <c>Quotation.FollowsCustomerTaxData</c>), del más viejo al más nuevo. Sólo ve el tenant pedido.</summary>
+    Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
+        Guid tenantId, Guid clientId, CancellationToken cancellationToken);
+
     /// <summary>
     /// Igual que <see cref="FindAsync"/> —con líneas y partes— pero sin rastreo (spec 2026-09-17,
     /// decisión 4): el cálculo previo de «Editar pedido» muta el agregado en memoria, y así nada de

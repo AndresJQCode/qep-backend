@@ -449,6 +449,20 @@ internal sealed partial class QuotationRepository(QuotationsDbContext dbContext,
         return rows.ToDictionary(row => row.Id, row => row.QuotationNumber);
     }
 
+    public async Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
+        Guid tenantId, Guid clientId, CancellationToken cancellationToken) =>
+        await Live
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId
+                && quotation.ClientId == clientId
+                && quotation.Status == QuotationStatus.Draft
+                && quotation.SentAt == null
+                && quotation.Kind == QuotationKind.Standard
+                && quotation.ProjectStage == null)
+            .OrderBy(quotation => quotation.CreatedAt)
+            .Select(quotation => quotation.Id)
+            .ToListAsync(cancellationToken);
+
     // Sin Include: el que la encuentra sólo lee su id, su número y su asesora (ExternalQuotationService).
     public Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken) =>
