@@ -129,8 +129,9 @@ deshacer ni frenar a las demás. Es seguro porque aplicar dos veces no cambia na
 | `QuotationsDomainException`: el total nuevo no cabe (`EnsureAmountsFit`) | Error en el log con su id y se salta: reintentar da lo mismo |
 | Cualquier otra | Como el conflicto: sigue con los demás y se reintenta |
 
-**Desorden y concurrencia.** Siempre se relee al cliente. Si una réplica leyó datos viejos y otra ya guardó los nuevos, la primera choca por
-`Version`, reintenta y lee los vigentes.
+**Desorden y concurrencia.** Siempre se relee al cliente. Cada borrador va en su transacción, que toma `FOR UPDATE` sobre la fila antes de
+leer el borrador y el cliente, así que dos réplicas van en serie. `Version` sola no bastaba (hallazgo de revisión): quien no ve cambio no la
+sube, y otro que había leído datos viejos los guardaba encima. El mismo candado cubre la fusión, que cambia `client_id` sin subirla.
 
 **Módulo apagado.** No se comprueba, como en el consumidor de Soporte: así una empresa que vuelve a activar cotizaciones no
 encuentra borradores viejos. No escribe nada fuera de los datos de la empresa.

@@ -26,7 +26,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   «Operación»). En pruebas, `PosApiHarness.EnablePosAsync`. Y `cashier` ya no es una clave reservada: es un rol
   sembrado en cada tenant, que el tenant puede editar o borrar (spec 2026-11-25, roles por tenant).
 - **El consumidor `quotations.customer-events` (spec 901) relee al cliente y guarda un borrador por vez**, cada uno en su propio
-  scope: un conflicto de versión reintenta el mensaje sin deshacer los demás, y por eso `SyncCustomerTaxData` tiene que seguir
+  scope y su propia transacción, con `FOR UPDATE` sobre la fila antes de leer (`IQuotationRepository.LockAsync`, también cuando no
+  hay cambio): sin él, quien no ve cambio no sube la versión y otro guarda encima datos viejos. Además un conflicto de versión reintenta el mensaje sin deshacer los demás, y por eso `SyncCustomerTaxData` tiene que seguir
   devolviendo `null` al aplicar dos veces. Conserva la foto de la tasa que el cliente mantiene (y el porcentaje municipal editado),
   no rehace toda la fuente ni recalcula descuentos. Sólo entran los borradores de `FollowsCustomerTaxData`, que repite en su consulta
   `ListDraftIdsFollowingCustomerAsync`: si cambia uno, cambia el otro.
