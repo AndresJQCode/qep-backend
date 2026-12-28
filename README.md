@@ -2093,6 +2093,28 @@ nuevo) y el mismo cuerpo, `CreateQuotationRequest`:
 - **Despliegue: el backend va antes que el frontend** (D-L7). Un frontend nuevo contra un backend viejo crea
   cotizaciones sin líneas y sin error: el backend viejo ignora `items` y `/preview` le responde 405.
 
+### Los borradores siguen los datos tributarios del cliente
+
+Spec 901 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-tax-901-design.md`). No hay contrato HTTP nuevo ni migración.
+
+- **Qué sigue al cliente:** el excedente de IVA, sus tasas de retención y los municipios donde es agente retenedor (que deciden la
+  ReteICA), en las cotizaciones **en borrador** que nunca se enviaron, sin eliminar y que no son de proyecto. Al editar la ficha
+  (también al importar o fusionar clientes), Customers publica `customers.customer.tax-data-changed.v1` y el consumidor
+  `quotations.customer-events` relee al cliente, recalcula y guarda cada borrador, con una entrada `Edited` sin miembro en el
+  historial y la auditoría `quotation.quotation.customer_tax_synced`. Normalmente tarda menos de un segundo.
+- **Qué no sigue:** las enviadas, convertidas, anuladas, vencidas, eliminadas, las de proyecto y los pedidos. Con facturación propia
+  o consumidor final los totales no cambian, pero la foto del cliente se actualiza, así que volver a «datos del cliente» usa los
+  vigentes. El precio, el descuento y la tasa de IVA de las líneas no se tocan, y el porcentaje municipal que editó el asesor se
+  conserva mientras la retención siga aplicando.
+- **Tampoco siguen:** (a) un borrador creado, o cambiado de cliente, en el mismo instante en que se edita la ficha puede quedarse
+  con los datos viejos hasta el siguiente cambio tributario; (b) un borrador cuyo total nuevo no cabe se registra en el log y se
+  salta, sin reintento.
+- **El editor abierto recibe `412 concurrency.conflict`:** la sincronización sube la `version` del borrador, así que el guardado con
+  la anterior choca y hay que recargar.
+- **Borradores que ya estaban viejos:** `ops/2026-12-28-refresh-draft-customer-tax.sql` deja el evento de cada cliente con borradores.
+  Se corre después de desplegar todas las réplicas, muestra primero cuántos hay y termina en `ROLLBACK`. Correrlo con `COMMIT` en
+  producción lo decide el owner.
+
 ### Pedidos: datos propios y pedido manual
 
 Desde el spec 2026-10-15 (`docs/superpowers/specs/2026-10-15-pedidos-sin-cotizacion-design.md`) un

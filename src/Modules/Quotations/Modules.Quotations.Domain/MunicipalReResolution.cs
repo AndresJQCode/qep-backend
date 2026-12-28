@@ -56,6 +56,65 @@ internal static class MunicipalReResolver
     ];
 
     /// <summary>
+    /// La fuente del cliente cuando cambian sus datos tributarios (spec 901 §3.3), sin cambiar de cliente ni de municipio:
+    /// lo que sigue valiendo queda como está (con su foto y su porcentaje editado), lo que ya no vale se quita y lo nuevo
+    /// entra al final. Las nacionales se comparan por <c>TaxRateId</c>, no por posición. Una municipal se conserva si no hay
+    /// oferta de su tipo, o si el cliente sigue siendo agente en el municipio de la fila.
+    /// </summary>
+    public static (IReadOnlyList<WithholdingRate> Rates, IReadOnlyList<WithholdingRate> Added, IReadOnlyList<WithholdingRate> Removed)
+        FollowCustomer(
+            IReadOnlyList<WithholdingRate> current,
+            IReadOnlyList<WithholdingRate> customerRates,
+            MunicipalContext municipal,
+            Guid? operationCityId)
+    {
+        var national = customerRates.Where(rate => !IsMunicipal(rate)).ToList();
+        var nationalIds = national.Select(rate => rate.TaxRateId).ToHashSet();
+        var keptIds = new HashSet<Guid>();
+        var keptTypes = new HashSet<string>(StringComparer.Ordinal);
+        var rates = new List<WithholdingRate>();
+        var added = new List<WithholdingRate>();
+        var removed = new List<WithholdingRate>();
+        foreach (var rate in current)
+        {
+            if (!IsMunicipal(rate))
+            {
+                if (nationalIds.Contains(rate.TaxRateId))
+                {
+                    rates.Add(rate);
+                    keptIds.Add(rate.TaxRateId);
+                }
+                else
+                {
+                    removed.Add(rate);
+                }
+
+                continue;
+            }
+
+            var offer = municipal.Offers.FirstOrDefault(candidate =>
+                string.Equals(candidate.Type, rate.Type, StringComparison.Ordinal));
+            if (offer is null || (offer.CustomerIsAgent && rate.CityId == operationCityId))
+            {
+                rates.Add(rate);
+                keptTypes.Add(rate.Type);
+            }
+            else
+            {
+                removed.Add(rate);
+            }
+        }
+
+        added.AddRange(national.Where(rate => !keptIds.Contains(rate.TaxRateId)));
+        added.AddRange(municipal.Offers
+            .Where(offer => !keptTypes.Contains(offer.Type))
+            .Select(offer => MunicipalWithholdings.ByCustomerRule(offer, operationCityId))
+            .OfType<WithholdingRate>());
+        rates.AddRange(added);
+        return (rates, added, removed);
+    }
+
+    /// <summary>
     /// Re-resuelve una fuente con el contexto nuevo.
     /// </summary>
     /// <param name="current">Las filas de la fuente, en su orden.</param>

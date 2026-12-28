@@ -25,6 +25,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   da 403 aunque el rol tenga los permisos: se prende con la fila de `tenancy.tenant_modules` (spec de entitlements,
   «Operación»). En pruebas, `PosApiHarness.EnablePosAsync`. Y `cashier` ya no es una clave reservada: es un rol
   sembrado en cada tenant, que el tenant puede editar o borrar (spec 2026-11-25, roles por tenant).
+- **El consumidor `quotations.customer-events` (spec 901) relee al cliente y guarda un borrador por vez**, cada uno en su propio
+  scope y su propia transacción, con `FOR UPDATE` sobre la fila antes de leer (`IQuotationRepository.LockAsync`, también cuando no
+  hay cambio): sin él, quien no ve cambio no sube la versión y otro guarda encima datos viejos. Además un conflicto de versión reintenta el mensaje sin deshacer los demás, y por eso `SyncCustomerTaxData` tiene que seguir
+  devolviendo `null` al aplicar dos veces. Conserva la foto de la tasa que el cliente mantiene (y el porcentaje municipal editado),
+  no rehace toda la fuente ni recalcula descuentos. Sólo entran los borradores de `FollowsCustomerTaxData`, que repite en su consulta
+  `ListDraftIdsFollowingCustomerAsync`: si cambia uno, cambia el otro.
 - **El envío por WhatsApp de una cotización o un pedido toma un lease de `quotations.document_send_leases`** (spec
   2026-12-11): `IDocumentSendLeases` en una tabla aparte, no en el agregado, porque tomarlo no puede subir
   `Quotation.Version` ni `Order.Version` (enviar un pedido no cambia su versión) y las dos tablas tienen lectores con SQL
