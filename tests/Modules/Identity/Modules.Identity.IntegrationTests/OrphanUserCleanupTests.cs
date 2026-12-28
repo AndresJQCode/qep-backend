@@ -64,7 +64,7 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        // La única de la clase que espera al timer, sin correr ticks: es la que prueba que el worker corre solo.
+        // Espera al timer, sin correr ticks: es la que prueba que el worker corre solo.
         await WaitUntilAsync(async () => await CountUsersAsync(connection, member.UserId) == 0);
 
         Assert.Equal(0, await CountSessionsAsync(connection, member.UserId));
@@ -584,26 +584,46 @@ public sealed class OrphanUserCleanupTests
         // también sirve, porque entonces es ese el que espera. Cuando alguien espera nuestro lock, el mensaje ya está
         // reclamado y no se pudo borrar ni marcar nada. Sin lock en el worker nadie espera y la prueba falla acá.
         var tick = Worker(factory).TickAsync(TestContext.Current.CancellationToken);
-        await WaitUntilAsync(async () => await CountWaitingForOurLockAsync(connection) > 0);
-        Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
-        Assert.Equal(0, await CountInboxAsync(connection, member.Id));
+        try
+        {
+            await WaitUntilAsync(async () =>
+            {
+                // Si el tick falló, que se vea su error y no «Condition was not met».
+                if (tick.IsFaulted)
+                {
+                    await tick;
+                }
 
-        // La membresía nueva se commitea junto con el lock, como en el handler real.
-        await ExecuteAsync(
-            connection,
-            """
-            INSERT INTO tenancy.memberships
-                (id, user_id, tenant_id, state, roles, origin, invited_at, accepted_at,
-                 expires_at, version, created_at, updated_at)
-            SELECT @id, user_id, @tenantId, 'Invited', roles, origin, now(), NULL,
-                   now() + interval '7 days', version, now(), now()
-            FROM tenancy.memberships WHERE id = @sourceId
-            """,
-            ("id", Guid.CreateVersion7()),
-            ("tenantId", Guid.Parse(secondTenant)),
-            ("sourceId", member.Id));
-        await transaction.CommitAsync(TestContext.Current.CancellationToken);
-        await tick;
+                return await CountWaitingForOurLockAsync(connection) > 0;
+            });
+            Assert.Equal(1, await CountUsersAsync(connection, member.UserId));
+            Assert.Equal(0, await CountInboxAsync(connection, member.Id));
+
+            // La membresía nueva se commitea junto con el lock, como en el handler real.
+            await ExecuteAsync(
+                connection,
+                """
+                INSERT INTO tenancy.memberships
+                    (id, user_id, tenant_id, state, roles, origin, invited_at, accepted_at,
+                     expires_at, version, created_at, updated_at)
+                SELECT @id, user_id, @tenantId, 'Invited', roles, origin, now(), NULL,
+                       now() + interval '7 days', version, now(), now()
+                FROM tenancy.memberships WHERE id = @sourceId
+                """,
+                ("id", Guid.CreateVersion7()),
+                ("tenantId", Guid.Parse(secondTenant)),
+                ("sourceId", member.Id));
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+            await tick;
+        }
+        finally
+        {
+            // Si algo falló antes del commit, deshacer suelta el lock y deja terminar al tick; se espera sin lanzar
+            // para que no tape el error de la prueba.
+            await transaction.DisposeAsync();
+            await ((Task)tick).ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
 
         // Si el reclamo lo ganó el timer, nuestro tick volvió sin hacer nada y falta que el otro termine.
         await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
@@ -647,7 +667,9 @@ public sealed class OrphanUserCleanupTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await TickUntilAsync(factory, async () =>
+        // Sin ticks a mano: los dos mensajes tienen que caer en el mismo lote, y el timer podría reclamar uno y la
+        // prueba el otro.
+        await WaitUntilAsync(async () =>
             await CountUsersAsync(connection, second.UserId) == 0 &&
             await CountMembershipsAsync(connection, second.UserId) == 0);
 
