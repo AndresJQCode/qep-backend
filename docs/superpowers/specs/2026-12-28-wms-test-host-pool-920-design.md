@@ -123,3 +123,12 @@ La corrida completa del proyecto, el gate y la medición final los hace la sesi�
 - CA-4: `.claude/rules/pruebas-y-entorno-local.md` nombra a Wms entre los harness con pool.
 
 Evidencia: ninguna.
+
+## Resultado (2026-12-29)
+
+- Proyecto completo en el Mac: 25 min 17 s (1.827 pruebas) y 23 min 41 s con el código final (1.829), contra 2 h 41 min. Todo en verde.
+- Mediana por prueba: de 21,5 s a 1,8 s. Unos 215 casos conservan host propio.
+- La revisión del código encontró que una preparación que lanzaba no devolvía su cupo ni su par: lo cubre `DisposeOnFailureAsync`, con dos
+  pruebas que fallan sin él.
+- `TaskClaimByHubApiTests`: tres pruebas esperaban un sello de conexión con una condición que ya se cumplía antes de conectar. Ahora se
+  acorta el arriendo antes de conectar.
