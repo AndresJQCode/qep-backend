@@ -299,8 +299,6 @@ public static class QuotationPdfDocumentMapper
 
     private const string SimplifiedInvoiceNote = "Factura simplificada";
 
-    private const string UnresolvedDelivery = "Dirección por confirmar";
-
     /// <summary>En el pedido, «los del cliente» van escritos (owner 2026-12-28): la frase no decía a qué dirección se
     /// refería. El nombre sigue la regla de <see cref="BilledPartyResolver"/>: la razón social si el pedido factura a ella
     /// o la persona es jurídica.</summary>
@@ -317,8 +315,7 @@ public static class QuotationPdfDocumentMapper
             order.BillingUsesBusinessName, client.PersonType == nameof(PartyPersonType.Juridica), client.Name, client.BusinessName));
     }
 
-    /// <summary>Un pedido de Shopify sin parte de envío es uno cuya dirección no llegó, llegó incompleta o no se pudo
-    /// resolver: decir que es la del cliente mandaría el paquete a otro lado.</summary>
+    /// <summary>Sin parte de envío, la dirección es la del cliente, salvo en <see cref="UnresolvedDelivery"/>.</summary>
     private static QuotationPdfParty OrderShippingFor(
         OrderResponse order, QuotationClientResponse? client, IReadOnlyDictionary<Guid, string>? cityNames)
     {
@@ -328,9 +325,9 @@ public static class QuotationPdfDocumentMapper
             return party;
         }
 
-        if (order.Source == nameof(OrderSource.Shopify))
+        if (UnresolvedDelivery.AppliesTo(order.Source, order.IsStorePickup, hasShippingParty: false))
         {
-            return new QuotationPdfParty(false, UnresolvedDelivery, string.Empty, string.Empty);
+            return new QuotationPdfParty(false, UnresolvedDelivery.Text, string.Empty, string.Empty);
         }
 
         return client is null ? party : CustomerParty(client, client.Name);
