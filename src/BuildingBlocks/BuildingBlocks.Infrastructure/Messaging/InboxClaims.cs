@@ -107,6 +107,34 @@ public static class InboxClaims
         return dbContext.Database.ExecuteSqlAsync(sql, cancellationToken);
     }
 
+    /// <summary>Alarga el reclamo número <paramref name="attempt"/> hasta <paramref name="now"/> más <paramref name="lease"/>, para un
+    /// mensaje cuyo trabajo dura más que un reclamo. No toca uno terminado ni uno que otro reclamó después (otro número de intento).</summary>
+    /// <returns><c>false</c> si no movió la fila: el mensaje ya no es de quien llama.</returns>
+    public static async Task<bool> RenewAsync<TInbox>(
+        DbContext dbContext,
+        string consumer,
+        Guid messageId,
+        int attempt,
+        DateTimeOffset now,
+        TimeSpan lease,
+        CancellationToken cancellationToken)
+        where TInbox : class, IInboxEntry
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        var sql = Sql(
+            InboxTable.Resolve<TInbox>(dbContext),
+            """
+            UPDATE {table} SET claimed_until = {0} + {1}
+            WHERE consumer = {2} AND message_id = {3} AND processed_at IS NULL AND attempts = {4}
+            """,
+            now,
+            lease,
+            consumer,
+            messageId,
+            attempt);
+        return await dbContext.Database.ExecuteSqlAsync(sql, cancellationToken) == 1;
+    }
+
     /// <summary>Marca terminado el mensaje <b>sólo si nadie lo terminó antes</b>, dentro de la transacción de quien llama. Devuelve
     /// <c>false</c> si otra réplica ya lo confirmó: quien llama debe deshacer su transacción entera.</summary>
     public static async Task<bool> TryMarkProcessedAsync<TInbox>(

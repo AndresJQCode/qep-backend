@@ -22,6 +22,7 @@ namespace Modules.Quotations.Infrastructure.Messaging;
 /// <para>A diferencia del de Soporte, <b>no es una sola transacción</b>: un cliente puede tener muchos borradores, así que cada uno va en su
 /// propio scope, su propia transacción y su propio guardado, y una falla en uno no deshace ni frena a los demás. Es seguro porque aplicar dos
 /// veces no cambia nada, y dos réplicas no se pisan porque el aplicador toma el candado de la fila antes de leer.
+/// Cada <see cref="DraftsPerRenewal"/> borradores renueva el reclamo; si ya lo tiene otra réplica, deja de recorrer y no marca nada.
 /// El mensaje se marca procesado sólo si ningún borrador quedó pendiente; si alguno falla (un <c>RequestConcurrencyException</c>: el asesor
 /// guardó a la vez) se reintenta siempre (5 s, 30 s, 5 min). Un total que no cabe (<see cref="QuotationsDomainException"/>) se registra y se
 /// salta: reintentar daría lo mismo.</para>
@@ -35,6 +36,9 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
 
     /// <summary>Desde qué intento una falla se loguea en Error: el primero que deja la espera de 5 minutos por delante.</summary>
     internal const int ErrorAfterAttempts = 3;
+
+    /// <summary>Cada cuántos borradores se renueva el reclamo del mensaje.</summary>
+    internal const int DraftsPerRenewal = 10;
 
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
@@ -60,6 +64,9 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
     [LoggerMessage(Level = LogLevel.Error, Message = "Quotations keeps failing to apply outbox message {MessageId} ({EventName}) on attempt {Attempt}; some drafts do not follow their customer. It is retried when its claim expires.")]
     private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Another replica claimed outbox message {MessageId}; this one stops and leaves it to it.")]
+    private static partial void LogClaimLost(ILogger logger, Guid messageId);
+
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
@@ -76,9 +83,10 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
             // Regla de eliminación de empresa: escribir ahora dejaría historial y auditoría en una empresa que nadie podría borrar.
             LogTenantDeleted(logger, record.Id, record.EventName, changed.TenantId);
         }
-        else
+        else if (!await SyncDraftsAsync(message, changed, cancellationToken))
         {
-            await SyncDraftsAsync(message, changed, cancellationToken);
+            LogClaimLost(logger, record.Id);
+            return;
         }
 
         var unitOfWork = message.Services.GetRequiredService<IQuotationsUnitOfWork>();
@@ -87,14 +95,21 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task SyncDraftsAsync(
+    // false: se perdió el reclamo.
+    private async Task<bool> SyncDraftsAsync(
         QuotationsClaimedMessage message, CustomerTaxDataChanged changed, CancellationToken cancellationToken)
     {
         var ids = await message.Services.GetRequiredService<IQuotationRepository>()
             .ListDraftIdsFollowingCustomerAsync(changed.TenantId, changed.CustomerId, cancellationToken);
         List<Exception> pending = [];
-        foreach (var id in ids)
+        for (var index = 0; index < ids.Count; index++)
         {
+            if (index > 0 && index % DraftsPerRenewal == 0 && !await claims.RenewClaimAsync(message, cancellationToken))
+            {
+                return false;
+            }
+
+            var id = ids[index];
             try
             {
                 // Un scope por borrador: su DbContext, su transacción (la del candado de la fila que toma el aplicador), su
@@ -124,6 +139,8 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
         {
             throw new AggregateException("Some drafts could not follow their customer; the message is retried.", pending);
         }
+
+        return true;
     }
 
     // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.

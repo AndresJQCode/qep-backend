@@ -351,6 +351,89 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         Assert.Equal(0, await PendingAsync(factory, fx.TenantId));
     }
 
+    // Spec 902, CA-4: el reclamo dura 2 minutos; al guardar el undécimo borrador ya se renovó. El primer guardado lo deja vencido a
+    // propósito, así que sólo una renovación lo devuelve al futuro. Host propio: deriva el host para mirar entre guardados.
+    [Fact]
+    public async Task AManyDraftsCustomerKeepsItsClaimAlive()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var aliveAtTheEleventh = false;
+        var interceptor = new OnSaveInterceptor(async (save, token) =>
+        {
+            if (save == 1)
+            {
+                Assert.Equal(1, await RunAsync(
+                    database.GetConnectionString(),
+                    $"UPDATE quotations.inbox_messages SET claimed_until = now() - interval '1 hour' WHERE consumer = '{Consumer}'",
+                    token));
+            }
+            else if (save == 11)
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+                aliveAtTheEleventh = await db.Database
+                    .SqlQuery<bool>($"SELECT claimed_until > now() AS \"Value\" FROM quotations.inbox_messages WHERE consumer = {Consumer}")
+                    .SingleAsync(token);
+            }
+        });
+        await using var draining = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
+        var fx = await SetUpAsync(factory);
+        var customer = await CustomerAsync(fx);
+        for (var index = 0; index < 11; index++)
+        {
+            await DraftAsync(fx, customer.Id);
+        }
+
+        await ChangeCustomerAsync(fx, customer, vatSurplus: true);
+        await DrainAsync(draining);
+
+        Assert.Equal(11, interceptor.Saves);
+        Assert.True(aliveAtTheEleventh);
+        Assert.Equal(0, await PendingAsync(factory, fx.TenantId));
+    }
+
+    // Spec 902, CA-4: si otra réplica ya reclamó el mensaje, ésta deja de recorrer y no lo marca.
+    [Fact]
+    public async Task AReplicaThatLostItsClaimStopsAndLeavesTheMessageUnprocessed()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var interceptor = new OnSaveInterceptor(async (save, token) =>
+        {
+            if (save == 1)
+            {
+                Assert.Equal(1, await RunAsync(
+                    database.GetConnectionString(),
+                    $"UPDATE quotations.inbox_messages SET attempts = attempts + 1 WHERE consumer = '{Consumer}'",
+                    token));
+            }
+        });
+        await using var draining = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
+        var fx = await SetUpAsync(factory);
+        var customer = await CustomerAsync(fx);
+        for (var index = 0; index < 11; index++)
+        {
+            await DraftAsync(fx, customer.Id);
+        }
+
+        await ChangeCustomerAsync(fx, customer, vatSurplus: true);
+        await DrainAsync(draining);
+
+        Assert.Equal(10, interceptor.Saves);
+        Assert.Equal(1, await PendingAsync(factory, fx.TenantId));
+    }
+
+    private static async Task<int> RunAsync(string connectionString, string sql, CancellationToken cancellationToken)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private static async Task FinishedOrWaitingOnALockAsync(Task replica, string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -717,6 +800,23 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
                 Armed = false;
                 reached.SetResult();
                 await released.Task.WaitAsync(cancellationToken);
+            }
+
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    // Llama a la acción antes de cada guardado de un borrador, con su número desde 1.
+    private sealed class OnSaveInterceptor(Func<int, CancellationToken, Task> onSave) : SaveChangesInterceptor
+    {
+        public int Saves { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<Quotation>().Any(entry => entry.State == EntityState.Modified))
+            {
+                await onSave(++Saves, cancellationToken);
             }
 
             return await base.SavingChangesAsync(eventData, result, cancellationToken);

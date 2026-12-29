@@ -126,6 +126,19 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
         }
     }
 
+    /// <summary>Vuelve a dar al mensaje un reclamo entero (<see cref="ClaimedOutboxOptions.ClaimLease"/>) desde ahora, en su propio scope:
+    /// se commitea solo, aunque quien llama tenga una transacción abierta.</summary>
+    /// <returns><c>false</c> si otra réplica ya lo reclamó o lo terminó: quien llama lo deja, sin marcarlo.</returns>
+    public async Task<bool> RenewClaimAsync(ClaimedMessage<TContext, TRecord> message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
+        var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
+        return await InboxClaims.RenewAsync<TInbox>(
+            dbContext, options.Consumer, message.Record.Id, message.Attempts, now, options.ClaimLease, cancellationToken);
+    }
+
     /// <summary>Un «todavía no» sin excepción: el mensaje vuelve tras la espera de la curva, como un fallo, no cuando venza el reclamo
     /// largo.</summary>
     public Task ScheduleRetryAsync(ClaimedMessage<TContext, TRecord> message, CancellationToken cancellationToken)
