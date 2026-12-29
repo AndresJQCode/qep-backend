@@ -457,7 +457,7 @@ function Stop-ProcessTree {
 
 # ¿Responde el motor? `docker info` con plazo: contra un motor colgado el CLI espera para siempre (en Kiri retuvo el
 # turno del gate más de tres horas). La salida va a archivos temporales: no ensucia la consola ni dispara el error de
-# stderr de PowerShell 5.1. Si se vence el plazo, detiene sólo el proceso que lanzó.
+# stderr de PowerShell 5.1. Si se vence el plazo, detiene el proceso que lanzó y los que ése haya lanzado, nada más.
 function Test-EngineResponds {
     param(
         [string]$FilePath = "docker",
@@ -477,10 +477,7 @@ function Test-EngineResponds {
         return [pscustomobject]@{ Responds = ($exited -and $process.ExitCode -eq 0); TimedOut = (-not $exited) }
     }
     finally {
-        if ($process -and -not $process.HasExited) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            $null = $process.WaitForExit(5000)
-        }
+        if ($process) { Stop-ProcessTree -Process $process }
         Remove-Item -LiteralPath "$log.out", "$log.err" -Force -ErrorAction SilentlyContinue
     }
 }
