@@ -302,13 +302,12 @@ public static class QuotationPdfDocumentMapper
             return party;
         }
 
-        var usesBusinessName = (order.BillingUsesBusinessName || client.PersonType == nameof(PartyPersonType.Juridica))
-            && !string.IsNullOrWhiteSpace(client.BusinessName);
-        return CustomerParty(client, usesBusinessName ? client.BusinessName! : client.Name);
+        return CustomerParty(client, BilledPartyResolver.CustomerName(
+            order.BillingUsesBusinessName, client.PersonType == nameof(PartyPersonType.Juridica), client.Name, client.BusinessName));
     }
 
-    /// <summary>Un pedido de Shopify sin parte de envío es uno cuya dirección no llegó completa o no se pudo resolver (el
-    /// importador la deja en las notas): decir que es la del cliente mandaría el paquete a otro lado.</summary>
+    /// <summary>Un pedido de Shopify sin parte de envío es uno cuya dirección no llegó, llegó incompleta o no se pudo
+    /// resolver: decir que es la del cliente mandaría el paquete a otro lado.</summary>
     private static QuotationPdfParty OrderShippingFor(OrderResponse order, QuotationClientResponse? client)
     {
         var party = ShippingFor(order.Parties, order.IsStorePickup);
