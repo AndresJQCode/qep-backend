@@ -1,4 +1,6 @@
+using BuildingBlocks.Infrastructure;
 using BuildingBlocks.Infrastructure.Messaging;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
@@ -99,6 +101,7 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
     private async Task<bool> SyncDraftsAsync(
         QuotationsClaimedMessage message, CustomerTaxDataChanged changed, CancellationToken cancellationToken)
     {
+        await WaitForWritersAsync(message.DbContext, changed, cancellationToken);
         var ids = await message.Services.GetRequiredService<IQuotationRepository>()
             .ListDraftIdsFollowingCustomerAsync(changed.TenantId, changed.CustomerId, cancellationToken);
         List<Exception> pending = [];
@@ -141,6 +144,17 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
         }
 
         return true;
+    }
+
+    // Spec 902: quien escribe un borrador toma el compartido del cliente antes de leerlo y lo sostiene hasta su commit. Tomar el
+    // exclusivo espera a los que leyeron antes del cambio; se suelta enseguida, sin nada más tomado.
+    private static async Task WaitForWritersAsync(
+        QuotationsDbContext dbContext, CustomerTaxDataChanged changed, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            CustomerReferenceLock.Exclusive(changed.TenantId, changed.CustomerId), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.

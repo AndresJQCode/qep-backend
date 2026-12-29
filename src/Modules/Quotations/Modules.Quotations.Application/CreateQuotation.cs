@@ -97,6 +97,8 @@ public sealed class CreateQuotationHandler(
         var sequence = await numberGenerator.NextAsync(command.TenantId, counterYear, cancellationToken);
         var quotationNumber = DocumentNumberFormatter.Format(format, year, sequence);
 
+        // Antes de que el armado lea al cliente (spec 902). Después del contador, como el guardado, que toma este candado al final.
+        await unitOfWork.HoldCustomerReferenceAsync(command.TenantId, command.ClientId, cancellationToken);
         var draft = await drafts.BuildAsync(
             new QuotationDraftInput(
                 command.TenantId, command.ClientId, quotationNumber, advisorId, command, calendar.Today, now),

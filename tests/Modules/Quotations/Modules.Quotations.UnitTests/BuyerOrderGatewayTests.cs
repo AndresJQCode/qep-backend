@@ -1005,6 +1005,9 @@ public sealed class BuyerOrderGatewayTests
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public void DiscardPendingChanges() => onDiscard();
     }
 }

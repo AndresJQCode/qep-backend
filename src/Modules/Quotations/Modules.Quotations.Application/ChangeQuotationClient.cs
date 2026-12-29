@@ -58,6 +58,9 @@ public sealed class ChangeQuotationClientHandler(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
         ProjectQuotationGuard.EnsureNotProject(quotation);
 
+        // El candado del cliente nuevo antes de leerlo, y hasta el commit (spec 902).
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.HoldCustomerReferenceAsync(command.TenantId, command.ClientId, cancellationToken);
         var customer = await customerLookup.FindAsync(
             command.TenantId, command.ClientId, cancellationToken);
         QuotationCustomerEligibility.Ensure(customer, command.TenantId, command.ClientId);
@@ -110,6 +113,7 @@ public sealed class ChangeQuotationClientHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return quotation.ToDto();
     }

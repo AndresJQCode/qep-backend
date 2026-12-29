@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Customers.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -426,6 +427,120 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         Assert.Equal(1, await PendingAsync(factory, fx.TenantId));
     }
 
+    // Spec 902, CA-1: quien escribe ya leyó al cliente y todavía no guarda; la ficha cambia y el consumidor procesa el evento. El
+    // escritor se frena en la unidad de trabajo, antes de que el guardado tome sus candados: así sólo lo espera quien lo tomó antes
+    // de leer.
+    [Fact]
+    public async Task ADraftCreatedWhileTheCustomerIsEditedEndsWithTheCurrentData()
+    {
+        await using var race = await WriterRace.StartAsync();
+        var fx = race.Fx;
+        var customer = await CustomerAsync(fx);
+        await DrainAsync(fx.Factory);
+
+        var created = await race.RunAsync(
+            async () =>
+            {
+                using var response = await race.Writer.PostAsJsonAsync(
+                    QuotationsUrl(fx.TenantId),
+                    new CreateQuotationRequest(
+                        customer.Id, ValidUntil: null, PaymentMethod: null, Notes: null, Parties: null, fx.Account,
+                        Items: [new QuotationEditItemRequest(fx.ProductId, 1m)]),
+                    Ct);
+                return await ReadAsync(response, HttpStatusCode.Created);
+            },
+            () => ChangeCustomerAsync(fx, customer, vatSurplus: true));
+
+        var saved = await GetAsync(fx, created.Id);
+        Assert.Equal((true, 100_000m), (saved.CustomerVatSurplus, saved.Total));
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
+    [Fact]
+    public async Task AnExternalDraftCreatedWhileTheCustomerIsEditedEndsWithTheCurrentData()
+    {
+        await using var race = await WriterRace.StartAsync();
+        var fx = race.Fx;
+        var customer = await CustomerAsync(fx);
+        var advisorId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(fx.Factory, fx.TenantId, fx.OwnerUserId);
+        await DrainAsync(fx.Factory);
+
+        var created = await race.RunAsync(
+            async () =>
+            {
+                await using var scope = race.WriterHost.Services.CreateAsyncScope();
+                return await scope.ServiceProvider.GetRequiredService<IExternalQuotationWriter>().CreateDraftAsync(
+                    new ExternalQuotationDraft(
+                        fx.TenantId, customer.Id, advisorId, fx.Account, [new QuotationItemAddition(fx.ProductId, 1m)],
+                        Notes: null, ExternalKey: "ai:job-902:call-1"),
+                    Ct);
+            },
+            () => ChangeCustomerAsync(fx, customer, vatSurplus: true));
+
+        var saved = await GetAsync(fx, created.QuotationId);
+        Assert.Equal((true, 100_000m), (saved.CustomerVatSurplus, saved.Total));
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
+    [Fact]
+    public async Task ADraftMovedToACustomerBeingEditedEndsWithItsCurrentData()
+    {
+        await using var race = await WriterRace.StartAsync();
+        var fx = race.Fx;
+        var previous = await CustomerAsync(fx);
+        var next = await CustomerAsync(fx);
+        var draft = await DraftAsync(fx, previous.Id);
+        await DrainAsync(fx.Factory);
+
+        await race.RunAsync(
+            async () =>
+            {
+                using var response = await race.Writer.PutAsJsonAsync(
+                    $"{QuotationsUrl(fx.TenantId)}/{draft.Id}/client", new ChangeQuotationClientRequest(next.Id), Ct);
+                return await ReadAsync(response);
+            },
+            () => ChangeCustomerAsync(fx, next, vatSurplus: true));
+
+        var saved = await GetAsync(fx, draft.Id);
+        Assert.Equal((next.Id, true, 100_000m), (saved.ClientId, saved.CustomerVatSurplus, saved.Total));
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
+    // Sin empresa el borrador no tiene municipio, así que el consumidor no le ve cambio: si no espera al guardado que le pone la
+    // empresa (que ya leyó que el cliente no es agente), la ReteICA no llega nunca.
+    [Fact]
+    public async Task ADraftSavedWithANewCompanyWhileTheCustomerIsEditedEndsWithTheCurrentData()
+    {
+        await using var race = await WriterRace.StartAsync();
+        var fx = race.Fx;
+        var customer = await CustomerAsync(fx);
+        var empty = await CreateQuotationAsync(fx.Client, fx.TenantId, customer.Id);
+        using var added = await fx.Client.PostAsJsonAsync(
+            $"{QuotationsUrl(fx.TenantId)}/{empty.Id}/items", new AddQuotationItemRequest(fx.ProductId, 1m), Ct);
+        var draft = await ReadAsync(added, HttpStatusCode.Created);
+        await DrainAsync(fx.Factory);
+
+        await race.RunAsync(
+            async () =>
+            {
+                using var response = await SendAsync(
+                    race.Writer, HttpMethod.Put, $"{QuotationsUrl(fx.TenantId)}/{draft.Id}",
+                    Body(draft) with { BillingAccount = fx.Account },
+                    ifMatch: draft.Version.ToString(CultureInfo.InvariantCulture));
+                return await ReadAsync(response);
+            },
+            async () =>
+            {
+                await SetWithholdingAgentAsync(fx.Factory, fx.TenantId, customer.Id, fx.City.CityId);
+                await PublishChangedAsync(fx, customer.Id);
+            });
+
+        var saved = await GetAsync(fx, draft.Id);
+        var row = Assert.Single(saved.Withholdings);
+        Assert.Equal((fx.ReteIca, 966m), (row.TaxRateId, row.Amount));
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
     private static async Task<int> RunAsync(string connectionString, string sql, CancellationToken cancellationToken)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -803,6 +918,125 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
             }
 
             return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    // Frena el primer guardado que pida el host del escritor, antes de que la unidad de trabajo tome sus candados de referencia.
+    private sealed class SaveGate
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Armed { get; set; }
+
+        public Task Reached => reached.Task;
+
+        public void Release() => released.TrySetResult();
+
+        public async Task BeforeSaveAsync(CancellationToken cancellationToken)
+        {
+            if (!Armed)
+            {
+                return;
+            }
+
+            Armed = false;
+            reached.SetResult();
+            await released.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private sealed class GatedUnitOfWork(IQuotationsUnitOfWork inner, SaveGate gate) : IQuotationsUnitOfWork
+    {
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            await gate.BeforeSaveAsync(cancellationToken);
+            return await inner.SaveChangesAsync(cancellationToken);
+        }
+
+        public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            inner.BeginTransactionAsync(cancellationToken);
+
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            inner.HoldCustomerReferenceAsync(tenantId, customerId, cancellationToken);
+
+        public void DiscardPendingChanges() => inner.DiscardPendingChanges();
+    }
+
+    // Una base propia con el host sin decorar (fixture, ficha y consumidor) y otro derivado sobre ella, el del escritor que se frena.
+    private sealed class WriterRace : IAsyncDisposable
+    {
+        private readonly TestDatabase database;
+        private readonly QepApiFactory factory;
+        private readonly SaveGate gate = new();
+
+        private WriterRace(TestDatabase database)
+        {
+            this.database = database;
+            factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+            WriterHost = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                var real = services.Single(service => service.ServiceType == typeof(IQuotationsUnitOfWork)).ImplementationType!;
+                services.RemoveAll<IQuotationsUnitOfWork>();
+                services.AddScoped<IQuotationsUnitOfWork>(provider =>
+                    new GatedUnitOfWork((IQuotationsUnitOfWork)ActivatorUtilities.CreateInstance(provider, real), gate));
+            }));
+        }
+
+        public WebApplicationFactory<Program> WriterHost { get; }
+
+        public Fixture Fx { get; private set; } = null!;
+
+        public HttpClient Writer { get; private set; } = null!;
+
+        public static async Task<WriterRace> StartAsync()
+        {
+            var race = new WriterRace(await StartDatabaseAsync());
+            try
+            {
+                race.Fx = await SetUpAsync(race.factory);
+                race.Writer = race.WriterHost.CreateClient();
+                foreach (var header in race.Fx.Client.DefaultRequestHeaders)
+                {
+                    race.Writer.DefaultRequestHeaders.Add(header.Key, header.Value);
+                }
+            }
+            catch
+            {
+                await race.DisposeAsync();
+                throw;
+            }
+
+            return race;
+        }
+
+        /// <summary>El escritor llega a guardar y espera; corre <paramref name="edit"/>; el consumidor vacía el lote en paralelo
+        /// hasta terminar o quedar esperando un candado; se suelta el escritor.</summary>
+        public async Task<T> RunAsync<T>(Func<Task<T>> write, Func<Task> edit)
+        {
+            gate.Armed = true;
+            var writing = Task.Run(write, Ct);
+            if (await Task.WhenAny(gate.Reached, writing).WaitAsync(TimeSpan.FromSeconds(60), Ct) == writing)
+            {
+                await writing;
+                Assert.Fail("The writer finished without saving.");
+            }
+
+            await edit();
+            var consumer = Task.Run(() => DrainAsync(factory), Ct);
+            await FinishedOrWaitingOnALockAsync(consumer, database.GetConnectionString());
+            gate.Release();
+            await consumer.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            return await writing.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            gate.Release();
+            Writer?.Dispose();
+            await WriterHost.DisposeAsync();
+            await factory.DisposeAsync();
+            await database.DisposeAsync();
         }
     }
 
