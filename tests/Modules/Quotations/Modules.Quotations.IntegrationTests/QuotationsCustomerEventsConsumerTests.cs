@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Ai.Application;
+using Modules.Ai.Domain;
 using Modules.Customers.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -272,7 +274,8 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
     {
         await using var database = await StartDatabaseAsync();
         await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
-        var interceptor = new HoldSaveInterceptor();
+        var gate = new SaveGate();
+        var interceptor = new HoldSaveInterceptor(gate);
         await using var draining = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
         var fx = await SetUpAsync(factory, [.. ManagerPermissions, CustomersPermissions.CustomerMerge]);
@@ -282,13 +285,13 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         await DrainAsync(factory);
         await ChangeCustomerAsync(fx, merged, vatSurplus: true);
 
-        interceptor.Armed = true;
+        gate.Armed = true;
         var consumer = Task.Run(() => DrainAsync(draining), Ct);
-        await interceptor.Reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
         var merge = Task.Run(() => MergeAsync(fx, survivor.Id, merged.Id), Ct);
         await FinishedOrWaitingOnALockAsync(merge, database.GetConnectionString());
         var mergeWaited = !merge.IsCompleted;
-        interceptor.Release();
+        gate.Release();
         await Task.WhenAll(consumer, merge).WaitAsync(TimeSpan.FromSeconds(60), Ct);
         await DrainAsync(factory);
 
@@ -357,7 +360,8 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
     {
         await using var database = await StartDatabaseAsync();
         await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
-        var interceptor = new HoldSaveInterceptor();
+        var gate = new SaveGate();
+        var interceptor = new HoldSaveInterceptor(gate);
         await using var first = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
         var fx = await SetUpAsync(factory);
@@ -365,13 +369,13 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         var draft = await DraftAsync(fx, customer.Id);
         await ChangeCustomerAsync(fx, customer, vatSurplus: true);
 
-        interceptor.Armed = true;
+        gate.Armed = true;
         var replicaA = Task.Run(() => DrainAsync(first), Ct);
-        await interceptor.Reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
         await ChangeCustomerAsync(fx, customer, vatSurplus: false);
         var replicaB = Task.Run(() => DrainAsync(factory), Ct);
         await FinishedOrWaitingOnALockAsync(replicaB, database.GetConnectionString());
-        interceptor.Release();
+        gate.Release();
         await Task.WhenAll(replicaA, replicaB).WaitAsync(TimeSpan.FromSeconds(60), Ct);
 
         var stored = await GetAsync(fx, draft.Id);
@@ -391,10 +395,9 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         {
             if (save == 1)
             {
-                Assert.Equal(1, await RunAsync(
-                    database.GetConnectionString(),
-                    $"UPDATE quotations.inbox_messages SET claimed_until = now() - interval '1 hour' WHERE consumer = '{Consumer}'",
-                    token));
+                Assert.Equal(1, await ExecuteSqlAsync(
+                    factory,
+                    $"UPDATE quotations.inbox_messages SET claimed_until = now() - interval '1 hour' WHERE consumer = '{Consumer}'"));
             }
             else if (save == 11)
             {
@@ -432,10 +435,9 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         {
             if (save == 1)
             {
-                Assert.Equal(1, await RunAsync(
-                    database.GetConnectionString(),
-                    $"UPDATE quotations.inbox_messages SET attempts = attempts + 1 WHERE consumer = '{Consumer}'",
-                    token));
+                Assert.Equal(1, await ExecuteSqlAsync(
+                    factory,
+                    $"UPDATE quotations.inbox_messages SET attempts = attempts + 1 WHERE consumer = '{Consumer}'"));
             }
         });
         await using var draining = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -568,12 +570,62 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
     }
 
-    private static async Task<int> RunAsync(string connectionString, string sql, CancellationToken cancellationToken)
+    // Spec 902: el guardado ya cargó la cotización y todavía no tiene el candado; una fusión le cambia el cliente sin subir la
+    // versión. Guardar encima dejaría los datos del fusionado.
+    [Fact]
+    public async Task ASaveThatLoadedTheDraftBeforeAMergeGetsAConflict()
     {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        await using var race = await WriterRace.StartAsync([.. ManagerPermissions, CustomersPermissions.CustomerMerge]);
+        var fx = race.Fx;
+        var survivor = await CustomerAsync(fx, vatSurplus: true);
+        var merged = await CustomerAsync(fx);
+        var draft = await DraftAsync(fx, merged.Id);
+        await DrainAsync(fx.Factory);
+
+        var (status, text) = await race.RunBeforeLockAsync(
+            async () =>
+            {
+                using var response = await SendAsync(
+                    race.Writer, HttpMethod.Put, $"{QuotationsUrl(fx.TenantId)}/{draft.Id}",
+                    Body(draft) with { Notes = "Escrito antes de la fusión" },
+                    ifMatch: draft.Version.ToString(CultureInfo.InvariantCulture));
+                return (response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+            },
+            () => MergeAsync(fx, survivor.Id, merged.Id));
+        await DrainAsync(fx.Factory);
+
+        Assert.True(status == HttpStatusCode.PreconditionFailed, $"{(int)status} {text}");
+        Assert.Contains("concurrency.conflict", text, StringComparison.Ordinal);
+        var saved = await GetAsync(fx, draft.Id);
+        Assert.Equal((survivor.Id, true, 100_000m), (saved.ClientId, saved.CustomerVatSurplus, saved.Total));
+        Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
+    // Spec 902: un trabajo de IA pide varios borradores en un solo scope, y el segundo no puede usar el cliente que leyó el primero.
+    [Fact]
+    public async Task TheSecondAgentDraftOfAJobUsesTheCurrentCustomerData()
+    {
+        var fx = await SetUpAsync(await sharedHost.StartTestAsync());
+        var customer = await CustomerAsync(fx);
+        var advisorId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(fx.Factory, fx.TenantId, fx.OwnerUserId);
+        var account = new AgentBillingAccount(
+            fx.Account.CompanyId, fx.Account.BankName!, fx.Account.AccountNumber!, fx.Account.Currency!);
+        await using var job = fx.Factory.Services.CreateAsyncScope();
+        var drafts = job.ServiceProvider.GetRequiredService<IAiQuotationDrafts>();
+        AiQuotationDraftRequest Request(string key) =>
+            new(fx.TenantId, customer.Id, advisorId, account, [new AiQuotationDraftLine(fx.ProductId, 1)], null, key);
+        var first = await drafts.CreateAsync(Request("ai:job-902:first"), Ct);
+        Assert.Equal(AiQuotationDraftStatus.Created, first.Status);
+
+        await ChangeCustomerAsync(fx, customer, vatSurplus: true);
+        var second = await drafts.CreateAsync(Request("ai:job-902:second"), Ct);
+
+        // Sin vaciar el lote: lo que se mira es con qué datos nació.
+        var page = await fx.Client.GetFromJsonAsync<QuotationsPageResponse>(
+            $"{QuotationsUrl(fx.TenantId)}?clientId={customer.Id}", Ct);
+        Assert.NotNull(page);
+        var saved = await GetAsync(fx, page.Items.Single(item => item.QuotationNumber == second.QuotationNumber).Id);
+        Assert.Equal((true, 100_000m), (saved.CustomerVatSurplus, saved.Total));
     }
 
     private static async Task MergeAsync(Fixture fx, Guid survivorId, Guid mergedId)
@@ -587,16 +639,16 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         Assert.True(merge.StatusCode == HttpStatusCode.OK, await merge.Content.ReadAsStringAsync(Ct));
     }
 
-    private static async Task FinishedOrWaitingOnALockAsync(Task replica, string connectionString)
+    private static async Task FinishedOrWaitingOnALockAsync(Task task, string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", connection);
         var deadline = DateTime.UtcNow.AddSeconds(60);
-        while (!replica.IsCompleted && (long)(await command.ExecuteScalarAsync(Ct))! == 0)
+        while (!task.IsCompleted && (long)(await command.ExecuteScalarAsync(Ct))! == 0)
         {
-            Assert.True(DateTime.UtcNow < deadline, "The second replica neither finished nor waited on a lock.");
+            Assert.True(DateTime.UtcNow < deadline, "The task running in parallel neither finished nor waited on a lock.");
             await Task.Delay(50, Ct);
         }
     }
@@ -933,33 +985,7 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
             .ToListAsync(Ct)).Single();
     }
 
-    // Frena el primer guardado de un borrador hasta Release, una vez.
-    private sealed class HoldSaveInterceptor : SaveChangesInterceptor
-    {
-        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public bool Armed { get; set; }
-
-        public Task Reached => reached.Task;
-
-        public void Release() => released.TrySetResult();
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (Armed && eventData.Context!.ChangeTracker.Entries<Quotation>().Any(entry => entry.State == EntityState.Modified))
-            {
-                Armed = false;
-                reached.SetResult();
-                await released.Task.WaitAsync(cancellationToken);
-            }
-
-            return await base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
-
-    // Frena el primer guardado que pida el host del escritor, antes de que la unidad de trabajo tome sus candados de referencia.
+    // Frena al primero que pase, hasta Release, una vez.
     private sealed class SaveGate
     {
         private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -971,7 +997,7 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
 
         public void Release() => released.TrySetResult();
 
-        public async Task BeforeSaveAsync(CancellationToken cancellationToken)
+        public async Task PassAsync(CancellationToken cancellationToken)
         {
             if (!Armed)
             {
@@ -984,19 +1010,38 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         }
     }
 
-    private sealed class GatedUnitOfWork(IQuotationsUnitOfWork inner, SaveGate gate) : IQuotationsUnitOfWork
+    // La puerta antes del guardado de un borrador que ya existe.
+    private sealed class HoldSaveInterceptor(SaveGate gate) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<Quotation>().Any(entry => entry.State == EntityState.Modified))
+            {
+                await gate.PassAsync(cancellationToken);
+            }
+
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class GatedUnitOfWork(IQuotationsUnitOfWork inner, SaveGate beforeSave, SaveGate beforeLock)
+        : IQuotationsUnitOfWork
     {
         public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {
-            await gate.BeforeSaveAsync(cancellationToken);
+            await beforeSave.PassAsync(cancellationToken);
             return await inner.SaveChangesAsync(cancellationToken);
         }
 
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             inner.BeginTransactionAsync(cancellationToken);
 
-        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
-            inner.HoldCustomerReferenceAsync(tenantId, customerId, cancellationToken);
+        public async Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
+        {
+            await beforeLock.PassAsync(cancellationToken);
+            await inner.HoldCustomerReferenceAsync(tenantId, customerId, cancellationToken);
+        }
 
         public void DiscardPendingChanges() => inner.DiscardPendingChanges();
     }
@@ -1006,7 +1051,8 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
     {
         private readonly TestDatabase database;
         private readonly QepApiFactory factory;
-        private readonly SaveGate gate = new();
+        private readonly SaveGate beforeSave = new();
+        private readonly SaveGate beforeLock = new();
 
         private WriterRace(TestDatabase database)
         {
@@ -1017,7 +1063,8 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
                 var real = services.Single(service => service.ServiceType == typeof(IQuotationsUnitOfWork)).ImplementationType!;
                 services.RemoveAll<IQuotationsUnitOfWork>();
                 services.AddScoped<IQuotationsUnitOfWork>(provider =>
-                    new GatedUnitOfWork((IQuotationsUnitOfWork)ActivatorUtilities.CreateInstance(provider, real), gate));
+                    new GatedUnitOfWork(
+                        (IQuotationsUnitOfWork)ActivatorUtilities.CreateInstance(provider, real), beforeSave, beforeLock));
             }));
         }
 
@@ -1027,12 +1074,12 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
 
         public HttpClient Writer { get; private set; } = null!;
 
-        public static async Task<WriterRace> StartAsync()
+        public static async Task<WriterRace> StartAsync(string[]? permissions = null)
         {
             var race = new WriterRace(await StartDatabaseAsync());
             try
             {
-                race.Fx = await SetUpAsync(race.factory);
+                race.Fx = await SetUpAsync(race.factory, permissions);
                 race.Writer = race.WriterHost.CreateClient();
                 foreach (var header in race.Fx.Client.DefaultRequestHeaders)
                 {
@@ -1052,25 +1099,42 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         /// hasta terminar o quedar esperando un candado; se suelta el escritor.</summary>
         public async Task<T> RunAsync<T>(Func<Task<T>> write, Func<Task> edit)
         {
+            var writing = await PauseAsync(beforeSave, write);
+            await edit();
+            var consumer = Task.Run(() => DrainAsync(factory), Ct);
+            await FinishedOrWaitingOnALockAsync(consumer, database.GetConnectionString());
+            beforeSave.Release();
+            await consumer.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            return await writing.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        }
+
+        /// <summary>El escritor ya cargó la cotización y todavía no pide el candado del cliente; corre <paramref name="meanwhile"/> y
+        /// se suelta.</summary>
+        public async Task<T> RunBeforeLockAsync<T>(Func<Task<T>> write, Func<Task> meanwhile)
+        {
+            var writing = await PauseAsync(beforeLock, write);
+            await meanwhile();
+            beforeLock.Release();
+            return await writing.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        }
+
+        private static async Task<Task<T>> PauseAsync<T>(SaveGate gate, Func<Task<T>> write)
+        {
             gate.Armed = true;
             var writing = Task.Run(write, Ct);
             if (await Task.WhenAny(gate.Reached, writing).WaitAsync(TimeSpan.FromSeconds(60), Ct) == writing)
             {
                 await writing;
-                Assert.Fail("The writer finished without saving.");
+                Assert.Fail("The writer finished without reaching the gate.");
             }
 
-            await edit();
-            var consumer = Task.Run(() => DrainAsync(factory), Ct);
-            await FinishedOrWaitingOnALockAsync(consumer, database.GetConnectionString());
-            gate.Release();
-            await consumer.WaitAsync(TimeSpan.FromSeconds(60), Ct);
-            return await writing.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            return writing;
         }
 
         public async ValueTask DisposeAsync()
         {
-            gate.Release();
+            beforeSave.Release();
+            beforeLock.Release();
             Writer?.Dispose();
             await WriterHost.DisposeAsync();
             await factory.DisposeAsync();
