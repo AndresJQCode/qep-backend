@@ -368,6 +368,20 @@ public sealed partial class QuotationTemplateTests
         Assert.DoesNotContain("Entregar en", quotation, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Con los datos del cliente ya puestos por el mapeo, se imprimen; sin ellos (cliente que no resuelve) queda la frase.
+    [Fact]
+    public async Task ACustomerPartyWithDataPrintsItInsteadOfThePhrase()
+    {
+        var party = new QuotationPdfParty(true, "Ana Ruiz", "3001234567", "Calle 100 #15-20, Bogotá");
+        var order = Minimal() with { Kind = QuotationPdfKind.Order };
+
+        var filled = await RenderedTextAsync(order with { Billing = party, Shipping = party });
+
+        Assert.Equal(2, Count(filled, "Calle 100 #15-20, Bogotá"));
+        Assert.DoesNotContain("Los mismos datos del cliente", filled, StringComparison.Ordinal);
+        Assert.Contains("Los mismos datos del cliente", await RenderedTextAsync(order), StringComparison.Ordinal);
+    }
+
     // Lo único que el pedido cambia: el nombre del documento —membrete y pie— y el renglón de
     // vigencia, que un pedido no tiene. La prueba de contrato de arriba sólo mira que `data.kind`
     // exista; esta, que la plantilla decida con él.

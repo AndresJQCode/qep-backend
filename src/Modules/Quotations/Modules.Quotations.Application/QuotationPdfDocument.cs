@@ -163,8 +163,8 @@ public sealed record QuotationPdfWithholding(string Name, decimal Amount, string
 
 /// <summary>Una parte del documento: a quién se le factura, o a quién se le entrega.</summary>
 /// <param name="SameAsCustomer">
-/// Sin datos propios: se imprime una línea que lo dice, en vez de repetir por tercera vez lo que
-/// el bloque "Cliente" ya muestra.
+/// Sin datos propios. En la cotización los demás campos van vacíos y se imprime una línea que lo dice; en el pedido
+/// traen los datos del cliente y se imprimen (owner 2026-12-28).
 /// </param>
 /// <param name="TaxId">
 /// El documento de la parte de facturación: el del consumidor final del país de la empresa

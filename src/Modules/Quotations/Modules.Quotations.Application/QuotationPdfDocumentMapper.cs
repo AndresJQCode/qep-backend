@@ -113,8 +113,8 @@ public static class QuotationPdfDocumentMapper
             order.Client?.Cuc ?? string.Empty,
             Join(ContactSeparator, order.Client?.Phone, order.Client?.Email),
             Join(LocationSeparator, order.Client?.Address, order.Client?.CityName),
-            BillingFor(header.Parties, header.FinalConsumer),
-            ShippingFor(header.Parties, header.IsStorePickup),
+            OrderBillingFor(header, order.Client),
+            OrderShippingFor(header, order.Client),
             header.IsStorePickup,
             AdvisorLabelFor(order.AdvisorName),
             header.Currency,
@@ -258,7 +258,7 @@ public static class QuotationPdfDocumentMapper
                 Join(ContactSeparator, party.Phone, party.Email),
                 // El código postal va tras la dirección (spec 2026-11-24; sólo la entrega lo trae). Fuera de Colombia la
                 // parte guarda la ciudad como texto: se imprime después, con el país.
-                IsForeign(party)
+                IsForeign(party.Country)
                     ? Join(LocationSeparator, party.Address, party.PostalCode, Join(LocationSeparator, party.CityName, party.Country))
                     : Join(LocationSeparator, party.Address, party.PostalCode),
                 // Sólo la facturación guarda documento (la entrega lo descarta en el dominio); una
@@ -266,9 +266,9 @@ public static class QuotationPdfDocumentMapper
                 role == QuotationPartyRole.Billing ? party.IdentificationNumber ?? string.Empty : string.Empty);
     }
 
-    private static bool IsForeign(QuotationPartyResponse party) =>
-        !string.IsNullOrWhiteSpace(party.Country)
-        && !string.Equals(party.Country, QuotationPartyDetails.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
+    private static bool IsForeign(string? country) =>
+        !string.IsNullOrWhiteSpace(country)
+        && !string.Equals(country, QuotationPartyDetails.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Consumidor final no tiene fila de facturación —el dominio la prohíbe— pero
     /// tampoco es "los del cliente": la factura sale a otro nombre, con el documento del país de la empresa (el NIT
@@ -288,6 +288,50 @@ public static class QuotationPdfDocumentMapper
             : PartyFor(parties, QuotationPartyRole.Billing);
 
     private const string SimplifiedInvoiceNote = "Factura simplificada";
+
+    private const string UnresolvedDelivery = "Dirección por confirmar";
+
+    /// <summary>En el pedido, «los del cliente» van escritos (owner 2026-12-28): la frase no decía a qué dirección se
+    /// refería. El nombre sigue la regla de <see cref="BilledPartyResolver"/>: la razón social si el pedido factura a ella
+    /// o la persona es jurídica.</summary>
+    private static QuotationPdfParty OrderBillingFor(OrderResponse order, QuotationClientResponse? client)
+    {
+        var party = BillingFor(order.Parties, order.FinalConsumer);
+        if (!party.SameAsCustomer || client is null)
+        {
+            return party;
+        }
+
+        var usesBusinessName = (order.BillingUsesBusinessName || client.PersonType == nameof(PartyPersonType.Juridica))
+            && !string.IsNullOrWhiteSpace(client.BusinessName);
+        return CustomerParty(client, usesBusinessName ? client.BusinessName! : client.Name);
+    }
+
+    /// <summary>Un pedido de Shopify sin parte de envío es uno cuya dirección no llegó completa o no se pudo resolver (el
+    /// importador la deja en las notas): decir que es la del cliente mandaría el paquete a otro lado.</summary>
+    private static QuotationPdfParty OrderShippingFor(OrderResponse order, QuotationClientResponse? client)
+    {
+        var party = ShippingFor(order.Parties, order.IsStorePickup);
+        if (!party.SameAsCustomer)
+        {
+            return party;
+        }
+
+        if (order.Source == nameof(OrderSource.Shopify))
+        {
+            return new QuotationPdfParty(false, UnresolvedDelivery, string.Empty, string.Empty);
+        }
+
+        return client is null ? party : CustomerParty(client, client.Name);
+    }
+
+    // La dirección es el domicilio de la ficha, no la principal de la libreta: es la que usa el pedido sin parte propia.
+    private static QuotationPdfParty CustomerParty(QuotationClientResponse client, string name) =>
+        new(
+            true,
+            name,
+            Join(ContactSeparator, client.Phone, client.Email),
+            Join(LocationSeparator, client.Address, client.CityName, IsForeign(client.Country) ? client.Country : null));
 
     /// <summary>Recoger en tienda no tiene a dónde entregar: ni fila propia —el dominio la
     /// borra— ni "los del cliente", que se leería como "se entrega en la dirección del
