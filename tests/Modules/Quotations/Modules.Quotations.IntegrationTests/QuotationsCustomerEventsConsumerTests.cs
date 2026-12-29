@@ -256,19 +256,46 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         var survivor = await CustomerAsync(fx, vatSurplus: true);
         var merged = await CustomerAsync(fx);
         var created = await DraftAsync(fx, merged.Id);
-        var customersUrl = $"/api/v1/tenants/{fx.TenantId}/customers";
-        var preview = await fx.Client.GetFromJsonAsync<JsonElement>(
-            $"{customersUrl}/{survivor.Id}/merge-preview?mergedCustomerIds={merged.Id}", Ct);
-        using var merge = await SendAsync(
-            fx.Client, HttpMethod.Post, $"{customersUrl}/{survivor.Id}/merge", new { mergedCustomerIds = new[] { merged.Id } },
-            ifMatch: preview.GetProperty("survivor").GetProperty("version").GetInt64().ToString(CultureInfo.InvariantCulture));
-        Assert.True(merge.StatusCode == HttpStatusCode.OK, await merge.Content.ReadAsStringAsync(Ct));
+        await MergeAsync(fx, survivor.Id, merged.Id);
 
         await DrainAsync(fx.Factory);
 
         var saved = await GetAsync(fx, created.Id);
         Assert.Equal((survivor.Id, true, 100_000m), (saved.ClientId, saved.CustomerVatSurplus, saved.Total));
         Assert.Equal(0, await PendingAsync(fx.Factory, fx.TenantId));
+    }
+
+    // Spec 902, CA-3: el consumidor tiene la fila del borrador y no ha guardado; la fusión, que le cambia el cliente sin subir la
+    // versión, espera su commit. Host propio: deriva el host para frenar al consumidor justo antes de guardar.
+    [Fact]
+    public async Task AMergeWaitsForTheConsumerThatHoldsTheDraft()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var interceptor = new HoldSaveInterceptor();
+        await using var draining = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<QuotationsDbContext>(options => options.AddInterceptors(interceptor))));
+        var fx = await SetUpAsync(factory, [.. ManagerPermissions, CustomersPermissions.CustomerMerge]);
+        var survivor = await CustomerAsync(fx);
+        var merged = await CustomerAsync(fx);
+        var draft = await DraftAsync(fx, merged.Id);
+        await DrainAsync(factory);
+        await ChangeCustomerAsync(fx, merged, vatSurplus: true);
+
+        interceptor.Armed = true;
+        var consumer = Task.Run(() => DrainAsync(draining), Ct);
+        await interceptor.Reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        var merge = Task.Run(() => MergeAsync(fx, survivor.Id, merged.Id), Ct);
+        await FinishedOrWaitingOnALockAsync(merge, database.GetConnectionString());
+        var mergeWaited = !merge.IsCompleted;
+        interceptor.Release();
+        await Task.WhenAll(consumer, merge).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        await DrainAsync(factory);
+
+        Assert.True(mergeWaited, "The merge moved the draft while the consumer had not saved it.");
+        var saved = await GetAsync(fx, draft.Id);
+        Assert.Equal((survivor.Id, false, 119_000m), (saved.ClientId, saved.CustomerVatSurplus, saved.Total));
+        Assert.Equal(0, await PendingAsync(factory, fx.TenantId));
     }
 
     [Fact]
@@ -547,6 +574,17 @@ public sealed class QuotationsCustomerEventsConsumerTests(SharedQuotationsHost s
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand(sql, connection);
         return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task MergeAsync(Fixture fx, Guid survivorId, Guid mergedId)
+    {
+        var customersUrl = $"/api/v1/tenants/{fx.TenantId}/customers";
+        var preview = await fx.Client.GetFromJsonAsync<JsonElement>(
+            $"{customersUrl}/{survivorId}/merge-preview?mergedCustomerIds={mergedId}", Ct);
+        using var merge = await SendAsync(
+            fx.Client, HttpMethod.Post, $"{customersUrl}/{survivorId}/merge", new { mergedCustomerIds = new[] { mergedId } },
+            ifMatch: preview.GetProperty("survivor").GetProperty("version").GetInt64().ToString(CultureInfo.InvariantCulture));
+        Assert.True(merge.StatusCode == HttpStatusCode.OK, await merge.Content.ReadAsStringAsync(Ct));
     }
 
     private static async Task FinishedOrWaitingOnALockAsync(Task replica, string connectionString)
