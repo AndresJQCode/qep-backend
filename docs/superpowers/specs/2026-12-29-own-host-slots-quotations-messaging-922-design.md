@@ -34,7 +34,7 @@ Sólo `tests/`. En `QuotationsApiHarness` y `MessagingApiHarness`, igual que en 
 - `StartPooledDatabaseAsync()`, sin cupo, para los pares del pool (`QuotationsTestPool`, `MessagingTestPool`).
 - Ninguna prueba guarda una base propia y pide otra (revisado en los dos proyectos); se anota en el comentario de la constante.
 
-No cambia ningún límite de tiempo, no hay reintentos y ninguna de las cinco pruebas se toca.
+No cambia ningún límite de tiempo y no hay reintentos. De las cinco pruebas sólo se toca la de la purga, por su segunda causa (abajo).
 
 ## Pruebas
 
@@ -47,3 +47,24 @@ No cambia ningún límite de tiempo, no hay reintentos y ninguna de las cinco pr
 ## Fuera de alcance
 
 Customers, Catalog, Pipeline, Automations, Integrations, Shopify y Siigo usan el pool y tampoco tienen el máximo. No han fallado.
+
+## Resultados
+
+Los dos proyectos completos, en el Mac, sobre `ac529a56e`:
+
+| Proyecto | Resultado | Tiempo | Antes |
+|---|---|---|---|
+| Quotations | 1.451 en verde, 1 roja | 24 min | 34 min |
+| Messaging | 1.500 en verde, 2 omitidas | 47 min | 62 min |
+
+La espera del cupo no se registró: se estimó con las horas de inicio y fin del `.trx`, suponiendo que los cupos se entregan en orden.
+Descontada, ninguna prueba de host propio pasa de 100 s (la más larga, unos 68 s; medianas de 17 y 22 s).
+
+**Segunda causa, en la prueba de la purga.** Sin el corte por tiempo,
+`ThePurgeLeavesNoQuotationsRowOfTheTenantAndKeepsTheOtherOne` falló con «draft_catalog_refreshes was not seeded»: `SeedAsync` insertaba
+la fila ya vencida (`next_attempt_at = now()`) y `QuotationsCatalogEventsWorker`, vivo en el host, la tomaba mientras se sembraba la
+segunda empresa. Con 25 s de espera a propósito falla siempre. Ahora la fila vence al día siguiente (`3427f86d5`) y pasa con esa misma
+espera.
+
+Los proyectos completos no se repitieron después de `3bc705dc2` y `3427f86d5`: se corrieron las clases que tocan, los `*TestPoolTests` y
+las de las cinco pruebas (94 de Quotations y 14 de Messaging, todas en verde).
