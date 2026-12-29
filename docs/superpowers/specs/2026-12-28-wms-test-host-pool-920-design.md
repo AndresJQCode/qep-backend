@@ -32,20 +32,20 @@ using var __ = factory;
 
 ## No objetivos
 
-`src/`, los demás proyectos sin pool, `tests/Shared/TestHostPool` salvo que Wms muestre un defecto suyo (se anota), y las 5 pruebas
+`src/`, los demás proyectos sin pool, la mecánica de `TestHostPool.cs` salvo que Wms muestre un defecto suyo (se anota), y las 5 pruebas
 de Quotations y Messaging que cayeron por tiempo.
 
 ## Diseño
 
 Se copia la forma de Tenancy (`TenancyTestDatabase.cs`, `TenancyTestPool.cs`, `TenancyTestPoolTests.cs`):
 
-- **csproj:** `<UsesTestHostPool>true</UsesTestHostPool>`.
+- **csproj:** `<UsesTestHostPool>true</UsesTestHostPool>`. Agrega `Respawn`: se regenera el `packages.lock.json` del proyecto.
+- **`OwnHostSlots`** pasa de Tenancy a `tests/Shared/TestHostPool/` (una sola copia); sus pruebas se quedan en Tenancy.
 - **`WmsTestDatabase.cs`:** un servidor de Postgres por ensamblado (`SharedServerStart`, `DockerTransientRetry`), con
   `max_connections` dimensionado, una plantilla migrada por un arranque del host y clones por prueba. Declara
   `MaxParallelThreads = 16` y `OwnHostCapacity` (4, salvo que lo medido diga otra cosa). El tipo `TestDatabase` reemplaza a
   `PostgreSqlContainer` en los ayudantes; sólo usan `GetConnectionString()`.
-- **`WmsTestPool.cs`:** el pool, con `TenantId` y `OtherTenantId` como tenants fijos, más los otros ids constantes que se repitan
-  entre pruebas del pool. `QepApiFactory` recibe `hostedServices: false` para los pares.
+- **`WmsTestPool.cs`:** el pool, con `TenantId` y `OtherTenantId` como tenants fijos (son los únicos constantes repetidos). `QepApiFactory` recibe `hostedServices: false` para los pares.
 - **`RentAsync()` en `WmsApiHarness`:** toma un par y siembra el tenant con todos los módulos, como hace `OpenAsync()`. La
   conversión de las 1.099 pruebas cambia sólo el arranque:
 
@@ -55,6 +55,23 @@ Se copia la forma de Tenancy (`TenancyTestDatabase.cs`, `TenancyTestPool.cs`, `T
   ```
 
   La forma exacta la decide el implementador, si es mecánica y no toca el cuerpo. `lease.Factory` nunca se dispone en la prueba.
+  `WmsApiHarness.CreateClient` usa `CreateUntrackedClient()`: la fábrica guarda los clientes de `CreateClient()` hasta cerrarse.
+- **Cinco ayudantes disponen la fábrica a mano** y el reemplazo de tres líneas no los toca: `BasicInventoryEndToEndTests.cs:50`,
+  `Tasks/TaskCandidateQueryTests.cs:47`, `IntelligenceAiApiTests.cs:53`, `Inbound/ReceivingTestSupport.cs:432` y
+  `Outbound/OutboundTestSupport.cs:389`. Los que pasan al pool guardan el `lease` y disponen sólo el `lease`.
+- **Lectores de Quotations y Purchases por préstamo.** Unos 590 casos (casi todo `Inbound/` y `Outbound/`) sólo cambian
+  `IWmsOrderReader` o `IWmsPurchaseOrderReader` por un doble; con host propio se comerían la ganancia. La fábrica del pool registra
+  para esos dos puertos un delegante: usa el adaptador real si el préstamo no puso un doble, y el doble si lo puso. Se limpia al devolver
+  con `invalidateCaches`. Precedente aceptado: `CurrentSiigoHandler` (Siigo). Un `CreateAsync(configure)` con otro cambio sigue con host
+  propio. Una prueba confirma que el doble de un préstamo no llega al siguiente.
+- **Esperas de candados acotadas a su base.** Con un servidor compartido, una consulta a `pg_locks` o `pg_stat_activity` sin filtro ve los
+  bloqueos de otras pruebas y suelta la espera antes de tiempo: la carrera pasaría sin comprobarse. Se agrega
+  `datname = current_database()` (o el `database` equivalente) en `InventoryLedgerPostingTests.cs:404` y `:488`,
+  `Inbound/ReceivingToggleRaceTests.cs:62`, `Inbound/PurchasesStartedReceptionsTests.cs:88` y `Outbound/CrossDockWithdrawalTests.cs:399`
+  si no lo tiene. Es el ayudante, no una afirmación.
+- **Workers llamados a mano:** los de Wms son singletons registrados también por su tipo (`WmsInfrastructureExtensions.cs`), así que
+  `GetServices<IHostedService>().OfType<X>().Single()` pasa a `GetRequiredService<X>()`, que da la misma instancia, y la prueba puede ir
+  al pool.
 - **`OpenAsync(...)` queda como host propio:** un clon del servidor compartido, con cupo (`OwnHostSlots`), y con workers.
 - **`StartEmptyDatabaseAsync`** da una base vacía del servidor compartido.
 
@@ -62,11 +79,11 @@ Se copia la forma de Tenancy (`TenancyTestDatabase.cs`, `TenancyTestPool.cs`, `T
 
 | Caso | Dónde se vio |
 | --- | --- |
-| Cambia servicios (`configureServices`) o los módulos del host | todas las llamadas a `OpenAsync` con `configureServices` |
-| Deja DDL (`CREATE TRIGGER`, `ALTER TABLE`, particiones) | `BalanceReconciliationTests`, `TaskForwardCompatibilityTests`, `IncidentForwardCompatibilityTests`, `LedgerPartitionTests`, `PartitionMaintenanceTests`, `AssignmentSettingsApiTests`, `OperatorAvailabilityPersistenceTests`, `ReceiptConfirmPutawayTests`, `TaskClaimByHubApiTests`, `WmsTenantDataPurgerTests`, `TeamProductivityApiTests` |
-| Resuelve un `IHostedService` o espera a un worker de cualquier módulo (outbox, proyección de auditoría, push) | las 18 clases que nombran `IHostedService`, y las que espere quien convierta |
-| Usa el hub (`HubConnection`) o la presencia | `Realtime/*`, `Tasks/PutawayRealtimeTests`, `Tasks/TaskClaimByHubApiTests` |
-| Migra desde cero | `InventoryLedgerMigrationTests` |
+| Cambia servicios (`configureServices`), salvo los dos lectores de arriba | las demás llamadas a `OpenAsync` con `configureServices` |
+| Deja DDL (`CREATE TRIGGER`, `ALTER TABLE`, particiones) | `BalanceReconciliationTests`, `TaskForwardCompatibilityTests`, `IncidentForwardCompatibilityTests`, `PartitionMaintenanceTests`, `AssignmentSettingsApiTests`, `OperatorAvailabilityPersistenceTests`, `ReceiptConfirmPutawayTests`, `TaskClaimByHubApiTests`, `WmsTenantDataPurgerTests`, `TeamProductivityApiTests` |
+| Espera a un worker que corre solo (de cualquier módulo) | la revisión no encontró ninguna fuera de las del hub |
+| Usa el hub (`HubConnection`) o la presencia | las de `Realtime/` que conectan (`WmsTaskNoticeOutboxTests` no), `Tasks/PutawayRealtimeTests`, `Tasks/TaskClaimByHubApiTests`, `Availability/OperatorSignalApiTests` (las que conectan), `Outbound/OutboundReplenishApiTests.cs:395` |
+| Usa `IMigrator`/`MigrateAsync`, propio o por `WmsMigrationRewind` (deja esquema e historial cambiados y haría fallar a la prueba siguiente) | `InventoryLedgerMigrationTests`, `LedgerImmutabilityTests` (las dos de `Down`), `DeleteExistingWarehousesMigrationTests`, `IntelligenceAiMigrationTests`, `OperatingProfileMigrationTests`, `PickingEquipmentMigrationTests`, `RelocationMigrationTests`, `Tasks/TaskEventRecordedAtMigrationTests`, `Inbound/InboundReceivingMigrationTests`, `Shifts/OperatorShiftApiTests` |
 
 Es por prueba, no por clase: en una clase mixta, las demás pasan al pool. `OpenAsync(modules)` sin `configureServices` sí puede ir al
 pool, porque los módulos del tenant son filas: `RentAsync(modules)`.
@@ -76,9 +93,11 @@ pool, porque los módulos del tenant son filas: `RentAsync(modules)`.
 - **Verde por ausencia.** Una prueba que afirma que algo **no** pasó («no se mandó nada», «no hay filas») pasaría vacía en un host sin
   workers si lo que vigila lo haría un worker. Quien convierte las busca (`Assert.Empty`, conteos en 0 sobre outbox,
   notificaciones, auditoría o push) y deja con host propio las que dependan de uno.
-- **Estado en memoria del host.** Se inventarían los singletons con estado de Wms (`src/Modules/Wms`, `src/Bootstrapper/Wms*`) y se
-  decide por cada uno: se vacía con `invalidateCaches`, no cambia respuestas o la prueba conserva host propio.
-- **Limitadores por IP** compartidos entre préstamos: se revisa si alguna ruta de Wms tiene uno.
+- **Estado en memoria del host:** revisado. Ningún singleton de Wms cambia respuestas entre préstamos (`WmsMetrics` y las marcas de
+  `BalanceReconciliationWorker` no salen por HTTP; `WmsWarehouseNoticeCoalescer` va por id de bodega). Lo demás ya lo vacía el pool.
+- **Límites de tasa:** ninguna ruta usada por estas pruebas tiene uno.
+- **Límites de reloj con 16 hilos:** `RelocationProposalApiTests.cs:330` y `WarehouseLayoutApiTests.cs:800` (10 s),
+  `WarehouseLayoutWriteApiTests.cs:1297` (60 s) y `OperatingProfileSimulationApiTests.cs:245` (120 s). Se vigilan; no se sube uno sin medir.
 - **Ledger inmutable:** el pool ya limpia con `session_replication_role = replica`; una prueba del pool lo confirma con un movimiento real.
 - **Conexiones:** `TheSharedServerFitsTheWorstCaseOfTheAssembly` cubre 16 hilos.
 
@@ -92,7 +111,7 @@ bodega de la primera).
 ## Bloques
 
 1. Servidor compartido, pool, sus pruebas y la conversión de `WarehouseLayoutWriteApiTests` como piloto, medida antes y después.
-2. Conversión del resto por script, excepciones con su motivo y corrida por carpetas.
+2. Esperas de candados acotadas, lectores por préstamo, conversión del resto por script, excepciones con su motivo y corrida por carpetas.
 
 La corrida completa del proyecto, el gate y la medición final los hace la sesión que coordina, con turno.
 
