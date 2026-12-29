@@ -78,6 +78,9 @@ $report = Join-Path $out "report.md"
 $log = Join-Path $out "progress.log"
 
 if (-not $NoBuild) {
+    # En un worktree nuevo (el gate de noche) no hay paquetes restaurados y --no-restore fallaría.
+    dotnet restore --locked-mode -v q
+    if ($LASTEXITCODE -ne 0) { throw "La restauración de paquetes falló; no hay pruebas que correr." }
     dotnet build --no-restore -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "La compilación falló; no hay pruebas que correr." }
 }

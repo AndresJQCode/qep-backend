@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-28 — **La suite y el gate restauran los paquetes antes de compilar:** en un worktree nuevo, como el del gate nocturno, fallaban con `NETSDK1004`.
+  Rama `fix/night-scripts-restore`, sin tarjeta. **Falta** activar la tarea de noche.
 - 2026-12-28 — **El gate pasa a ser nocturno:** cada rama se mergea con build, pruebas de la tarjeta y revisión; la suite y el gate corren a las 22:00 sobre `develop`.
   Decisión del owner; permisos del plugin 0.43.2 al día, rama `chore/perfil-2026-12-28`. **Falta** que los scripts restauren en un worktree nuevo y activar la tarea de noche.
 - 2026-12-28 — **Las cotizaciones en borrador siguen el precio y el IVA vigentes del catálogo** (antes cada línea guardaba la foto del momento en que se agregó).
