@@ -1,11 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
+using TenantModuleKey = Modules.Tenancy.Domain.TenantModuleKey;
+using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 
 namespace Modules.Wms.IntegrationTests;
 
