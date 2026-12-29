@@ -241,10 +241,10 @@ public sealed class Quotation
     /// lo facturado, no lo cobrado en efectivo (ver <see cref="NetTotal"/>).</summary>
     public decimal Total { get; private set; }
 
-    /// <summary>Copia de <c>Customer.VatSurplus</c>, congelada al crear la cotización como las tasas del
-    /// cliente (spec impuestos por tipo D24): editar al cliente después no la mueve. Sólo la recopia
-    /// <see cref="ChangeClient"/>. La usa <see cref="RecalculateTotals"/> para eximir de IVA a esta
-    /// cotización entera.</summary>
+    /// <summary>Copia de <c>Customer.VatSurplus</c>, tomada al crear la cotización como las tasas del
+    /// cliente (spec impuestos por tipo D24). La recopian <see cref="ChangeClient"/> y, mientras
+    /// <see cref="FollowsLiveData"/>, <see cref="SyncCustomerTaxData"/> (spec 901); desde que sale, queda
+    /// congelada. La usa <see cref="RecalculateTotals"/> para eximir de IVA a esta cotización entera.</summary>
     public bool CustomerVatSurplus { get; private set; }
 
     /// <summary>La suma de las retenciones aplicadas (<see cref="AppliedWithholdings"/>), 0 si no aplica
@@ -493,8 +493,8 @@ public sealed class Quotation
 
     /// <summary>
     /// La foto de las tasas de retención (spec impuestos por tipo §7.5, D17): las del cliente
-    /// (<see cref="WithholdingSource.Customer"/>, copiadas al crear y sólo recopiadas por
-    /// <see cref="ChangeClient"/>) y las de los selectores de facturación propia
+    /// (<see cref="WithholdingSource.Customer"/>, copiadas al crear y recopiadas por
+    /// <see cref="ChangeClient"/> y por <see cref="SyncCustomerTaxData"/>) y las de los selectores de facturación propia
     /// (<see cref="WithholdingSource.Billing"/>, <see cref="SetBillingWithholdings"/>). Las dos fuentes
     /// conviven: pasar de un modo de facturación al otro no borra la del otro modo. Cada fila guarda lo que
     /// dio el último recálculo.
@@ -1758,7 +1758,7 @@ public sealed class Quotation
     /// caso de uso — las dos partes vuelven a "los datos del cliente" (las que había copiaron al
     /// cliente viejo: dejarlas sería facturarle a uno y entregarle a otro sin que nadie lo pidiera)
     /// y la foto de tasas de retención y el excedente de IVA pasan a ser los del cliente nuevo (spec
-    /// impuestos por tipo §7.6, la única recopia del cliente en una cotización), así que los totales
+    /// impuestos por tipo §7.6; la otra recopia es <see cref="SyncCustomerTaxData"/>, del mismo cliente), así que los totales
     /// cambian. Los selectores de facturación propia se vacían: se eligieron para otro cliente.
     ///
     /// Lo que **no** cambia: el número de cotización y sus líneas de producto. El número ya se
@@ -1805,6 +1805,85 @@ public sealed class Quotation
         ReplaceWithholdings(WithholdingSource.Billing, []);
         Touch(updatedBy, occurredAt);
         return new MunicipalReResolution(true, OperationCityId, OperationCityId, discarded, []);
+    }
+
+    /// <summary>
+    /// Si este documento sigue los datos vigentes de su cliente (spec 901 §3.2) y del catálogo (spec 903): un borrador que
+    /// nunca salió, sin eliminar, que no es de proyecto. Los demás conservan la foto que el cliente vio o la que se pactó.
+    /// <para>Las consultas <c>ListDraftIdsFollowingCustomerAsync</c> y <c>DraftCatalogRefreshQueue.EnqueueAsync</c> repiten
+    /// esta condición: si cambia una, cambian las tres.</para>
+    /// </summary>
+    public bool FollowsLiveData =>
+        Status == QuotationStatus.Draft && SentAt is null && DeletedAt is null && Kind == QuotationKind.Standard
+        && ProjectStage is null;
+
+    /// <summary>
+    /// Pone en cada línea el precio de lista y la tasa vigentes de su variante (spec 903 §3.3), redondeados con la regla del
+    /// documento, y rehace los totales. Una línea que no está en <paramref name="prices"/> conserva lo que tenía. El descuento no
+    /// se toca: lo rehace el recálculo. No es una edición: <see cref="Version"/> la sube quien compruebe que algo cambió.
+    /// </summary>
+    public void RepriceFromCatalog(IReadOnlyDictionary<Guid, CatalogLinePrice> prices, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(prices);
+        if (!FollowsLiveData)
+        {
+            return;
+        }
+
+        foreach (var item in _items)
+        {
+            if (prices.TryGetValue(item.VariantId, out var price))
+            {
+                item.Reprice(
+                    new QuotationItemPricing(price.UnitPrice, item.DiscountPercentage, price.TaxPercentage),
+                    Currency, BillingAccount?.Country, ChargesVat, PriceRounding, at);
+            }
+        }
+
+        RecalculateTotals();
+    }
+
+    /// <summary>
+    /// Sube la versión de un borrador que cambió al tomar el catálogo (spec 903 §3.3). No hay persona detrás:
+    /// <see cref="UpdatedBy"/> conserva el último editor, como en <see cref="Expire"/>.
+    /// </summary>
+    public void RecordCatalogSync(DateTimeOffset at) => Touch(null, at);
+
+    /// <summary>
+    /// Trae el excedente de IVA y las retenciones vigentes del cliente a la fuente <c>Customer</c> (spec 901 §3.3) y recalcula.
+    /// La facturación propia no se toca. Devuelve <c>null</c>, sin mover nada, si el documento no sigue al cliente o si nada
+    /// cambió. No hay persona detrás: <see cref="UpdatedBy"/> conserva el último editor, como en <see cref="Expire"/>.
+    /// </summary>
+    public CustomerTaxSync? SyncCustomerTaxData(
+        bool customerVatSurplus,
+        IReadOnlyList<WithholdingRate> customerWithholdings,
+        MunicipalContext municipal,
+        DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(customerWithholdings);
+        ArgumentNullException.ThrowIfNull(municipal);
+        if (!FollowsLiveData)
+        {
+            return null;
+        }
+
+        var (rates, added, removed) = MunicipalReResolver.FollowCustomer(
+            [.. CustomerWithholdings.Select(row => row.Rate)], customerWithholdings, municipal, OperationCityId);
+        var surplusChanged = CustomerVatSurplus != customerVatSurplus;
+        var ratesChanged = added.Count > 0 || removed.Count > 0;
+        if (!surplusChanged && !ratesChanged)
+        {
+            return null;
+        }
+
+        CustomerVatSurplus = customerVatSurplus;
+        if (ratesChanged)
+        {
+            ReplaceWithholdings(WithholdingSource.Customer, rates);
+        }
+
+        Touch(null, occurredAt);
+        return new CustomerTaxSync(surplusChanged ? customerVatSurplus : null, added, removed);
     }
 
     /// <summary>

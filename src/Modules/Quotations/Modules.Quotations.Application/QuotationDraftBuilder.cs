@@ -72,7 +72,8 @@ public sealed class QuotationDraftBuilder(
         var validUntil = edits.ValidUntil ?? input.Today.AddDays(DefaultValidityDays);
 
         // Las tasas del cliente, de todos sus países (D16, D17), con la UVT del hoy del tenant: es la fecha del
-        // documento que nace. Quedan congeladas; sólo ChangeClient las vuelve a copiar.
+        // documento que nace. Quedan copiadas; las vuelven a copiar ChangeClient y, en un borrador, SyncCustomerTaxData cuando
+        // cambian los datos tributarios del cliente (spec 901).
         var customerWithholdings = await withholdingLookup.ForCustomerAsync(
             input.TenantId, input.ClientId, country: null, input.Today, cancellationToken);
 

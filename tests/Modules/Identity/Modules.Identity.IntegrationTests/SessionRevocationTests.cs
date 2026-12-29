@@ -28,7 +28,7 @@ namespace Modules.Identity.IntegrationTests;
 /// </summary>
 public sealed class SessionRevocationTests
 {
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PollTimeout = SessionRevocationWorker.PollInterval * 3;
     private static readonly string[] AdvisorRoles = ["advisor"];
 
     /// <summary>
@@ -61,7 +61,7 @@ public sealed class SessionRevocationTests
 
         Assert.Equal(HttpStatusCode.OK, (await SuspendAsync(ownerClient, tenantId, member.Id)).StatusCode);
 
-        await WaitUntilAsync(async () => await IsRevokedAsync(connection, sessionId));
+        await TickUntilAsync(factory, async () => await IsRevokedAsync(connection, sessionId));
         Assert.Equal(0, await CountProcessedAsync(connection, poison));
         Assert.Equal(1, await AttemptsAsync(connection, poison));
     }
@@ -132,7 +132,7 @@ public sealed class SessionRevocationTests
         clock.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1));
         await TickUntilAsync(factory, async () => await IsRevokedAsync(connection, sessionId));
 
-        await WaitUntilAsync(async () => await CountProcessedAsync(connection, poison) == 1);
+        await TickUntilAsync(factory, async () => await CountProcessedAsync(connection, poison) == 1);
         Assert.Equal(lastFailedAttempt + 1, await AttemptsAsync(connection, poison));
     }
 
@@ -161,6 +161,7 @@ public sealed class SessionRevocationTests
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
+        // La única de la clase que espera al timer, sin correr ticks: es la que prueba que el worker corre solo.
         await WaitUntilAsync(async () => await IsRevokedAsync(connection, sessionId));
 
         Assert.Equal("membership_removed", await RevokedReasonAsync(connection, sessionId));
@@ -381,8 +382,8 @@ public sealed class SessionRevocationTests
     private static SessionRevocationWorker Worker(QepApiFactory factory) =>
         factory.Services.GetServices<IHostedService>().OfType<SessionRevocationWorker>().Single();
 
-    // Corre ticks del worker hasta que la condición se cumpla. Las pruebas que cuentan ticks no pueden
-    // esperar al timer: tarda el PollInterval del worker (15 s desde e7ea2083), lo mismo que PollTimeout.
+    // Corre ticks del worker hasta que la condición se cumpla, sin esperar al timer: cada prueba pagaría hasta un
+    // PollInterval entero, y las que cuentan ticks necesitan correrlos ellas.
     // Un tick del timer a la vez no molesta: el reclamo deja procesar el mensaje a uno solo.
     private static async Task TickUntilAsync(QepApiFactory factory, Func<Task<bool>> condition)
     {

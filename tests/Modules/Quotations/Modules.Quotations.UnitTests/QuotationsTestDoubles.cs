@@ -334,10 +334,14 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
     /// <summary>Con true, <see cref="FindAsync"/> no resuelve al cliente (borrado o de otro tenant).</summary>
     public bool Unresolvable { get; init; }
 
+    /// <summary>El id de la última ficha pedida.</summary>
+    public Guid? LastFoundClientId { get; private set; }
+
     public Task<QuotationCustomerRef?> FindAsync(
         Guid tenantId, Guid clientId, CancellationToken cancellationToken)
     {
         FindCalls++;
+        LastFoundClientId = clientId;
         return Task.FromResult<QuotationCustomerRef?>(Unresolvable ? null : customer);
     }
 
@@ -522,6 +526,19 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     public Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         Task.FromResult(quotation.ProjectEstimationTaskId == taskId ? quotation : null);
+
+    // En memoria no hay filas que bloquear.
+    public Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
+        Guid tenantId, Guid clientId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<QuotationId>>(
+        [
+            .. Stored.Prepend(quotation)
+                .Where(stored => stored.TenantId == tenantId && stored.ClientId == clientId && stored.FollowsLiveData)
+                .OrderBy(stored => stored.CreatedAt)
+                .Select(stored => stored.Id),
+        ]);
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
@@ -871,6 +888,13 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
     public Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         Task.FromResult(quotations.FirstOrDefault(value => value.ProjectEstimationTaskId == taskId));
+
+    public Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
+        Guid tenantId, Guid clientId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>

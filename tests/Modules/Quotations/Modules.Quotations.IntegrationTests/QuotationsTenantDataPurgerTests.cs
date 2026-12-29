@@ -27,7 +27,8 @@ public sealed class QuotationsTenantDataPurgerTests
 
     private static readonly string[] SeededTables =
     [
-        "carrier_names", "carriers", "document_send_leases", "export_jobs", "order_number_counters", "orders", "orders_export_layouts",
+        "carrier_names", "carriers", "document_send_leases", "draft_catalog_refreshes", "export_jobs", "order_number_counters",
+        "orders", "orders_export_layouts",
         "pdf_payment_account", "pdf_sections", "quotation_number_counters", "quotation_pdfs", "quotations",
         "tenant_minimum_totals", "tenant_quotation_settings",
     ];
@@ -300,6 +301,12 @@ public sealed class QuotationsTenantDataPurgerTests
             var lease = await leases.TryAcquireAsync(tenantId, SendLeaseDocument.Quotation, quotation.Id, TimeSpan.FromMinutes(5), Ct);
             await leases.ReleaseAsync(tenantId, SendLeaseDocument.Quotation, quotation.Id, lease!.Value, Ct);
         }
+
+        // Spec 903: una fila de la cola sin borrador, que la cascada de quotations no arrastra.
+        Assert.Equal(1, await ExecuteSqlAsync(
+            factory,
+            "INSERT INTO quotations.draft_catalog_refreshes (quotation_id, tenant_id, requested_at, next_attempt_at, attempts) " +
+            $"VALUES ('{Guid.CreateVersion7()}', '{tenantId}', now(), now(), 0)"));
 
         return tenantId;
     }

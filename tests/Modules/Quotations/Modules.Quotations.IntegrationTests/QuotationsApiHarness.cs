@@ -1085,7 +1085,8 @@ internal static class QuotationsApiHarness
     }
 
     /// <summary>Cambia el excedente de IVA y, si se pasan, las tasas de retención de un cliente ya creado -- para probar
-    /// que una cotización ya creada **no** se entera (spec impuestos por tipo D17, D24: la foto se congela). El resto de
+    /// que una cotización ya creada **no** se entera mientras no corra el consumidor de Quotations (spec 901), y los
+    /// hosts que la usan no lo corren; las que ya no son borrador nunca se enteran (spec impuestos por tipo D17, D24). El resto de
     /// los campos se repiten tal cual porque <c>UpdateCustomerRequest</c> reemplaza el recurso entero; tasas en null las
     /// conserva.</summary>
     public static async Task UpdateCustomerRetentionAsync(
