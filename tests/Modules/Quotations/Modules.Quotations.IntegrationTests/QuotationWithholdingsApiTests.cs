@@ -210,8 +210,9 @@ public sealed class QuotationWithholdingsApiTests
         Assert.Equal(new[] { retefuente }, fetched.CustomerWithholdingTaxRates.Select(rate => rate.Id).ToArray());
     }
 
-    // D17, D24: editar la ficha del cliente no mueve una cotización en borrador, ni al guardarla de nuevo: ni sus tasas
-    // ni su excedente de IVA. Sólo cambiar de cliente vuelve a copiar.
+    // D17, D24: guardar el borrador no vuelve a copiar del cliente ni sus tasas ni su excedente de IVA. Acá no se mueve
+    // porque el host de la prueba no corre el consumidor de eventos del cliente; en producción sí corre y lo actualiza
+    // (spec 901).
     [Fact]
     public async Task EditingTheCustomerDoesNotMoveADraft()
     {
