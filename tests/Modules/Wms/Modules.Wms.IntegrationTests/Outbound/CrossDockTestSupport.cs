@@ -53,12 +53,9 @@ internal sealed class CrossDockFixture : IAsyncDisposable
     public static async Task<CrossDockFixture> CreateAsync(bool enabled = true, LedgerSpy? ledger = null)
     {
         var purchases = new FakePurchaseOrderReader();
-        var outbound = await OutboundFixture.CreateAsync(services =>
-        {
-            services.RemoveAll<IWmsPurchaseOrderReader>();
-            services.AddSingleton<IWmsPurchaseOrderReader>(purchases);
-            ledger?.Install(services);
-        });
+        // Con el espía del ledger el host es propio: cambia más que los lectores.
+        var outbound = await OutboundFixture.CreateAsync(
+            ledger is null ? null : ledger.Install, purchaseOrders: purchases);
         var receiving = ReceivingFixture.Over(outbound.Database, outbound.Factory, purchases, outbound.Manager, outbound.WarehouseId);
         await receiving.SetReceivingAsync(true);
         var fixture = new CrossDockFixture(outbound, receiving);

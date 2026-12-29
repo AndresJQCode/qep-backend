@@ -82,9 +82,14 @@ internal sealed class ReceivingFixture : IAsyncDisposable
 {
     private readonly TestDatabase _database;
 
+    // El par o el host propio; null en las ayudas de Over, que no disponen nada.
+    private readonly WmsHost? _host;
+
     private ReceivingFixture(
-        TestDatabase database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid memberId, Guid warehouseId)
+        TestDatabase database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid memberId, Guid warehouseId,
+        WmsHost? host = null)
     {
+        _host = host;
         _database = database;
         Factory = factory;
         Orders = orders;
@@ -111,19 +116,17 @@ internal sealed class ReceivingFixture : IAsyncDisposable
     public string Url { get; } = WmsUrl();
 
     /// <param name="configure">Lo que la prueba quiere cambiar del contenedor además de Compras (por ejemplo, anotar el orden de las llamadas).</param>
-    public static async Task<ReceivingFixture> CreateAsync(bool receivingEnabled = true, Action<IServiceCollection>? configure = null)
+    /// <param name="ownHost">La prueba deja DDL: no puede usar un par del pool.</param>
+    public static async Task<ReceivingFixture> CreateAsync(
+        bool receivingEnabled = true, Action<IServiceCollection>? configure = null, bool ownHost = false)
     {
         var orders = new FakePurchaseOrderReader();
-        var (database, factory) = await OpenAsync(configureServices: services =>
-        {
-            services.RemoveAll<IWmsPurchaseOrderReader>();
-            services.AddSingleton<IWmsPurchaseOrderReader>(orders);
-            configure?.Invoke(services);
-        });
+        var host = await WmsHost.OpenAsync(purchaseOrders: orders, configure: configure, ownHost: ownHost);
+        var (database, factory) = (host.Database, host.Factory);
         var manager = CreateManager(factory);
         var memberId = await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
-        var fixture = new ReceivingFixture(database, factory, orders, manager, memberId, warehouse.Id);
+        var fixture = new ReceivingFixture(database, factory, orders, manager, memberId, warehouse.Id, host);
         if (receivingEnabled)
         {
             await fixture.SetReceivingAsync(true);
@@ -428,7 +431,9 @@ internal sealed class ReceivingFixture : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Manager.Dispose();
-        Factory.Dispose();
-        await _database.DisposeAsync();
+        if (_host is not null)
+        {
+            await _host.DisposeAsync();
+        }
     }
 }

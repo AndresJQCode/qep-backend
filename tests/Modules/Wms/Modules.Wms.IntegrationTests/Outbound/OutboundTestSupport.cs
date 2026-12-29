@@ -80,9 +80,12 @@ internal sealed class OutboundFixture : IAsyncDisposable
 {
     private readonly TestDatabase _database;
 
+    private readonly WmsHost _host;
+
     private OutboundFixture(
-        TestDatabase database, QepApiFactory factory, FakeOrderReader orders, LedgerSetup setup, Guid handling, Guid packing)
+        WmsHost host, TestDatabase database, QepApiFactory factory, FakeOrderReader orders, LedgerSetup setup, Guid handling, Guid packing)
     {
+        _host = host;
         _database = database;
         Factory = factory;
         Orders = orders;
@@ -118,15 +121,14 @@ internal sealed class OutboundFixture : IAsyncDisposable
 
     public string Url { get; } = WmsUrl();
 
-    public static async Task<OutboundFixture> CreateAsync(Action<IServiceCollection>? configure = null)
+    /// <param name="purchaseOrders">El doble de Compras, para el cross dock.</param>
+    /// <param name="ownHost">La prueba usa el hub o deja DDL: no puede usar un par del pool.</param>
+    public static async Task<OutboundFixture> CreateAsync(
+        Action<IServiceCollection>? configure = null, IWmsPurchaseOrderReader? purchaseOrders = null, bool ownHost = false)
     {
         var orders = new FakeOrderReader();
-        var (database, factory) = await OpenAsync(configureServices: services =>
-        {
-            services.RemoveAll<IWmsOrderReader>();
-            services.AddSingleton<IWmsOrderReader>(orders);
-            configure?.Invoke(services);
-        });
+        var host = await WmsHost.OpenAsync(orders, purchaseOrders, configure, ownHost);
+        var (database, factory) = (host.Database, host.Factory);
         var setup = await ArrangeAsync(database, factory);
         var locations = await ListLocationsAsync(setup.Manager, setup.WarehouseId);
         var packing = await setup.Manager.PostAsJsonAsync(
@@ -135,6 +137,7 @@ internal sealed class OutboundFixture : IAsyncDisposable
             TestContext.Current.CancellationToken);
         Assert.True(packing.IsSuccessStatusCode, await BodyAsync(packing));
         return new OutboundFixture(
+            host,
             database,
             factory,
             orders,
@@ -385,7 +388,6 @@ internal sealed class OutboundFixture : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Manager.Dispose();
-        Factory.Dispose();
-        await _database.DisposeAsync();
+        await _host.DisposeAsync();
     }
 }

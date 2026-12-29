@@ -382,7 +382,8 @@ public sealed class OutboundReplenishApiTests
     [Fact]
     public async Task CreatingAReplenishInTheConsumerPublishesOneWarehouseNotice()
     {
-        await using var f = await OutboundFixture.CreateAsync();
+        // Host propio: se conecta al hub.
+        await using var f = await OutboundFixture.CreateAsync(ownHost: true);
         var bin = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
         var second = await CreateVariantAsync(f.Factory, "V-NOTICE-2", null, [12]);
         await f.StockAsync(bin.Id, 5);
