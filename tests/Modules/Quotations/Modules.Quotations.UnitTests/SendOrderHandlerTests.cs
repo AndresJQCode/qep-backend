@@ -835,7 +835,8 @@ public sealed class SendOrderHandlerTests
                 new StubTenantDirectory()),
             new OrderPdfProvider(
                 renderer, storage, new FixedTenantClock(Now), new StubQuotationLogoLookup(),
-                tenant, new StubPdfContentStore(), new RichTextHtmlReader()),
+                tenant, new StubPdfContentStore(), new RichTextHtmlReader(),
+                new StubQuotationGeographyLookup(new Dictionary<Guid, string>())),
             storage,
             customers,
             whatsAppFailure is not null

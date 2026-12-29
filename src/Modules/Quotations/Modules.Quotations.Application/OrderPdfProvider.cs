@@ -30,7 +30,8 @@ public sealed class OrderPdfProvider(
     IQuotationLogoLookup logoLookup,
     ITenantDirectory tenantDirectory,
     IPdfContentStore pdfContentStore,
-    IRichTextReader richTextReader)
+    IRichTextReader richTextReader,
+    IQuotationGeographyLookup geographyLookup)
     : IOrderPdfProvider
 {
     public async Task<string> RenderAndSaveAsync(
@@ -49,7 +50,11 @@ public sealed class OrderPdfProvider(
 
         // Sin caché no hay huella que guardar: las secciones se leen en cada envío (spec 2026-11-16 §5.4).
         var pdfContent = await pdfContentStore.GetAsync(tenantId, cancellationToken);
-        var mapped = QuotationPdfDocumentMapper.FromOrder(detail, calendar, pdfLogo, regional?.NumberFormat, regional?.Language);
+        // La parte colombiana guarda el id de su ciudad, no el nombre.
+        Guid[] cityIds = [.. detail.Order.Parties.Select(party => party.CityId).OfType<Guid>().Distinct()];
+        var cityNames = cityIds.Length == 0 ? null : await geographyLookup.FindCityNamesAsync(cityIds, cancellationToken);
+        var mapped = QuotationPdfDocumentMapper.FromOrder(
+            detail, calendar, pdfLogo, regional?.NumberFormat, regional?.Language, cityNames);
         var content = await renderer.RenderAsync(
             mapped with { Sections = QuotationPdfSectionsBuilder.Build(pdfContent, mapped, richTextReader) }, cancellationToken);
         return await storage.SaveOrderAsync(tenantId, orderId, content, cancellationToken);
