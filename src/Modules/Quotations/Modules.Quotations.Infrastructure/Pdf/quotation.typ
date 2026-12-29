@@ -323,7 +323,8 @@
 
 // ---------------------------------------------------------------------------- partes
 
-// Sólo cuando alguna parte tiene datos propios o el cliente recoge en tienda. Si las dos son
+// En el pedido sale siempre (owner 2026-12-28): quien lo despacha y lo factura necesita verlo dicho.
+// En la cotización, sólo cuando alguna parte tiene datos propios o el cliente recoge en tienda. Si las dos son
 // "los mismos datos del cliente", la banda entera desaparece en vez de repetir por tercera vez
 // lo que la ficha ya dice. Recoger en tienda sí la muestra aunque la facturación siga al cliente:
 // sin ella el documento callaría que no hay entrega, y callar se lee como "a la dirección del
@@ -341,7 +342,7 @@
   #if valor.location != "" [\ #valor.location]
 ]
 
-#if data.isStorePickup or data.carrierName != none or not data.billing.sameAsCustomer or not data.shipping.sameAsCustomer [
+#if es-pedido or data.isStorePickup or data.carrierName != none or not data.billing.sameAsCustomer or not data.shipping.sameAsCustomer [
   #grid(
     columns: (1fr, 1fr),
     column-gutter: 10mm,

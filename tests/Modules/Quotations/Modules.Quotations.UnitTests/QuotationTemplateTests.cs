@@ -354,6 +354,20 @@ public sealed partial class QuotationTemplateTests
     public async Task TheTemplateCompilesWithAMinimalOrder() =>
         await AssertCompilesAsync(Minimal() with { Kind = QuotationPdfKind.Order });
 
+    // El pedido siempre dice a quién se factura y a dónde se entrega, aunque las dos partes sean las del cliente (owner
+    // 2026-12-28). La cotización sigue sin repetir lo que la ficha ya dice.
+    [Fact]
+    public async Task AnOrderAlwaysPrintsBillingAndDelivery()
+    {
+        var order = await RenderedTextAsync(Minimal() with { Kind = QuotationPdfKind.Order });
+        var quotation = await RenderedTextAsync(Minimal());
+
+        Assert.Contains("Facturar a", order, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Entregar en", order, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Facturar a", quotation, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Entregar en", quotation, StringComparison.OrdinalIgnoreCase);
+    }
+
     // Lo único que el pedido cambia: el nombre del documento —membrete y pie— y el renglón de
     // vigencia, que un pedido no tiene. La prueba de contrato de arriba sólo mira que `data.kind`
     // exista; esta, que la plantilla decida con él.
