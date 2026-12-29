@@ -303,10 +303,11 @@ public sealed class QuotationsTenantDataPurgerTests
         }
 
         // Spec 903: una fila de la cola sin borrador, que la cascada de quotations no arrastra.
+        // Vence mañana para que el worker del host no la tome antes de contarla.
         Assert.Equal(1, await ExecuteSqlAsync(
             factory,
             "INSERT INTO quotations.draft_catalog_refreshes (quotation_id, tenant_id, requested_at, next_attempt_at, attempts) " +
-            $"VALUES ('{Guid.CreateVersion7()}', '{tenantId}', now(), now(), 0)"));
+            $"VALUES ('{Guid.CreateVersion7()}', '{tenantId}', now(), now() + interval '1 day', 0)"));
 
         return tenantId;
     }
