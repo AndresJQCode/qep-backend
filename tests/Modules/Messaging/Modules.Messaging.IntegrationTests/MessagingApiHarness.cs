@@ -45,7 +45,8 @@ internal static class MessagingApiHarness
     /// <summary>Los hosts propios vivos a la vez (<see cref="OwnHostSlots"/>): cada base propia toma un cupo mientras vive. Con 16
     /// hilos eran hasta 16 arranques simultáneos de un host con todos sus workers, y las pruebas de host propio vencían el
     /// <c>HttpClient</c> de 100 s (suite del 2026-12-28, tarjeta 922). Los pares del pool no lo toman. Ninguna prueba ni fixture
-    /// guarda una base propia y pide otra: la que lo haga puede esperar un cupo que no vuelve.</summary>
+    /// guarda una base propia y pide otra: la que lo haga puede esperar un cupo que no vuelve. El cupo cuenta bases, no hosts: una
+    /// prueba que deriva el host con <c>WithWebHostBuilder</c> puede tener dos hosts sobre la misma.</summary>
     public const int OwnHostCapacity = 4;
 
     /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql

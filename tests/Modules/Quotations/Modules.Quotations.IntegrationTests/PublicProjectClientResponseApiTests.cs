@@ -400,14 +400,41 @@ public sealed class PublicProjectClientResponseApiTests(SharedQuotationsHost sha
         public static async Task<Race> StartAsync()
         {
             var database = await StartDatabaseAsync();
-            return new Race(database, new QepApiFactory(database.GetConnectionString()));
+            QepApiFactory? factory = null;
+            try
+            {
+                factory = new QepApiFactory(database.GetConnectionString());
+                return new Race(database, factory);
+            }
+            catch
+            {
+                try
+                {
+                    if (factory is not null)
+                    {
+                        await factory.DisposeAsync();
+                    }
+                }
+                finally
+                {
+                    await database.DisposeAsync();
+                }
+
+                throw;
+            }
         }
 
         public async ValueTask DisposeAsync()
         {
-            await Colliding.DisposeAsync();
-            await Factory.DisposeAsync();
-            await _database.DisposeAsync();
+            try
+            {
+                await Colliding.DisposeAsync();
+                await Factory.DisposeAsync();
+            }
+            finally
+            {
+                await _database.DisposeAsync();
+            }
         }
     }
 
