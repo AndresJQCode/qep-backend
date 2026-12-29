@@ -253,11 +253,14 @@ function Get-BlockingApiProcess {
 # Los procesos vivos con la forma de Win32_Process (Name, ProcessId, ParentProcessId, ExecutablePath, CommandLine,
 # CreationDate). En Windows sale de CIM; en macOS y Linux (pwsh 7) no hay CIM, así que sale de Get-Process, con «.exe» al
 # final del nombre para que los filtros por «Api.exe» o «dotnet.exe» funcionen igual. -UseGetProcess fuerza ese camino.
+# -OperationTimeoutSec le pone plazo a la consulta de CIM y hace que su error lance; sin él (0), queda como siempre.
 function Get-LiveProcesses {
-    param([switch]$UseGetProcess)
+    param([switch]$UseGetProcess, [int]$OperationTimeoutSec = 0)
 
     if (-not $UseGetProcess -and $env:OS -eq 'Windows_NT') {
-        return @(Get-CimInstance Win32_Process | Select-Object Name, ProcessId, ParentProcessId, ExecutablePath, CommandLine, CreationDate)
+        $deadline = @{}
+        if ($OperationTimeoutSec -gt 0) { $deadline = @{ OperationTimeoutSec = $OperationTimeoutSec; ErrorAction = 'Stop' } }
+        return @(Get-CimInstance Win32_Process @deadline | Select-Object Name, ProcessId, ParentProcessId, ExecutablePath, CommandLine, CreationDate)
     }
     return @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
             $parent = $null
@@ -353,7 +356,7 @@ function Invoke-ParallelRuns {
     foreach ($run in $Runs) { $pending.Enqueue($run) }
     $active = @()
     # Si algo lanza a mitad de camino (un Start-Process que falla, un error en el sondeo), los procesos ya lanzados por
-    # esta función se detienen: nunca quedan `dotnet test` huérfanos. Sólo toca los suyos.
+    # esta función se detienen con lo que ellos hayan lanzado: nunca quedan `dotnet test` huérfanos. Sólo toca los suyos.
     try {
     while ($pending.Count -gt 0 -or $active.Count -gt 0) {
         while ($pending.Count -gt 0 -and $active.Count -lt [math]::Max(1, $Limit)) {
@@ -383,9 +386,8 @@ function Invoke-ParallelRuns {
     }
     }
     finally {
-        foreach ($item in @($active)) {
-            if (-not $item.Process.HasExited) { Stop-Process -Id $item.Process.Id -Force -ErrorAction SilentlyContinue }
-        }
+        # Stop-ProcessTree no lanza: un fallo con uno no deja a los demás sin detener.
+        foreach ($item in @($active)) { Stop-ProcessTree -Process $item.Process }
     }
     return $results
 }
@@ -426,33 +428,70 @@ function Get-ContainerEngine {
     }
 }
 
+# Detiene un PID sólo si sigue siendo el proceso que arrancó a esa hora: entre la foto y este momento pudo terminar y el
+# PID pasar a otro. La tolerancia cubre que CIM trunca la hora a microsegundos. Si ya no existe o es otro, no hace nada.
+function Stop-SameProcess {
+    param([int]$Id, [datetime]$Started)
+
+    $live = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    if (-not $live) { return }
+    try {
+        # Con el handle abierto, la hora que se lee y el proceso que se detiene son el mismo.
+        $null = $live.Handle
+        # En PowerShell, una propiedad que no se puede leer llega como $null.
+        $liveStarted = $live.StartTime
+        if ($null -eq $liveStarted) {
+            if (Get-Process -Id $Id -ErrorAction SilentlyContinue) {
+                Write-Warning "No se detuvo el proceso ${Id}: no se pudo leer a qué hora arrancó."
+            }
+            return
+        }
+        if ([math]::Abs(($liveStarted - $Started).TotalMilliseconds) -gt 10) { return }
+        $live.Kill()
+    }
+    catch {
+        if (Get-Process -Id $Id -ErrorAction SilentlyContinue) {
+            Write-Warning "No se pudo detener el proceso ${Id}: $($_.Exception.Message)"
+        }
+    }
+}
+
 # Detiene un proceso y todo lo que lanzó. Un lanzador (como el pwsh de `dotnet tool`) deja un hijo que sobrevive si se
 # detiene sólo al padre. PowerShell 7 tiene Process.Kill($true), que ya compara las horas de arranque. Windows
-# PowerShell 5.1 no: la foto de los procesos se toma antes de detener la raíz y sólo se detienen sus descendientes.
-# Un proceso que ya terminó no es un error; uno que sigue vivo se avisa. -UseSnapshot fuerza el camino de 5.1.
+# PowerShell 5.1 no: la foto de los procesos se toma antes de detener la raíz y sólo se detienen sus descendientes. En
+# ese camino, un proceso creado después de la foto se escapa. Si la foto falla, se detiene igual la raíz.
+# Un proceso que ya terminó no es un error; uno que sigue vivo se avisa. Nunca lanza: corre dentro de un `finally`.
+# -UseSnapshot fuerza el camino de 5.1.
 function Stop-ProcessTree {
     param([Parameter(Mandatory)][System.Diagnostics.Process]$Process, [switch]$UseSnapshot)
 
-    if ($Process.HasExited) { return }
-    if (-not $UseSnapshot -and [System.Diagnostics.Process].GetMethod('Kill', [type[]]@([bool]))) {
-        try { $Process.Kill($true) }
-        catch { Write-Warning "No se pudo detener todo el árbol del proceso $($Process.Id): $($_.Exception.Message)" }
-    }
-    else {
-        $started = $Process.StartTime
-        $snapshot = Get-LiveProcesses
-        $ids = @($Process.Id) + @(Get-DescendantProcesses -Processes $snapshot -RootId $Process.Id -RootStarted $started |
-                ForEach-Object { [int]$_.ProcessId })
-        foreach ($id in $ids) {
-            try { Stop-Process -Id $id -Force -ErrorAction Stop }
+    try {
+        if ($Process.HasExited) { return }
+        if (-not $UseSnapshot -and [System.Diagnostics.Process].GetMethod('Kill', [type[]]@([bool]))) {
+            $Process.Kill($true)
+        }
+        else {
+            $descendants = @()
+            try {
+                $started = $Process.StartTime
+                $snapshot = Get-LiveProcesses -OperationTimeoutSec 10
+                $descendants = @(Get-DescendantProcesses -Processes $snapshot -RootId $Process.Id -RootStarted $started)
+            }
             catch {
-                if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
-                    Write-Warning "No se pudo detener el proceso ${id}: $($_.Exception.Message)"
-                }
+                Write-Warning "No se pudo leer qué lanzó el proceso $($Process.Id); se detiene sólo ése: $($_.Exception.Message)"
+            }
+            # La raíz se detiene por su propio handle: no depende de CIM ni de que el PID siga siendo suyo.
+            try { $Process.Kill() }
+            catch { if (-not $Process.HasExited) { Write-Warning "No se pudo detener el proceso $($Process.Id): $($_.Exception.Message)" } }
+            foreach ($descendant in $descendants) {
+                Stop-SameProcess -Id $descendant.ProcessId -Started $descendant.CreationDate
             }
         }
+        if (-not $Process.WaitForExit(5000)) { Write-Warning "El proceso $($Process.Id) sigue vivo después de detenerlo." }
     }
-    if (-not $Process.WaitForExit(5000)) { Write-Warning "El proceso $($Process.Id) sigue vivo después de detenerlo." }
+    catch {
+        Write-Warning "No se pudo detener todo el árbol del proceso $($Process.Id): $($_.Exception.Message)"
+    }
 }
 
 # ¿Responde el motor? `docker info` con plazo: contra un motor colgado el CLI espera para siempre (en Kiri retuvo el
@@ -482,4 +521,4 @@ function Test-EngineResponds {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Get-DescendantProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Stop-ProcessTree, Test-EngineResponds
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Get-DescendantProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Stop-SameProcess, Stop-ProcessTree, Test-EngineResponds

@@ -356,6 +356,43 @@ try {
     Assert-Equal "árbol por respaldo: muere el que se lanzó" "False,False" "$(Test-Alive $root.Id),$(Test-Alive $parentId)"
     Assert-Equal "árbol por respaldo: muere su hijo" $false (Test-Alive $childId)
     Assert-Equal "árbol por respaldo: el independiente sigue vivo" $true (Test-Alive $otherId)
+
+    # El que se cuelga puede haber lanzado otro: al vencer el plazo mueren los dos.
+    $hungChildFile = Join-Path $treeDir "hung-child.pid"
+    $hungCommand = "`$null = Start-Process -FilePath '$shell' -ArgumentList '-NoProfile -EncodedCommand $(Encode (Sleeper $hungChildFile))' -NoNewWindow; Start-Sleep 30"
+    Assert-Equal "motor colgado con hijo: plazo vencido" "False,True" (Check $hungCommand 10)
+    $hungChildId = Wait-Pid $hungChildFile
+    $launched += $hungChildId
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "motor colgado con hijo: el hijo muere" $false (Test-Alive $hungChildId)
+
+    # El PID sólo se detiene si sigue siendo el proceso que arrancó a la hora de la foto.
+    $sameFile = Join-Path $treeDir "same.pid"
+    $launched += (Start-Shell (Sleeper $sameFile)).Id
+    $sameId = Wait-Pid $sameFile
+    $launched += $sameId
+    $sameStarted = (Get-Process -Id $sameId).StartTime
+    Stop-SameProcess -Id $sameId -Started $sameStarted.AddMinutes(-5)
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "identidad: con otra hora de arranque no se toca" $true (Test-Alive $sameId)
+    Stop-SameProcess -Id $sameId -Started $sameStarted
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "identidad: con su hora de arranque se detiene" $false (Test-Alive $sameId)
+
+    # Si la foto falla (WMI colgado), la raíz se detiene igual. La foto es el borde con el sistema: se reemplaza dentro
+    # del módulo y se vuelve a importar después.
+    $noSnapshotFile = Join-Path $treeDir "no-snapshot.pid"
+    $noSnapshot = Start-Shell (Sleeper $noSnapshotFile)
+    $launched += $noSnapshot.Id
+    $launched += Wait-Pid $noSnapshotFile
+    try {
+        & (Get-Module TestSelection) { function script:Get-LiveProcesses { throw "WMI no responde" } }
+        Stop-ProcessTree -Process $noSnapshot -UseSnapshot -WarningVariable treeWarnings -WarningAction SilentlyContinue
+    }
+    finally { Import-Module (Join-Path $PSScriptRoot "..\TestSelection.psm1") -Force }
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "foto que falla: la raíz muere igual" $false (Test-Alive $noSnapshot.Id)
+    Assert-Equal "foto que falla: se avisa" $true ("$treeWarnings" -like "*WMI no responde*")
 }
 finally {
     $launched | Where-Object { Test-Alive $_ } | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
