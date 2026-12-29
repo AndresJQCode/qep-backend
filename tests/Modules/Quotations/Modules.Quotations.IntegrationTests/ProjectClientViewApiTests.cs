@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Quotations.Application;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.ProjectPricingSupport;
@@ -232,36 +233,59 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
     private static async Task<ReadyExport> ReadyForExportAsync(bool? showPhasePrices, Func<Setup, object>? support)
     {
         var database = await StartDatabaseAsync();
-        var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
-        var handler = QCodePdfStubHandler.Returning();
-        var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
-        var setup = await ProjectPricingSupport.SetUpAsync(seeding);
-        var quotation = await InPricingAsync(setup);
-        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
-        var body = setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30), support: support?.Invoke(setup));
-        var priced = await SavePricingAsync(setup, quotation, body);
-        var version = priced.Version;
-        if (showPhasePrices is { } show)
+        QepApiFactory? seeding = null;
+        WebApplicationFactory<Program>? host = null;
+        Setup? setup = null;
+        try
         {
-            using var changed = await SendAsync(
-                setup.Manager,
-                HttpMethod.Put,
-                $"{QuotationUrl(setup, priced)}/client-view",
-                new { showPhasePrices = show, showHours = false },
-                ifMatch: version.ToString(CultureInfo.InvariantCulture));
-            await ReadAsync(changed, HttpStatusCode.OK);
-            version++;
-        }
+            seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+            var handler = QCodePdfStubHandler.Returning();
+            host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
+            setup = await ProjectPricingSupport.SetUpAsync(seeding);
+            var quotation = await InPricingAsync(setup);
+            var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+            var body = setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30), support: support?.Invoke(setup));
+            var priced = await SavePricingAsync(setup, quotation, body);
+            var version = priced.Version;
+            if (showPhasePrices is { } show)
+            {
+                using var changed = await SendAsync(
+                    setup.Manager,
+                    HttpMethod.Put,
+                    $"{QuotationUrl(setup, priced)}/client-view",
+                    new { showPhasePrices = show, showHours = false },
+                    ifMatch: version.ToString(CultureInfo.InvariantCulture));
+                await ReadAsync(changed, HttpStatusCode.OK);
+                version++;
+            }
 
-        using var ready = await SendAsync(
-            setup.Manager,
-            HttpMethod.Post,
-            $"{QuotationUrl(setup, priced)}/ready",
-            ifMatch: version.ToString(CultureInfo.InvariantCulture));
-        await ReadAsync(ready, HttpStatusCode.OK);
-        var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
-        var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
-        return new ReadyExport(database, seeding, host, setup, priced, handler, manager);
+            using var ready = await SendAsync(
+                setup.Manager,
+                HttpMethod.Post,
+                $"{QuotationUrl(setup, priced)}/ready",
+                ifMatch: version.ToString(CultureInfo.InvariantCulture));
+            await ReadAsync(ready, HttpStatusCode.OK);
+            var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
+            var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+            return new ReadyExport(database, seeding, host, setup, priced, handler, manager);
+        }
+        catch
+        {
+            // Sin esto el cupo de la base no vuelve si el montaje lanza a mitad de camino.
+            try
+            {
+                setup?.Estimator.Dispose();
+                setup?.Manager.Dispose();
+                host?.Dispose();
+                seeding?.Dispose();
+            }
+            finally
+            {
+                await database.DisposeAsync();
+            }
+
+            throw;
+        }
     }
 
     private sealed class ReadyExport(
@@ -283,12 +307,18 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
 
         public async ValueTask DisposeAsync()
         {
-            Manager.Dispose();
-            Setup.Estimator.Dispose();
-            Setup.Manager.Dispose();
-            host.Dispose();
-            seeding.Dispose();
-            await database.DisposeAsync();
+            try
+            {
+                Manager.Dispose();
+                Setup.Estimator.Dispose();
+                Setup.Manager.Dispose();
+                host.Dispose();
+                seeding.Dispose();
+            }
+            finally
+            {
+                await database.DisposeAsync();
+            }
         }
     }
 

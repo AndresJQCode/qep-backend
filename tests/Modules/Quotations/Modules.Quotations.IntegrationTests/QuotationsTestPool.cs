@@ -45,7 +45,7 @@ internal static class QuotationsTestPool
         CancellationToken cancellationToken)
     {
         // La base la borra el pool al descartar el par: el TestDatabase no se dispone acá.
-        var database = await QuotationsApiHarness.StartDatabaseAsync();
+        var database = await QuotationsApiHarness.StartPooledDatabaseAsync();
         var connectionString = database.GetConnectionString();
         return (connectionString, new QuotationsApiHarness.QepApiFactory(connectionString, hostedServices: false));
     }

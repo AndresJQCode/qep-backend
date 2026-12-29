@@ -110,6 +110,52 @@ public sealed class MessagingTestPoolTests
         Assert.Equal(first, await NextValuesAsync(next.ConnectionString));
     }
 
+    // Con el cupo de hosts propios lleno, la siguiente base propia espera a que se disponga una, y los pares del pool siguen
+    // saliendo: su host no corre workers y no toma cupo (tarjeta 922).
+    [Fact]
+    public async Task AnOwnDatabaseWaitsForASlotAndALeaseDoesNot()
+    {
+        var held = new List<TestDatabase>();
+        Task<TestDatabase>? next = null;
+        Task<PooledLease>? lease = null;
+        try
+        {
+            for (var taken = 0; taken < MessagingApiHarness.OwnHostCapacity; taken++)
+            {
+                held.Add(await StartDatabaseAsync());
+            }
+
+            next = StartDatabaseAsync();
+            lease = RentAsync();
+
+            Assert.Same(lease, await Task.WhenAny(lease, Task.Delay(TimeSpan.FromSeconds(60), Ct)));
+            // Sin el cupo, el clon sale en menos de un segundo; con él no sale nunca mientras las cuatro sigan vivas, así que el
+            // plazo no puede poner la prueba en rojo por una máquina lenta.
+            Assert.NotSame(next, await Task.WhenAny(next, Task.Delay(TimeSpan.FromSeconds(10), Ct)));
+
+            await held[0].DisposeAsync();
+
+            Assert.Same(next, await Task.WhenAny(next, Task.Delay(TimeSpan.FromSeconds(60), Ct)));
+        }
+        finally
+        {
+            foreach (var database in held)
+            {
+                await database.DisposeAsync();
+            }
+
+            if (next is not null)
+            {
+                await (await next).DisposeAsync();
+            }
+
+            if (lease is not null)
+            {
+                await (await lease).DisposeAsync();
+            }
+        }
+    }
+
     [Fact]
     public async Task APooledHostRunsNoHostedServiceButItsWorkersStillDrain()
     {
