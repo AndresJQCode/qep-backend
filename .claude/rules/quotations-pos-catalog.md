@@ -33,7 +33,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ListDraftIdsFollowingCustomerAsync` y `DraftCatalogRefreshQueue.EnqueueAsync`: si cambia una, cambian las tres.
 - **Quien escribe un borrador toma primero el candado del cliente y después lo lee** (spec 902):
   `IQuotationsUnitOfWork.HoldCustomerReferenceAsync` dentro de su transacción, y el consumidor toma el exclusivo antes de listar. Un
-  camino nuevo que cree un borrador o le copie datos de la ficha hace lo mismo, o puede quedar con los datos viejos.
+  camino nuevo que cree un borrador o le copie datos de la ficha hace lo mismo, o puede quedar con los datos viejos. Si el
+  cliente salió de una cotización cargada antes del candado, se relee `client_id` con él tomado (`FindHeaderAsync`): la fusión no
+  sube la versión. Un escritor que repite llamadas en un mismo scope usa un scope por llamada (`AiQuotationDrafts`), por
+  `QuotationRequestMemo`.
 - **Los borradores siguen el precio y el impuesto del catálogo** (spec 903). El aviso sale de `CatalogUnitOfWork.SaveChangesAsync`,
   no de los handlers: un camino nuevo que cambie un precio o un impuesto tiene que guardar por ahí (un `ExecuteUpdate` o SQL crudo
   no publica y los borradores quedan viejos). Una propiedad nueva que influya en el precio de una línea se agrega a
