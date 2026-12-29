@@ -2106,9 +2106,7 @@ Spec 901 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-tax-901-design
   o consumidor final los totales no cambian, pero la foto del cliente se actualiza, así que volver a «datos del cliente» usa los
   vigentes. Este evento no toca el precio, el descuento ni la tasa de IVA de las líneas (eso lo hace el del catálogo, abajo), y el
   porcentaje municipal que editó el asesor se conserva mientras la retención siga aplicando.
-- **Tampoco siguen:** (a) un borrador creado, o cambiado de cliente, en el mismo instante en que se edita la ficha puede quedarse
-  con los datos viejos hasta el siguiente cambio tributario; (b) un borrador cuyo total nuevo no cabe se registra en el log y se
-  salta, sin reintento.
+- **Tampoco siguen:** un borrador cuyo total nuevo no cabe se registra en el log y se salta, sin reintento.
 - **El editor abierto recibe `412 concurrency.conflict`:** la sincronización sube la `version` del borrador, así que el guardado con
   la anterior choca y hay que recargar.
 - **Borradores que ya estaban viejos:** `ops/2026-12-28-refresh-draft-customer-tax.sql` deja el evento de cada cliente con borradores.
