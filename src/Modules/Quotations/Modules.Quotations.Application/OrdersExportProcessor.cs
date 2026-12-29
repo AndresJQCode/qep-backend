@@ -399,7 +399,7 @@ public sealed class OrdersExportProcessor(
                 ExportCell.OfText(billingContact.Department),
                 ExportCell.OfText(phoneText(billingContact.Phone)),
                 ExportCell.OfText(billingContact.Email),
-                // Grupo shipping_*: a quién se despacha; sin parte de envío, la ficha del cliente (ShippingContactFor).
+                // Grupo shipping_*: a quién se despacha; sin parte de envío, la ficha del cliente, salvo UnresolvedDelivery (ShippingContactFor).
                 ExportCell.OfText(shippingContact.Name),
                 ExportCell.OfText(shippingContact.IdentificationType),
                 ExportCell.OfText(shippingContact.IdentificationNumber),
@@ -551,7 +551,7 @@ public sealed class OrdersExportProcessor(
         string Address, string City, string Department, string Phone, string Email);
 
     // Ajuste 2026-10-28: con parte de envío, sus datos (lo que no trae queda vacío, nunca con lo del cliente);
-    // sin ella, la ficha del cliente, la misma regla que ContactFor y CoordinadoraCityFor.
+    // sin ella, la ficha del cliente (o sin su dirección: UnresolvedDelivery), la misma regla que ContactFor y CoordinadoraCityFor.
     private static ShippingContact ShippingContactFor(
         OrderParty? shipping,
         QuotationCustomerRef? customer,
