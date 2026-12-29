@@ -7,6 +7,12 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Quotations baja de 34 a 24 min y Messaging de 62 a 47; sólo pruebas, rama `fix/own-host-slots-quotations-messaging`, tarjeta https://trello.com/c/41AR4yTw.
 - 2026-12-29 — **Pruebas: Wms pasa a hosts y bases reutilizables; el proyecto baja de 2 h 41 min a 24 min en el Mac** (1.829 en verde, de 4 a 16 a la vez).
   Sólo pruebas, sin migración; rama `chore/wms-test-host-pool`, tarjeta https://trello.com/c/ODo1mzRY.
+- 2026-12-29 — **El Excel de pedidos dice «Dirección por confirmar» en un pedido de Shopify sin dirección resuelta** (antes ponía la del cliente); ciudad y departamento de envío salen vacíos.
+  Sin migración; rama `claude/pensive-bose-77743d`, sin tarjeta.
+- 2026-12-29 — **El PDF del pedido imprime la ciudad de una dirección propia en Colombia** (antes salía sólo la calle, también en las copiadas de la libreta).
+  Sin migración; la cotización no cambia; rama `claude/pensive-bose-77743d`, sin tarjeta.
+- 2026-12-29 — **El PDF del pedido siempre muestra «Facturar a» y «Entregar en», con los datos del cliente escritos** (antes se ocultaban o decían «Los mismos datos del cliente»); un pedido de Shopify sin dirección resuelta dice «Dirección por confirmar».
+  Sin migración; rama `claude/pensive-bose-77743d`, sin tarjeta.
 - 2026-12-28 — **La suite y el gate restauran los paquetes antes de compilar:** en un worktree nuevo, como el del gate nocturno, fallaban con `NETSDK1004`.
   Rama `fix/night-scripts-restore`, sin tarjeta. **Falta** activar la tarea de noche.
 - 2026-12-28 — **El gate pasa a ser nocturno:** cada rama se mergea con build, pruebas de la tarjeta y revisión; la suite y el gate corren a las 22:00 sobre `develop`.
