@@ -2768,7 +2768,10 @@ ocultas**, por la misma razón que `coordinadora_city`.
 La última (2026-10-05) es `Transportadora` (`carrier`): `Recoger en tienda` si la cotización del
 pedido es de recogida (`Order.IsStorePickup`) y `Coordinadora` en cualquier otro caso, como
 texto. Los dos textos son contrato del ERP del tenant. La recogida no cambia ninguna otra columna:
-`Direccion`, `Ciudad` y `Telefono` siguen cayendo a los datos del cliente sin parte de envío propia.
+`Direccion`, `Ciudad` y `Telefono` siguen cayendo a los datos del cliente sin parte de envío propia. La excepción
+(2026-12-29) es un pedido de Shopify que se despacha y llegó sin dirección resuelta: `Direccion` y `shipping_address` dicen
+`Dirección por confirmar`, y su ciudad, su ciudad Coordinadora y su departamento salen vacíos (nombre, teléfono y correo
+siguen siendo los del cliente). Es la misma regla del PDF del pedido (`UnresolvedDelivery`).
 También **nace oculta**, por la misma razón que `coordinadora_city`.
 
 Con el spec de flete (2026-10-17) `Transportadora` deja de ser fija: sale el nombre de la transportadora

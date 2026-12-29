@@ -205,6 +205,61 @@ public sealed class OrderPdfDocumentMapperTests
         Assert.True(document.Shipping.SameAsCustomer);
     }
 
+    // Owner 2026-12-28: el pedido imprime los datos del cliente en vez de decir «Los mismos datos del cliente», que no dejaba ver
+    // a qué dirección se refería.
+    [Fact]
+    public void WithoutOwnPartiesTheOrderCarriesTheDataOfTheCustomer()
+    {
+        var document = Map(Detail());
+
+        var expected = new QuotationPdfParty(
+            true, "Comercializadora del Norte S.A.S.", "3001234567 · compras@ejemplo.co", "Calle 100 #15-20, Bogotá");
+        Assert.Equal(expected, document.Billing);
+        Assert.Equal(expected, document.Shipping);
+    }
+
+    [Theory]
+    [InlineData(true, null, "Norte Holding S.A.S.")]
+    [InlineData(false, "Juridica", "Norte Holding S.A.S.")]
+    [InlineData(false, "Natural", "Comercializadora del Norte S.A.S.")]
+    public void TheBillingOfTheCustomerUsesTheNameOfTheInvoice(bool usesBusinessName, string? personType, string expected)
+    {
+        var detail = Detail();
+        var document = Map(detail with
+        {
+            Order = detail.Order with { BillingUsesBusinessName = usesBusinessName },
+            Client = detail.Client! with { BusinessName = "Norte Holding S.A.S.", PersonType = personType },
+        });
+
+        Assert.Equal(expected, document.Billing.Name);
+        Assert.Equal("Comercializadora del Norte S.A.S.", document.Shipping.Name);
+    }
+
+    [Fact]
+    public void AForeignCustomerPrintsItsCountry()
+    {
+        var detail = Detail();
+        var document = Map(detail with
+        {
+            Client = detail.Client! with { Address = "Gran Vía 1", CityName = "Madrid", Country = "ES" },
+        });
+
+        Assert.Equal("Gran Vía 1, Madrid, ES", document.Shipping.Location);
+    }
+
+    // Un pedido de Shopify sin parte de envío es uno cuya dirección no se pudo resolver: nunca es la del cliente.
+    [Fact]
+    public void AShopifyOrderWithoutADeliveryPartyIsToBeConfirmed()
+    {
+        var detail = Detail();
+        var shopify = detail.Order with { Source = nameof(OrderSource.Shopify) };
+
+        Assert.Equal(
+            new QuotationPdfParty(false, "Dirección por confirmar", string.Empty, string.Empty),
+            Map(detail with { Order = shopify }).Shipping);
+        Assert.Equal(string.Empty, Map(detail with { Order = shopify with { IsStorePickup = true } }).Shipping.Name);
+    }
+
     [Fact]
     public void AFinalConsumerOrderBillsToTheFixedNameAndTaxId()
     {
