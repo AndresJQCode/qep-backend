@@ -270,15 +270,19 @@ public sealed class OrdersExportProcessor(
             : [];
         var shipping = parties.FirstOrDefault(party => party.Role == QuotationPartyRole.Shipping);
         var billingParty = parties.FirstOrDefault(party => party.Role == QuotationPartyRole.Billing);
-        var (city, address, phone, email) = ContactFor(shipping, customer, context.CityNames);
-        var coordinadoraCity = CoordinadoraCityFor(shipping, customer, context.CoordinadoraCityNames);
+        // A quién se despacha sin parte de envío: la ficha del cliente, sin su dirección si la del pedido no se resolvió.
+        var deliveryCustomer = UnresolvedDelivery.AppliesTo(order.Source.ToString(), order.IsStorePickup, shipping is not null)
+            ? WithoutKnownAddress(customer)
+            : customer;
+        var (city, address, phone, email) = ContactFor(shipping, deliveryCustomer, context.CityNames);
+        var coordinadoraCity = CoordinadoraCityFor(shipping, deliveryCustomer, context.CoordinadoraCityNames);
         // «Cliente» es el nombre de la ficha; a nombre de quién sale la factura lo dice «Nombre facturación».
         var customerName = customer?.Name ?? string.Empty;
         var billingName = BilledNameFor(order, billingParty, customer);
         var identification = BilledIdentificationFor(order, billingParty, customer);
         var billingPersonType = BilledPersonTypeFor(order, billingParty, customer);
         var billingContact = BilledContactFor(order, billingParty, customer, context.CityNames, context.DepartmentNames);
-        var shippingContact = ShippingContactFor(shipping, customer, context.CityNames, context.DepartmentNames);
+        var shippingContact = ShippingContactFor(shipping, deliveryCustomer, context.CityNames, context.DepartmentNames);
         // D-R8 (spec 2026-10-23): ISO fijo a propósito. Esta hoja es el contrato con el importador del
         // ERP, no un documento para una persona: no sigue el formato de fecha del tenant. No lo «arregles».
         // Spec 2026-11-16 §5: la fecha del pedido, que el asesor puede corregir; ya es un día del tenant.
@@ -602,6 +606,12 @@ public sealed class OrdersExportProcessor(
             customer?.Phone ?? string.Empty,
             customer?.Email ?? string.Empty);
     }
+
+    // Ciudad y departamento son de la misma dirección: se vacían con ella, o la guía saldría para la ciudad del cliente.
+    private static QuotationCustomerRef? WithoutKnownAddress(QuotationCustomerRef? customer) =>
+        customer is null
+            ? null
+            : customer with { Address = UnresolvedDelivery.Text, CityId = null, CityName = null, DepartmentName = null };
 
     private static string CoordinadoraCityFor(
         OrderParty? shipping,
