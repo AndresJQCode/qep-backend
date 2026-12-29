@@ -426,6 +426,35 @@ function Get-ContainerEngine {
     }
 }
 
+# Detiene un proceso y todo lo que lanzó. Un lanzador (como el pwsh de `dotnet tool`) deja un hijo que sobrevive si se
+# detiene sólo al padre. PowerShell 7 tiene Process.Kill($true), que ya compara las horas de arranque. Windows
+# PowerShell 5.1 no: la foto de los procesos se toma antes de detener la raíz y sólo se detienen sus descendientes.
+# Un proceso que ya terminó no es un error; uno que sigue vivo se avisa. -UseSnapshot fuerza el camino de 5.1.
+function Stop-ProcessTree {
+    param([Parameter(Mandatory)][System.Diagnostics.Process]$Process, [switch]$UseSnapshot)
+
+    if ($Process.HasExited) { return }
+    if (-not $UseSnapshot -and [System.Diagnostics.Process].GetMethod('Kill', [type[]]@([bool]))) {
+        try { $Process.Kill($true) }
+        catch { Write-Warning "No se pudo detener todo el árbol del proceso $($Process.Id): $($_.Exception.Message)" }
+    }
+    else {
+        $started = $Process.StartTime
+        $snapshot = Get-LiveProcesses
+        $ids = @($Process.Id) + @(Get-DescendantProcesses -Processes $snapshot -RootId $Process.Id -RootStarted $started |
+                ForEach-Object { [int]$_.ProcessId })
+        foreach ($id in $ids) {
+            try { Stop-Process -Id $id -Force -ErrorAction Stop }
+            catch {
+                if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
+                    Write-Warning "No se pudo detener el proceso ${id}: $($_.Exception.Message)"
+                }
+            }
+        }
+    }
+    if (-not $Process.WaitForExit(5000)) { Write-Warning "El proceso $($Process.Id) sigue vivo después de detenerlo." }
+}
+
 # ¿Responde el motor? `docker info` con plazo: contra un motor colgado el CLI espera para siempre (en Kiri retuvo el
 # turno del gate más de tres horas). La salida va a archivos temporales: no ensucia la consola ni dispara el error de
 # stderr de PowerShell 5.1. Si se vence el plazo, detiene sólo el proceso que lanzó.
@@ -456,4 +485,4 @@ function Test-EngineResponds {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Get-DescendantProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Get-DescendantProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Stop-ProcessTree, Test-EngineResponds

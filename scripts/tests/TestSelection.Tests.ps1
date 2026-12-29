@@ -319,6 +319,49 @@ Assert-Equal "descendientes: sin hora de arranque no cuenta" "" (Descendants @((
 $cycle = @((Node 10 12 $rootStarted), (Node 11 10 $rootStarted), (Node 12 11 $rootStarted))
 Assert-Equal "descendientes: un ciclo termina" "11,12" (Descendants $cycle)
 
+# El árbol por el camino de respaldo (el de Windows PowerShell 5.1, sin Process.Kill(bool)), con procesos reales: uno
+# que lanza un hijo y otro independiente. Cada uno anota su PID, así sólo se tocan los que lanzó esta prueba.
+$treeDir = Join-Path ([IO.Path]::GetTempPath()) "engine-tree-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory $treeDir | Out-Null
+function Encode([string]$command) { [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)) }
+function Sleeper([string]$pidPath) { "Set-Content -LiteralPath '$pidPath' -Value `$PID; Start-Sleep 60" }
+function Start-Shell([string]$command) { Start-Process -FilePath $shell -ArgumentList "-NoProfile -EncodedCommand $(Encode $command)" -NoNewWindow -PassThru }
+function Wait-Pid([string]$pidPath) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while ($deadline.Elapsed.TotalSeconds -lt 30) {
+        $text = Get-Content -LiteralPath $pidPath -ErrorAction SilentlyContinue
+        if ($text) { return [int]$text }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "El proceso de prueba no anotó su PID en $pidPath"
+}
+function Test-Alive([int]$id) { $null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) }
+$launched = @()
+try {
+    $parentFile = Join-Path $treeDir "parent.pid"
+    $childFile = Join-Path $treeDir "child.pid"
+    $otherFile = Join-Path $treeDir "other.pid"
+    $parentCommand = "`$null = Start-Process -FilePath '$shell' -ArgumentList '-NoProfile -EncodedCommand $(Encode (Sleeper $childFile))' -NoNewWindow; $(Sleeper $parentFile)"
+    $root = Start-Shell $parentCommand
+    $launched += $root.Id
+    $other = Start-Shell (Sleeper $otherFile)
+    $launched += $other.Id
+    $parentId = Wait-Pid $parentFile
+    $childId = Wait-Pid $childFile
+    $otherId = Wait-Pid $otherFile
+    $launched += $parentId, $childId, $otherId
+
+    Stop-ProcessTree -Process $root -UseSnapshot
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "árbol por respaldo: muere el que se lanzó" "False,False" "$(Test-Alive $root.Id),$(Test-Alive $parentId)"
+    Assert-Equal "árbol por respaldo: muere su hijo" $false (Test-Alive $childId)
+    Assert-Equal "árbol por respaldo: el independiente sigue vivo" $true (Test-Alive $otherId)
+}
+finally {
+    $launched | Where-Object { Test-Alive $_ } | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $treeDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # El separador «--» y lo que le sigue van al final: `dotnet test` ignora un `-e` que llega después de «--»
 # y Testcontainers cae a Docker Desktop.
 $base = @("test", "p.csproj", "--no-build")
