@@ -1,3 +1,5 @@
+using Qep.Testing;
+
 namespace Modules.Tenancy.IntegrationTests;
 
 /// <summary>
