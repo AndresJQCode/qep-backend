@@ -36,6 +36,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
     scoped (`Replace<T>`/`Decorate<T>`), Siigo su doble (`CurrentSiigoHandler`) y Wms los lectores de Quotations y Purchases
     (`WmsReaderDoubles`), limpiados al devolver.
   - Un fixture de clase pide su par con `RentForClassAsync`, fuera del cupo.
+  - Los hosts propios se limitan con `OwnHostSlots` (4) en Tenancy, Wms, Quotations y Messaging: con 16 arranques a la vez
+    vencía el `HttpClient` de 100 s (suite del 2026-12-28). Un harness nuevo con pool lo trae desde el inicio.
   - El arranque del servidor compartido (`SharedServerStart`) reintenta los transitorios de Docker y **guarda** una
     falla determinista: una migración rota falla al instante en todas las pruebas, no reintenta en cada una.
   - Conexiones: cada harness declara su tope de hilos, el cupo del pool va atado a él y
