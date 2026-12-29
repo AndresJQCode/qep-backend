@@ -54,6 +54,7 @@ public sealed class IntelligenceAiApiTests
         }
     }
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<World> ArrangeAsync(Action<IServiceCollection>? configure = null)
     {
         var ai = new FakeWarehouseAiAnalyst();

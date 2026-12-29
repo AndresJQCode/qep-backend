@@ -28,9 +28,8 @@ public sealed class OperationReceiptsPersistenceTests
     [Fact]
     public async Task RecordStoresTheSerializedResponseWithTheScopeKeyAndHashInTheHandlersSave()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         Activate(scope, "K-1", Hash);
         var receipts = scope.ServiceProvider.GetRequiredService<IOperationReceipts>();
@@ -53,9 +52,8 @@ public sealed class OperationReceiptsPersistenceTests
     [Fact]
     public async Task RecordWithoutAnActiveScopeThrows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         var receipts = scope.ServiceProvider.GetRequiredService<IOperationReceipts>();
 
@@ -65,9 +63,8 @@ public sealed class OperationReceiptsPersistenceTests
     [Fact]
     public async Task ASecondReceiptWithTheSameKeyIsTranslatedToOperationReplayed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var winnerScope = factory.Services.CreateAsyncScope();
         Activate(winnerScope, "K-DUP", Hash);
         winnerScope.ServiceProvider.GetRequiredService<IOperationReceipts>().Record(new Stored("ADJ-1", 1));

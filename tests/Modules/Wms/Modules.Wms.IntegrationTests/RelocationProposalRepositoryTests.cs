@@ -34,9 +34,8 @@ public sealed class RelocationProposalRepositoryTests
     [Fact]
     public async Task AnAiAssistedProposalRoundTrips()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var now = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
         var metrics = new RelocationMetrics(null, null, null);
@@ -63,9 +62,8 @@ public sealed class RelocationProposalRepositoryTests
     [Fact]
     public async Task AProposalRoundTripsAndApprovingStoresTheTaskOfEachValidMove()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // Postgres guarda microsegundos.
         var now = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);

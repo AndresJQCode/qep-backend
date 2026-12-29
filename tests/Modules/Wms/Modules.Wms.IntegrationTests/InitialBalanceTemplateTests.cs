@@ -13,9 +13,8 @@ public sealed class InitialBalanceTemplateTests
     [Fact]
     public async Task TheTemplateHasTheHeadersInOrderAndNoRows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.GetAsync($"{WmsUrl()}/imports/initial-balances/template", Ct);
@@ -44,9 +43,8 @@ public sealed class InitialBalanceTemplateTests
     [Fact]
     public async Task TheLocationsSheetListsOnlyTheLocationsThatCanHoldStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         await CreateBinAsync(client, warehouse.Id, "ZA", "A-01");
@@ -78,9 +76,8 @@ public sealed class InitialBalanceTemplateTests
     [Fact]
     public async Task AnotherTenantDoesNotSeeTheLocationsOfTheFirst()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         using var manager = CreateManager(factory);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -101,9 +98,8 @@ public sealed class InitialBalanceTemplateTests
     [Fact]
     public async Task TheTemplateNeedsTheProposePermission()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var reader = CreateReader(factory);
 
         var response = await reader.GetAsync($"{WmsUrl()}/imports/initial-balances/template", Ct);

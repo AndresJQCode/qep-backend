@@ -113,9 +113,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task NestedLocationsAndIncidentsAreDeletedLeavesFirst()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var setup = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var parent = setup.BinA;
         for (var level = 1; level <= 4; level++)
@@ -162,6 +161,7 @@ public sealed class WmsTenantDataPurgerTests
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.incidents WHERE tenant_id = @t", ("t", Tenant)));
     }
 
+    // Host propio: deja DDL en la base.
     // Tarjeta gXTzsqKn, caso 2: cada lote es su propia sentencia confirmada, así que una purga cortada entre lotes (acá, un error de la
     // base en el segundo lote de los saldos) deja lo ya borrado y la siguiente llamada termina sin dejar filas de la empresa.
     [Fact]
@@ -213,9 +213,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task TheOtherTenantsMovementsStayInEveryPartition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         var tenant = await SeedMovementAnchorsAsync(factory, database);
         var witness = await SeedMovementAnchorsAsync(factory, database, OtherTenantId);
@@ -239,9 +238,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task ThePurgeRefusesATenantWithoutADeletionRequest()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
         using var scope = factory.Services.CreateScope();
@@ -257,9 +255,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task TheLedgerIsImmutableAgainAfterThePurge()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         await InsertRawMovementAsync(database, await SeedMovementAnchorsAsync(factory, database), DateTimeOffset.UtcNow);
         var witness = await InsertRawMovementAsync(

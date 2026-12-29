@@ -45,9 +45,8 @@ public sealed class SerialAdjustmentApiTests
     [Fact]
     public async Task WriteOffSerialMovesItToAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
         await ReceiveSerialAsync(factory, s, "IMEI-2", s.BinA);
@@ -71,9 +70,8 @@ public sealed class SerialAdjustmentApiTests
     [Fact]
     public async Task AddUnknownSerialRegistersIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
 
         var approved = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 2, serials: ["NEW-1", " NEW-2 "])], "Found", autoApprove: true));
@@ -93,9 +91,8 @@ public sealed class SerialAdjustmentApiTests
     [Fact]
     public async Task WrittenOffSerialComesBackByAnAddition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
         await PostApprovedAsync(
@@ -112,9 +109,8 @@ public sealed class SerialAdjustmentApiTests
     [Fact]
     public async Task AddSerialInStockIsRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
 
@@ -138,9 +134,8 @@ public sealed class SerialAdjustmentApiTests
     [Fact]
     public async Task WriteOffOfASerialAlreadyGoneIsRejectedAtPosting()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
         await ReceiveSerialAsync(factory, s, "IMEI-2", s.BinA);

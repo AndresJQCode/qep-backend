@@ -20,9 +20,8 @@ public sealed class StatusCountsApiTests
     [Fact]
     public async Task TaskCountsIgnoreTheStatusFilterAndComeCompleteInZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination)]));
@@ -46,9 +45,8 @@ public sealed class StatusCountsApiTests
     [Fact]
     public async Task TaskCountsHonorTheTypeAndAssigneeFilters()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (operatorId, _) = await SeedOperatorAsync(factory);
@@ -65,9 +63,8 @@ public sealed class StatusCountsApiTests
     [Fact]
     public async Task AdjustmentCountsIgnoreTheStatusFilterAndComeCompleteInZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await AdjustmentTestSupport.ProposeAsync(s.Manager, AdjustmentTestSupport.Body(s, [AdjustmentTestSupport.Line(s.BinA, s.VariantId, 1)]));
         await AdjustmentTestSupport.ProposeAsync(
@@ -86,9 +83,8 @@ public sealed class StatusCountsApiTests
     [Fact]
     public async Task AnEmptyTenantStillReturnsEveryKeyInZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/adjustments?warehouseId={s.WarehouseId}", Ct);

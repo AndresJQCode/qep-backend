@@ -11,9 +11,8 @@ public sealed class WrongItemExchangeMigrationTests
     [Fact]
     public async Task IncidentsTakeAFollowUpTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         Assert.Equal(
             "uuid|YES",

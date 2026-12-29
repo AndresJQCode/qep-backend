@@ -20,9 +20,13 @@ public sealed class TaskCandidateQueryTests
     private static readonly DateTimeOffset Now =
         DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
-    private sealed record Arrangement(TestDatabase Database, QepApiFactory Factory, LedgerSetup Setup, Guid Destination)
+    private sealed record Arrangement(PooledLease Lease, LedgerSetup Setup, Guid Destination)
         : IAsyncDisposable
     {
+        public TestDatabase Database => Lease.Database;
+
+        public QepApiFactory Factory => Lease.Factory;
+
         public WarehouseTask Move(
             int priority = 3,
             int releasedMinutesAgo = 0,
@@ -41,11 +45,7 @@ public sealed class TaskCandidateQueryTests
 
         public Task SaveAsync(params WarehouseTask[] tasks) => TaskTestSupport.SaveAsync(Factory, tasks);
 
-        public async ValueTask DisposeAsync()
-        {
-            await Factory.DisposeAsync();
-            await Database.DisposeAsync();
-        }
+        public ValueTask DisposeAsync() => Lease.DisposeAsync();
     }
 
     /// <summary>Una transacción abierta que retiene lo que bloqueó hasta que se dispone, sin confirmar nada.</summary>
@@ -86,9 +86,10 @@ public sealed class TaskCandidateQueryTests
 
     private static async Task<Arrangement> ArrangeTasksAsync()
     {
-        var (database, factory) = await OpenAsync();
+        var lease = await RentAsync();
+        var (database, factory) = lease;
         var setup = await ArrangeAsync(database, factory);
-        return new Arrangement(database, factory, setup, await CreateDestinationAsync(setup));
+        return new Arrangement(lease, setup, await CreateDestinationAsync(setup));
     }
 
     private static async Task<Guid?> PickAsync(Arrangement arrangement, Guid? member = null)

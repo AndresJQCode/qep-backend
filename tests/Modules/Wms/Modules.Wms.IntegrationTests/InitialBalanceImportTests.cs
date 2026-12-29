@@ -109,9 +109,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AFractionalQuantityOfAKilogramVariantWithoutProfileIsAccepted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await CreateVariantAsync(factory, "KG-P", null, [], "Harina", salesUnit: "Kilogram");
 
@@ -124,9 +123,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task ThePreviewResolvesCodesLocationsAndLotsAndStoresThePreview()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var binB = await CreateBinAsync(s.Manager, s.WarehouseId, "A", "A-01-03");
         var lotted = await CreateVariantAsync(factory, "V2", null, [1]);
@@ -154,9 +152,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AnAmbiguousCodeAndAnUnknownLocationBlockTheCommit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await CreateVariantAsync(factory, "abc", null, [1]);
         await CreateVariantAsync(factory, "ABC", null, [1]);
@@ -178,9 +175,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task APreviewOfAForeignWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PreviewRawAsync(s.Manager, Guid.NewGuid(), Workbook([new SheetRow("V1", "A-01-02", 1m)]));
@@ -192,9 +188,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task APreviewWithIssuesIs200AndTheCommitIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PreviewRawAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("NOPE", "A-01-02")]));
@@ -211,9 +206,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task ARepeatedKeyIsAnIssueAndADifferentLocationIsNot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await CreateBinAsync(s.Manager, s.WarehouseId, "A", "A-01-03");
 
@@ -231,9 +225,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AVirtualLocationInARowIsAnUnknownLocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", LocationCodes.Adjustment)]));
@@ -245,9 +238,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task TheCommitPostsOneInitialLoadBatchAndIsIdempotent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var binB = await CreateBinAsync(s.Manager, s.WarehouseId, "A", "A-01-03");
         var preview = await PreviewAsync(
@@ -297,9 +289,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AStaleWarehouseVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", "A-01-02")]));
 
@@ -312,9 +303,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AnExpiredPreviewIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", "A-01-02")]));
         await ExecuteAsync(database, "UPDATE wms.import_previews SET expires_at = now() - interval '1 minute'");
@@ -328,9 +318,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AFileWithMoreThan500RowsIs422TooManyRows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var lotted = await CreateVariantAsync(factory, "V2", null, [1]);
         await SetTrackingAsync(s.Manager, lotted, "Lot");
@@ -350,9 +339,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AFiveHundredRowCommitPostsOneBatchWithOneMovementPerRow()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var lotted = await CreateVariantAsync(factory, "V2", null, [1]);
         await SetTrackingAsync(s.Manager, lotted, "Lot");
@@ -373,9 +361,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task TheCommitWithoutTheHeaderIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", "A-01-02")]));
 
@@ -390,9 +377,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task ANonXlsxFileIs422InvalidFile()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var content = new MultipartFormDataContent();
@@ -416,9 +402,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task TheImportRoutesCarryARequestSizeLimit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var limits = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
             .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
@@ -436,9 +421,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AFileWithoutTheExpectedColumnsIs422InvalidFile()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PreviewRawAsync(
@@ -451,9 +435,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task ThePreviewNeedsTheProposePermission()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var reader = CreateReader(factory);
 
@@ -466,9 +449,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AProposeOnlyRoleCanPreviewAndCommit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var proposer = CreateClient(factory, SubjectId, TenantId, WmsPermissions.AdjustmentPropose);
 
@@ -482,9 +464,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AnApproveOnlyRoleCannotCommit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", "A-01-02")]));
         using var approver = CreateClient(factory, SubjectId, TenantId, WmsPermissions.AdjustmentApprove);
@@ -498,9 +479,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task AZipBombIs422InvalidFileBeforeClosedXmlSeesIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PreviewRawAsync(s.Manager, s.WarehouseId, ZipBytes(entryBytes: 30 * 1024 * 1024));
@@ -528,9 +508,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task ALotWithTwoExpiryDatesInTheFileOrDifferentFromTheExistingOneIsAnIssue()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await CreateBinAsync(s.Manager, s.WarehouseId, "A", "A-01-03");
         var lotted = await CreateVariantAsync(factory, "V2", null, [1]);
@@ -566,9 +545,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task UploadingTheSameFileTwiceBlocksTheSecondCommit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var file = Workbook([new SheetRow("V1", "A-01-02", 5m)]);
         var first = await PreviewAsync(s.Manager, s.WarehouseId, file);
@@ -589,9 +567,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task TwoPreviewsOfTheSameFileCannotBothCommit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var file = Workbook([new SheetRow("V1", "A-01-02", 5m)]);
         var first = await PreviewAsync(s.Manager, s.WarehouseId, file);
@@ -615,9 +592,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task TwoSimultaneousCommitsOfTheSameFileLoadTheBalanceOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var file = Workbook([new SheetRow("V1", "A-01-02", 5m)]);
         var first = await PreviewAsync(s.Manager, s.WarehouseId, file);
@@ -636,9 +612,8 @@ public sealed class InitialBalanceImportTests
     [Fact]
     public async Task TheAuditEntryRecordsWhoPreparedThePreview()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", "A-01-02")]));
         (await CommitRawAsync(s.Manager, preview.PreviewId, preview.WarehouseVersion, "4f7832c6-8c03-5e44-b02c-afb87a0bb29e")).EnsureSuccessStatusCode();

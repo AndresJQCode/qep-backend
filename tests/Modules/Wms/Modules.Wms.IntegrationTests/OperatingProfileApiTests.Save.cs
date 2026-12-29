@@ -27,9 +27,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task SavingWithoutActivatingAddsASavedVersionAndKeepsActiveAsItWas()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -55,9 +54,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task SavingAndActivatingSupersedesThePreviousWithWhoAndWhen()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -82,9 +80,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task VersionsComeNewestFirstWithResolvedNames()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -104,9 +101,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task TheActiveVersionReturnsItsProfileAsSaved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var member = await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -169,9 +165,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AVersionSavedWithRetiredKeysReadsWithTheCurrentCatalog()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var member = await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -219,9 +214,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task ASavedVersionNeverChanges()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -250,9 +244,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AnInvalidFieldIs422InvalidWithItsPath()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -285,9 +278,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task SavingStoresTheFingerprintTheEngineVersionAndTheStrategy()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -331,9 +323,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AnInvalidStrategyIs422InvalidWithItsPaths()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -359,9 +350,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task RepeatedCutoffsAre422CutoffDuplicatedWithTheirPaths()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -378,9 +368,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task MissingOrExtraGoalsAre422GoalsIncomplete()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -408,9 +397,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task EquipmentOfAnotherWarehouseOrDeletedIsRejectedByItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -438,9 +426,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task ARemovedOrUnknownMemberIsRejectedByItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         var active = await SeedCallerMembershipAsync(factory, subjectId: "01900000-0000-7000-8000-0000000000a1");
         var removed = await SeedCallerMembershipAsync(factory, subjectId: "01900000-0000-7000-8000-0000000000a2");
@@ -470,9 +457,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AShiftOfAnotherWarehouseIsRejectedByItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var member = await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -504,9 +490,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AZoneThatIsNotAZoneOrOfAnotherWarehouseIsRejectedByItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var member = await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -555,9 +540,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AnEquipmentTypeOfAnotherTenantIsRejectedByItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var member = await SeedCallerMembershipAsync(factory);
         await SeedTenantAsync(factory, OtherTenantId);
         using var manager = CreateManager(factory);
@@ -579,9 +563,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task SavingWithoutIdempotencyKeyIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -599,9 +582,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task RepeatingTheSameKeyAndBodyReturnsTheStored200AndAddsNoVersion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -622,9 +604,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task TheSameKeyWithAnotherBodyIs409Reused()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -643,9 +624,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task TwoSavesAtOnceGetConsecutiveNumbers()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -666,9 +646,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task EverySaveLeavesAnAuditEntryAndActivatingSavesTwo()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
@@ -698,9 +677,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AReaderCannotWriteAndAnotherTenantCannotSave()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var reader = CreateIntelligenceReader(factory);

@@ -9,9 +9,8 @@ public sealed class HandlingUnitMigrationTests
     [Fact]
     public async Task HandlingUnitsTableHasItsChecksAndIndexes()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var constraints = await ScalarAsync<string>(
             database,
@@ -35,9 +34,8 @@ public sealed class HandlingUnitMigrationTests
     [Fact]
     public async Task BalancesAndReservationsReferenceTheUnit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         // La línea del Stage apunta a su placa desde AddStagingAndDispatch (T7b, plan V-11); la novedad y el conteo de recepción desde
         // AddReceivingHandlingUnits (T3b) y la serie desde AddSerialTracking.

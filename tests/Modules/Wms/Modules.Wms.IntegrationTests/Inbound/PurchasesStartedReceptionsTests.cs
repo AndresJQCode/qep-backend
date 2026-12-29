@@ -85,7 +85,7 @@ public sealed class PurchasesStartedReceptionsTests
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
-            if (await ScalarAsync<long>(f.Database, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") > 0)
+            if (await ScalarAsync<long>(f.Database, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())") > 0)
             {
                 return;
             }

@@ -39,9 +39,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task ASaleCanLeaveThePhysicalBalanceNegative()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
 
@@ -60,9 +59,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task ASaleThatKeepsTheBalancePositiveDoesNotRelaxIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -76,9 +74,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task AMoveFromANegativeBalanceFails()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         await PostAsync(factory, Batch(s, SaleEntry(s, customer, 3)));
@@ -93,9 +90,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task APutawayFromANegativeBalanceFails()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         await PostAsync(factory, Batch(s, SaleEntry(s, customer, 3)));
@@ -109,9 +105,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task ASaleCannotGoBelowAllocatedStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         await StockAsync(factory, s, s.BinA, 5);
@@ -136,9 +131,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task ASaleDebitCannotEatAnAllocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         await StockAsync(factory, s, s.BinA, 5);
@@ -174,9 +168,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task AReversalOfASaleRaisesANegativeBalance()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         var sale = SaleEntry(s, customer, 3);
@@ -193,9 +186,8 @@ public sealed class SaleDebitTests
     [Fact]
     public async Task AShipThatIsNotASaleKeepsTheBrake()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var customer = await CustomerAsync(s);
         var plain = new LedgerEntry(

@@ -65,9 +65,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWithAWmsMovementIs409AndTouchesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostedAsync(s.Manager, s, s.BinA, 2m);
         using var catalog = CatalogClient(factory);
@@ -87,9 +86,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWhoseOnlyWmsUseIsAnOpenAdjustmentIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await CreateVariantAsync(factory, "V-PROPOSED", null, [12]);
         await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, proposed, 3m)]));
@@ -105,9 +103,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWhoseOnlyWmsUseIsALotIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var lotted = await CreateVariantAsync(factory, "V-LOT", null, [12]);
         await CreateLotAsync(factory, s, lotted, "LOT-1");
@@ -124,9 +121,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWithARejectedAdjustmentOnlyIs204()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var rejectedVariant = await CreateVariantAsync(factory, "V-REJECTED", null, [12]);
         var rejected = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, rejectedVariant, 3m)]));

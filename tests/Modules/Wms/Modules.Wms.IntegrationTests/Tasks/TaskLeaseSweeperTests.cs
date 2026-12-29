@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Workers;
@@ -18,7 +17,7 @@ public sealed class TaskLeaseSweeperTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static TaskLeaseSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        factory.Services.GetRequiredService<TaskLeaseSweeper>();
 
     private static WarehouseTask ClaimedMove(LedgerSetup s, Guid destination, Guid? assignTo = null, DateTimeOffset? claimedAt = null)
     {
@@ -31,9 +30,8 @@ public sealed class TaskLeaseSweeperTests
     [Fact]
     public async Task AnExpiredClaimGoesBackToThePool()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = ClaimedMove(s, await CreateDestinationAsync(s));
         await SaveAsync(factory, task);
@@ -56,9 +54,8 @@ public sealed class TaskLeaseSweeperTests
     [Fact]
     public async Task AnExpiredAssignedClaimGoesBackToItsAssignee()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var member = Guid.CreateVersion7();
         var task = ClaimedMove(s, await CreateDestinationAsync(s), member);
@@ -74,9 +71,8 @@ public sealed class TaskLeaseSweeperTests
     [Fact]
     public async Task ALiveLeaseIsUntouched()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = ClaimedMove(s, await CreateDestinationAsync(s));
         await SaveAsync(factory, task);
@@ -93,9 +89,8 @@ public sealed class TaskLeaseSweeperTests
     [Fact]
     public async Task ATaskLockedByAnotherTransactionIsSkipped()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = ClaimedMove(s, await CreateDestinationAsync(s));
         await SaveAsync(factory, task);
@@ -118,9 +113,8 @@ public sealed class TaskLeaseSweeperTests
     [Fact]
     public async Task APassSweepsMoreThanOneBatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await SaveAsync(factory, [.. Enumerable.Range(0, 101).Select(index => ClaimedMove(s, destination))]);
@@ -132,9 +126,8 @@ public sealed class TaskLeaseSweeperTests
     [Fact]
     public async Task TwoSweepsAtOnceNeverExpireTheSameTaskTwice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await SaveAsync(factory, ClaimedMove(s, destination), ClaimedMove(s, destination), ClaimedMove(s, destination));

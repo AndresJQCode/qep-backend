@@ -22,6 +22,7 @@ public sealed class InventoryEventsConsumerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<(TestDatabase Database, QepApiFactory Factory, RecordingApplier Applier, CapturedLogs Logs)> OpenWithRecorderAsync(
         IWmsMemberDirectory? members = null)
     {
@@ -288,6 +289,7 @@ public sealed class InventoryEventsConsumerTests
         Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("malformed", StringComparison.Ordinal));
     }
 
+    // Host propio: cambia servicios del contenedor.
     // Spec 2026-12-10 §2.6: un evento de una empresa con su eliminación pedida se marca procesado sin escribir nada de ella (ni
     // reserva, ni ledger, ni estado, ni detención); el mismo evento de otra empresa sí se aplica, con el aplicador real.
     [Fact]

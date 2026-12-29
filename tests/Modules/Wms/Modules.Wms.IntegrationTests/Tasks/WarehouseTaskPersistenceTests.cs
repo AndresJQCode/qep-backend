@@ -24,9 +24,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task LocationCodesComeOnlyFromTheTenantAndTheIndexesExist()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await using var scope = factory.Services.CreateAsyncScope();
         var warehouses = scope.ServiceProvider.GetRequiredService<IWarehouseRepository>();
@@ -44,9 +43,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task ATaskRoundTripsWithItsLinesAndEvents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var lot = await CreateLotAsync(factory, s, s.VariantId, "L-1");
@@ -109,9 +107,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task AShortLineRoundTrips()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var member = Guid.CreateVersion7();
@@ -134,9 +131,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task ACountTaskWithACountedLineRoundTrips()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var member = Guid.CreateVersion7();
         var incident = Guid.CreateVersion7();
@@ -165,9 +161,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task TheDatabaseRejectsANegativeCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = NewCount(s, s.BinA);
         await SaveAsync(factory, task);
@@ -182,9 +177,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task TheDatabaseAcceptsACountOfZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = NewCount(s, s.BinA);
         await SaveAsync(factory, task);
@@ -198,9 +192,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task AChangeOnALoadedTaskAppendsItsEventAndBumpsTheVersion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var task = NewMove(s, s.BinA, destination);
@@ -228,9 +221,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task AnotherTenantNeverSeesTheTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = NewMove(s, s.BinA, await CreateDestinationAsync(s));
         await SaveAsync(factory, task);
@@ -251,9 +243,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task TheListFiltersAndTheBoardQueriesReadTheSameRows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var member = Guid.CreateVersion7();
@@ -287,9 +278,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task TheDatabaseRejectsAnInProgressTaskWithoutLease()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = NewMove(s, s.BinA, await CreateDestinationAsync(s));
         await SaveAsync(factory, task);
@@ -304,9 +294,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task TwoInProgressTasksOfTheSameMemberCollideOnTheIndex()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var member = Guid.CreateVersion7();
@@ -325,9 +314,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task DeletingALocationUsedByATaskIs422HasStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await SaveAsync(factory, NewMove(s, s.BinA, destination));
@@ -343,9 +331,8 @@ public sealed class WarehouseTaskPersistenceTests
     [Fact]
     public async Task NumbersAreSequentialPerTenantAndDay()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);

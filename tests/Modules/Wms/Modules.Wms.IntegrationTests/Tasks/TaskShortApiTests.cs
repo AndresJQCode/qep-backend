@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
@@ -75,9 +74,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ShortWithTwoFoundMovesTwoAndClosesTheTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var scanned = DateTimeOffset.UtcNow.AddSeconds(-30);
@@ -106,9 +104,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortCreatesAReadyCountOfTheSourceKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -161,9 +158,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ASecondShortOnTheSameKeyLinksTheOpenCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var two = await ArrangeTwoShortsAsync(factory, database);
         using var _a = two.FirstClient;
         using var _b = two.SecondClient;
@@ -180,9 +176,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task TwoConcurrentShortsOnTheSameKeyShareOneCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var two = await ArrangeTwoShortsAsync(factory, database);
         using var _a = two.FirstClient;
         using var _b = two.SecondClient;
@@ -203,9 +198,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortOnAnotherLotCreatesAnotherCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var lotOne = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -238,9 +232,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortOnASerialVariantCreatesNoCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         var destination = await CreateDestinationAsync(s);
@@ -260,9 +253,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task TheCountAndItsIncidentRollBackWithTheShort()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         await ExecuteAsync(
@@ -282,9 +274,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task RepeatingTheShortCreatesNoSecondCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = NewKey();
@@ -302,9 +293,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ShortWithNothingFoundMovesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -320,9 +310,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ShortWithALotMovesThatLot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var lot = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -346,9 +335,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortWithAnotherLotThanTheLineIs422LotMismatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var planned = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -372,9 +360,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortWithNothingFoundOnAFixedLotLineNeedsNoScannedLot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var planned = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -397,9 +384,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortWithNothingFoundOnALotVariantNeedsNoLot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var lot = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -421,9 +407,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AForeignLotIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var otherVariant = await CreateVariantAsync(factory, "V2", null, [12]);
@@ -439,9 +424,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task RepeatingTheShortReturnsTheSavedResponse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = NewKey();
@@ -461,9 +445,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ATypeNotDeclarableOnAMoveIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -478,9 +461,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AnUnknownTypeIs422ValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -493,9 +475,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task FindingEverythingIs422LineInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -509,9 +490,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AScanMoreThanFiveMinutesBeforeTheReleaseIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -526,9 +506,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ShortMoreThanTheStockRollsBackEverything()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         await ExecuteAsync(
@@ -548,9 +527,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ShortWithoutThePutawayPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         using var reader = CreateClient(factory, OperatorSubject, TenantId, WmsPermissions.DocumentRead);
@@ -565,9 +543,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ShortWithoutTheIdempotencyKeyIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -580,12 +557,11 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task ALateShortOfTheSameOperatorResumesTheTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         Assert.Equal(1, await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct));
 
         var response = await ShortAsync(floor, 2);
@@ -599,9 +575,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AShortKeepsItsPhotosEvenWhileUploading()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var tenant = Guid.Parse(TenantId);
@@ -621,9 +596,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task APhotoOfAnotherTenantIs422EvidenceInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         await SeedTenantAsync(factory, OtherTenantId);
@@ -638,9 +612,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AFileThatIsNotEvidenceIs422EvidenceInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var export = await SeedEvidenceFileAsync(factory, Guid.Parse(TenantId), Modules.Storage.Domain.FileOwnerType.WmsExport);
@@ -653,9 +626,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task AnUnknownPhotoIs422EvidenceInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -667,9 +639,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task SixPhotosAre422EvidenceInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var photos = new List<Guid>();
@@ -686,9 +657,8 @@ public sealed class TaskShortApiTests
     [Fact]
     public async Task TheSamePhotoTwiceCountsOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var photo = await SeedEvidenceFileAsync(factory, Guid.Parse(TenantId));

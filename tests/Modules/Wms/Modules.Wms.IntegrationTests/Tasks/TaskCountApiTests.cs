@@ -49,9 +49,8 @@ public sealed class TaskCountApiTests
     [Fact]
     public async Task TheReporterIsNotOfferedTheirCountButAnotherCounterIs()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory, reporterCounts: true);
         using var _r = shortage.ReporterClient;
         var (_, counter) = await SeedCounterAsync(factory);
@@ -70,9 +69,8 @@ public sealed class TaskCountApiTests
     [Fact]
     public async Task TheCountDtoRevealsNothingExpected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (_, counter) = await SeedCounterAsync(factory);

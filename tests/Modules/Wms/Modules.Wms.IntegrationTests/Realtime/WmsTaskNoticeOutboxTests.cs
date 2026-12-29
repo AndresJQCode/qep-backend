@@ -61,9 +61,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task AssignWritesOneTaskNoticeInTheSameTransaction()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, _) = await ArrangeAsync2(database, factory);
 
         await ActionAsync(s.Manager, task.Id, "assign", new { memberId = worker, version = task.Version });
@@ -78,9 +77,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task ReassignWritesAnUnassignedNoticeForThePreviousAssigneeAndAnAssignedOneForTheNew()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, other) = await ArrangeAsync2(database, factory);
         var assigned = await ActionAsync(s.Manager, task.Id, "assign", new { memberId = worker, version = task.Version });
 
@@ -97,9 +95,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task UnassignWritesAnUnassignedNotice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, _) = await ArrangeAsync2(database, factory);
         var assigned = await ActionAsync(s.Manager, task.Id, "assign", new { memberId = worker, version = task.Version });
 
@@ -112,9 +109,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task UrgentOnAnAssignedTaskWritesAnUrgentNotice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, _) = await ArrangeAsync2(database, factory);
         var assigned = await ActionAsync(s.Manager, task.Id, "assign", new { memberId = worker, version = task.Version });
 
@@ -127,9 +123,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task UrgentOnAFreeTaskCreatesNoEntry()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, _, _) = await ArrangeAsync2(database, factory);
 
         await ActionAsync(s.Manager, task.Id, "priority", new { priority = 7, urgent = true, version = task.Version });
@@ -141,9 +136,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task HoldingAnAssignedTaskWritesNoNotice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, _) = await ArrangeAsync2(database, factory);
         var assigned = await ActionAsync(s.Manager, task.Id, "assign", new { memberId = worker, version = task.Version });
         var before = (await NoticesAsync(database)).Count;
@@ -157,9 +151,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task CreatingATaskAlreadyAssignedAndPublishedWritesAnAssignedNotice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, _) = await ArrangeAsync2(database, factory, assignTo: Guid.Empty);
 
         var notice = Assert.Single(await NoticesAsync(database));
@@ -170,9 +163,8 @@ public sealed class WmsTaskNoticeOutboxTests
     [Fact]
     public async Task FailedSaveWritesNoNotice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task, worker, _) = await ArrangeAsync2(database, factory);
         await using var scope = factory.Services.CreateAsyncScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();

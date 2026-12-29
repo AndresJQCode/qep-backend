@@ -14,9 +14,8 @@ public sealed class LedgerImmutabilityTests
     [Fact]
     public async Task UpdatingAMovementFailsWithTheImmutableCode()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         var id = await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
 
@@ -29,9 +28,8 @@ public sealed class LedgerImmutabilityTests
     [Fact]
     public async Task DeletingAMovementFailsWithTheImmutableCode()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         var id = await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
 
@@ -42,6 +40,7 @@ public sealed class LedgerImmutabilityTests
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE id = @id", ("id", id)));
     }
 
+    // Host propio: migra la base.
     // El Down está vacío a propósito (S11): bajar a InitialWms deja la tabla, la fila y el trigger. La prueba termina abajo
     // y no llama a la API después (el Up no se puede volver a aplicar sobre las tablas que EF creó).
     [Fact]
@@ -76,9 +75,8 @@ public sealed class LedgerImmutabilityTests
     [Fact]
     public async Task TheTenantDeletionSettingLetsOnlyThatTenantsMovementsBeDeleted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (tenantA, _) = await SeedTwoTenantsAsync(factory, database);
         var id = await InsertRawMovementAsync(database, tenantA, DateTimeOffset.UtcNow);
         await using var connection = await ConnectAsync(database);
@@ -95,9 +93,8 @@ public sealed class LedgerImmutabilityTests
     [Fact]
     public async Task TheTenantDeletionSettingDoesNotOpenAnotherTenant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, tenantB) = await SeedTwoTenantsAsync(factory, database);
         var other = await InsertRawMovementAsync(database, tenantB, DateTimeOffset.UtcNow);
         await using var connection = await ConnectAsync(database);
@@ -115,9 +112,8 @@ public sealed class LedgerImmutabilityTests
     [Fact]
     public async Task TheTenantDeletionSettingNeverAllowsAnUpdate()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (tenantA, _) = await SeedTwoTenantsAsync(factory, database);
         var id = await InsertRawMovementAsync(database, tenantA, DateTimeOffset.UtcNow);
         await using var connection = await ConnectAsync(database);
@@ -135,9 +131,8 @@ public sealed class LedgerImmutabilityTests
     [Fact]
     public async Task TheTenantDeletionSettingDiesWithItsTransaction()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (tenantA, _) = await SeedTwoTenantsAsync(factory, database);
         var first = await InsertRawMovementAsync(database, tenantA, DateTimeOffset.UtcNow);
         var second = await InsertRawMovementAsync(database, tenantA, DateTimeOffset.UtcNow);
@@ -157,6 +152,7 @@ public sealed class LedgerImmutabilityTests
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE id = @id", ("id", second)));
     }
 
+    // Host propio: migra la base.
     // Bajar la migración devuelve la función estricta: con el ajuste puesto, el DELETE vuelve a fallar. La prueba termina abajo.
     [Fact]
     public async Task TheDownMigrationRestoresTheStrictFunction()

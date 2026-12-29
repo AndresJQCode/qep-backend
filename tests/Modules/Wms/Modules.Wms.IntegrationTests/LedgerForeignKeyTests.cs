@@ -10,9 +10,8 @@ public sealed class LedgerForeignKeyTests
     [Fact]
     public async Task ALocationWithMovementsButNoBalanceCannotBeDeletedAtTheDatabase()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
 
@@ -26,9 +25,8 @@ public sealed class LedgerForeignKeyTests
     [Fact]
     public async Task AMovementWithoutARealLocationOrOwnerIsRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
 
         var exception = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -40,9 +38,8 @@ public sealed class LedgerForeignKeyTests
     [Fact]
     public async Task DeletingThroughTheApiALocationWithMovementsAnswers422HasStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
         using var manager = CreateManager(factory);

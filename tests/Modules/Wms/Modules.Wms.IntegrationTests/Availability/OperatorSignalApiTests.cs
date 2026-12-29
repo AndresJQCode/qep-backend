@@ -1,7 +1,6 @@
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Modules.Notifications.Infrastructure;
 using Modules.Wms.Application;
@@ -25,7 +24,7 @@ public sealed class OperatorSignalApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static OperatorSignalSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single();
+        factory.Services.GetRequiredService<OperatorSignalSweeper>();
 
     private static async Task<(Guid Warehouse, Guid Member, HttpClient Client, HttpClient Manager)> OnShiftAsync(QepApiFactory factory)
     {
@@ -70,9 +69,8 @@ public sealed class OperatorSignalApiTests
     [Fact]
     public async Task SweepMarksNoSignalAfterTheThreshold()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (warehouse, member, client, manager) = await OnShiftAsync(factory);
         await AgeTheSignalAsync(database, member, 11);
 
@@ -93,9 +91,8 @@ public sealed class OperatorSignalApiTests
     [Fact]
     public async Task BeforeTheTenantThresholdNothingIsMarked()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, member, _, manager) = await OnShiftAsync(factory);
         var settings = await manager.PutAsJsonAsync($"{WmsUrl()}/settings/assignment", new { signalLostMinutes = 30, version = 0 }, Ct);
         Assert.True(settings.IsSuccessStatusCode, await BodyAsync(settings));
@@ -109,9 +106,8 @@ public sealed class OperatorSignalApiTests
     [Fact]
     public async Task AnOperatorOffShiftIsNeverMarked()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, member, client, _) = await OnShiftAsync(factory);
         await PutAsync(client, "OffShift", null);
         await AgeTheSignalAsync(database, member, 60);
@@ -121,6 +117,7 @@ public sealed class OperatorSignalApiTests
         Assert.Null(await SignalLostAtAsync(database, member));
     }
 
+    // Host propio: usa el hub o la presencia.
     [Fact]
     public async Task ConnectedMemberIsNeverMarkedNoSignal()
     {
@@ -140,6 +137,7 @@ public sealed class OperatorSignalApiTests
         Assert.True(await SignalSeenAtAsync(database, member) >= before.UtcDateTime.AddSeconds(-1));
     }
 
+    // Host propio: usa el hub o la presencia.
     [Fact]
     public async Task DisconnectStampsSignalSeenAt()
     {
@@ -157,6 +155,7 @@ public sealed class OperatorSignalApiTests
         await WaitUntilAsync(async () => await SignalSeenAtAsync(database, member) >= before.UtcDateTime.AddSeconds(-1), "the disconnect stamp");
     }
 
+    // Host propio: usa el hub o la presencia.
     [Fact]
     public async Task ReconnectClearsNoSignal()
     {
@@ -201,9 +200,8 @@ public sealed class OperatorSignalApiTests
     [Fact]
     public async Task APutWhileTheSweepHoldsTheRowClearsTheMarkItLeaves()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (warehouse, member, client, _) = await OnShiftAsync(factory);
         var (connection, transaction) = await HoldTheRowAsync(database, member);
         await using var _c = connection;
@@ -218,6 +216,7 @@ public sealed class OperatorSignalApiTests
         Assert.Null(await SignalLostAtAsync(database, member));
     }
 
+    // Host propio: usa el hub o la presencia.
     [Fact]
     public async Task AConnectionWhileTheSweepHoldsTheRowClearsTheMarkItLeaves()
     {
@@ -239,6 +238,7 @@ public sealed class OperatorSignalApiTests
         await WaitUntilAsync(async () => await SignalLostAtAsync(database, member) is null, "the mark cleared after the sweep committed");
     }
 
+    // Host propio: usa el hub o la presencia.
     [Fact]
     public async Task AConsoleUserWithoutARowIsNotTouched()
     {
@@ -256,9 +256,8 @@ public sealed class OperatorSignalApiTests
     [Fact]
     public async Task ReachabilityAdapterReadsThePushDevicesSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var tenant = Guid.Parse(TenantId);
         var withDevice = await SeedCallerMembershipAsync(factory, subjectId: OperatorSubject);
         var without = await SeedCallerMembershipAsync(factory, subjectId: SecondOperatorSubject);

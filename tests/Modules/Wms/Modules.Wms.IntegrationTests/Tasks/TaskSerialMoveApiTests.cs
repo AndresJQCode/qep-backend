@@ -88,9 +88,8 @@ public sealed class TaskSerialMoveApiTests
     [Fact]
     public async Task PutawayOfSerialsMovesEachSerial()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -110,9 +109,8 @@ public sealed class TaskSerialMoveApiTests
     [Fact]
     public async Task UnknownSerialIs422WithTheSerial()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -129,9 +127,8 @@ public sealed class TaskSerialMoveApiTests
     [Fact]
     public async Task SerialFromAnotherBinIsNotAtLocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         await ReceiveSerialAsync(factory, floor.Setup, "IMEI-3", floor.Setup.Receiving);
@@ -144,9 +141,8 @@ public sealed class TaskSerialMoveApiTests
     [Fact]
     public async Task AShortMovesTheSerialsThatWereFound()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -162,9 +158,8 @@ public sealed class TaskSerialMoveApiTests
     [Fact]
     public async Task ReplenishCarriesSerials()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         var destination = await CreateDestinationAsync(s);
@@ -222,9 +217,8 @@ public sealed class TaskSerialMoveApiTests
     [Fact]
     public async Task SerialsOnAVariantWithoutSerialAreNotAllowed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 5);

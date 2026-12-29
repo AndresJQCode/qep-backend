@@ -51,9 +51,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingWhatTheSystemHasClosesTheIncidentsWithoutAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -106,9 +105,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingLessProposesACountVarianceAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -127,9 +125,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingMoreProposesAPositiveDelta()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -143,9 +140,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingZeroIsValid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -182,9 +178,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingALotLineUsesTheScannedLot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (c, lot) = await ArrangeLotCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -202,9 +197,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task ALotTrackedVariantWithoutLotIs422LotRequired()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (c, _lot) = await ArrangeLotCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -220,9 +214,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingASerialVariantIs422SerialRequired()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         var seeded = NewCount(s, s.BinA);
@@ -244,9 +237,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task RepeatingTheCountReturnsTheSavedResponse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -266,9 +258,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task AWrongLocationIs422LocationMismatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -283,9 +274,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task ConfirmingOrShortingACountIs422InvalidTransition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -318,9 +308,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingAMoveIs422InvalidTransition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -340,9 +329,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task ACountScanBeforeTheReleaseFloorIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -357,9 +345,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingWithoutCountPerformIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -388,9 +375,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CancellingTheCountUnlinksItsIncidents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);
@@ -405,9 +391,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CancellingTheOnlyLineOfTheCountDoesTheSame()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);
@@ -426,9 +411,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task AnotherShortAfterTheCountIsCancelledCreatesANewCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);

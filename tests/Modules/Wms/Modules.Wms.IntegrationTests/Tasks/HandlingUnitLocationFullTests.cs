@@ -33,9 +33,8 @@ public sealed class HandlingUnitLocationFullTests
     [Fact]
     public async Task ReportsWithThePlacaAndNoCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -59,9 +58,8 @@ public sealed class HandlingUnitLocationFullTests
     [Fact]
     public async Task ReSuggestsExcludingTheFullBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         Assert.Equal(floor.Bins[..3], floor.Task.Lines[0].SuggestedLocations.Select(value => value.LocationId));

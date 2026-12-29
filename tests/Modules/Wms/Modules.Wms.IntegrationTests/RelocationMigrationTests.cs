@@ -21,6 +21,7 @@ public sealed class RelocationMigrationTests
     private static string DeleteRule(string constraint) =>
         $"SELECT confdeltype::text FROM pg_constraint WHERE conname = '{constraint}'";
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheUpOnlyCreatesTheTwoTablesWithTheirChecksAndForeignKeys()
     {

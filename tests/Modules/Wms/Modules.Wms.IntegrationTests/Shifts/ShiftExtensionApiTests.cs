@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
@@ -36,6 +35,7 @@ public sealed class ShiftExtensionApiTests
     internal static Task<HttpResponseMessage> ExtendAsync(HttpClient client, DateTimeOffset? endsAt, string? deviceId = Device) =>
         client.PostAsJsonAsync(ExtensionsUrl(), new { endsAt, deviceId }, Ct);
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<(TestDatabase Database, QepApiFactory Factory, MovableClock Clock)> OpenWithClockAsync(bool autoClose = false)
     {
         var clock = new MovableClock(Now);
@@ -130,7 +130,7 @@ public sealed class ShiftExtensionApiTests
         await using var _ = database;
         using var __ = factory;
         var (member, client) = await OnTheMorningShiftAsync(factory);
-        await factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single().RunOnceAsync(MorningCloses, Ct);
+        await factory.Services.GetRequiredService<OperatorSignalSweeper>().RunOnceAsync(MorningCloses, Ct);
         clock.UtcNow = MorningCloses.AddMinutes(1);
 
         var response = await ExtendAsync(client, MorningEnds);

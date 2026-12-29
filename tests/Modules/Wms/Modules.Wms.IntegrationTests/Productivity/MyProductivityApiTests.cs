@@ -39,6 +39,7 @@ public sealed class MyProductivityApiTests
     private static string ProductivityUrl(Guid warehouseId, string? period = null, string tenantId = TenantId) =>
         $"{WmsUrl(tenantId)}/warehouses/{warehouseId}/me/productivity" + (period is null ? string.Empty : $"?period={period}");
 
+    // Host propio: cambia servicios del contenedor.
     /// <summary>Base, host con el reloj movible, bodega con 1000 unidades en A-01-02 y el destino B-01-01.</summary>
     internal static async Task<Floor> OpenFloorAsync(DateTimeOffset now, Action<IServiceCollection>? configureServices = null)
     {
@@ -454,9 +455,8 @@ public sealed class MyProductivityApiTests
     [Fact]
     public async Task TheCompletedIndexExists()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var definition = await ScalarAsync<string>(
             database, "SELECT coalesce(max(indexdef), '') FROM pg_indexes WHERE schemaname = 'wms' AND indexname = 'IX_tasks_completed'");

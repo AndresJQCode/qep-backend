@@ -29,6 +29,7 @@ public sealed class InventoryEventStopsApiTests
 
     private static HttpClient Admin(QepApiFactory factory) => CreateClient(factory, SubjectId, TenantId, WmsPermissions.InventoryEventsManage);
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<(TestDatabase Database, QepApiFactory Factory, Applier Applier)> OpenAsync(
         IEnumerable<TenantModuleKey>? modules = null)
     {

@@ -37,9 +37,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task ConfirmingASuggestedBinNeedsNoReason()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -54,9 +53,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task ConfirmingTheSecondSuggestionNeedsNoReason()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -72,9 +70,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task AnotherBinWithoutReasonIs422LocationMismatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -89,9 +86,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task AnotherBinWithReasonRecordsTheOverrideReason()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -108,9 +104,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task MovesReceivedAtTheDockToAvailableAtTheBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -132,9 +127,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task ABlockedBinIsRejectedByTheLedger()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", floor.First));
@@ -149,9 +143,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task PartialConfirmationRecalculatesTheSuggestion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         Assert.Equal(floor.First, floor.Task.Lines[0].ToLocationId);
@@ -174,9 +167,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task ShortWithoutDestinationAndFoundQuantityIs422NotA500()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // Sin ningún bin sano la línea no tiene destino sugerido.
         await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", s.BinA));
@@ -196,9 +188,8 @@ public sealed class PutawayConfirmTests
     [Fact]
     public async Task AcceptingASyncConflictOnAPutawayLandsAvailable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var line = floor.Task.Lines[0];

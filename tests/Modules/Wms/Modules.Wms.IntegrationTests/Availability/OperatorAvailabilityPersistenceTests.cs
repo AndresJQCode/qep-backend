@@ -20,9 +20,8 @@ public sealed class OperatorAvailabilityPersistenceTests
     [Fact]
     public async Task ThePauseCheckRejectsAPauseWithoutAReasonAndAReasonWithoutAPause()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var withoutReason = await Assert.ThrowsAsync<PostgresException>(() => InsertRowAsync(database, "Paused", null, null));
         var withoutPause = await Assert.ThrowsAsync<PostgresException>(() => InsertRowAsync(database, "Available", "Meal", null));
@@ -34,9 +33,8 @@ public sealed class OperatorAvailabilityPersistenceTests
     [Fact]
     public async Task TheWarehouseForeignKeyRejectsAnUnknownWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => InsertRowAsync(database, "Available", null, Guid.NewGuid()));
 
@@ -47,9 +45,8 @@ public sealed class OperatorAvailabilityPersistenceTests
     [Fact]
     public async Task TheCompletedTasksOfAMemberHaveAPartialIndex()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var definition = await ScalarAsync<string>(
             database,
@@ -59,6 +56,7 @@ public sealed class OperatorAvailabilityPersistenceTests
         Assert.Contains("WHERE ((kind)::text = 'Completed'::text)", definition, StringComparison.Ordinal);
     }
 
+    // Host propio: deja DDL en la base.
     [Fact]
     public async Task AnUnknownStateIsSkippedOnRead()
     {
@@ -84,9 +82,8 @@ public sealed class OperatorAvailabilityPersistenceTests
     [Fact]
     public async Task CompletedTasksAreCountedForTheMemberInsideTheWindowOnly()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var task = NewMove(s, s.BinA, destination);
@@ -108,9 +105,8 @@ public sealed class OperatorAvailabilityPersistenceTests
     [Fact]
     public async Task TheHistoryIsReadInOrderForTheShift()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);

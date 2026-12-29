@@ -26,9 +26,8 @@ public sealed class TaskConcurrencyTests
     [Fact]
     public async Task TwoOperatorsAskingAtOnceGetDifferentTasks()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination)]));
@@ -46,9 +45,8 @@ public sealed class TaskConcurrencyTests
     [Fact]
     public async Task TheSameOperatorTappingTwiceGetsOneTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination)]));
@@ -65,9 +63,8 @@ public sealed class TaskConcurrencyTests
     [Fact]
     public async Task TwoConfirmationsOfTheSameTaskSerialize()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);

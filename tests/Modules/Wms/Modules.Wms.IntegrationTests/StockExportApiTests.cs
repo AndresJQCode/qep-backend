@@ -31,6 +31,7 @@ public sealed class StockExportApiTests
         }
     }
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<(TestDatabase Database, QepApiFactory Factory, FakeExportStorage Storage)> OpenWithStorageAsync()
     {
         var storage = new FakeExportStorage();

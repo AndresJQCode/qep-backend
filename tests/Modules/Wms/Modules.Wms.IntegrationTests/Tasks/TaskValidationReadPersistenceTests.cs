@@ -16,9 +16,8 @@ public sealed class TaskValidationReadPersistenceTests
     [Fact]
     public async Task ReadingAWarehouseToValidateLeavesNothingTrackedSoALaterLoadSeesTheCurrentRow()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var count = NewCount(s, s.BinA);
         await SaveAsync(factory, count);

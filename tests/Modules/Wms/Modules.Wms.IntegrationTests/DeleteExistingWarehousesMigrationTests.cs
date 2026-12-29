@@ -8,6 +8,7 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
 
+    // Host propio: migra la base.
 /// <summary>La migración <c>DeleteExistingWarehouses</c> (spec 2026-12-04 semilla inicial, §3.d y D-4, autorizada por el owner):
 /// su <c>Up</c> borra las bodegas de todas las empresas y lo que cuelga de ellas, kárdex incluido, con el trigger del ledger
 /// deshabilitado sólo dentro de la transacción, y conserva la configuración del tenant.</summary>

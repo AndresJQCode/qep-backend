@@ -22,9 +22,8 @@ public sealed class UomApiTests
     [Fact]
     public async Task ListingANewTenantReturnsTheSixSystemUnitsFirst()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.GetAsync(UomsUrl, Ct);
@@ -47,9 +46,8 @@ public sealed class UomApiTests
     [Fact]
     public async Task CreatingACustomUnitReturns201LowercaseNormalizedAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Post(new { code = "caja", name = "Caja", precision = 0 }), Ct);
@@ -71,9 +69,8 @@ public sealed class UomApiTests
     [Fact]
     public async Task ADuplicateCodeIs422CodeTaken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Post(new { code = "UND", name = "Otra unidad", precision = 0 }), Ct);
@@ -85,9 +82,8 @@ public sealed class UomApiTests
     [Fact]
     public async Task PrecisionSevenIs422ValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Post(new { code = "CAJA", name = "Caja", precision = 7 }), Ct);
@@ -106,9 +102,8 @@ public sealed class UomApiTests
     [InlineData("CAJA", "0123456789012345678901234567890123456789X", "name")]
     public async Task ABadCodeOrNameIs422ValidationFailedWithTheField(string code, string name, string field)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Post(new { code, name, precision = 0 }), Ct);
@@ -123,9 +118,8 @@ public sealed class UomApiTests
     [Fact]
     public async Task ACodeWithSymbolsIs422CodeInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Post(new { code = "CA-JA", name = "Caja", precision = 0 }), Ct);

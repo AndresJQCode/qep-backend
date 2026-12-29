@@ -37,9 +37,8 @@ public sealed class PutawayRescueTests
     [Fact]
     public async Task CreatesAPutawayTaskFromTheDockForTheLines()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var bin = await CreateStorageBinAsync(s, "S-01", priority: 9);
         await ReceiveAtDockAsync(factory, s, 10);
@@ -77,9 +76,8 @@ public sealed class PutawayRescueTests
     [Fact]
     public async Task IsIdempotentByKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var key = Guid.NewGuid().ToString();
         var body = Body(s.WarehouseId, (s.VariantId, 5));
@@ -97,9 +95,8 @@ public sealed class PutawayRescueTests
     [Fact]
     public async Task NeedsTheIdempotencyKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PostAsync(s.Manager, Body(s.WarehouseId, (s.VariantId, 5)), key: "");
@@ -111,9 +108,8 @@ public sealed class PutawayRescueTests
     [Fact]
     public async Task NeedsTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var operatorClient = await OperatorAsync(factory);
 
@@ -126,9 +122,8 @@ public sealed class PutawayRescueTests
     [Fact]
     public async Task ForeignWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SeedTenantAsync(factory, OtherTenantId);
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -150,9 +145,8 @@ public sealed class PutawayRescueTests
     [InlineData(-1)]
     public async Task ANonPositiveQuantityIs422(decimal quantity)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PostAsync(s.Manager, Body(s.WarehouseId, (s.VariantId, quantity)));
@@ -164,9 +158,8 @@ public sealed class PutawayRescueTests
     [Fact]
     public async Task NoLinesIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PostAsync(s.Manager, Body(s.WarehouseId));

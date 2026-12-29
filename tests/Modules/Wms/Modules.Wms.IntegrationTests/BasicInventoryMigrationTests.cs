@@ -18,9 +18,8 @@ public sealed class BasicInventoryMigrationTests
     [Fact]
     public async Task TheMigrationAllowsOnePrincipalPerTenant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var first = await CreateWarehouseAsync(manager, "BOG");
         var second = await CreateWarehouseAsync(manager, "MED");
@@ -41,9 +40,8 @@ public sealed class BasicInventoryMigrationTests
     [Fact]
     public async Task TwoOpenDemandReservationsForTheSameLineAreRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var demand = Guid.CreateVersion7();
         var line = Guid.CreateVersion7();
@@ -62,9 +60,8 @@ public sealed class BasicInventoryMigrationTests
     [Fact]
     public async Task TwoAllocationsForTheSameLineInDifferentLocationsAreAllowed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var demand = Guid.CreateVersion7();
         var line = Guid.CreateVersion7();

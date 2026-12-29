@@ -96,9 +96,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task ARejectedActionThatTargetedAnotherDestinationCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(
             database, factory, payload: _ => $$"""{"action":"confirm","toLocationId":"{{Guid.NewGuid()}}","quantity":3}""");
 
@@ -108,9 +107,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task ARejectedActionThatTargetedTheLineDestinationIsStillAccepted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(
             database, factory, payload: destination => $$"""{"action":"confirm","toLocationId":"{{destination}}","quantity":3}""");
 
@@ -124,9 +122,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task AConflictOfALotTrackedVariantWithoutLotCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, tracking: "Lot");
 
         await AssertNotOfferedNorAcceptedAsync(database, floor);
@@ -135,9 +132,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task AQuantityBeyondWhatTheLineStillMissesCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 6);
 
         await AssertNotOfferedNorAcceptedAsync(database, floor);
@@ -146,9 +142,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task ConflictsOnOneLineCannotTogetherMoveMoreThanItMisses()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 3);
         var second = await AnotherConflictAsync(factory, floor, 3);
 
@@ -167,9 +162,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task TwoConcurrentResolvesOnOneLineMoveStockOnlyOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 3);
         var second = await AnotherConflictAsync(factory, floor, 3);
 
@@ -184,9 +178,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task AQuantityEqualToWhatTheLineStillMissesIsAccepted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 5);
 
         var dto = await GetIncidentAsync(floor.Setup.Manager, floor.Incident.Id);

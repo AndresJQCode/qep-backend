@@ -9,9 +9,8 @@ public sealed class WarehouseCountryMigrationTests
     [Fact]
     public async Task AWarehouseInsertedByAnOldPodIsColombian()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         Assert.Equal(
             "city_name:character varying:YES:120:|country:character varying:NO:2:'CO'::character varying|region_id:uuid:YES::",

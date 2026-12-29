@@ -14,9 +14,8 @@ public sealed class PickingLocationsMigrationTests
     [Fact]
     public async Task HandlingBackfillCreatesOneLocationPerWarehouseAndIsIdempotent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var bog = await CreateWarehouseAsync(manager, "BOG");
         var med = await CreateWarehouseAsync(manager, "MED");
@@ -63,9 +62,8 @@ public sealed class PickingLocationsMigrationTests
     [Fact]
     public async Task ANewWarehouseIsSavedWithItsHandlingLocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var warehouse = await CreateWarehouseAsync(CreateManager(factory), "BOG");
 
         Assert.Equal(1L, await HandlingCountAsync(database, warehouse.Id));

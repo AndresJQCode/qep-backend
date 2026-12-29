@@ -9,9 +9,8 @@ public sealed class IncidentListIndexTests
     [Fact]
     public async Task TheInboxOrderingHasAnIndexByTenantReportedAtAndNumber()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var definition = await ScalarAsync<string>(
             database,

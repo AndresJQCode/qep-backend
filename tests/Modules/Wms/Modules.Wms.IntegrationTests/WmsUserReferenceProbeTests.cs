@@ -32,9 +32,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AMovementActorRetainsTheUserThroughTheMembershipAndNotByTheMembershipIdAsAUser()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         await PostedAsync(s.Manager, s, s.BinA, 2m);
@@ -57,9 +56,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task EachAdjustmentStampRetainsTheUserEvenWithoutAnyMovement()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         var stranger = Guid.CreateVersion7();
@@ -89,9 +87,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AMemberNamedByATaskRetainsTheUser()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         Guid membership;
@@ -132,9 +129,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AMemberWhoOnlyReportedAnIncidentRetainsTheUser()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         Guid membership;
@@ -175,9 +171,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AMemberWhoOnlyMarkedTheShiftRetainsTheUser()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -198,9 +193,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AMemberWithOnlyAnOperatorShiftRetainsTheUser()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -219,9 +213,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AMemberWithOnlyAShiftExtensionRetainsTheUser()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -249,9 +242,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AVersionCreatedActivatedOrSupersededByTheUserRetainsIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         Guid membership;
@@ -306,9 +298,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AProposalCreatedOrResolvedByTheUserRetainsIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         Guid membership;
@@ -356,9 +347,8 @@ public sealed class WmsUserReferenceProbeTests
     [Fact]
     public async Task AnAiRequestByTheUserRetainsIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var user = Guid.Parse(SubjectId);
         var membership = await ScalarAsync<Guid>(database, "SELECT id FROM tenancy.memberships WHERE user_id = @user", ("user", user));

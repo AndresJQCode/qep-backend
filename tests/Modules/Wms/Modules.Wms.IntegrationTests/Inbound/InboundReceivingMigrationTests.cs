@@ -64,6 +64,7 @@ public sealed class InboundReceivingMigrationTests
             "SELECT id FROM wms.locations WHERE warehouse_id = @w AND role = 'Receiving' AND kind = 'Dock'",
             ("w", warehouseId));
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheMigrationBackfillsTheReceivingDockOfOldWarehouses()
     {
@@ -81,6 +82,7 @@ public sealed class InboundReceivingMigrationTests
         Assert.Equal(dock, await ScalarAsync<Guid>(database, "SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w", ("w", warehouse.Id)));
     }
 
+    // Host propio: migra la base.
     [Fact]
     public async Task AWarehouseWithoutAReceivingDockStaysNull()
     {
@@ -104,6 +106,7 @@ public sealed class InboundReceivingMigrationTests
         Assert.Null(await ScalarAsync<Guid?>(database, "SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w", ("w", warehouse.Id)));
     }
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheBackfillKeepsADockThatWasAlreadySet()
     {
@@ -123,6 +126,7 @@ public sealed class InboundReceivingMigrationTests
         Assert.Equal(other, await ScalarAsync<Guid>(database, "SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w", ("w", warehouse.Id)));
     }
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheBackfillPrefersARealDockOverAVirtualOneAndASecondDockKeepsTheLowestId()
     {
@@ -164,9 +168,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task AnInboundDocumentNeedsARealWarehouseAndOwner()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         async Task<PostgresException> InsertAsync(Guid owner, Guid warehouse) =>
             await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
@@ -201,9 +204,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task OnlyOneOpenDocumentPerPurchaseOrderEvenInAnotherWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateWarehouseAsync(s.Manager, "MED");
         var source = Guid.CreateVersion7();
@@ -220,9 +222,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task OnlyOneCountingReceiptPerDocument()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var document = await InsertDocumentAsync(database, s, s.WarehouseId, Guid.CreateVersion7(), "Open");
 
@@ -237,9 +238,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task ACountOperationKeyIsUniquePerTenant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var document = await InsertDocumentAsync(database, s, s.WarehouseId, Guid.CreateVersion7(), "Open");
         var receipt = await InsertReceiptAsync(database, s, document, "Counting");
@@ -255,9 +255,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task AZeroDeltaCountIsRejectedByTheDatabase()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var document = await InsertDocumentAsync(database, s, s.WarehouseId, Guid.CreateVersion7(), "Open");
         var receipt = await InsertReceiptAsync(database, s, document, "Counting");
@@ -278,9 +277,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task TheIncidentChecksAdmitTheReceivingTypesAndResolutions()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var document = await InsertDocumentAsync(database, s, s.WarehouseId, Guid.CreateVersion7(), "Open");
 
@@ -305,9 +303,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task ASettingsRowRoundTripsThroughTheRepository()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -332,9 +329,8 @@ public sealed class InboundReceivingMigrationTests
     [Fact]
     public async Task TheRepositoryRoundTripsADocumentWithLinesAReceiptAndItsCounts()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var member = Guid.CreateVersion7();
         var line1 = Guid.CreateVersion7();

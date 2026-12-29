@@ -14,9 +14,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task CreatingEquipmentAnswers201WithEveryFieldAndTheTypeName()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -54,9 +53,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task TheSameCodeInOneWarehouseIs409CodeTakenAndInAnotherWarehouseIsAllowed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateWarehouseAsync(client, "BOG");
         var second = await CreateWarehouseAsync(client, "MDE");
@@ -74,9 +72,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task ALowercaseCodeCollidesWithItsUppercaseTwin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -101,9 +98,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task UpdatingReplacesEveryFieldAndAStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -155,9 +151,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task TheBasePositionRoundTripsAndNullClearsIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -189,9 +184,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task DeletingEquipmentIs204AndFreesItsType()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -211,9 +205,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task EveryEquipmentWriteLeavesAnAuditEntry()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -244,9 +237,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task ATypeOfAnotherTenantOrUnknownIs422OnTypeId()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         await SeedTenantAsync(factory, OtherTenantId);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -269,9 +261,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task AWarehouseOfAnotherTenantOrUnknownIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         await SeedTenantAsync(factory, OtherTenantId);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -301,9 +292,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task EquipmentOfAnotherWarehouseIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateWarehouseAsync(client, "BOG");
         var second = await CreateWarehouseAsync(client, "MDE");
@@ -327,9 +317,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task TheListHasOnlyTheWarehouseEquipmentOrderedByCode()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateWarehouseAsync(client, "BOG");
         var second = await CreateWarehouseAsync(client, "MDE");
@@ -350,9 +339,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task InvalidFieldsAre422WithTheErrorsMap()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
 
@@ -389,9 +377,8 @@ public sealed class EquipmentApiTests
     [Fact]
     public async Task AReaderCannotWrite()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var reader = CreateReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");

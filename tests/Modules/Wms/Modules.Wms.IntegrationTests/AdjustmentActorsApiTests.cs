@@ -14,9 +14,8 @@ public sealed class AdjustmentActorsApiTests
     [Fact]
     public async Task ProposingAndApprovingStoreTheMembershipAndNameTheActorsAndTheOwner()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var proposed = await AdjustmentTestSupport.ProposeAsync(
@@ -35,9 +34,8 @@ public sealed class AdjustmentActorsApiTests
     [Fact]
     public async Task RejectingStoresTheMembershipAndNamesWhoRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await AdjustmentTestSupport.ProposeAsync(
             s.Manager, AdjustmentTestSupport.Body(s, [AdjustmentTestSupport.Line(s.BinA, s.VariantId, 3)]));

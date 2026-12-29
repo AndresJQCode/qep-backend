@@ -16,6 +16,7 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests.Realtime;
 
+// Host propio en todas: usa el hub o la presencia.
 /// <summary>Spec 2026-12-07: <c>wmsStockMoved</c> sale del ledger real y de la unidad de trabajo real, después del commit y sólo al tópico
 /// de la bodega del movimiento.</summary>
 public sealed class WmsStockMovedTests

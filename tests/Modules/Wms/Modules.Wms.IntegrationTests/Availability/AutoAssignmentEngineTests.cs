@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Workers;
@@ -31,11 +30,12 @@ public sealed class AutoAssignmentEngineTests
     private sealed record Arranged(LedgerSetup Setup, Guid Destination, EngineWorld World);
 
     private static WmsAssignmentWorker EngineOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<WmsAssignmentWorker>().Single();
+        factory.Services.GetRequiredService<WmsAssignmentWorker>();
 
     private static OperatorSignalSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single();
+        factory.Services.GetRequiredService<OperatorSignalSweeper>();
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<(TestDatabase Database, QepApiFactory Factory, EngineWorld World)> OpenEngineAsync()
     {
         var world = new EngineWorld();
@@ -88,6 +88,7 @@ public sealed class AutoAssignmentEngineTests
             ("m", member),
             ("d", detail));
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task CloseReleasesThePendingOffer()
     {

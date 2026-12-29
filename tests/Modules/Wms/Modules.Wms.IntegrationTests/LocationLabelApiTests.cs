@@ -55,6 +55,7 @@ public sealed class LocationLabelApiTests
 
     private static string LabelsUrl(Guid warehouseId) => $"{WmsUrl()}/warehouses/{warehouseId}/locations/labels";
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task LabelsForTheWarehousesLocationsComeBackAsAPdf()
     {
@@ -84,6 +85,7 @@ public sealed class LocationLabelApiTests
         Assert.All(renderer.Received, label => Assert.Equal("BOG", label.WarehouseCode));
     }
 
+    // Host propio: cambia servicios del contenedor.
     // Spec 2026-12-11 criterios 2 y 4: el renderer y el gateway reales, sobre el cliente compartido real, y sólo el borde de `qcode-pdf`
     // falso. Un rechazo del servicio es un 502 con el status como único detalle (el texto del compilador repite el código de la
     // ubicación y no llega a la respuesta).
@@ -114,6 +116,7 @@ public sealed class LocationLabelApiTests
         Assert.Equal(1, handler.Calls);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task ALocationFromAnotherWarehouseIs422NotFound()
     {
@@ -137,6 +140,7 @@ public sealed class LocationLabelApiTests
         Assert.Null(renderer.Received);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task AVirtualLocationHasNoLabelAndIs422VirtualImmutable()
     {
@@ -164,9 +168,8 @@ public sealed class LocationLabelApiTests
     [Fact]
     public async Task AnEmptyListIs422ValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client, "BOG");
 
@@ -179,9 +182,8 @@ public sealed class LocationLabelApiTests
     [Fact]
     public async Task WithoutTheManagePermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(manager, "BOG");
         var ids = await LocationIdsAsync(manager, warehouseId);

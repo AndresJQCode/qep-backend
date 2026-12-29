@@ -36,9 +36,8 @@ public sealed class VariantSearchApiTests
     [Fact]
     public async Task SearchFindsByProductNameVariantCodeAndExactBarcodeAndSkipsInactiveOnes()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCatalogAsync(database, factory);
 
         var all = await SearchAsync(c.Manager, string.Empty);
@@ -64,9 +63,8 @@ public sealed class VariantSearchApiTests
     [Fact]
     public async Task SearchPaginatesByVariant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCatalogAsync(database, factory);
 
         var second = await SearchAsync(c.Manager, "?page=2&pageSize=2");
@@ -78,9 +76,8 @@ public sealed class VariantSearchApiTests
     [Fact]
     public async Task SearchNeedsDocumentReadAndRejectsALongTerm()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCatalogAsync(database, factory);
         using var withoutPermission = CreateClient(factory, SubjectId, TenantId, "catalog.product.manage");
 
@@ -94,9 +91,8 @@ public sealed class VariantSearchApiTests
     [Fact]
     public async Task ProfilesListEveryVariantWithItsSavedProfileOrTheDefault()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCatalogAsync(database, factory);
         await SetTrackingAsync(c.Manager, c.Cafe, "None");
 
@@ -119,9 +115,8 @@ public sealed class VariantSearchApiTests
     [Fact]
     public async Task TheBatchRouteStillAnswers422WithoutIds()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
 
         var response = await manager.GetAsync($"{WmsUrl()}/variant-profiles", Ct);

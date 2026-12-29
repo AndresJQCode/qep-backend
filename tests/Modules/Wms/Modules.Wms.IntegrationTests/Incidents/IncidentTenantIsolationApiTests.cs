@@ -17,9 +17,8 @@ public sealed class IncidentTenantIsolationApiTests
     [Fact]
     public async Task AnotherTenantGets403OnEveryIncidentRoute()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]));
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.SyncConflict));

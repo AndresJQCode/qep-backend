@@ -15,9 +15,8 @@ public sealed class TaskTenantIsolationApiTests
     [Fact]
     public async Task AnotherTenantGets403OnEveryTaskRoute()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]));
         var line = task.Lines[0].Id;

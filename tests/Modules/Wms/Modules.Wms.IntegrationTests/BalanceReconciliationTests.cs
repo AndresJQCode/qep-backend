@@ -16,9 +16,8 @@ public sealed class BalanceReconciliationTests
     [Fact]
     public async Task ASeededDriftIsRecordedAndNotCorrected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await ExecuteAsync(database, "UPDATE wms.stock_balances SET on_hand = 7 WHERE location_id = @a", ("a", s.BinA));
@@ -50,9 +49,8 @@ public sealed class BalanceReconciliationTests
     [Fact]
     public async Task ARerunDoesNotDuplicateTheCheckAndStillReportsTheDrift()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await ExecuteAsync(database, "UPDATE wms.stock_balances SET on_hand = 7 WHERE location_id = @a", ("a", s.BinA));
@@ -65,6 +63,7 @@ public sealed class BalanceReconciliationTests
         Assert.Equal(1L, WmsGaugeReader.Read(factory, "qep.wms.balance.drift"));
     }
 
+    // Host propio: deja DDL en la base.
     // Dos pods concilian la misma bodega a la vez: sin el candado por bodega, los dos leen «hoy no hay fila» y la insertan dos veces.
     // No depende de ganar una carrera: un trigger propio de esta base deja cada INSERT esperando un candado que sostiene la prueba, así
     // que las dos pasadas quedan detenidas a la vez, antes de que alguna confirme, y recién ahí se sueltan.
@@ -183,9 +182,8 @@ public sealed class BalanceReconciliationTests
     [Fact]
     public async Task TwoBalancesThatDifferOnlyInHandlingUnitDoNotDrift()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedHandlingUnitAsync(database, s, s.BinA);
         await StockAsync(factory, s, s.BinA, 10);
@@ -209,9 +207,8 @@ public sealed class BalanceReconciliationTests
     [Fact]
     public async Task AConsistentWarehouseWritesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await StockAsync(factory, s, s.Receiving, 4);
@@ -230,9 +227,8 @@ public sealed class BalanceReconciliationTests
     [Fact]
     public async Task ABalanceWhoseVariantTheLedgerDoesNotKnowIsDriftToo()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 2);
         await ExecuteAsync(

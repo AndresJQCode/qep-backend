@@ -45,9 +45,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task TheMigrationCreatesTheEightTablesWithTheirUniqueIndexes()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         // Las tablas del ledger (AddInventoryLedger) las cubre InventoryLedgerMigrationTests y las de tareas (AddWarehouseTasks),
         // WarehouseTaskPersistenceTests; aquí sólo las ocho de InitialWms. Se piden por nombre: la lista de exclusión que había aquí se
@@ -89,9 +88,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task TheProvisionerCreatesOneSelfOwnerAndSixUnitsAndIsIdempotent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         var provisioner = scope.ServiceProvider.GetRequiredService<IWmsProvisioner>();
 
@@ -110,9 +108,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task GetSelfAsyncThrowsWhenTheTenantWasNeverProvisioned()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
 
         // El repositorio no escribe (S5): quien llama tuvo que provisionar antes.
@@ -123,9 +120,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task TheRecorderWritesTheChangedFieldsAsAJsonObject()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var resourceId = Guid.CreateVersion7().ToString();
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -152,9 +148,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task DeletingAParentLocationIsTranslatedToHasChildren()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             scope.ServiceProvider.GetRequiredService<IWarehouseRepository>().Add(NewWarehouse("BOG"));
@@ -175,9 +170,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task ASecondSelfOwnerIsTranslatedToSelfExists()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWmsProvisioner>().EnsureAsync(Tenant, Ct);
 
@@ -192,9 +186,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task ADuplicateWarehouseCodeIsTranslatedToCodeTaken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using (var first = factory.Services.CreateAsyncScope())
         {
             first.ServiceProvider.GetRequiredService<IWarehouseRepository>().Add(NewWarehouse("BOG"));
@@ -212,9 +205,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task AStaleVersionIsTranslatedToConcurrencyConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var warehouse = NewWarehouse("BOG");
         await using (var seed = factory.Services.CreateAsyncScope())
         {
@@ -241,9 +233,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task UpdatingATrackedProfileKeepsChangesAndDropsConversionsInPlace()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-2", null, [6, 12]);
         await using (var seed = factory.Services.CreateAsyncScope())
         {
@@ -282,9 +273,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task GetOrCreateDefaultAsyncCreatesTheProfileTheConversionsAndTheIdentifiers()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", "7701234567890", [12]);
 
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -322,9 +312,8 @@ public sealed class WmsPersistenceTests
     [Fact]
     public async Task TwoConcurrentDefaultCreationsOfTheSameProfileLoseWithAConcurrencyConflictNotAServerError()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", "7701234567890", [12]);
 
         // Las dos miran antes de que cualquiera guarde: ninguna ve la fila y las dos arman el perfil por defecto.

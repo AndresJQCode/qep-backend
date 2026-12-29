@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
@@ -70,9 +69,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AConfirmationAfterReassignmentLeavesASyncConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
         var before = await GetAsync(floor.Setup.Manager, floor.Task.Id);
@@ -101,9 +99,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task RetryingTheSameKeyDoesNotDuplicateTheConflictAndStill409s()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
         var key = Guid.NewGuid().ToString();
@@ -121,9 +118,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task ADifferentKeyLeavesASecondConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
 
@@ -136,9 +132,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task TheSameKeyWithAnotherBodyKeepsTheFirstPayload()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
         var key = Guid.NewGuid().ToString();
@@ -156,9 +151,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task ACountWithALostLeaseLeavesAConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await TaskCountApiTests.ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (counterA, clientA) = await SeedCounterAsync(factory);
@@ -191,9 +185,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AShortWithALostLeaseAlsoLeavesAConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
 
@@ -216,9 +209,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AResumableLateConfirmationLeavesNoConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -227,7 +219,7 @@ public sealed class TaskSyncConflictApiTests
         using var _c = client;
         var task = await ReadAsync<TaskDto>(
             await client.PostAsJsonAsync($"{TasksUrl()}/next", new { warehouseId = s.WarehouseId, deviceId = "zebra-01" }, Ct));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         Assert.Equal(1, await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct));
         var floor = new Floor(s, destination, task, Guid.Empty, client, Guid.Empty);
 
@@ -240,9 +232,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AConfirmationOnAHeldTaskLeavesAConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -252,7 +243,7 @@ public sealed class TaskSyncConflictApiTests
         var task = await ReadAsync<TaskDto>(
             await client.PostAsJsonAsync($"{TasksUrl()}/next", new { warehouseId = s.WarehouseId, deviceId = "zebra-01" }, Ct));
         // Sólo una tarea que volvió al pool se retiene: el barrido vence el lease y la retención borra el reclamo que dejó (DA-35).
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         Assert.Equal(1, await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct));
         var held = await ActionAsync(s.Manager, task.Id, "hold", new { version = (await GetAsync(s.Manager, task.Id)).Version, reason = "pausa" });
         await ActionAsync(s.Manager, task.Id, "publish", new { version = held.Version });
@@ -268,9 +259,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task WithoutTheTypePermissionItIs403AndLeavesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
         using var reader = CreateClient(factory, OperatorSubject, TenantId, WmsPermissions.DocumentRead);
@@ -284,9 +274,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AnUnknownTaskIs404AndLeavesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
 
@@ -299,9 +288,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AnAncientScanIsReportedAtServerTime()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
         var ancient = DateTimeOffset.UtcNow.AddDays(-40);
@@ -319,9 +307,8 @@ public sealed class TaskSyncConflictApiTests
     [Fact]
     public async Task AMemberWhoNeverClaimedTheTaskLeavesNoConflictEvenWithManyKeys()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeReassignedAsync(database, factory);
         using var _c = floor.ClientA;
         using var stranger = CreateClient(

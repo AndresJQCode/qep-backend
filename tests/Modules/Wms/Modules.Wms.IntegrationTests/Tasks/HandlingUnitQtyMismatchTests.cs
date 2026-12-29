@@ -37,9 +37,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task BreaksThePlacaAtTheDockAndClosesIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -72,9 +71,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task TheResponseCarriesThePlacaClosedAtTheDock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -89,9 +87,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task CreatesOneLoosePutawayPerKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -118,9 +115,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task FoundOtherThanZeroIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -133,9 +129,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task OtherIncidentTypeIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -148,9 +143,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task APlacaWithQuarantineIsNotReady()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory, quarantine: true);
         using var _c = floor.Client;
 
@@ -164,9 +158,8 @@ public sealed class HandlingUnitQtyMismatchTests
     [Fact]
     public async Task LooseQtyMismatchThenCountsTheDock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var broken = await ShortAsync(floor, 0);

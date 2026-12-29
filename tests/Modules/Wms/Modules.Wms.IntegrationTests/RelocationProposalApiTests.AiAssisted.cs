@@ -22,6 +22,7 @@ public sealed partial class RelocationProposalApiTests
         aiRequestId,
     };
 
+    // Host propio: cambia servicios del contenedor.
     private static async Task<Guid> RecommendationAsync(HttpClient client, Guid warehouseId) =>
         (await JsonAsync(
             await client.SendAsync(Post($"{ProposalsUrl(warehouseId)}/recommendation"), Ct), HttpStatusCode.OK))

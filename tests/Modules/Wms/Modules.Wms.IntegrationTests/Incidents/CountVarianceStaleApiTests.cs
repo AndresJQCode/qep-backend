@@ -81,9 +81,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task PostingAfterAConfirmMovedTheStockRejectsTheAdjustmentAndAsksForANewCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, varianceId, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;
@@ -128,9 +127,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task ApprovingAfterTheStockMovedAlsoRejectsTheAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, varianceId, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;
@@ -150,9 +148,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task WithTheStockUnchangedApprovingAndPostingStillWork()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, _, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;
@@ -171,9 +168,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task TwoPendingCountVariancesPostTheFirstAndRejectTheSecond()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, firstId, _, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _c = counter;
@@ -205,9 +201,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task TheNewCountIsTheOpenOneWhenTheKeyAlreadyHasOne()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, _, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;

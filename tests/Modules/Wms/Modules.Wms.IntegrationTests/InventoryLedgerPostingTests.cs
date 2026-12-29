@@ -30,9 +30,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task APostedBatchWritesOneMovementAndTwoBalancesWhoseSumIsZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var before = DateTimeOffset.UtcNow;
 
@@ -54,9 +53,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task MovingMoreThanTheSourceHoldsFailsWithAvailableAndLeavesNothingWritten()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         var movements = await MovementCountAsync(database);
@@ -73,9 +71,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task MovingFromAnEmptyKeyFailsWithAvailableZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var exception = await Assert.ThrowsAsync<StockInsufficientException>(() =>
@@ -88,9 +85,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task MovingIntoTheReservedPortionFailsWithReservedAndLeavesTheBalance()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await ExecuteAsync(
@@ -117,9 +113,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task ASupplierLocationGoesNegativeAndTransitDoesNot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, s.Receiving, Available, 5)));
@@ -135,9 +130,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TheBalanceChecksTranslateByNameAsTheLastResort()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostAsync(factory, Batch(s, Entry(s, s.Adjustment, Available, s.Supplier, Available, 3)));
         await ExecuteAsync(
@@ -159,9 +153,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TheProfileRulesApplyBeforeWriting()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
 
@@ -176,9 +169,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task AnOccurredAtOutsideTheWindowIsRejectedBeforeWriting()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var exception = await Assert.ThrowsAsync<WmsDomainException>(() => PostAsync(
@@ -193,9 +185,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task ALotOfAnotherVariantIsNotFound()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var other = await CreateVariantAsync(factory, "V2", null, [12]);
@@ -212,9 +203,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task ALotAddedInTheSameTransactionCanBePosted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
 
@@ -235,9 +225,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task ASerialUnitFollowsItsMovement()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         var serial = Guid.CreateVersion7();
@@ -266,9 +255,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TwoBatchesOverTheSameMixedLotKeysInOppositeOrderNeverDeadlock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var l1 = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -314,9 +302,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TwoBatchesThatShareOnlyTheirQueueKeysNeverDeadlock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var v2 = await CreateVariantAsync(factory, "V2", null, [12]);
         var binB = (await CreateBinAsync(s.Manager, s.WarehouseId, "A", "B-01")).Id;
@@ -357,9 +344,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task PostingDoesNotHoldTheQueueRowUntilTheUnitOfWorkSaves()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
 
@@ -382,9 +368,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task ATransactionThatPostsTwiceDoesNotHoldTheQueueRowBetweenItsPosts()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var binB = (await CreateBinAsync(s.Manager, s.WarehouseId, "A", "B-01")).Id;
         await StockAsync(factory, s, s.BinA, 10);
@@ -400,7 +385,7 @@ public sealed class InventoryLedgerPostingTests
         var other = Task.Run(() => PostAsync(factory, Batch(s, Entry(s, binB, Available, s.Adjustment, Available, 1))), Ct);
         for (var attempt = 0; attempt < 200 && !other.IsCompleted; attempt++)
         {
-            if (await ScalarAsync<long>(database, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'") >= 1)
+            if (await ScalarAsync<long>(database, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()") >= 1)
             {
                 break;
             }
@@ -433,9 +418,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task APublisherDequeuingWhileAWriterIsUncommittedLeavesTheKeyQueuedAfterTheCommit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await using var writer = factory.Services.CreateAsyncScope();
@@ -458,9 +442,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task AWriterWaitingOnThePublishersDeleteQueuesTheKeyAgain()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await using var publisher = factory.Services.CreateAsyncScope();
@@ -484,7 +467,7 @@ public sealed class InventoryLedgerPostingTests
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {
-            if (await ScalarAsync<long>(database, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'") >= sessions)
+            if (await ScalarAsync<long>(database, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()") >= sessions)
             {
                 return;
             }
@@ -498,9 +481,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task AProfileCollisionInsideAnExplicitTransactionStillTranslatesTo412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         await AssertCollisionAsync<RequestConcurrencyException>(
@@ -515,9 +497,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task AnIdentifierTakenByAnotherVariantInsideAnExplicitTransactionIsTheUsersConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var exception = await AssertCollisionAsync<WmsDomainException>(
@@ -555,6 +536,7 @@ public sealed class InventoryLedgerPostingTests
         return exception;
     }
 
+    // Host propio: cambia servicios del contenedor.
     // La carrera real: dos peticiones crean el perfil a la vez. La perdedora no se entera, ya encuentra el perfil de la otra.
     [Fact]
     public async Task LosingTheRaceToCreateTheProfileDoesNotFailTheMovement()
@@ -604,9 +586,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TwoLotsWithTheSameCodeTranslateTo412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await CreateLotAsync(factory, s, s.VariantId, "L1");
 
@@ -616,9 +597,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task MutatingAMovementIsTranslatedToLedgerImmutable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
 
@@ -636,9 +616,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TheQueueHandsOutEachKeyOnceAndAnEmptyEnqueueDoesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
 
@@ -655,9 +634,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task PostingWithoutATransactionThrows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -670,9 +648,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TheMovementsCounterIsIncrementedPerReason()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var meterFactory = factory.Services.GetRequiredService<IMeterFactory>();
         long total = 0;
@@ -711,9 +688,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task TheSameKeyLooseAndInsideAUnitAreTwoBalances()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var loose = new StockKey(s.OwnerId, s.BinA, s.VariantId, null, Available);
         var inUnit = loose with { HandlingUnitId = await SeedHandlingUnitAsync(database, s, s.BinA) };
@@ -731,9 +707,8 @@ public sealed class InventoryLedgerPostingTests
     [Fact]
     public async Task APostedBatchWithAnUnknownHandlingUnitIsRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var entry = new LedgerEntry(
             new StockKey(s.OwnerId, s.Supplier, s.VariantId, null, Available),

@@ -32,6 +32,7 @@ public sealed class OperatorShiftApiTests
         public DateTimeOffset UtcNow => now;
     }
 
+    // Host propio: cambia servicios del contenedor.
     internal static Task<(TestDatabase Database, QepApiFactory Factory)> OpenAtNowAsync(Action<IServiceCollection>? more = null) =>
         OpenAsync(configureServices: services =>
         {
@@ -148,6 +149,7 @@ public sealed class OperatorShiftApiTests
         Assert.Equal(1L, await OpenShiftsAsync(database, member));
     }
 
+    // Host propio: migra la base.
     // Spec §4.8: la migración de datos de AddOperatorShifts abre un turno MaxDuration a quien está en turno sin turno abierto (no a quien
     // está fuera de turno), desde su shift_started_at. Se baja Wms a la migración anterior (que borra la tabla) y se vuelve a subir.
     [Fact]
@@ -190,6 +192,7 @@ public sealed class OperatorShiftApiTests
             await ScalarAsync<DateOnly>(database, "SELECT business_day FROM wms.operator_shifts WHERE member_id = @m", ("m", member)));
     }
 
+    // Host propio: cambia servicios del contenedor.
     // Spec §4.5: sin horario en la bodega, el día del turno que abre la migración sale de la zona del tenant (Bogotá), no de UTC. A las
     // 21:00 del martes en Bogotá ya es miércoles en UTC.
     [Fact]

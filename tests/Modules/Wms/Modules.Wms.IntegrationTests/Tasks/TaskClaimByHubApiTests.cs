@@ -1,7 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
@@ -13,6 +12,7 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests.Tasks;
 
+// Host propio en todas: usa el hub o la presencia.
 /// <summary>
 /// Spec 2026-12-01 (R1) contra el esquema, el hub y la presencia reales: el reclamo de una tarea se mantiene vivo mientras el operario está
 /// conectado al hub, sin latido HTTP. El hub fija el plazo al conectar y al cerrar la última conexión; el barrido (<see cref="TaskLeaseSweeper"/>,
@@ -26,7 +26,7 @@ public sealed class TaskClaimByHubApiTests
     private sealed record Floor(LedgerSetup Setup, TaskDto Task, Guid Worker, HttpClient Client);
 
     private static TaskLeaseSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        factory.Services.GetRequiredService<TaskLeaseSweeper>();
 
     /// <summary>Un movimiento con stock, un operario en turno en la bodega y la tarea ya tomada por él con «Siguiente tarea».</summary>
     private static async Task<Floor> ClaimedAsync(TestDatabase database, QepApiFactory factory)
@@ -80,6 +80,8 @@ public sealed class TaskClaimByHubApiTests
         using var __ = factory;
         var floor = await ClaimedAsync(database, factory);
         using var _c = floor.Client;
+        // El reclamo ya trae 15 minutos: sin acortarlo, la espera de abajo no esperaría el sello de la conexión.
+        await SetLeaseAsync(database, floor.Task.Id, 1);
         var hub = Connect(factory, TenantId, OperatorSubject);
         await using var _h = hub;
         await hub.StartAsync(Ct);
@@ -104,6 +106,8 @@ public sealed class TaskClaimByHubApiTests
         using var __ = factory;
         var floor = await ClaimedAsync(database, factory);
         using var _c = floor.Client;
+        // El reclamo ya trae 15 minutos: sin acortarlo, la espera de abajo no esperaría el sello de la conexión.
+        await SetLeaseAsync(database, floor.Task.Id, 1);
         var hub = Connect(factory, TenantId, OperatorSubject);
         await hub.StartAsync(Ct);
         await WaitForLeaseBeyondAsync(database, floor.Task.Id, TimeSpan.FromMinutes(14), "the connect stamp");
@@ -212,6 +216,8 @@ public sealed class TaskClaimByHubApiTests
         using var __ = factory;
         var floor = await ClaimedAsync(database, factory);
         using var _c = floor.Client;
+        // El reclamo ya trae 15 minutos: sin acortarlo, la espera de abajo no esperaría el sello de la conexión.
+        await SetLeaseAsync(database, floor.Task.Id, 1);
         var hub = Connect(factory, TenantId, OperatorSubject);
         await using var _h = hub;
         await hub.StartAsync(Ct);

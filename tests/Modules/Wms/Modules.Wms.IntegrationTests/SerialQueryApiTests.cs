@@ -24,9 +24,8 @@ public sealed class SerialQueryApiTests
     [Fact]
     public async Task SerialsQueryRequiresAFilter()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var none = await s.Manager.GetAsync(SerialsUrl(string.Empty), Ct);
@@ -42,9 +41,8 @@ public sealed class SerialQueryApiTests
     [Fact]
     public async Task SerialsQueryIsTenantScoped()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
@@ -70,9 +68,8 @@ public sealed class SerialQueryApiTests
     [Fact]
     public async Task SerialsQuerySaysWhereEachSerialIs()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         var placa = await SeedHandlingUnitAsync(database, s, s.Receiving);

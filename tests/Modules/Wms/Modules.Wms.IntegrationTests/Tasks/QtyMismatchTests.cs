@@ -41,9 +41,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task ShortMovesWhatWasFoundToThePlannedBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = Guid.NewGuid().ToString();
@@ -74,9 +73,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task ShortWithZeroFoundOnlyReportsAndVerifiesTheDock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -97,9 +95,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task CountOfTheDockKeyProposesTheAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         Assert.Equal(HttpStatusCode.OK, (await ShortAsync(floor, 4)).StatusCode);
@@ -136,9 +133,8 @@ public sealed class QtyMismatchTests
     [InlineData("LocationFull")]
     public async Task ShortMoveIsNotAllowedOnAPutawayTask(string type)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -153,9 +149,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task QtyMismatchIsNotAllowedOnAMoveTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await TaskTestSupport.CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);

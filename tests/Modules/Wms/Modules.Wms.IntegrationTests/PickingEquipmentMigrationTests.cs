@@ -17,6 +17,7 @@ public sealed class PickingEquipmentMigrationTests
         WHERE conrelid = 'wms.equipment'::regclass AND contype IN ('c', 'f')
         """;
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheUpOnlyAddsTablesAndKeepsEveryExistingRow()
     {

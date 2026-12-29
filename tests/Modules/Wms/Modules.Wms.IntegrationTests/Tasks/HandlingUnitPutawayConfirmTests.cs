@@ -37,9 +37,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task ClaimSuggestsBinsForTheWholePlaca()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var v2 = await CreateVariantAsync(factory, "V2", null, [1]);
         // S-01 tiene la mejor prioridad pero no le caben las 10 de la placa; S-03 ya tiene V2 disponible: consolida.
@@ -69,9 +68,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task ConfirmMovesEveryKeyInOneBatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s0 = await ArrangeAsync(database, factory);
         var v2 = await CreateVariantAsync(factory, "V2", null, [1]);
         await CreateStorageBinAsync(s0, "S-01", priority: 9);
@@ -97,9 +95,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task ContentLandsAvailable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var bin = floor.Task.Lines[0].ToLocationId!.Value;
@@ -117,9 +114,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task PlacaEndsClosedAtTheBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var bin = floor.Task.Lines[0].ToLocationId!.Value;
@@ -135,9 +131,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task TheResponseCarriesThePlacaAtTheBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var bin = floor.Task.Lines[0].ToLocationId!.Value;
@@ -153,9 +148,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task MixedPlacaMovesAllVariantsAndLots()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var v2 = await CreateVariantAsync(factory, "V2", null, [1]);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
@@ -185,9 +179,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task AnotherBinNeedsTheReason()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var other = await CreateStorageBinAsync(floor.Setup, "S-09");
@@ -210,9 +203,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task ABlockedBinIsRejectedByTheLedger()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", floor.Task.Lines[0].ToLocationId));
@@ -228,9 +220,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task QuarantineInsideIs422NotReady()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s0 = await ArrangeAsync(database, factory);
         await CreateStorageBinAsync(s0, "S-01", priority: 9);
         var unit = await SeedPlacaAtDockAsync(
@@ -250,9 +241,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task ForeignTenantIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -272,9 +262,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task IsIdempotentByKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = Guid.NewGuid().ToString();
@@ -292,9 +281,8 @@ public sealed class HandlingUnitPutawayConfirmTests
     [Fact]
     public async Task AcceptingASyncConflictRepeatsThePlacaMove()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var line = floor.Task.Lines[0];

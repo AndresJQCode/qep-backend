@@ -15,9 +15,8 @@ public sealed class RelocationReadStoreTests
     [Fact]
     public async Task TheReadStoreReadsTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "None");
         var destination = await TaskTestSupport.CreateDestinationAsync(s);
@@ -70,9 +69,8 @@ public sealed class RelocationReadStoreTests
     [Fact]
     public async Task PickLinesCountDistinctTaskLinesAndSkipHandlingAndReversals()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var handling = await ScalarAsync<Guid>(
             database, "SELECT handling_location_id FROM wms.warehouses WHERE id = @w", ("w", s.WarehouseId));
