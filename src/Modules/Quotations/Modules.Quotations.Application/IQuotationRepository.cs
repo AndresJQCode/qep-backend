@@ -2,8 +2,8 @@ using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Application;
 
-/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo.</summary>
-public sealed record QuotationHeader(QuotationKind Kind);
+/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo y su cliente.</summary>
+public sealed record QuotationHeader(QuotationKind Kind, Guid ClientId);
 
 // Todo metodo recibe tenantId primero: el filtro de tenant es parte de la consulta, nunca un
 // argumento opcional que el llamador se pueda olvidar. Mismo criterio que ICustomerRepository.
@@ -18,8 +18,9 @@ public sealed record QuotationHeader(QuotationKind Kind);
 // ya cargada).
 public interface IQuotationRepository
 {
-    /// <summary>El tipo de la cotización, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
-    /// para la guarda de módulo (spec 2026-11-26 §7) y la de proyecto (spec 2026-12-15 §2).</summary>
+    /// <summary>El tipo y el cliente de la cotización, sin cargarla: lo que está guardado ahora, aunque ya se haya cargado antes;
+    /// <c>null</c> si no existe en el tenant. Lo usan el historial para la guarda de módulo (spec 2026-11-26 §7) y la de
+    /// proyecto (spec 2026-12-15 §2), y el guardado para ver si una fusión le cambió el cliente (spec 902).</summary>
     Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 

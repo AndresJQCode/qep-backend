@@ -18,7 +18,8 @@ public interface IQuotationsUnitOfWork
 
     /// <summary>Toma el candado compartido del cliente y lo sostiene hasta el fin de la transacción abierta (obligatoria). Lo llama
     /// quien escribe un borrador <b>antes de leer al cliente</b>: el consumidor de sus datos tributarios toma el exclusivo antes de
-    /// listar los borradores, así que o los ve confirmados o quien escribe lee ya los datos nuevos. Un cliente que no existe o está
+    /// listar los borradores, así que o los ve confirmados o quien escribe lee ya los datos nuevos. En el guardado el cliente sale de
+    /// la cotización ya cargada: con el candado tomado comprueba que siga siendo el guardado. Un cliente que no existe o está
     /// inactivo no lanza: ese error lo da la validación del caso de uso.</summary>
     Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 
