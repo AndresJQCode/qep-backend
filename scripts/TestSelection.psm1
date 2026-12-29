@@ -277,6 +277,29 @@ function Get-LiveProcesses {
         })
 }
 
+# Los descendientes de un proceso en una foto como la de Get-LiveProcesses, sin la raíz. Windows reutiliza los PID: un
+# huérfano viejo puede nombrar como padre un PID que hoy es de otro proceso. Por eso un hijo sólo cuenta si no arrancó
+# antes que su padre, y sin hora de arranque no cuenta.
+function Get-DescendantProcesses {
+    param([object[]]$Processes, [int]$RootId, [datetime]$RootStarted)
+
+    $seen = @{ $RootId = $true }
+    $pending = New-Object System.Collections.Queue
+    $pending.Enqueue(@{ Id = $RootId; Started = $RootStarted })
+    while ($pending.Count -gt 0) {
+        $parent = $pending.Dequeue()
+        foreach ($process in @($Processes)) {
+            if ($process.ParentProcessId -ne $parent.Id) { continue }
+            if ($null -eq $process.CreationDate -or $process.CreationDate -lt $parent.Started) { continue }
+            $id = [int]$process.ProcessId
+            if ($seen.ContainsKey($id)) { continue }
+            $seen[$id] = $true
+            $pending.Enqueue(@{ Id = $id; Started = $process.CreationDate })
+            $process
+        }
+    }
+}
+
 # Sobre qué se corrió: un reporte en verde sólo vale para ese commit.
 function Get-GitStamp {
     $branch = git rev-parse --abbrev-ref HEAD
@@ -433,4 +456,4 @@ function Test-EngineResponds {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-StepTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Get-DescendantProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds

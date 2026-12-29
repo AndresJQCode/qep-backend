@@ -302,6 +302,23 @@ try {
 }
 finally { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
 
+# Descendientes de un proceso, sobre una foto inventada: la raíz es el 10 y arrancó a las 12:00.
+$rootStarted = [datetime]'2026-12-29T12:00:00'
+function Node([int]$id, [int]$parent, $started) { [pscustomobject]@{ ProcessId = $id; ParentProcessId = $parent; CreationDate = $started } }
+function Descendants($procs) { (@(Get-DescendantProcesses -Processes $procs -RootId 10 -RootStarted $rootStarted) | ForEach-Object ProcessId | Sort-Object) -join "," }
+$tree = @(
+    (Node 10 1 $rootStarted),
+    (Node 11 10 $rootStarted.AddSeconds(1)),
+    (Node 12 11 $rootStarted.AddSeconds(2)),
+    (Node 20 1 $rootStarted.AddSeconds(3)))
+Assert-Equal "descendientes: hijo y nieto, sin la raíz ni el de otro padre" "11,12" (Descendants $tree)
+# Windows reutiliza los PID: un huérfano viejo puede nombrar como padre un PID que hoy es de la raíz.
+Assert-Equal "descendientes: el que arrancó antes que la raíz no es hijo" "" (Descendants @((Node 30 10 $rootStarted.AddMinutes(-5))))
+Assert-Equal "descendientes: el que arrancó antes que su padre no es nieto" "11" (Descendants @((Node 11 10 $rootStarted.AddSeconds(5)), (Node 31 11 $rootStarted.AddSeconds(2))))
+Assert-Equal "descendientes: sin hora de arranque no cuenta" "" (Descendants @((Node 40 10 $null)))
+$cycle = @((Node 10 12 $rootStarted), (Node 11 10 $rootStarted), (Node 12 11 $rootStarted))
+Assert-Equal "descendientes: un ciclo termina" "11,12" (Descendants $cycle)
+
 # El separador «--» y lo que le sigue van al final: `dotnet test` ignora un `-e` que llega después de «--»
 # y Testcontainers cae a Docker Desktop.
 $base = @("test", "p.csproj", "--no-build")
