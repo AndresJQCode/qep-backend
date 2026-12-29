@@ -31,6 +31,36 @@ public sealed class QuotationChangeSummaryTests
         BillingWithholdingTaxRateIds: billingWithholdingTaxRateIds ?? [],
         BillingVatSurplus: billingVatSurplus);
 
+    // Spec 901 §3.5: el historial dice sólo lo que cambió, en orden.
+    [Theory]
+    [InlineData(true, false, false, "ahora tiene excedente de IVA.")]
+    [InlineData(false, false, false, "ya no tiene excedente de IVA.")]
+    [InlineData(null, true, false, "se agregó Retefuente compras.")]
+    [InlineData(null, false, true, "se quitó ReteICA Bogotá.")]
+    [InlineData(true, true, true, "ahora tiene excedente de IVA; se agregó Retefuente compras; se quitó ReteICA Bogotá.")]
+    public void CustomerTaxDataSyncedNamesOnlyWhatChanged(bool? vatSurplus, bool adds, bool removes, string expected)
+    {
+        var sync = new CustomerTaxSync(
+            vatSurplus,
+            adds ? [TestWithholdings.Rate("Retefuente compras", "Retefuente", 2.5m)] : [],
+            removes ? [TestWithholdings.Rate("ReteICA Bogotá", "ReteICA", 0.966m)] : []);
+
+        Assert.Equal(
+            "Cambiaron los datos tributarios del cliente: " + expected,
+            QuotationChangeSummary.CustomerTaxDataSynced(sync, Colombian));
+    }
+
+    [Fact]
+    public void CustomerTaxDataSyncedNamesTheDiscardedPercentage()
+    {
+        var removed = TestWithholdings.Rate("ReteICA Bogotá", "ReteICA", 0.966m) with { Percentage = 0.5m };
+
+        Assert.Equal(
+            "Cambiaron los datos tributarios del cliente: se quitó ReteICA Bogotá (se descartó la tarifa editada: "
+                + Colombian.Percentage(0.5m) + ").",
+            QuotationChangeSummary.CustomerTaxDataSynced(new CustomerTaxSync(null, [], [removed]), Colombian));
+    }
+
     // Spec 794: el historial de la copia dice de cuál salió.
     [Fact]
     public void ADuplicatedQuotationNamesItsSource()

@@ -1817,6 +1817,36 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.ToTable("document_send_leases", "quotations");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Infrastructure.Persistence.DraftCatalogRefreshRow", b =>
+                {
+                    b.Property<Guid>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("QuotationId");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("IX_draft_catalog_refreshes_next_attempt_at");
+
+                    b.ToTable("draft_catalog_refreshes", "quotations");
+                });
+
             modelBuilder.Entity("Modules.Quotations.Infrastructure.Persistence.OrderNumberCounter", b =>
                 {
                     b.Property<Guid>("TenantId")

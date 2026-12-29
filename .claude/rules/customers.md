@@ -34,6 +34,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Touch` y sube la versión del fusionado, así que dos fusiones simultáneas del mismo cliente hacia distintos que quedan
   chocan por concurrencia optimista, y `merged_into_id` lo saca de toda fusión posterior (`customers.merge.already_merged`).
   No quites el `Touch` ni marques fusionados con un `ExecuteUpdate` que se salte el agregado.
+- **El evento de datos tributarios sale de `CustomersUnitOfWork`, no de cada handler** (spec 901): mira el `ChangeTracker` y deja
+  `customers.customer.tax-data-changed.v1` cuando cambia `VatSurplus`, entran o salen filas de `customer_tax_rates` o
+  `customer_withholding_agent_cities`, o se fusiona un cliente. Un `ExecuteUpdate` o SQL crudo sobre `vat_surplus`,
+  `customer_tax_rates` o `customer_withholding_agent_cities` se lo salta: los borradores quedan viejos sin ningún error, y ese camino
+  tiene que publicar el evento.
 - **La tabla de tipos de documento por país vive una sola vez, en `DocumentTypesByCountry` (`BuildingBlocks.Domain`, carpeta `Identification`).** Companies conserva su tabla tipada
   propia, atada por `DocumentTypesByCountryTests`; Customers (`IdentificationTypeParser`) y Quotations (`PartyFiscalTypesParser`) las atan sus pruebas de paridad. Customers y las
   partes de facturación comparan el tipo con **su propio** país en cada escritura (una fila guardada que no cumple se lee, pero no se puede volver a guardar igual); un país vacío

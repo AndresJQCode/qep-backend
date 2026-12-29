@@ -14,4 +14,14 @@ public static class QuotationsSubscribedEvents
     /// <summary>El <c>reason</c> de <see cref="SupportAssigneeReleased"/> cuando la tarea pasó a otro responsable (la razón se
     /// compara por su texto: es contrato del evento de Soporte).</summary>
     public const string SupportReassignedReason = "Reassigned";
+
+    /// <summary><c>customers.customer.tax-data-changed.v1</c> (spec 901 §3.1): cambió el excedente de IVA, las retenciones o los
+    /// municipios de agente de un cliente. Copia del que publica <c>Modules.Customers</c>
+    /// (<c>CustomersIntegrationEvents</c>), amarrada por <c>CustomerTaxDataChangedEventParityTests</c>.</summary>
+    public const string CustomerTaxDataChanged = "customers.customer.tax-data-changed.v1";
+
+    /// <summary><c>catalog.pricing.changed.v1</c> (spec 903 §3.1): cambió algo que fija el precio o el impuesto de una línea. Copia
+    /// del que publica <c>Modules.Catalog</c> (<c>CatalogIntegrationEvents</c>), amarrada por
+    /// <c>CatalogPricingChangedEventParityTests</c>.</summary>
+    public const string CatalogPricingChanged = "catalog.pricing.changed.v1";
 }

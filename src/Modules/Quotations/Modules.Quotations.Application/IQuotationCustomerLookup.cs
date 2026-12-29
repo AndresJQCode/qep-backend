@@ -88,7 +88,8 @@ public sealed record QuotationClientContact(Guid Id, string Name, string? Phone)
 // que el backend pueda mandar la plantilla de Zenvia sin una segunda ida y vuelta al módulo
 // Customers. Phone/Address quedan nullable porque lo son en el agregado `Customer` — el
 // llamador decide qué hacer si faltan (SendQuotation.cs lo trata como "no se puede enviar").
-// VatSurplus es el excedente de IVA que la cotizacion congela al crearse (Quotation.CustomerVatSurplus):
+// VatSurplus es el excedente de IVA que la cotizacion copia al crearse (Quotation.CustomerVatSurplus) y que un borrador
+// sigue actualizando (spec 901):
 // igual criterio que Name/Phone/Address arriba, un pass-through desde Customer. WithRetention ya no es un
 // dato del cliente: el adaptador lo deriva de sus tasas asignadas (alguna Retefuente) y sólo lo lee la
 // respuesta (client.withRetention, para el frontend viejo). Ningún cálculo lo usa: las retenciones salen de las
