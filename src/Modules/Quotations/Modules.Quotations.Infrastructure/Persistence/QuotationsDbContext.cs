@@ -75,6 +75,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<PdfPaymentAccountRow> PdfPaymentAccounts => Set<PdfPaymentAccountRow>();
 
+    internal DbSet<DraftCatalogRefreshRow> DraftCatalogRefreshes => Set<DraftCatalogRefreshRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
@@ -103,6 +105,21 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigurePdfPaymentAccount(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
         ConfigureInbox(modelBuilder);
+        ConfigureDraftCatalogRefresh(modelBuilder);
+    }
+
+    // Spec 903 §3.2: la cola de borradores por actualizar. Los nombres van a mano porque DraftCatalogRefreshQueue los escribe en SQL.
+    private static void ConfigureDraftCatalogRefresh(ModelBuilder modelBuilder)
+    {
+        var refresh = modelBuilder.Entity<DraftCatalogRefreshRow>();
+        refresh.ToTable("draft_catalog_refreshes", "quotations");
+        refresh.HasKey(value => value.QuotationId);
+        refresh.Property(value => value.QuotationId).HasColumnName("quotation_id").ValueGeneratedNever();
+        refresh.Property(value => value.TenantId).HasColumnName("tenant_id");
+        refresh.Property(value => value.RequestedAt).HasColumnName("requested_at");
+        refresh.Property(value => value.NextAttemptAt).HasColumnName("next_attempt_at");
+        refresh.Property(value => value.Attempts).HasColumnName("attempts");
+        refresh.HasIndex(value => value.NextAttemptAt).HasDatabaseName("IX_draft_catalog_refreshes_next_attempt_at");
     }
 
     // Spec WMS T7 §5.6 (D-25): el inbox del primer consumidor de Quotations, con la forma del de Compras.

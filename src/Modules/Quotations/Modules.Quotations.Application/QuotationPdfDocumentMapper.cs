@@ -97,7 +97,8 @@ public static class QuotationPdfDocumentMapper
         TenantCalendar calendar,
         QuotationPdfLogo? logo,
         string? numberFormat = null,
-        string? language = null)
+        string? language = null,
+        IReadOnlyDictionary<Guid, string>? cityNames = null)
     {
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(calendar);
@@ -113,8 +114,8 @@ public static class QuotationPdfDocumentMapper
             order.Client?.Cuc ?? string.Empty,
             Join(ContactSeparator, order.Client?.Phone, order.Client?.Email),
             Join(LocationSeparator, order.Client?.Address, order.Client?.CityName),
-            BillingFor(header.Parties, header.FinalConsumer),
-            ShippingFor(header.Parties, header.IsStorePickup),
+            OrderBillingFor(header, order.Client, cityNames),
+            OrderShippingFor(header, order.Client, cityNames),
             header.IsStorePickup,
             AdvisorLabelFor(order.AdvisorName),
             header.Currency,
@@ -243,9 +244,12 @@ public static class QuotationPdfDocumentMapper
     }
 
     /// <summary>Sin datos propios la parte se imprime como "los del cliente", en vez de repetir
-    /// por tercera vez lo que el bloque Cliente ya muestra.</summary>
+    /// por tercera vez lo que el bloque Cliente ya muestra. <paramref name="cityNames"/> sólo lo pasa el pedido: la
+    /// cotización no imprime la ciudad colombiana de una parte propia.</summary>
     private static QuotationPdfParty PartyFor(
-        IReadOnlyCollection<QuotationPartyResponse> parties, QuotationPartyRole role)
+        IReadOnlyCollection<QuotationPartyResponse> parties,
+        QuotationPartyRole role,
+        IReadOnlyDictionary<Guid, string>? cityNames)
     {
         var party = parties.FirstOrDefault(
             value => string.Equals(value.Role, role.ToString(), StringComparison.OrdinalIgnoreCase));
@@ -258,17 +262,21 @@ public static class QuotationPdfDocumentMapper
                 Join(ContactSeparator, party.Phone, party.Email),
                 // El código postal va tras la dirección (spec 2026-11-24; sólo la entrega lo trae). Fuera de Colombia la
                 // parte guarda la ciudad como texto: se imprime después, con el país.
-                IsForeign(party)
+                IsForeign(party.Country)
                     ? Join(LocationSeparator, party.Address, party.PostalCode, Join(LocationSeparator, party.CityName, party.Country))
-                    : Join(LocationSeparator, party.Address, party.PostalCode),
+                    : Join(
+                        LocationSeparator,
+                        party.Address,
+                        party.PostalCode,
+                        party.CityId is { } cityId ? cityNames?.GetValueOrDefault(cityId) : null),
                 // Sólo la facturación guarda documento (la entrega lo descarta en el dominio); una
                 // fila anterior a la columna no tiene y queda vacío, que la plantilla no imprime.
                 role == QuotationPartyRole.Billing ? party.IdentificationNumber ?? string.Empty : string.Empty);
     }
 
-    private static bool IsForeign(QuotationPartyResponse party) =>
-        !string.IsNullOrWhiteSpace(party.Country)
-        && !string.Equals(party.Country, QuotationPartyDetails.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
+    private static bool IsForeign(string? country) =>
+        !string.IsNullOrWhiteSpace(country)
+        && !string.Equals(country, QuotationPartyDetails.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Consumidor final no tiene fila de facturación —el dominio la prohíbe— pero
     /// tampoco es "los del cliente": la factura sale a otro nombre, con el documento del país de la empresa (el NIT
@@ -276,7 +284,9 @@ public static class QuotationPdfDocumentMapper
     /// que serían los del cliente real. Todo sale del <see cref="FinalConsumerResponse"/> de la respuesta, que ya
     /// resolvió <see cref="FinalConsumers.For"/>, el único lugar del backend donde vive la regla por país.</summary>
     private static QuotationPdfParty BillingFor(
-        IReadOnlyCollection<QuotationPartyResponse> parties, FinalConsumerResponse? finalConsumer) =>
+        IReadOnlyCollection<QuotationPartyResponse> parties,
+        FinalConsumerResponse? finalConsumer,
+        IReadOnlyDictionary<Guid, string>? cityNames = null) =>
         finalConsumer is not null
             ? new QuotationPdfParty(
                 false,
@@ -285,18 +295,62 @@ public static class QuotationPdfDocumentMapper
                 string.Empty,
                 finalConsumer.IdentificationNumber ?? string.Empty,
                 finalConsumer.SimplifiedInvoice ? SimplifiedInvoiceNote : string.Empty)
-            : PartyFor(parties, QuotationPartyRole.Billing);
+            : PartyFor(parties, QuotationPartyRole.Billing, cityNames);
 
     private const string SimplifiedInvoiceNote = "Factura simplificada";
+
+    /// <summary>En el pedido, «los del cliente» van escritos (owner 2026-12-28): la frase no decía a qué dirección se
+    /// refería. El nombre sigue la regla de <see cref="BilledPartyResolver"/>: la razón social si el pedido factura a ella
+    /// o la persona es jurídica.</summary>
+    private static QuotationPdfParty OrderBillingFor(
+        OrderResponse order, QuotationClientResponse? client, IReadOnlyDictionary<Guid, string>? cityNames)
+    {
+        var party = BillingFor(order.Parties, order.FinalConsumer, cityNames);
+        if (!party.SameAsCustomer || client is null)
+        {
+            return party;
+        }
+
+        return CustomerParty(client, BilledPartyResolver.CustomerName(
+            order.BillingUsesBusinessName, client.PersonType == nameof(PartyPersonType.Juridica), client.Name, client.BusinessName));
+    }
+
+    /// <summary>Sin parte de envío, la dirección es la del cliente, salvo en <see cref="UnresolvedDelivery"/>.</summary>
+    private static QuotationPdfParty OrderShippingFor(
+        OrderResponse order, QuotationClientResponse? client, IReadOnlyDictionary<Guid, string>? cityNames)
+    {
+        var party = ShippingFor(order.Parties, order.IsStorePickup, cityNames);
+        if (!party.SameAsCustomer)
+        {
+            return party;
+        }
+
+        if (UnresolvedDelivery.AppliesTo(order.Source, order.IsStorePickup, hasShippingParty: false))
+        {
+            return new QuotationPdfParty(false, UnresolvedDelivery.Text, string.Empty, string.Empty);
+        }
+
+        return client is null ? party : CustomerParty(client, client.Name);
+    }
+
+    // La dirección es el domicilio de la ficha, no la principal de la libreta: es la que usa el pedido sin parte propia.
+    private static QuotationPdfParty CustomerParty(QuotationClientResponse client, string name) =>
+        new(
+            true,
+            name,
+            Join(ContactSeparator, client.Phone, client.Email),
+            Join(LocationSeparator, client.Address, client.CityName, IsForeign(client.Country) ? client.Country : null));
 
     /// <summary>Recoger en tienda no tiene a dónde entregar: ni fila propia —el dominio la
     /// borra— ni "los del cliente", que se leería como "se entrega en la dirección del
     /// cliente". La parte sale vacía y quien dice qué pasa es <c>IsStorePickup</c>.</summary>
     private static QuotationPdfParty ShippingFor(
-        IReadOnlyCollection<QuotationPartyResponse> parties, bool isStorePickup) =>
+        IReadOnlyCollection<QuotationPartyResponse> parties,
+        bool isStorePickup,
+        IReadOnlyDictionary<Guid, string>? cityNames = null) =>
         isStorePickup
             ? new QuotationPdfParty(false, string.Empty, string.Empty, string.Empty)
-            : PartyFor(parties, QuotationPartyRole.Shipping);
+            : PartyFor(parties, QuotationPartyRole.Shipping, cityNames);
 
     /// <summary>La ficha "Asesor" presenta a la persona sólo por su nombre. El PDF sale de la
     /// empresa, así que el correo nunca se imprime (decisión del owner, 2026-12-13, que reemplaza a

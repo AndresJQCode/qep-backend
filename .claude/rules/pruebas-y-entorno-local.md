@@ -46,6 +46,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `IntegrationTestPostgresStartupTests` (ArchitectureTests). Npgsql guarda un pool por cadena y el puerto publicado es lo único que la distingue, así que un
   puerto repetido entrega una conexión del contenedor borrado. Síntoma: `NpgsqlException` con `SocketException` 10053 en
   `GetAppliedMigrationsAsync` al arrancar el host, que repetida pasa. No se arregla con un reintento ni apagando el pool.
+- **Una prueba que espera a un worker no fija su límite a mano:** corre el tick (`TickUntilAsync`) o deriva el límite de su
+  `PollInterval` (por 3). Con el límite igual al ciclo pasa sola y falla con la suite completa (tarjeta 899, `OrphanUserCleanupTests`).
+  Para detectar una ida a la base por fila, cuenta comandos con un `DbCommandInterceptor`: el reloj mide el equipo.
 - **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s de arranque por intento más 20 s para que el
   puerto publicado responda un `PING` **desde el host** (`WaitHostReadyAsync`: cualquier respuesta RESP, `+PONG` o un
   `-NOAUTH`; un connect TCP sin respuesta no cuenta: hipótesis, conducta conocida de Docker Desktop que no se midió en este

@@ -92,9 +92,9 @@ public sealed class QuotationItem
 
     public decimal Quantity { get; private set; }
 
-    /// <summary>Precio base del producto, snapshot al momento de agregar la línea. No se
-    /// recalcula si el precio del producto cambia después (modelo-datos-cotizaciones.md
-    /// §1.8): una cotización es un documento histórico.</summary>
+    /// <summary>Precio de lista del producto al tomar la foto. En un borrador sigue al catálogo
+    /// (<see cref="Quotation.RepriceFromCatalog"/>, spec 903); desde que sale no se recalcula, porque una
+    /// cotización es un documento histórico (modelo-datos-cotizaciones.md §1.8).</summary>
     public decimal UnitPrice { get; private set; }
 
     /// <summary>Calculado por la aplicación según la escala de precios del producto para

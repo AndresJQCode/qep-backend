@@ -60,6 +60,25 @@ public static class QuotationChangeSummary
         Trim($"Cambió el cliente: {from ?? "sin cliente"} → {to ?? "sin cliente"}. " +
              "Se borraron los datos propios de facturación y envío.");
 
+    /// <summary>Lo que un borrador tomó de los datos tributarios vigentes de su cliente (spec 901 §3.5): sólo las partes que
+    /// cambiaron.</summary>
+    public static string CustomerTaxDataSynced(CustomerTaxSync sync, HistoryFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(sync);
+        ArgumentNullException.ThrowIfNull(format);
+        var parts = new List<string>();
+        if (sync.VatSurplus is { } vatSurplus)
+        {
+            parts.Add(vatSurplus ? "ahora tiene excedente de IVA" : "ya no tiene excedente de IVA");
+        }
+
+        parts.AddRange(sync.Added.Select(rate => $"se agregó {rate.Name}"));
+        parts.AddRange(sync.Removed.Select(rate => rate.Overridden
+            ? $"se quitó {rate.Name} (se descartó la tarifa editada: {format.Percentage(rate.Percentage)})"
+            : $"se quitó {rate.Name}"));
+        return Trim($"Cambiaron los datos tributarios del cliente: {string.Join("; ", parts)}.");
+    }
+
     /// <summary>Con <paramref name="contactName"/> el texto nombra a la persona (spec 2026-11-10 §4.6); sin él, es el de siempre.</summary>
     public static string Sent(string? contactName = null) =>
         contactName is null ? "Enviada al cliente con su PDF." : Trim($"Enviada a {contactName} con su PDF.");

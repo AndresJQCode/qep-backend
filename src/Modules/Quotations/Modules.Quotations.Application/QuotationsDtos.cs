@@ -130,7 +130,8 @@ public sealed record QuotationDto(
     /// <summary>Sólo las retenciones que aplicaron, de la fuente vigente (spec impuestos por tipo §9.3); su suma es
     /// <c>RetentionAmount</c>.</summary>
     IReadOnlyList<WithholdingDto> Withholdings,
-    /// <summary>Las tasas del cliente congeladas al crear o al cambiar de cliente, apliquen o no.</summary>
+    /// <summary>Las tasas del cliente copiadas al crear, al cambiar de cliente o, en un borrador, al cambiar la ficha del
+    /// cliente (spec 901), apliquen o no.</summary>
     IReadOnlyList<WithholdingTaxRateDto> CustomerWithholdingTaxRates,
     /// <summary>Los selectores de la facturación propia, apliquen o no. Se conservan aunque la cotización vuelva a los
     /// datos del cliente (spec §7.5).</summary>

@@ -556,15 +556,7 @@ public sealed class OrdersExportProcessorTests
     public async Task BuyerNotesColumnReadsBuyerNotesAndObservacionesKeepsNotes()
     {
         var writer = new RecordingExportWorkbookWriter();
-        var order = Order.CreateExternal(
-            OrderId.New(), TenantId, "PED-2026-0001",
-            new OrderHeader(ClientId, AdvisorId, "COP", null, IsRetail: false, null, false, TestWithholdings.Customer(false)),
-            QuotationParties.Empty, DefaultBillingAccount,
-            [.. DefaultItems.Select(item => new OrderLineInput(
-                item.ProductId, item.ProductId, item.Quantity, item.UnitPrice, item.DiscountPercentage, item.TaxPercentage))],
-            OrderPaymentStatus.PaymentPending, "Shopify #1001", AdvisorId, [], Now,
-            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1001",
-            ShippingDetails.None, null, null, OrderLineCosts.None, buyerNotes: "Sin cebolla");
+        var order = ShopifyOrder(QuotationParties.Empty, buyerNotes: "Sin cebolla");
         var layouts = StoredLayout(
             OrdersExportColumnSetting.Catalog("notes", "Observaciones", visible: true),
             OrdersExportColumnSetting.Catalog("buyer_notes", "Notas del cliente", visible: true));
@@ -1245,10 +1237,10 @@ public sealed class OrdersExportProcessorTests
             BillingVatSurplus: false);
 
     private static async Task<IReadOnlyList<ExportCell>> ShippingCellsAsync(
-        QuotationParties parties, QuotationCustomerRef? customer, Action<Order>? legacy = null)
+        QuotationParties parties, QuotationCustomerRef? customer, Action<Order>? legacy = null, Order? order = null)
     {
         var writer = new RecordingExportWorkbookWriter();
-        var row = NewRow("PED-2026-0001", parties: parties);
+        var row = order ?? NewRow("PED-2026-0001", parties: parties);
         legacy?.Invoke(row);
         var customers = new StubQuotationCustomerLookup(customer ?? DefaultCustomer);
         if (customer is null)
@@ -1316,6 +1308,54 @@ public sealed class OrdersExportProcessorTests
         Assert.Equal(
             Texts(["Ferretería El Tornillo", "CC", "900123456", "Natural", "Calle 1 # 2-3", "Bogotá", "CALI (VALLE)", "Cundinamarca", "3001234567", "cliente@ejemplo.co"]),
             cells);
+    }
+
+    // Un pedido de Shopify sin parte de envío es uno cuya dirección no llegó o no se resolvió: el Excel no puede decir que
+    // se despacha al domicilio del cliente. Ciudad y departamento son de esa misma dirección, así que quedan vacíos.
+    [Fact]
+    public async Task AShopifyOrderWithoutAShippingPartyLeavesTheDeliveryToBeConfirmed()
+    {
+        var cells = await ShippingCellsAsync(
+            QuotationParties.Empty,
+            CustomerWithFullData with { CityId = ShippingCityId },
+            order: ShopifyOrder(QuotationParties.Empty));
+
+        Assert.Equal(
+            Texts(["Ferretería El Tornillo", "CC", "900123456", "Natural", "Dirección por confirmar", string.Empty, string.Empty, string.Empty, "3001234567", "cliente@ejemplo.co"]),
+            cells);
+    }
+
+    [Fact]
+    public async Task AShopifyOrderWithoutAShippingPartyLeavesDireccionToBeConfirmed()
+    {
+        var writer = new RecordingExportWorkbookWriter();
+
+        await NewProcessor(new StubOrderListRepository(ShopifyOrder(QuotationParties.Empty)), writer)
+            .ProcessAsync(NewJob(), TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(writer.Rows);
+        Assert.Equal(
+            (string.Empty, "Dirección por confirmar", "3001234567", "cliente@ejemplo.co"),
+            (row[12].Text, row[15].Text, row[17].Text, row[18].Text));
+    }
+
+    [Fact]
+    public async Task AShopifyOrderWithAShippingPartyWritesItsAddress()
+    {
+        var cells = await ShippingCellsAsync(
+            ShippingPartyOf(), CustomerWithFullData, order: ShopifyOrder(ShippingPartyOf()));
+
+        Assert.Equal(
+            Texts(["Zona Franca, Bodega 14", "Cali", "CALI (VALLE)", "Valle del Cauca"]),
+            cells.Skip(4).Take(4));
+    }
+
+    [Fact]
+    public async Task AShopifyStorePickupKeepsTheCustomersAddress()
+    {
+        var cells = await ShippingCellsAsync(StorePickup, CustomerWithFullData, order: ShopifyOrder(StorePickup));
+
+        Assert.Equal(ExportCell.OfText("Calle 1 # 2-3"), cells[4]);
     }
 
     [Fact]
@@ -3208,6 +3248,17 @@ public sealed class OrdersExportProcessorTests
 
     // Un pedido manual (spec 2026-10-15 §6.4): todo lo que el Excel lee vive en el pedido, así que
     // las pruebas ya no arman una cotización al lado. La cuenta de cobro es obligatoria en el pedido.
+    private static Order ShopifyOrder(QuotationParties parties, string? buyerNotes = null) =>
+        Order.CreateExternal(
+            OrderId.New(), TenantId, "PED-2026-0001",
+            new OrderHeader(ClientId, AdvisorId, "COP", null, IsRetail: false, null, false, TestWithholdings.Customer(false)),
+            parties, DefaultBillingAccount,
+            [.. DefaultItems.Select(item => new OrderLineInput(
+                item.ProductId, item.ProductId, item.Quantity, item.UnitPrice, item.DiscountPercentage, item.TaxPercentage))],
+            OrderPaymentStatus.PaymentPending, "Shopify #1001", AdvisorId, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1001",
+            ShippingDetails.None, null, null, OrderLineCosts.None, buyerNotes: buyerNotes);
+
     private static Order NewRow(
         string orderNumber,
         string? paymentMethod = null,

@@ -31,6 +31,7 @@ internal sealed class QuotationsTenantDataPurger(
         new("quotations", "carriers"),
         new("quotations", "document_numbering_formats"),
         new("quotations", "document_send_leases"),
+        new("quotations", "draft_catalog_refreshes"),
         new("quotations", "export_jobs"),
         new("quotations", "order_number_counters"),
         new("quotations", "orders"),
@@ -84,6 +85,10 @@ internal sealed class QuotationsTenantDataPurger(
         // sus archivos (project_quotation_comments y project_quotation_comment_files).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.quotations WHERE tenant_id = {tenantId}", cancellationToken);
+
+        // Sin FK a quotations: el borrado de arriba no la arrastra.
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM quotations.draft_catalog_refreshes WHERE tenant_id = {tenantId}", cancellationToken);
 
         // Cascada a carrier_names.
         rows += await dbContext.Database.ExecuteSqlAsync(

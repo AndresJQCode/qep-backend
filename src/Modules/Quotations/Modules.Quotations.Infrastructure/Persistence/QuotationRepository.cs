@@ -36,6 +36,20 @@ internal sealed partial class QuotationRepository(QuotationsDbContext dbContext,
                 quotation => quotation.TenantId == tenantId && quotation.Id == quotationId,
                 cancellationToken);
 
+    // SELECT 1 y no FromSql: sólo se quiere el candado, sin mapear la fila. Sin transacción se soltaría al terminar la
+    // sentencia y no protegería nada.
+    public Task LockAsync(Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The quotation row lock needs an open transaction.");
+        }
+
+        return dbContext.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM quotations.quotations WHERE id = {quotationId.Value} AND tenant_id = {tenantId} FOR UPDATE",
+            cancellationToken);
+    }
+
     // Con tracking: el consumidor de Soporte cambia el estimador de la cotización que encuentra. Sin Include: el plan no
     // usa líneas ni partes.
     public Task<Quotation?> FindByEstimationTaskAsync(
@@ -448,6 +462,20 @@ internal sealed partial class QuotationRepository(QuotationsDbContext dbContext,
             .ToListAsync(cancellationToken);
         return rows.ToDictionary(row => row.Id, row => row.QuotationNumber);
     }
+
+    public async Task<IReadOnlyList<QuotationId>> ListDraftIdsFollowingCustomerAsync(
+        Guid tenantId, Guid clientId, CancellationToken cancellationToken) =>
+        await Live
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId
+                && quotation.ClientId == clientId
+                && quotation.Status == QuotationStatus.Draft
+                && quotation.SentAt == null
+                && quotation.Kind == QuotationKind.Standard
+                && quotation.ProjectStage == null)
+            .OrderBy(quotation => quotation.CreatedAt)
+            .Select(quotation => quotation.Id)
+            .ToListAsync(cancellationToken);
 
     // Sin Include: el que la encuentra sólo lee su id, su número y su asesora (ExternalQuotationService).
     public Task<Quotation?> FindByExternalKeyAsync(

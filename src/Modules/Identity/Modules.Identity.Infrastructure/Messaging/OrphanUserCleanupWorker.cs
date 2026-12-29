@@ -108,7 +108,7 @@ internal sealed partial class OrphanUserCleanupWorker(
 
     /// <summary>Costo en reposo contra una base compartida: nadie espera este worker de forma
     /// interactiva.</summary>
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
 
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>

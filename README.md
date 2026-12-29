@@ -2093,6 +2093,54 @@ nuevo) y el mismo cuerpo, `CreateQuotationRequest`:
 - **Despliegue: el backend va antes que el frontend** (D-L7). Un frontend nuevo contra un backend viejo crea
   cotizaciones sin líneas y sin error: el backend viejo ignora `items` y `/preview` le responde 405.
 
+### Los borradores siguen los datos tributarios del cliente
+
+Spec 901 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-tax-901-design.md`). No hay contrato HTTP nuevo ni migración.
+
+- **Qué sigue al cliente:** el excedente de IVA, sus tasas de retención y los municipios donde es agente retenedor (que deciden la
+  ReteICA), en las cotizaciones **en borrador** que nunca se enviaron, sin eliminar y que no son de proyecto. Al editar la ficha
+  (también al importar o fusionar clientes), Customers publica `customers.customer.tax-data-changed.v1` y el consumidor
+  `quotations.customer-events` relee al cliente, recalcula y guarda cada borrador, con una entrada `Edited` sin miembro en el
+  historial y la auditoría `quotation.quotation.customer_tax_synced`. Normalmente tarda menos de un segundo.
+- **Qué no sigue:** las enviadas, convertidas, anuladas, vencidas, eliminadas, las de proyecto y los pedidos. Con facturación propia
+  o consumidor final los totales no cambian, pero la foto del cliente se actualiza, así que volver a «datos del cliente» usa los
+  vigentes. Este evento no toca el precio, el descuento ni la tasa de IVA de las líneas (eso lo hace el del catálogo, abajo), y el
+  porcentaje municipal que editó el asesor se conserva mientras la retención siga aplicando.
+- **Tampoco siguen:** (a) un borrador creado, o cambiado de cliente, en el mismo instante en que se edita la ficha puede quedarse
+  con los datos viejos hasta el siguiente cambio tributario; (b) un borrador cuyo total nuevo no cabe se registra en el log y se
+  salta, sin reintento.
+- **El editor abierto recibe `412 concurrency.conflict`:** la sincronización sube la `version` del borrador, así que el guardado con
+  la anterior choca y hay que recargar.
+- **Borradores que ya estaban viejos:** `ops/2026-12-28-refresh-draft-customer-tax.sql` deja el evento de cada cliente con borradores.
+  Se corre después de desplegar todas las réplicas, muestra primero cuántos hay y termina en `ROLLBACK`. Correrlo con `COMMIT` en
+  producción lo decide el owner.
+
+### Los borradores siguen el precio y el impuesto del catálogo
+
+Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-design.md`). No hay contrato HTTP nuevo. La migración
+`AddDraftCatalogRefreshes` sólo crea la tabla `quotations.draft_catalog_refreshes` y su índice.
+
+- **Qué sigue al catálogo:** el precio de cada línea (precio base, lista del canal Cotizaciones y precio propio en la lista), la tasa
+  de IVA del producto, las escalas y las unidades por empaque, en las cotizaciones **en borrador** que nunca se enviaron, sin
+  eliminar y que no son de proyecto. Vale para el formulario, la importación por Excel, la copia de escalas, Shopify y Compras. Cada
+  actualización aplica también la regla de redondeo y la compra mínima vigentes, como un guardado.
+- **Cómo:** `CatalogUnitOfWork` publica `catalog.pricing.changed.v1` en el mismo guardado (sin precios: sólo las variantes, o `null`
+  para toda la empresa). El consumidor `quotations.catalog-events` lo expande a una fila por borrador en
+  `quotations.draft_catalog_refreshes`, y el mismo worker actualiza cada borrador en su propia transacción, máximo 10 por empresa y
+  50 por lote. Deja una entrada `Edited` sin miembro en el historial (con el precio, el IVA y el descuento de antes y de ahora) y la
+  auditoría `quotation.quotation.catalog_pricing_synced`. Si nada cambia, el borrador no se toca.
+- **Qué no sigue:** las enviadas, convertidas, anuladas, vencidas, eliminadas, las de proyecto y los pedidos; el flete; y una línea
+  cuyo producto quedó inactivo, sin precio en la moneda o ya no existe, que conserva el precio y el impuesto hasta que se reactive.
+  Cambiar **sólo** la regla de redondeo o la compra mínima de la empresa no dispara nada.
+- **Fallos:** un borrador que falla se reintenta a los 5 s, 30 s y luego cada 5 min (`Error` en el log desde el tercer intento), sin
+  frenar a los demás. Uno cuyo total nuevo no cabe queda como estaba y sale de la cola.
+- **El editor abierto recibe `412 concurrency.conflict`,** igual que con los datos del cliente.
+- **Límite conocido:** un borrador creado, o una línea agregada, en el mismo instante del cambio puede quedar con el precio viejo
+  hasta el siguiente.
+- **Borradores que ya estaban viejos:** `ops/2026-12-28-refresh-draft-catalog-prices.sql` deja un evento por cada empresa con
+  borradores. Se corre después de desplegar todas las réplicas, muestra primero cuántos alcanza y termina en `ROLLBACK`. Correrlo con
+  `COMMIT` en producción lo decide el owner.
+
 ### Pedidos: datos propios y pedido manual
 
 Desde el spec 2026-10-15 (`docs/superpowers/specs/2026-10-15-pedidos-sin-cotizacion-design.md`) un
@@ -2720,7 +2768,10 @@ ocultas**, por la misma razón que `coordinadora_city`.
 La última (2026-10-05) es `Transportadora` (`carrier`): `Recoger en tienda` si la cotización del
 pedido es de recogida (`Order.IsStorePickup`) y `Coordinadora` en cualquier otro caso, como
 texto. Los dos textos son contrato del ERP del tenant. La recogida no cambia ninguna otra columna:
-`Direccion`, `Ciudad` y `Telefono` siguen cayendo a los datos del cliente sin parte de envío propia.
+`Direccion`, `Ciudad` y `Telefono` siguen cayendo a los datos del cliente sin parte de envío propia. La excepción
+(2026-12-29) es un pedido de Shopify que se despacha y llegó sin dirección resuelta: `Direccion` y `shipping_address` dicen
+`Dirección por confirmar`, y su ciudad, su ciudad Coordinadora y su departamento salen vacíos (nombre, teléfono y correo
+siguen siendo los del cliente). Es la misma regla del PDF del pedido (`UnresolvedDelivery`).
 También **nace oculta**, por la misma razón que `coordinadora_city`.
 
 Con el spec de flete (2026-10-17) `Transportadora` deja de ser fija: sale el nombre de la transportadora

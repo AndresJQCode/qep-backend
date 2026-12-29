@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Warehousing;
 
@@ -75,6 +76,31 @@ public sealed class WarehouseTests
         Assert.Equal(zone.Id, dock.ParentId);
         Assert.Equal("BOG/RECEPCION/REC-01", dock.Path);
         Assert.True(dock.AllowsStorage);
+    }
+
+    // AddLocation busca el código y el padre recorriendo la lista, así que el alta de un bloque crece con el cuadrado de
+    // las ubicaciones. Con el tope de un bloque tarda hoy unos 0,1 s: el límite avisa si ese recorrido se vuelve mucho más caro.
+    [Fact]
+    public void AddingTheCapOfLocationsStaysUnderTenSeconds()
+    {
+        var warehouse = NewWarehouse();
+        var zone = AddZone(warehouse);
+        var aisle = AddNode(warehouse, zone, "P1", LocationKind.Aisle);
+        var rack = AddNode(warehouse, aisle, "E1", LocationKind.Rack);
+        var level = AddNode(warehouse, rack, "N1", LocationKind.Level);
+        var codes = Enumerable.Range(1, RackBlockPlan.MaxLocations).Select(number => $"B{number}").ToArray();
+        var before = warehouse.Locations.Count;
+
+        var stopwatch = Stopwatch.StartNew();
+        foreach (var code in codes)
+        {
+            AddNode(warehouse, level, code, LocationKind.Bin);
+        }
+
+        stopwatch.Stop();
+
+        Assert.Equal(before + RackBlockPlan.MaxLocations, warehouse.Locations.Count);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Tardó {stopwatch.Elapsed.TotalSeconds:0.000} s.");
     }
 
     [Fact]
@@ -394,6 +420,9 @@ public sealed class WarehouseTests
     // Spec 2026-12-07 (mesa de trabajo) criterio 2: la ubicación de una mesa nueva sin código toma el primer MESA-NN libre.
     private static Location AddZone(Warehouse warehouse) =>
         warehouse.AddLocation(LocationId.New(), null, "A", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+
+    private static Location AddNode(Warehouse warehouse, Location parent, string code, LocationKind kind) =>
+        warehouse.AddLocation(LocationId.New(), parent.Id, code, kind, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
 
     private static void AddPackingBin(Warehouse warehouse, Location zone, string code) =>
         warehouse.AddLocation(LocationId.New(), zone.Id, code, LocationKind.Bin, LocationRole.Packing, false, false, LocationCapacity.None, 0, [], Now);

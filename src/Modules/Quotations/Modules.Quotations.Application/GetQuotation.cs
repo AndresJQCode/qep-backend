@@ -26,8 +26,8 @@ public sealed class GetQuotationHandler(
             tenantModules, query.TenantId, quotation.Kind, cancellationToken);
         ProjectQuotationGuard.EnsureNotProject(quotation);
 
-        // Una lectura pura (spec impuestos por tipo §7.6): la cotización congela las tasas y el excedente de
-        // IVA del cliente, así que ya no hay nada que refrescar contra el cliente maestro al abrirla.
+        // Una lectura pura (spec impuestos por tipo §7.6): la cotización guarda las tasas y el excedente de IVA del
+        // cliente, y un borrador los actualiza al cambiar el cliente (spec 901), no al abrirlo.
         return quotation.ToDto();
     }
 }
