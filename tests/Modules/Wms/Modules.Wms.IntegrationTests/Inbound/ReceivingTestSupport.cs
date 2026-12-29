@@ -122,17 +122,20 @@ internal sealed class ReceivingFixture : IAsyncDisposable
     {
         var orders = new FakePurchaseOrderReader();
         var host = await WmsHost.OpenAsync(purchaseOrders: orders, configure: configure, ownHost: ownHost);
-        var (database, factory) = (host.Database, host.Factory);
-        var manager = CreateManager(factory);
-        var memberId = await SeedCallerMembershipAsync(factory);
-        var warehouse = await CreateWarehouseAsync(manager);
-        var fixture = new ReceivingFixture(database, factory, orders, manager, memberId, warehouse.Id, host);
-        if (receivingEnabled)
+        return await DisposeOnFailureAsync(host.DisposeAsync, async () =>
         {
-            await fixture.SetReceivingAsync(true);
-        }
+            var (database, factory) = (host.Database, host.Factory);
+            var manager = CreateManager(factory);
+            var memberId = await SeedCallerMembershipAsync(factory);
+            var warehouse = await CreateWarehouseAsync(manager);
+            var fixture = new ReceivingFixture(database, factory, orders, manager, memberId, warehouse.Id, host);
+            if (receivingEnabled)
+            {
+                await fixture.SetReceivingAsync(true);
+            }
 
-        return fixture;
+            return fixture;
+        });
     }
 
     /// <summary>T8: las ayudas de recepción sobre una base y una bodega que ya armó otra fixture (la de pedidos de salida), que es quien las

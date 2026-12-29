@@ -87,9 +87,12 @@ public sealed class TaskCandidateQueryTests
     private static async Task<Arrangement> ArrangeTasksAsync()
     {
         var lease = await RentAsync();
-        var (database, factory) = lease;
-        var setup = await ArrangeAsync(database, factory);
-        return new Arrangement(lease, setup, await CreateDestinationAsync(setup));
+        return await DisposeOnFailureAsync(lease.DisposeAsync, async () =>
+        {
+            var (database, factory) = lease;
+            var setup = await ArrangeAsync(database, factory);
+            return new Arrangement(lease, setup, await CreateDestinationAsync(setup));
+        });
     }
 
     private static async Task<Guid?> PickAsync(Arrangement arrangement, Guid? member = null)

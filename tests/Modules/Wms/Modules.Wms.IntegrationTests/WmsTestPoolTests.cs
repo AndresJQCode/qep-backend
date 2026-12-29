@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using Npgsql;
 using Qep.Testing;
@@ -145,6 +146,33 @@ public sealed class WmsTestPoolTests
         }
 
         Assert.Equal(before, tracked.Count);
+    }
+
+    // Si la preparación lanza antes de entregar el host, nadie más lo dispone: sin devolverlo, a los OwnHostCapacity fallos las
+    // pruebas de host propio esperan el plazo del cupo. El WaitAsync hace que se note en segundos.
+    [Fact]
+    public async Task AFailedPreparationOfAnOwnHostReturnsItsSlot()
+    {
+        var brokenModules = TenantModuleKeys.All.Select<TenantModuleKey, TenantModuleKey>(
+            _ => throw new InvalidOperationException("broken preparation"));
+        for (var attempt = 0; attempt < WmsTestDatabase.OwnHostCapacity; attempt++)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => OpenAsync(brokenModules));
+        }
+
+        await using var database = await StartDatabaseAsync().WaitAsync(TimeSpan.FromSeconds(60), Ct);
+    }
+
+    [Fact]
+    public async Task AFailedPreparationOfALeaseReturnsItsPair()
+    {
+        var lease = await RentAsync();
+        var used = lease.ConnectionString;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => DisposeOnFailureAsync<int>(lease.DisposeAsync, () => throw new InvalidOperationException("broken preparation")));
+
+        await using var next = await RentTheSamePairAsync(used);
     }
 
     // Los libres se prestan en LIFO y estas pruebas corren solas: el siguiente préstamo es el mismo par, ya limpio. Si fuera otro, la

@@ -49,12 +49,15 @@ public sealed class MyProductivityApiTests
             services.AddSingleton<IClock>(clock);
             configureServices?.Invoke(services);
         });
-        var setup = await ArrangeAsync(database, factory);
-        var destination = await CreateDestinationAsync(setup);
-        await PostAsync(
-            factory,
-            Batch(setup, Entry(setup, setup.Supplier, StockStatus.Available, setup.BinA, StockStatus.Available, 1000, occurredAt: now)));
-        return new Floor(database, factory, clock, setup, destination);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            var setup = await ArrangeAsync(database, factory);
+            var destination = await CreateDestinationAsync(setup);
+            await PostAsync(
+                factory,
+                Batch(setup, Entry(setup, setup.Supplier, StockStatus.Available, setup.BinA, StockStatus.Available, 1000, occurredAt: now)));
+            return new Floor(database, factory, clock, setup, destination);
+        });
     }
 
     /// <summary>Un movimiento nuevo de <paramref name="lines"/> líneas de una unidad, asignado a <paramref name="member"/> (reclamar por id

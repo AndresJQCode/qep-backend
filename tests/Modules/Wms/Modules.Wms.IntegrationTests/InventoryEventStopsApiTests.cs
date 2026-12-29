@@ -35,9 +35,12 @@ public sealed class InventoryEventStopsApiTests
     {
         var applier = new Applier();
         var (database, factory) = await WmsApiHarness.OpenAsync(modules, services => services.AddScoped<IInventoryEventApplier>(_ => applier));
-        // Quien actúa necesita su membresía activa: la acción se le atribuye (WmsCaller). Es admin, así que también recibe el aviso.
-        await SeedCallerMembershipAsync(factory);
-        return (database, factory, applier);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            // Quien actúa necesita su membresía activa: la acción se le atribuye (WmsCaller). Es admin, así que también recibe el aviso.
+            await SeedCallerMembershipAsync(factory);
+            return (database, factory, applier);
+        });
     }
 
     private static DateTimeOffset Recent(int seconds = 0) => DateTimeOffset.UtcNow.AddMinutes(-5).AddSeconds(seconds);

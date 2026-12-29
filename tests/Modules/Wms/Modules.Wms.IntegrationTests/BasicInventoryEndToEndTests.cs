@@ -42,8 +42,11 @@ public sealed class BasicInventoryEndToEndTests
     private static async Task<World> OpenWorldAsync(IEnumerable<TenantModuleKey>? modules = null)
     {
         var lease = await RentAsync(modules);
-        await SeedCallerMembershipAsync(lease.Factory);
-        return new World(lease);
+        return await DisposeOnFailureAsync(lease.DisposeAsync, async () =>
+        {
+            await SeedCallerMembershipAsync(lease.Factory);
+            return new World(lease);
+        });
     }
 
     private static async Task DisposeAsync(World world) => await world.Lease.DisposeAsync();

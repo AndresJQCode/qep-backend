@@ -68,7 +68,6 @@ internal sealed class WmsHost : IAsyncDisposable
             return;
         }
 
-        await Factory.DisposeAsync();
-        await Database.DisposeAsync();
+        await DisposeHostAsync(Factory, Database);
     }
 }

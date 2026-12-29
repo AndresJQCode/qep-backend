@@ -6,7 +6,7 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
 
-    // Host propio: migra la base.
+// Host propio: migra la base.
 public sealed class InventoryLedgerMigrationTests
 {
     // Sobre una base vacía y no sobre la de la fábrica: el Down de esta migración está vacío (S11), así que bajar y volver a subir

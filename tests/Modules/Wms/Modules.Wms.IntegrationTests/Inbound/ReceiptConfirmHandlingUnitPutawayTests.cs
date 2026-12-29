@@ -19,9 +19,12 @@ public sealed class ReceiptConfirmHandlingUnitPutawayTests
     private static async Task<Setup> ArrangeAsync(string code, decimal expected = 10)
     {
         var f = await CreateAsync();
-        var variant = await f.VariantAsync(code);
-        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Line(variant, expected)).Id);
-        return new Setup(f, variant, document, await f.StartReceiptAsync(document.Id));
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var variant = await f.VariantAsync(code);
+            var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Line(variant, expected)).Id);
+            return new Setup(f, variant, document, await f.StartReceiptAsync(document.Id));
+        });
     }
 
     private static async Task<IReadOnlyList<PlacaPutaway>> PlacaPutawaysAsync(ReceivingFixture f)

@@ -152,8 +152,39 @@ internal static partial class WmsApiHarness
     {
         var database = await StartDatabaseAsync();
         var factory = new QepApiFactory(database.GetConnectionString(), configureServices);
-        await SeedTenantAsync(factory, modules: modules);
-        return (database, factory);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            await SeedTenantAsync(factory, modules: modules);
+            return (database, factory);
+        });
+    }
+
+    /// <summary>Prepara sobre algo recién tomado (un par del pool, un host, una fixture): si la preparación lanza, nadie más lo va a
+    /// disponer y su cupo o su par no volvería.</summary>
+    public static async Task<T> DisposeOnFailureAsync<T>(Func<ValueTask> dispose, Func<Task<T>> prepare)
+    {
+        try
+        {
+            return await prepare();
+        }
+        catch
+        {
+            await dispose();
+            throw;
+        }
+    }
+
+    /// <summary>La fábrica y la base de un host propio. La base se borra, y suelta su cupo, aunque cerrar el host lance.</summary>
+    public static async ValueTask DisposeHostAsync(QepApiFactory factory, TestDatabase database)
+    {
+        try
+        {
+            await factory.DisposeAsync();
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
     }
 
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>

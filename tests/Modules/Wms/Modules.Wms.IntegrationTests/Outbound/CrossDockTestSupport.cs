@@ -56,15 +56,18 @@ internal sealed class CrossDockFixture : IAsyncDisposable
         // Con el espía del ledger el host es propio: cambia más que los lectores.
         var outbound = await OutboundFixture.CreateAsync(
             ledger is null ? null : ledger.Install, purchaseOrders: purchases);
-        var receiving = ReceivingFixture.Over(outbound.Database, outbound.Factory, purchases, outbound.Manager, outbound.WarehouseId);
-        await receiving.SetReceivingAsync(true);
-        var fixture = new CrossDockFixture(outbound, receiving);
-        if (enabled)
+        return await DisposeOnFailureAsync(outbound.DisposeAsync, async () =>
         {
-            await fixture.EnableAsync(outbound.WarehouseId);
-        }
+            var receiving = ReceivingFixture.Over(outbound.Database, outbound.Factory, purchases, outbound.Manager, outbound.WarehouseId);
+            await receiving.SetReceivingAsync(true);
+            var fixture = new CrossDockFixture(outbound, receiving);
+            if (enabled)
+            {
+                await fixture.EnableAsync(outbound.WarehouseId);
+            }
 
-        return fixture;
+            return fixture;
+        });
     }
 
     /// <summary>Por la ruta real, con la versión que la bodega tenga.</summary>

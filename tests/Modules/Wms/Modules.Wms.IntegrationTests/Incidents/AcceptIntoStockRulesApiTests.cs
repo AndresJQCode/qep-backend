@@ -208,13 +208,16 @@ public sealed class AcceptIntoStockRulesApiTests
     private static async Task<(Outbound.OutboundFixture F, Guid Reserve, TaskDto Replenish, Guid OutboundId)> ReplenishingOrderAsync()
     {
         var f = await Outbound.OutboundFixture.CreateAsync();
-        var reserve = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
-        await f.StockAsync(reserve.Id, 5);
-        var order = await f.ReservedOrderAsync([f.Line(5)]);
-        var released = await f.ReleaseAsync(order.Id);
-        await f.AllocateAsync(released.Id, released.Version);
-        var replenishId = await Outbound.OutboundPickingApiTests.ReplenishIdAsync(f, released.Id);
-        return (f, reserve.Id, await GetAsync(f.Manager, replenishId), released.Id);
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var reserve = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
+            await f.StockAsync(reserve.Id, 5);
+            var order = await f.ReservedOrderAsync([f.Line(5)]);
+            var released = await f.ReleaseAsync(order.Id);
+            await f.AllocateAsync(released.Id, released.Version);
+            var replenishId = await Outbound.OutboundPickingApiTests.ReplenishIdAsync(f, released.Id);
+            return (f, reserve.Id, await GetAsync(f.Manager, replenishId), released.Id);
+        });
     }
 
     [Fact]

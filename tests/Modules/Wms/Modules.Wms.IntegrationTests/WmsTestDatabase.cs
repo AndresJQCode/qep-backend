@@ -22,7 +22,8 @@ internal static class WmsTestDatabase
     public const int OwnHostConnections = 48;
 
     /// <summary>Los hosts propios vivos a la vez (<see cref="OwnHostSlots"/>): cada uno arranca todos sus workers. Tiene que ser
-    /// mayor que las bases que una misma prueba guarda a la vez, o esperaría para siempre.</summary>
+    /// mayor que las bases que una misma prueba guarda a la vez, o esperaría para siempre. Y una prueba no pide dos bases propias a
+    /// la vez: cuatro que guarden una y pidan otra se bloquean entre sí.</summary>
     public const int OwnHostCapacity = 4;
 
     private const string TemplateDatabase = "qep_template_wms";

@@ -128,22 +128,25 @@ internal sealed class OutboundFixture : IAsyncDisposable
     {
         var orders = new FakeOrderReader();
         var host = await WmsHost.OpenAsync(orders, purchaseOrders, configure, ownHost);
-        var (database, factory) = (host.Database, host.Factory);
-        var setup = await ArrangeAsync(database, factory);
-        var locations = await ListLocationsAsync(setup.Manager, setup.WarehouseId);
-        var packing = await setup.Manager.PostAsJsonAsync(
-            $"{WmsUrl()}/warehouses/{setup.WarehouseId}/locations",
-            new LocationRequest(locations.Single(location => location.Code == "A").Id, "EMP-01", "Bin", "Packing", false, false, null, null, null, 0, null),
-            TestContext.Current.CancellationToken);
-        Assert.True(packing.IsSuccessStatusCode, await BodyAsync(packing));
-        return new OutboundFixture(
-            host,
-            database,
-            factory,
-            orders,
-            setup,
-            locations.Single(location => location.Role == "Handling").Id,
-            (await packing.Content.ReadFromJsonAsync<LocationDto>(TestContext.Current.CancellationToken))!.Id);
+        return await DisposeOnFailureAsync(host.DisposeAsync, async () =>
+        {
+            var (database, factory) = (host.Database, host.Factory);
+            var setup = await ArrangeAsync(database, factory);
+            var locations = await ListLocationsAsync(setup.Manager, setup.WarehouseId);
+            var packing = await setup.Manager.PostAsJsonAsync(
+                $"{WmsUrl()}/warehouses/{setup.WarehouseId}/locations",
+                new LocationRequest(locations.Single(location => location.Code == "A").Id, "EMP-01", "Bin", "Packing", false, false, null, null, null, 0, null),
+                TestContext.Current.CancellationToken);
+            Assert.True(packing.IsSuccessStatusCode, await BodyAsync(packing));
+            return new OutboundFixture(
+                host,
+                database,
+                factory,
+                orders,
+                setup,
+                locations.Single(location => location.Role == "Handling").Id,
+                (await packing.Content.ReadFromJsonAsync<LocationDto>(TestContext.Current.CancellationToken))!.Id);
+        });
     }
 
     public (Guid LineId, Guid VariantId, decimal Quantity, bool Physical) Line(decimal quantity, Guid? variant = null, bool physical = true) =>

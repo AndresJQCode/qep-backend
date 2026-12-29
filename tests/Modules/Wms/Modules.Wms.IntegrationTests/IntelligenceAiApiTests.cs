@@ -49,8 +49,7 @@ public sealed class IntelligenceAiApiTests
         public async ValueTask DisposeAsync()
         {
             Client.Dispose();
-            Factory.Dispose();
-            await Database.DisposeAsync();
+            await DisposeHostAsync(Factory, Database);
         }
     }
 
@@ -63,9 +62,12 @@ public sealed class IntelligenceAiApiTests
             ai.Register(services);
             configure?.Invoke(services);
         });
-        var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site);
-        return new World(database, factory, site, CreatePlanner(factory), ai);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            var site = await ArrangeSiteAsync(database, factory);
+            await ActivateProfileAsync(factory, site);
+            return new World(database, factory, site, CreatePlanner(factory), ai);
+        });
     }
 
     // Criterio 1.
