@@ -29,7 +29,7 @@ sobre este perfil si se contradicen.
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Build                                                                       | `dotnet build src/Api/Api.csproj` (falla si la API está corriendo)                                                     |
 | Pruebas filtradas (TDD del implementador)                                   | `dotnet test <proyecto> --filter "FullyQualifiedName~<Prueba>"`                                                        |
-| Gate antes del merge (lo corre la sesión, nunca el implementador)           | `.\scripts\test-feature.ps1`, con `dotnet restore` antes en un worktree nuevo                                          |
+| Gate antes del merge (lo corre la sesión, nunca el implementador)           | `.\scripts\test-feature.ps1` (restaura solo)                                                                           |
 | Gate                                                                        | `nocturno`                                                                                                             |
 | Corridas que no pueden ir en paralelo                                       | integración con Testcontainers (salvo que el owner lo autorice); las unitarias del gate sí corren en paralelo entre sí |
 | Avisos del gate que exigen al owner                                         | `Requiere autorización del owner`                                                                                      |
