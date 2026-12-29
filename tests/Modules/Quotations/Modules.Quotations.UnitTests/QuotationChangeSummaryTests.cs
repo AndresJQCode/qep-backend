@@ -46,7 +46,7 @@ public sealed class QuotationChangeSummaryTests
             removes ? [TestWithholdings.Rate("ReteICA Bogotá", "ReteICA", 0.966m)] : []);
 
         Assert.Equal(
-            "Cambiaron los datos tributarios del cliente: " + expected,
+            "Se actualizó con los datos tributarios vigentes del cliente: " + expected,
             QuotationChangeSummary.CustomerTaxDataSynced(sync, Colombian));
     }
 
@@ -56,7 +56,7 @@ public sealed class QuotationChangeSummaryTests
         var removed = TestWithholdings.Rate("ReteICA Bogotá", "ReteICA", 0.966m) with { Percentage = 0.5m };
 
         Assert.Equal(
-            "Cambiaron los datos tributarios del cliente: se quitó ReteICA Bogotá (se descartó la tarifa editada: "
+            "Se actualizó con los datos tributarios vigentes del cliente: se quitó ReteICA Bogotá (se descartó la tarifa editada: "
                 + Colombian.Percentage(0.5m) + ").",
             QuotationChangeSummary.CustomerTaxDataSynced(new CustomerTaxSync(null, [], [removed]), Colombian));
     }
