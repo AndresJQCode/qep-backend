@@ -10,7 +10,7 @@ sobre este perfil si se contradicen.
 | Tablero de Trello                                                | `https://trello.com/b/hhjA716M/lulo-crm`                                                                                                          |
 | Prefijo de este repo                                             | `[backend]` (etiqueta morada)                                                                                                                     |
 | Prefijos de los otros repos                                      | `[frontend]` (etiqueta azul) → `qep-frontend`; `[android]` (etiqueta verde) → `qep-android`; `[storefront]` (etiqueta naranja) → `qep-storefront` |
-| Owner que aprueba                                                | Andrés Jaramillo                                                                                                                                  |
+| Owner que aprueba                                                | `@andresj2`                                                                                                                                       |
 
 ## Git
 
@@ -19,7 +19,7 @@ sobre este perfil si se contradicen.
 | Rama de integración (aquí mergea el agente)                                                           | `develop`                                                                                                      |
 | Rama protegida (nunca la toca el agente)                                                              | `main`                                                                                                         |
 | Carpeta de worktrees                                                                                  | `../qep-backend-worktrees/<nombre>`                                                                            |
-| Trailers de commit                                                                                    | `Session: <título de la sesión>` y `Co-Authored-By: Claude <modelo> <noreply@anthropic.com>` (ver `CLAUDE.md`) |
+| Trailers de commit                                                                                    | `Session: <título de la sesión>` (sin `Co-Authored-By`; ver `CLAUDE.md`)                                       |
 | Push                                                                                                  | `no`                                                                                                           |
 | Subir ramas de trabajo (varios PC: el agente empuja su rama, nunca la de integración ni la protegida) | `no`                                                                                                           |
 
@@ -27,9 +27,10 @@ sobre este perfil si se contradicen.
 
 | Clave                                                                       | Valor                                                                                                                  |
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Build                                                                       | `dotnet build src/Api/Api.csproj` (falla si `Api.exe` está corriendo)                                                  |
+| Build                                                                       | `dotnet build src/Api/Api.csproj` (falla si la API está corriendo)                                                     |
 | Pruebas filtradas (TDD del implementador)                                   | `dotnet test <proyecto> --filter "FullyQualifiedName~<Prueba>"`                                                        |
 | Gate antes del merge (lo corre la sesión, nunca el implementador)           | `.\scripts\test-feature.ps1`, con `dotnet restore` antes en un worktree nuevo                                          |
+| Gate                                                                        | `nocturno`                                                                                                             |
 | Corridas que no pueden ir en paralelo                                       | integración con Testcontainers (salvo que el owner lo autorice); las unitarias del gate sí corren en paralelo entre sí |
 | Avisos del gate que exigen al owner                                         | `Requiere autorización del owner`                                                                                      |
 | Corridas que exigen turno (`scripts/turno.ps1`)                             | el gate (`.\scripts\test-feature.ps1`) y la suite completa (`.\scripts\run-all-tests.ps1`)                             |
@@ -40,9 +41,10 @@ sobre este perfil si se contradicen.
 La suite completa se corre con `scripts/tablero-pruebas.ps1` del plugin, que refleja su avance en la descripción de una
 tarjeta. Esa tarjeta no es trabajo: vive en la lista «Pruebas» y nadie la toma. Sin tarjeta, el script corre el comando igual.
 
-**Dónde corre** (decisión del owner, 2026-12-01; sin horario desde el 2026-12-05): la suite completa corre en el **Mac
-del owner, sobre `develop`**, **a mano** cuando el owner la pide, y siempre antes de llevar `develop` a `main`; no va atada
-a la noche. **No se lanza en el PC de desarrollo en horas de trabajo.** El resultado se refleja en la tarjeta de estado, en
+**Dónde corre** (decisión del owner, 2026-12-28; reemplaza «a mano, sin horario» del 2026-12-05): la suite completa y el
+gate corren en el **Mac del owner, sobre `develop`**, en la ronda de noche (22:00) cuando su tarea está activa. También
+se puede correr a mano, y siempre hay una corrida antes de llevar `develop` a `main`. **No se lanza en el PC de
+desarrollo en horas de trabajo.** El resultado se refleja en la tarjeta de estado, en
 su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija
 `global.json`, un motor de contenedores con al menos 12 GB de RAM y el
 plugin `qcode-dev-ai` (`turno.ps1`). Por defecto los dos scripts usan Kiri en Windows y Docker Desktop en el Mac;

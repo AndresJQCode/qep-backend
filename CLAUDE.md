@@ -133,9 +133,9 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
   "mergear" o "publicar" sin destino significa `develop`.
 - **Una rama terminada se cierra sola, sin que el owner lo pida** (decisión del owner, 2026-11-28: «siempre pido al agente
   que merge a develop, que borre su rama y su worktree … no quiero estar repitiendo siempre la misma instrucción»). Cuando
-  `.\scripts\test-feature.ps1` queda en verde, o con rojas que no son de la rama (demostrado corriéndolas aparte o porque
-  la rama no toca ese código), el agente hace todo esto sin preguntar:
-  1. trae `develop` a la rama si avanzó, y vuelve a correr el gate si el merge trajo cambios del mismo módulo;
+  el build, las pruebas de la tarjeta y la revisión quedan en verde (§ Verificación), o con rojas que no son de la rama
+  (demostrado corriéndolas aparte o porque la rama no toca ese código), el agente hace todo esto sin preguntar:
+  1. trae `develop` a la rama si avanzó, y repite esas pruebas si el merge trajo cambios del mismo módulo;
   2. desde el checkout principal, en `develop` y limpio, `git merge --no-ff` de la rama y build de `src/Api`;
   3. fila de `docs/estado.md` y entrada del registro, en un commit `docs:` aparte;
   4. borra el worktree y la rama local (`git worktree remove` y `git branch -D`, después de comprobar con
@@ -366,13 +366,14 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
 - **El implementador hace TDD rápido y nunca corre el gate** (decisión del owner, 2026-11-28). RED y GREEN con el build,
   las unitarias y la integración **filtrada por el nombre de sus pruebas**. El contenedor de Postgres **no** se comparte
   entre clases: se prioriza el aislamiento sobre la velocidad.
-- **Para mergear a `develop`** basta `.\scripts\test-feature.ps1` en verde, **leyendo sus avisos**. Lo corre la sesión
-  que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
+- **Para mergear a `develop`** bastan el build, las pruebas de la tarjeta y la revisión, más
+  `.\scripts\test-feature.ps1 -DryRun` **leyendo sus avisos** (gate nocturno, decisión del owner, 2026-12-28; antes el
+  gate corría en cada rama). El gate completo corre de noche sobre `develop`, con la suite. No se corre el proyecto de
   integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
   para esperar turno, `scripts\turno.ps1` del plugin.
-- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, **a mano**
-  cuando el owner la pide, sin horario fijo; siempre antes de llevar `develop` a `main` (decisión del owner, 2026-12-01;
-  el 2026-12-05 dejó de ir atada a la noche: «no debería estar sesgado a correr por la noche»). **No se lanza en el PC de
+- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, en la
+  ronda de noche (22:00) cuando su tarea está activa, o a mano cuando el owner la pide; siempre antes de llevar `develop`
+  a `main` (decisión del owner, 2026-12-28; reemplaza el «sin horario fijo» del 2026-12-05). **No se lanza en el PC de
   desarrollo en horas de trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la
   tarjeta de estado de las pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El
   Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, un motor de contenedores con al menos 12 GB
@@ -396,7 +397,7 @@ costaban más que escribir el código.
 - **Un plan se ejecuta en bloques** (unas 6 tareas chicas, en 2 o 3 bloques), cada uno con un solo implementador. Las
   tareas encadenadas sobre los mismos archivos van en el mismo bloque; cada tarea conserva su commit.
 - **Una revisión por bloque,** no por tarea; la revisión fuerte de toda la rama corre una sola vez, al final.
-- **Un gate por rama o por lote de ramas** (`.\scripts\test-feature.ps1`), no por bloque ni por rebanada. Lo corre la
-  sesión que cierra la rama, nunca el implementador (§ Verificación).
+- **El gate no corre por bloque, por rebanada ni por rama:** corre de noche sobre `develop`, nunca el implementador
+  (§ Verificación).
 - **La documentación y los comentarios de tarjeta se hacen una vez por bloque:** `docs/estado.md` y su registro (en
   `develop`, al mergear) y el comentario de avance en Trello, no uno por rebanada.
