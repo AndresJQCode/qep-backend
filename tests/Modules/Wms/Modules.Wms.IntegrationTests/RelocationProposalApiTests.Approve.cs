@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.IntegrationTests.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.RelocationTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -24,7 +23,7 @@ public sealed partial class RelocationProposalApiTests
         await JsonAsync(await ApproveRawAsync(client, warehouseId, id, key), HttpStatusCode.OK);
 
     private static async Task<(Site Site, HttpClient Client, Guid Id)> ArrangeDraftAsync(
-        PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
@@ -33,11 +32,11 @@ public sealed partial class RelocationProposalApiTests
         return (site, client, id);
     }
 
-    private static Task<long> TaskCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> TaskCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks");
 
     private static async Task AssertStaleWithoutTasksAsync(
-        PostgreSqlContainer database, HttpClient client, Guid warehouseId, Guid id, long tasksBefore)
+        TestDatabase database, HttpClient client, Guid warehouseId, Guid id, long tasksBefore)
     {
         var response = await ApproveRawAsync(client, warehouseId, id);
 

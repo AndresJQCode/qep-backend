@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.IntegrationTests.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -113,7 +112,7 @@ public sealed class RelocationReadStoreTests
 
     // Insertar sí se puede: el trigger del libro sólo impide cambiar o borrar.
     private static async Task SeedMovementAsync(
-        PostgreSqlContainer database,
+        TestDatabase database,
         LedgerSetup s,
         Guid from,
         Guid to,

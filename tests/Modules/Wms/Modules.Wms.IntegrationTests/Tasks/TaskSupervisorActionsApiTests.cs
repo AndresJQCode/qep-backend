@@ -17,7 +17,7 @@ public sealed class TaskSupervisorActionsApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<(LedgerSetup Setup, Guid Destination, TaskDto Task)> ArrangeTaskAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);

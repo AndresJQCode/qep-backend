@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using Equipment = Modules.Wms.IntegrationTests.EquipmentTestSupport;
 using static Modules.Wms.IntegrationTests.IntelligenceTestSupport;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
@@ -18,7 +17,7 @@ public sealed class OperatingProfileDiagnosisApiTests
     /// <summary>Un perfil completo y coherente sobre el plano: equipo de lote, zona de clasificación, quien recoge en todas las zonas y un
     /// historial con medidas y transportadora.</summary>
     private static async Task<(Plan Plan, Dictionary<string, object?> Profile)> ArrangeCoherentAsync(
-        PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var plan = await ArrangePlanAsync(database, factory);
         var s = plan.Setup;

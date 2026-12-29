@@ -7,7 +7,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Availability;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Shifts.OperatorShiftApiTests;
@@ -31,7 +30,7 @@ public sealed class MyProductivityApiTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    internal sealed record Floor(PostgreSqlContainer Database, QepApiFactory Factory, MovableClock Clock, LedgerSetup Setup, Guid Destination);
+    internal sealed record Floor(TestDatabase Database, QepApiFactory Factory, MovableClock Clock, LedgerSetup Setup, Guid Destination);
 
     /// <summary>Hora de Bogotá, como instante UTC: Npgsql sólo escribe <c>timestamptz</c> con offset 0, y el reloj real siempre lo da así.</summary>
     internal static DateTimeOffset Local(int month, int day, int hour, int minute) =>

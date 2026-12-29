@@ -7,7 +7,6 @@ using Modules.Notifications.Infrastructure;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -38,7 +37,7 @@ public sealed class OperatorSignalApiTests
         return (warehouse.Id, member, client, manager);
     }
 
-    private static Task<int> AgeTheSignalAsync(PostgreSqlContainer database, Guid member, int minutes) =>
+    private static Task<int> AgeTheSignalAsync(TestDatabase database, Guid member, int minutes) =>
         ExecuteAsync(
             database,
             "UPDATE wms.operator_availability SET signal_seen_at = now() - make_interval(mins => @m) WHERE member_id = @member",
@@ -46,10 +45,10 @@ public sealed class OperatorSignalApiTests
             ("member", member));
 
     // Npgsql devuelve timestamptz como DateTime (UTC), no como DateTimeOffset.
-    private static Task<DateTime?> SignalLostAtAsync(PostgreSqlContainer database, Guid member) =>
+    private static Task<DateTime?> SignalLostAtAsync(TestDatabase database, Guid member) =>
         ScalarAsync<DateTime?>(database, "SELECT signal_lost_at FROM wms.operator_availability WHERE member_id = @m", ("m", member));
 
-    private static Task<DateTime> SignalSeenAtAsync(PostgreSqlContainer database, Guid member) =>
+    private static Task<DateTime> SignalSeenAtAsync(TestDatabase database, Guid member) =>
         ScalarAsync<DateTime>(database, "SELECT signal_seen_at FROM wms.operator_availability WHERE member_id = @m", ("m", member));
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
@@ -178,7 +177,7 @@ public sealed class OperatorSignalApiTests
 
     // Revisión I-2: el barrido tiene la fila tomada (FOR UPDATE) y marca «Sin señal»; un PUT o una conexión del hub a la vez esperan su
     // commit y limpian la marca. Leída sin candado, la escritura no reescribía signal_lost_at y el operario conectado quedaba «Sin señal».
-    private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldTheRowAsync(PostgreSqlContainer database, Guid member)
+    private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldTheRowAsync(TestDatabase database, Guid member)
     {
         var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);

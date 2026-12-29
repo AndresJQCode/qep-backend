@@ -4,7 +4,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -25,7 +24,7 @@ public sealed class AcceptIntoStockRulesApiTests
     /// <summary>10 en A-01-02, un movimiento de 5 hacia B-01-01 y un <c>SyncConflict</c> por <paramref name="found"/> con el cuerpo
     /// crudo que se indique.</summary>
     private static async Task<Floor> ArrangeAsync(
-        PostgreSqlContainer database, QepApiFactory factory, decimal found = 3, Func<Guid, string?>? payload = null, string? tracking = null)
+        TestDatabase database, QepApiFactory factory, decimal found = 3, Func<Guid, string?>? payload = null, string? tracking = null)
     {
         var s = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -80,7 +79,7 @@ public sealed class AcceptIntoStockRulesApiTests
     private static Task<HttpResponseMessage> AcceptIntoStockAsync(HttpClient client, Guid id) =>
         client.PostAsJsonAsync($"{WmsUrl()}/incidents/{id}/resolve", new { version = 1, resolution = "AcceptIntoStock" }, Ct);
 
-    private static async Task AssertNotOfferedNorAcceptedAsync(PostgreSqlContainer database, Floor floor)
+    private static async Task AssertNotOfferedNorAcceptedAsync(TestDatabase database, Floor floor)
     {
         var dto = await GetIncidentAsync(floor.Setup.Manager, floor.Incident.Id);
         Assert.DoesNotContain("AcceptIntoStock", dto.AllowedResolutions);

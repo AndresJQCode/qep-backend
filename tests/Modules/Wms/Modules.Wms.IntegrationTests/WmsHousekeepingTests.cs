@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -19,7 +18,7 @@ public sealed class WmsHousekeepingTests
     private static WmsHousekeepingWorker WorkerOf(QepApiFactory factory) =>
         factory.Services.GetServices<IHostedService>().OfType<WmsHousekeepingWorker>().Single();
 
-    private static Task<int> InsertReceiptAsync(PostgreSqlContainer database, string key, DateTimeOffset createdAt) =>
+    private static Task<int> InsertReceiptAsync(TestDatabase database, string key, DateTimeOffset createdAt) =>
         ExecuteAsync(
             database,
             """
@@ -157,7 +156,7 @@ public sealed class WmsHousekeepingTests
             NullLogger<WmsHousekeepingWorker>.Instance);
 
     /// <summary>Cinco saldos en cero del bin, uno por estado (la clave del saldo incluye el estado).</summary>
-    private static async Task SeedEmptyBalancesAsync(PostgreSqlContainer database, LedgerSetup s)
+    private static async Task SeedEmptyBalancesAsync(TestDatabase database, LedgerSetup s)
     {
         foreach (var status in new[] { StockStatus.Available, StockStatus.Received, StockStatus.Quarantine, StockStatus.Blocked, StockStatus.Damaged })
         {
@@ -165,7 +164,7 @@ public sealed class WmsHousekeepingTests
         }
     }
 
-    private static async Task<List<string>> ReadKeysAsync(PostgreSqlContainer database)
+    private static async Task<List<string>> ReadKeysAsync(TestDatabase database)
     {
         var count = await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operation_receipts");
         var keys = new List<string>();

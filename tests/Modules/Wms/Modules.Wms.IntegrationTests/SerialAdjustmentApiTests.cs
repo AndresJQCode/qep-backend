@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -16,7 +15,7 @@ public sealed class SerialAdjustmentApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<LedgerSetup> ArrangeSerialAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<LedgerSetup> ArrangeSerialAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
@@ -40,7 +39,7 @@ public sealed class SerialAdjustmentApiTests
         return (response.StatusCode, code, serials);
     }
 
-    private static Task<Guid> LocationOfAsync(PostgreSqlContainer database, string serial) =>
+    private static Task<Guid> LocationOfAsync(TestDatabase database, string serial) =>
         ScalarAsync<Guid>(database, "SELECT current_location_id FROM wms.serial_units WHERE serial = @s", ("s", serial));
 
     [Fact]

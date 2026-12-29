@@ -8,7 +8,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Infrastructure;
 using Modules.Wms.Infrastructure.Messaging;
 using Qep.Testing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -23,7 +22,7 @@ public sealed class InventoryEventsConsumerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingApplier Applier, CapturedLogs Logs)> OpenWithRecorderAsync(
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, RecordingApplier Applier, CapturedLogs Logs)> OpenWithRecorderAsync(
         IWmsMemberDirectory? members = null)
     {
         var applier = new RecordingApplier();
@@ -41,7 +40,7 @@ public sealed class InventoryEventsConsumerTests
     }
 
     private static async Task<Guid> PublishAsync(
-        PostgreSqlContainer database,
+        TestDatabase database,
         Guid documentId,
         long version,
         DateTimeOffset occurredAt,
@@ -68,7 +67,7 @@ public sealed class InventoryEventsConsumerTests
         return id;
     }
 
-    private static Task<int> ExpireClaimsAsync(PostgreSqlContainer database) =>
+    private static Task<int> ExpireClaimsAsync(TestDatabase database) =>
         ExecuteAsync(database, "UPDATE wms.inbox_messages SET claimed_until = now() - interval '1 second' WHERE processed_at IS NULL AND claimed_until < '9000-01-01'");
 
     private static WmsInventoryEventsProcessor Processor(QepApiFactory factory) =>
@@ -210,7 +209,7 @@ public sealed class InventoryEventsConsumerTests
     // claimed_until lo escribe el proceso con el reloj del PC y se compara con now() de Postgres, que corre en un contenedor cuyo reloj
     // puede ir segundos atrás o adelante (Docker Desktop lo desfasó ~18 s el 2026-12-02). Se mide ese desfase y se descuenta, para que el
     // rango de la prueba hable del plazo del reintento y no del reloj de la máquina.
-    private static async Task<double> ClockSkewSecondsAsync(PostgreSqlContainer database)
+    private static async Task<double> ClockSkewSecondsAsync(TestDatabase database)
     {
         var databaseNow = await ScalarAsync<double>(database, "SELECT extract(epoch FROM clock_timestamp())::float8");
         return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 - databaseNow;

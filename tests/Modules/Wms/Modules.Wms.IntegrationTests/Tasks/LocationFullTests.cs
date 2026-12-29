@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.PutawayTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -22,7 +21,7 @@ public sealed class LocationFullTests
 
     // 10 recibidas en el muelle, cuatro bins de almacenamiento con prioridades 9, 8, 7 y 6 (el bin A-01-02 de la siembra queda
     // último), una tarea de una línea y el operario que ya la reclamó (le sugiere S-01, S-02 y S-03).
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var created = new List<Guid>();
@@ -37,7 +36,7 @@ public sealed class LocationFullTests
         return new Floor(s, [.. created], client, await NextAsync(client, s.WarehouseId), worker);
     }
 
-    private static Task<long> CountOf(PostgreSqlContainer database, string table, string where = "true") =>
+    private static Task<long> CountOf(TestDatabase database, string table, string where = "true") =>
         ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table} WHERE {where}");
 
     [Fact]

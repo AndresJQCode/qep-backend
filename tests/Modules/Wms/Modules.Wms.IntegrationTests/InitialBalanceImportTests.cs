@@ -103,7 +103,7 @@ public sealed class InitialBalanceImportTests
         return client.SendAsync(request, Ct);
     }
 
-    private static async Task<long> WarehouseVersionAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, Guid warehouseId) =>
+    private static async Task<long> WarehouseVersionAsync(TestDatabase database, Guid warehouseId) =>
         await ScalarAsync<long>(database, "SELECT version FROM wms.warehouses WHERE id = @id", ("id", warehouseId));
 
     [Fact]

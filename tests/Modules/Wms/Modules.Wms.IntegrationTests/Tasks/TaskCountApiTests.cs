@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -27,7 +26,7 @@ public sealed class TaskCountApiTests
         LedgerSetup Setup, Guid Destination, TaskDto Move, Guid Reporter, HttpClient ReporterClient, Guid CountId, Guid IncidentId);
 
     internal static async Task<Shortage> ArrangeShortageAsync(
-        PostgreSqlContainer database, QepApiFactory factory, decimal found = 2, bool reporterCounts = false)
+        TestDatabase database, QepApiFactory factory, decimal found = 2, bool reporterCounts = false)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);

@@ -138,7 +138,7 @@ public sealed class OperatorAvailabilityPersistenceTests
     }
 
     private static Task<int> InsertRowAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, string state, string? reason, Guid? warehouseId, Guid? member = null) =>
+        TestDatabase database, string state, string? reason, Guid? warehouseId, Guid? member = null) =>
         ExecuteAsync(
             database,
             """
@@ -153,7 +153,7 @@ public sealed class OperatorAvailabilityPersistenceTests
             ("w", warehouseId));
 
     private static Task<int> InsertTaskEventAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, Guid taskId, string kind, Guid member, DateTimeOffset recordedAt) =>
+        TestDatabase database, Guid taskId, string kind, Guid member, DateTimeOffset recordedAt) =>
         ExecuteAsync(
             database,
             """

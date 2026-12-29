@@ -14,7 +14,7 @@ public sealed partial class RelocationProposalApiTests
         HttpClient client, Guid warehouseId, Guid id, string tenantId = TenantId) =>
         client.SendAsync(Post($"{ProposalUrl(warehouseId, id, tenantId)}/discard"), Ct);
 
-    private static Task<string> PreviousStatusAuditedAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, Guid id) =>
+    private static Task<string> PreviousStatusAuditedAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(
             database,
             "SELECT changed_fields::jsonb ->> 'previousStatus' FROM audit.entries WHERE action = 'wms.relocation.discarded' AND resource_id = @id",

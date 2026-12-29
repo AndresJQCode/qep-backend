@@ -257,7 +257,7 @@ public sealed partial class OperatingProfileApiTests
             .Where(finding => finding.GetProperty("severity").GetString() == severity)
             .Select(finding => finding.GetProperty("code").GetString()!)];
 
-    private static Task<string> VersionRowsAsync(Testcontainers.PostgreSql.PostgreSqlContainer database) =>
+    private static Task<string> VersionRowsAsync(TestDatabase database) =>
         ScalarAsync<string>(
             database,
             "SELECT coalesce(string_agg(number::text || ':' || status || ':' || version::text, ',' ORDER BY number), '') FROM wms.operating_profile_versions");
@@ -381,7 +381,7 @@ public sealed partial class OperatingProfileApiTests
     /// <summary>Una versión como la dejaba el código anterior a la estrategia: sin <c>strategy</c> en el <c>jsonb</c> ni huella en las
     /// columnas.</summary>
     private static Task<int> InsertLegacyVersionAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, Guid warehouseId, Guid member, int number, bool active) =>
+        TestDatabase database, Guid warehouseId, Guid member, int number, bool active) =>
         ExecuteAsync(
             database,
             """
@@ -411,7 +411,7 @@ public sealed partial class OperatingProfileApiTests
     }
 
     private static async Task AssertNothingWrittenAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database,
+        TestDatabase database,
         string code,
         params Func<Task<HttpResponseMessage>>[] attempts)
     {

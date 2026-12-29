@@ -6,7 +6,6 @@ using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure;
 using Modules.Wms.Infrastructure.Workers;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -114,7 +113,7 @@ public sealed class BalanceReconciliationTests
     }
 
     // Espera a que haya esa cantidad de sesiones de esta base detenidas en un advisory lock.
-    private static async Task WaitForAdvisoryWaitersAsync(PostgreSqlContainer database, long expected)
+    private static async Task WaitForAdvisoryWaitersAsync(TestDatabase database, long expected)
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
         long waiting = 0;

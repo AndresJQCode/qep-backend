@@ -8,7 +8,6 @@ using TenantModuleKey = Modules.Tenancy.Domain.TenantModuleKey;
 using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Messaging;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -30,7 +29,7 @@ public sealed class InventoryEventStopsApiTests
 
     private static HttpClient Admin(QepApiFactory factory) => CreateClient(factory, SubjectId, TenantId, WmsPermissions.InventoryEventsManage);
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, Applier Applier)> OpenAsync(
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, Applier Applier)> OpenAsync(
         IEnumerable<TenantModuleKey>? modules = null)
     {
         var applier = new Applier();
@@ -43,7 +42,7 @@ public sealed class InventoryEventStopsApiTests
     private static DateTimeOffset Recent(int seconds = 0) => DateTimeOffset.UtcNow.AddMinutes(-5).AddSeconds(seconds);
 
     private static async Task<Guid> PublishAsync(
-        PostgreSqlContainer database, Guid documentId, long version, DateTimeOffset occurredAt, Guid? lineId = null, decimal quantity = 2m,
+        TestDatabase database, Guid documentId, long version, DateTimeOffset occurredAt, Guid? lineId = null, decimal quantity = 2m,
         Guid? variantId = null)
     {
         var id = Guid.CreateVersion7();
@@ -68,7 +67,7 @@ public sealed class InventoryEventStopsApiTests
     }
 
     // Lleva el mensaje hasta su detención: diez fallas, cada una tras vencer la espera del reintento.
-    private static async Task StopAsync(QepApiFactory factory, PostgreSqlContainer database)
+    private static async Task StopAsync(QepApiFactory factory, TestDatabase database)
     {
         var processor = factory.Services.GetRequiredService<WmsInventoryEventsProcessor>();
         for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts; attempt++)
@@ -86,7 +85,7 @@ public sealed class InventoryEventStopsApiTests
         return document.RootElement.Clone();
     }
 
-    private static async Task<Guid> OnlyStopIdAsync(PostgreSqlContainer database) =>
+    private static async Task<Guid> OnlyStopIdAsync(TestDatabase database) =>
         await ScalarAsync<Guid>(database, "SELECT id FROM wms.inventory_event_stops WHERE status = 'Stopped'");
 
     [Fact]

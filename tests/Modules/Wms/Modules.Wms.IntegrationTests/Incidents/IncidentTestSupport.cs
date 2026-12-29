@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Wms.Application;
@@ -102,7 +101,7 @@ internal static class IncidentTestSupport
         string? RawPayload,
         DateTimeOffset ReportedAt);
 
-    public static async Task<IReadOnlyList<IncidentRow>> IncidentsOfTaskAsync(PostgreSqlContainer database, Guid taskId)
+    public static async Task<IReadOnlyList<IncidentRow>> IncidentsOfTaskAsync(TestDatabase database, Guid taskId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);

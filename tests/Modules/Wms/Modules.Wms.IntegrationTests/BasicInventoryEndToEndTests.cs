@@ -9,7 +9,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Messaging;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -25,11 +24,11 @@ public sealed class BasicInventoryEndToEndTests
 
     private sealed record OrderLine(Guid LineId, Guid? VariantId, decimal Quantity, string Kind = "Physical");
 
-    private sealed class World(PostgreSqlContainer database, QepApiFactory factory)
+    private sealed class World(TestDatabase database, QepApiFactory factory)
     {
         private int _tick;
 
-        public PostgreSqlContainer Database { get; } = database;
+        public TestDatabase Database { get; } = database;
 
         public QepApiFactory Factory { get; } = factory;
 

@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskCountApiTests;
@@ -20,7 +19,7 @@ public sealed class CountVarianceAdjustmentTests
 
     private sealed record Variance(Shortage Shortage, Guid Counter, Guid AdjustmentId, Guid VarianceId, AdjustmentDto Adjustment);
 
-    private static async Task<Variance> ArrangeVarianceAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Variance> ArrangeVarianceAsync(TestDatabase database, QepApiFactory factory)
     {
         var shortage = await ArrangeShortageAsync(database, factory);
         var (counter, client) = await SeedCounterAsync(factory);
@@ -47,7 +46,7 @@ public sealed class CountVarianceAdjustmentTests
     private static async Task<HttpClient> ApproverAsync(QepApiFactory factory, string subject) =>
         (await SeedMemberAsync(factory, subject, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove)).Client;
 
-    private static Task<string> IncidentStatusAsync(PostgreSqlContainer database, Guid id) =>
+    private static Task<string> IncidentStatusAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.incidents WHERE id = @id", ("id", id));
 
     [Fact]

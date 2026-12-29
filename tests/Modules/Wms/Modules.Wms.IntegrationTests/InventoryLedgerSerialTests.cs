@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -226,7 +225,7 @@ public sealed class InventoryLedgerSerialTests
         await transaction.RollbackAsync(Ct);
     }
 
-    private static async Task<LedgerSetup> ArrangeSerialAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<LedgerSetup> ArrangeSerialAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
@@ -251,6 +250,6 @@ public sealed class InventoryLedgerSerialTests
             serialUnitIds: serials);
 
 
-    private static Task<Guid> LocationOfAsync(PostgreSqlContainer database, Guid serial) =>
+    private static Task<Guid> LocationOfAsync(TestDatabase database, Guid serial) =>
         ScalarAsync<Guid>(database, "SELECT current_location_id FROM wms.serial_units WHERE id = @id", ("id", serial));
 }

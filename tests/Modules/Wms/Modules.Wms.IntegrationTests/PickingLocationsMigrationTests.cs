@@ -1,6 +1,5 @@
 using Modules.Wms.Domain.Warehousing;
 using Modules.Wms.Infrastructure.Persistence.Migrations;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -9,7 +8,7 @@ namespace Modules.Wms.IntegrationTests;
 /// backfill idempotente y la que nace con una bodega nueva.</summary>
 public sealed class PickingLocationsMigrationTests
 {
-    private static Task<long> HandlingCountAsync(PostgreSqlContainer database, Guid warehouseId) =>
+    private static Task<long> HandlingCountAsync(TestDatabase database, Guid warehouseId) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.locations WHERE warehouse_id = @w AND role = 'Handling'", ("w", warehouseId));
 
     [Fact]

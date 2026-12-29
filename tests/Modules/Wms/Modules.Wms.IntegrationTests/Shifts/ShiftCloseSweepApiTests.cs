@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Shifts.OperatorShiftApiTests;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -30,14 +29,14 @@ public sealed class ShiftCloseSweepApiTests
     private static OperatorSignalSweeper SweeperOf(QepApiFactory factory) =>
         factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single();
 
-    private static Task<string> StateAsync(PostgreSqlContainer database, Guid member) =>
+    private static Task<string> StateAsync(TestDatabase database, Guid member) =>
         ScalarAsync<string>(database, "SELECT state FROM wms.operator_availability WHERE member_id = @m", ("m", member));
 
-    private static Task<string?> EndReasonAsync(PostgreSqlContainer database, Guid member) =>
+    private static Task<string?> EndReasonAsync(TestDatabase database, Guid member) =>
         ScalarAsync<string?>(
             database, "SELECT end_reason FROM wms.operator_shifts WHERE member_id = @m ORDER BY started_at DESC LIMIT 1", ("m", member));
 
-    private static Task<long> SystemOffShiftsAsync(PostgreSqlContainer database, Guid member) =>
+    private static Task<long> SystemOffShiftsAsync(TestDatabase database, Guid member) =>
         ScalarAsync<long>(
             database,
             "SELECT count(*) FROM wms.operator_availability_events WHERE member_id = @m AND state = 'OffShift' AND source = 'System' AND device_id IS NULL",

@@ -1,6 +1,5 @@
 using System.Net;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.HandlingUnitPutawayTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.PutawayTestSupport;
@@ -16,7 +15,7 @@ public sealed class HandlingUnitLocationFullTests
 {
     private sealed record Floor(LedgerSetup Setup, Guid[] Bins, Guid Unit, HttpClient Client, TaskDto Task);
 
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var bins = new List<Guid>();

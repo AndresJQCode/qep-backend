@@ -7,7 +7,6 @@ using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -24,7 +23,7 @@ public sealed class TaskSerialMoveApiTests
     private sealed record Floor(LedgerSetup Setup, Guid Destination, TaskDto Task, HttpClient Client);
 
     /// <summary>Dos series en A-01-02, un movimiento de dos a B-01-01 y un operario que ya lo reclamó.</summary>
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
@@ -83,7 +82,7 @@ public sealed class TaskSerialMoveApiTests
         return (response.StatusCode, code, serials);
     }
 
-    private static Task<Guid> LocationOfAsync(PostgreSqlContainer database, string serial) =>
+    private static Task<Guid> LocationOfAsync(TestDatabase database, string serial) =>
         ScalarAsync<Guid>(database, "SELECT current_location_id FROM wms.serial_units WHERE serial = @s", ("s", serial));
 
     [Fact]

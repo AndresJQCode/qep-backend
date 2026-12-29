@@ -23,7 +23,7 @@ public sealed class HandlingUnitPutawayConfirmTests
 
     // Una placa con 6 de V1 en el muelle, dos bins (S-01 con prioridad 9 y S-02 con 8) y la tarea ya reclamada.
     private static async Task<Floor> ArrangeFloorAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory, params PlacaContent[] contents)
+        TestDatabase database, QepApiFactory factory, params PlacaContent[] contents)
     {
         var s = await ArrangeAsync(database, factory);
         await CreateStorageBinAsync(s, "S-01", priority: 9);

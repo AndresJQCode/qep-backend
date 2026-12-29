@@ -6,7 +6,6 @@ using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -25,7 +24,7 @@ public sealed class TaskShortApiTests
 
     /// <summary>10 unidades en A-01-02, un movimiento de <paramref name="quantity"/> a B-01-01 y un operario que ya lo reclamó.</summary>
     private static async Task<Floor> ArrangeFloorAsync(
-        PostgreSqlContainer database, QepApiFactory factory, decimal quantity = 5, Guid? lot = null)
+        TestDatabase database, QepApiFactory factory, decimal quantity = 5, Guid? lot = null)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -40,10 +39,10 @@ public sealed class TaskShortApiTests
 
     private static string NewKey() => Guid.NewGuid().ToString();
 
-    private static Task<long> TaskMovementsAsync(PostgreSqlContainer database) =>
+    private static Task<long> TaskMovementsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_type = 'Task'");
 
-    private static Task<long> IncidentCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> IncidentCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.incidents");
 
     private static async Task<HttpResponseMessage> ShortAsync(
@@ -61,10 +60,10 @@ public sealed class TaskShortApiTests
             ShortBody(floor.Task.LeaseToken!.Value, found, type, lotId, occurredAt, photos: photos),
             key ?? NewKey());
 
-    private static Task<long> EvidenceCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> EvidenceCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.incident_evidence");
 
-    private static async Task AssertEvidenceInvalidAsync(HttpResponseMessage response, PostgreSqlContainer database)
+    private static async Task AssertEvidenceInvalidAsync(HttpResponseMessage response, TestDatabase database)
     {
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("wms.incident.evidence_invalid", await CodeOfAsync(response));
@@ -101,7 +100,7 @@ public sealed class TaskShortApiTests
         Assert.NotNull(incident.VerificationTaskId);
     }
 
-    private static Task<long> CountTasksAsync(PostgreSqlContainer database) =>
+    private static Task<long> CountTasksAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks WHERE type = 'Count'");
 
     [Fact]
@@ -135,7 +134,7 @@ public sealed class TaskShortApiTests
     // Dos operarios, dos movimientos que salen de la misma ubicación, los dos con su tarea reclamada.
     private sealed record TwoShorts(LedgerSetup Setup, TaskDto First, HttpClient FirstClient, TaskDto Second, HttpClient SecondClient);
 
-    private static async Task<TwoShorts> ArrangeTwoShortsAsync(QepApiFactory factory, PostgreSqlContainer database)
+    private static async Task<TwoShorts> ArrangeTwoShortsAsync(QepApiFactory factory, TestDatabase database)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);

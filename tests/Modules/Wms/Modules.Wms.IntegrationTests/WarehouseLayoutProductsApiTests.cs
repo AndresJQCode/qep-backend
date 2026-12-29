@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -24,7 +23,7 @@ public sealed class WarehouseLayoutProductsApiTests
         $"{WmsUrl()}/warehouses/{warehouseId}/layout/products{query}";
 
     /// <summary>La «Camiseta» (con código de barras) en dos bins de la estantería y el «Arroz» (sin él) en un tercero.</summary>
-    private static async Task<Stocked> ArrangeStockedAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Stocked> ArrangeStockedAsync(TestDatabase database, QepApiFactory factory)
     {
         var plan = await ArrangePlanAsync(database, factory);
         var camiseta = await CreateVariantAsync(factory, "CAM-1", Barcode, [12], name: "Camiseta");

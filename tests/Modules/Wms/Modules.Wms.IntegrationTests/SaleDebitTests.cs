@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -30,7 +29,7 @@ public sealed class SaleDebitTests
             new LedgerDocument(documentType, SaleId, Guid.CreateVersion7()),
             DateTimeOffset.UtcNow);
 
-    private static Task<bool> AllowsNegativeAsync(PostgreSqlContainer database, LedgerSetup s) =>
+    private static Task<bool> AllowsNegativeAsync(TestDatabase database, LedgerSetup s) =>
         ScalarAsync<bool>(
             database,
             "SELECT allows_negative FROM wms.stock_balances WHERE location_id = @l AND variant_id = @v AND status = 'Available'",

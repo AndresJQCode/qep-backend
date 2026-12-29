@@ -18,7 +18,7 @@ public sealed class StockExportDownloadTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory, InMemoryObjectStorage Bucket, LedgerSetup S, StockExportAcceptedDto Export)>
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, InMemoryObjectStorage Bucket, LedgerSetup S, StockExportAcceptedDto Export)>
         ExportedAsync()
     {
         var bucket = new InMemoryObjectStorage();

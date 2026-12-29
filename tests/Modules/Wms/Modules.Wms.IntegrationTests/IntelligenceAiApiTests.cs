@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.RelocationTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -40,11 +39,11 @@ public sealed class IntelligenceAiApiTests
         HttpClient client, Guid warehouseId, string? question = "¿Dónde pierdo más tiempo?") =>
         client.SendAsync(Post(QuestionsUrl(warehouseId), new { question }), Ct);
 
-    private static Task<long> RowsAsync(PostgreSqlContainer database, string table) =>
+    private static Task<long> RowsAsync(TestDatabase database, string table) =>
         ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table}");
 
     private sealed record World(
-        PostgreSqlContainer Database, QepApiFactory Factory, Site Site, HttpClient Client, FakeWarehouseAiAnalyst Ai)
+        TestDatabase Database, QepApiFactory Factory, Site Site, HttpClient Client, FakeWarehouseAiAnalyst Ai)
         : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -20,10 +19,10 @@ public sealed class InventoryLedgerPostingTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<long> MovementCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> MovementCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements");
 
-    private static Task<long> BalanceCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> BalanceCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances");
 
     private static decimal AvailableOf(StockInsufficientException exception) => (decimal)exception.ProblemExtensions["available"]!;
@@ -481,7 +480,7 @@ public sealed class InventoryLedgerPostingTests
         Assert.Equal([new BalanceChangeKey(s.TenantId, s.OwnerId, s.WarehouseId, s.VariantId)], await queue.DequeueAllAsync(10, Ct));
     }
 
-    private static async Task WaitForBlockedSessionsAsync(PostgreSqlContainer database, int sessions)
+    private static async Task WaitForBlockedSessionsAsync(TestDatabase database, int sessions)
     {
         for (var attempt = 0; attempt < 200; attempt++)
         {

@@ -22,7 +22,7 @@ public sealed class PutawayConfirmTests
 
     // 10 recibidas en el muelle, tres bins de almacenamiento con prioridades 9, 8 y 7 (el bin A-01-02 de la siembra queda cuarto) y la
     // tarea ya reclamada por un operario.
-    private static async Task<Floor> ArrangeFloorAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var first = await CreateStorageBinAsync(s, "S-01", priority: 9);

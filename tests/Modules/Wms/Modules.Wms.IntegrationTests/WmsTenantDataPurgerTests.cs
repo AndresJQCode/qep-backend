@@ -9,7 +9,6 @@ using Modules.Wms.IntegrationTests.Inbound;
 using Modules.Wms.IntegrationTests.Outbound;
 using Npgsql;
 using Qep.Testing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -348,7 +347,7 @@ public sealed class WmsTenantDataPurgerTests
     }
 
     /// <summary>La testigo: su bodega, sus ubicaciones y su dueño, movimientos en las dos particiones y un equipo con su tipo.</summary>
-    private static async Task SeedWitnessAsync(QepApiFactory factory, PostgreSqlContainer database)
+    private static async Task SeedWitnessAsync(QepApiFactory factory, TestDatabase database)
     {
         await SeedTenantAsync(factory, OtherTenantId);
         var anchors = await SeedMovementAnchorsAsync(factory, database, OtherTenantId);
@@ -370,10 +369,10 @@ public sealed class WmsTenantDataPurgerTests
             HttpStatusCode.Created);
     }
 
-    private static Task<long> MovementsInDefaultAsync(PostgreSqlContainer database, Guid tenantId) =>
+    private static Task<long> MovementsInDefaultAsync(TestDatabase database, Guid tenantId) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements_default WHERE tenant_id = @t", ("t", tenantId));
 
-    private static async Task<List<Guid>> MovementIdsAsync(PostgreSqlContainer database, string table, Guid tenantId)
+    private static async Task<List<Guid>> MovementIdsAsync(TestDatabase database, string table, Guid tenantId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);

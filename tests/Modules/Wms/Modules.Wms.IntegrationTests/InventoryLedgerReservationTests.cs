@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -21,7 +20,7 @@ public sealed class InventoryLedgerReservationTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<decimal> ReservedAsync(PostgreSqlContainer database, Guid location, Guid variant, Guid? lot = null) =>
+    private static Task<decimal> ReservedAsync(TestDatabase database, Guid location, Guid variant, Guid? lot = null) =>
         ScalarAsync<decimal>(
             database,
             """

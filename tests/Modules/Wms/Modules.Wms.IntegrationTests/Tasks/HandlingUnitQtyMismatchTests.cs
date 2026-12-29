@@ -1,7 +1,6 @@
 using System.Net;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.HandlingUnitPutawayTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.PutawayTestSupport;
@@ -18,7 +17,7 @@ public sealed class HandlingUnitQtyMismatchTests
 {
     private sealed record Floor(LedgerSetup Setup, Guid V2, Guid Unit, HttpClient Client, TaskDto Task);
 
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory, bool quarantine = false)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory, bool quarantine = false)
     {
         var s = await ArrangeAsync(database, factory);
         var v2 = await CreateVariantAsync(factory, "V2", null, [1]);

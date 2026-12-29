@@ -6,7 +6,6 @@ using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -24,7 +23,7 @@ public sealed class TaskSyncConflictApiTests
     private sealed record Floor(LedgerSetup Setup, Guid Destination, TaskDto Task, Guid WorkerA, HttpClient ClientA, Guid WorkerB);
 
     /// <summary>El operario A reclamó una tarea de 5; el supervisor se la reasigna al B: el token de A ya no vale.</summary>
-    private static async Task<Floor> ArrangeReassignedAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeReassignedAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -65,7 +64,7 @@ public sealed class TaskSyncConflictApiTests
         return await client.SendAsync(request, Ct);
     }
 
-    private static Task<long> ReceiptsOfAsync(PostgreSqlContainer database, string key) =>
+    private static Task<long> ReceiptsOfAsync(TestDatabase database, string key) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.operation_receipts WHERE idempotency_key = @key", ("key", key));
 
     [Fact]

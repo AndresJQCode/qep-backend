@@ -191,13 +191,13 @@ public sealed class LedgerImmutabilityTests
 
     /// <summary>Las anclas de movimientos de la empresa de la prueba y de otra, sembradas igual.</summary>
     private static async Task<(MovementAnchors TenantA, MovementAnchors TenantB)> SeedTwoTenantsAsync(
-        QepApiFactory factory, Testcontainers.PostgreSql.PostgreSqlContainer database)
+        QepApiFactory factory, TestDatabase database)
     {
         await SeedTenantAsync(factory, OtherTenantId);
         return (await SeedMovementAnchorsAsync(factory, database), await SeedMovementAnchorsAsync(factory, database, OtherTenantId));
     }
 
-    private static async Task<NpgsqlConnection> ConnectAsync(Testcontainers.PostgreSql.PostgreSqlContainer database)
+    private static async Task<NpgsqlConnection> ConnectAsync(TestDatabase database)
     {
         var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);

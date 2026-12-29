@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -20,7 +19,7 @@ public sealed class WmsTaskNoticeOutboxTests
 
     private sealed record Notice(Guid TenantId, Guid MemberId, Guid TaskId, string TaskNumber, Guid WarehouseId, string Kind, Guid EventId);
 
-    private static async Task<IReadOnlyList<Notice>> NoticesAsync(PostgreSqlContainer database)
+    private static async Task<IReadOnlyList<Notice>> NoticesAsync(TestDatabase database)
     {
         var json = await ScalarAsync<string>(
             database,
@@ -41,7 +40,7 @@ public sealed class WmsTaskNoticeOutboxTests
     }
 
     private static async Task<(LedgerSetup S, Guid Destination, TaskDto Task, Guid Worker, Guid Other)> ArrangeAsync2(
-        PostgreSqlContainer database, QepApiFactory factory, Guid? assignTo = null)
+        TestDatabase database, QepApiFactory factory, Guid? assignTo = null)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -53,7 +52,7 @@ public sealed class WmsTaskNoticeOutboxTests
         return (s, destination, task, worker, other);
     }
 
-    private static Task<Guid> AssignedEventOfAsync(PostgreSqlContainer database, Guid taskId, Guid? member = null) =>
+    private static Task<Guid> AssignedEventOfAsync(TestDatabase database, Guid taskId, Guid? member = null) =>
         ScalarAsync<Guid>(
             database,
             "SELECT id FROM wms.task_events WHERE task_id = @task AND kind = 'Assigned' ORDER BY recorded_at DESC, id DESC LIMIT 1",

@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -33,7 +32,7 @@ public sealed class OperatorShiftApiTests
         public DateTimeOffset UtcNow => now;
     }
 
-    internal static Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAtNowAsync(Action<IServiceCollection>? more = null) =>
+    internal static Task<(TestDatabase Database, QepApiFactory Factory)> OpenAtNowAsync(Action<IServiceCollection>? more = null) =>
         OpenAsync(configureServices: services =>
         {
             services.AddSingleton<IClock>(new FixedClock(Now));
@@ -59,7 +58,7 @@ public sealed class OperatorShiftApiTests
         return (warehouse.Id, member, client, manager);
     }
 
-    internal static Task<long> OpenShiftsAsync(PostgreSqlContainer database, Guid member) =>
+    internal static Task<long> OpenShiftsAsync(TestDatabase database, Guid member) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts WHERE member_id = @m AND ended_at IS NULL", ("m", member));
 
     [Fact]

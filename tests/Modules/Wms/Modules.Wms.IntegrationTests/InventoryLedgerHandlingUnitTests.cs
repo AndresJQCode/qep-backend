@@ -5,7 +5,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -24,7 +23,7 @@ public sealed class InventoryLedgerHandlingUnitTests
 
     private static StockKey Boxed(LedgerSetup s, Guid location, Guid unit) => Loose(s, location) with { HandlingUnitId = unit };
 
-    private static Task<decimal> ReservedAsync(PostgreSqlContainer database, StockKey key) =>
+    private static Task<decimal> ReservedAsync(TestDatabase database, StockKey key) =>
         ScalarAsync<decimal>(
             database,
             """

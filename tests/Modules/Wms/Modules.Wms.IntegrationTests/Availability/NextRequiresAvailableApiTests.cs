@@ -17,7 +17,7 @@ public sealed class NextRequiresAvailableApiTests
         services.AddSingleton(new WmsAvailabilityOptions { NextRequiresAvailable = true });
 
     private static async Task<(LedgerSetup Setup, TaskDto Task, HttpClient Client)> ArrangeAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var s = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);

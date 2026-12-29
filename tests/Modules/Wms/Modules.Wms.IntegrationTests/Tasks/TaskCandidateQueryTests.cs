@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -21,7 +20,7 @@ public sealed class TaskCandidateQueryTests
     private static readonly DateTimeOffset Now =
         DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
-    private sealed record Arrangement(PostgreSqlContainer Database, QepApiFactory Factory, LedgerSetup Setup, Guid Destination)
+    private sealed record Arrangement(TestDatabase Database, QepApiFactory Factory, LedgerSetup Setup, Guid Destination)
         : IAsyncDisposable
     {
         public WarehouseTask Move(

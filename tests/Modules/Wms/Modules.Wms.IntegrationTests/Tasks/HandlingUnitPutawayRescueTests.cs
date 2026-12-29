@@ -51,7 +51,7 @@ public sealed class HandlingUnitPutawayRescueTests
     private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
 
-    private static Task<long> PutawayCountAsync(Testcontainers.PostgreSql.PostgreSqlContainer database) =>
+    private static Task<long> PutawayCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks WHERE type = 'Putaway'");
 
     [Fact]

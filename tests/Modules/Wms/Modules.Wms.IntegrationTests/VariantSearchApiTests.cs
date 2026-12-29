@@ -14,7 +14,7 @@ public sealed class VariantSearchApiTests
 
     private sealed record Catalog(Guid Cafe, Guid Te, Guid Azucar, Guid InactiveVariant, Guid InactiveProduct, HttpClient Manager);
 
-    private static async Task<Catalog> ArrangeCatalogAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Catalog> ArrangeCatalogAsync(TestDatabase database, QepApiFactory factory)
     {
         var cafe = await CreateVariantAsync(factory, "CAF-1", "7701234567890", [12], name: "Café Molido");
         var te = await CreateVariantAsync(factory, "TE_1", null, [12], name: "Té Verde");

@@ -5,7 +5,6 @@ using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Wms.Application;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Modules.Wms.IntegrationTests;
@@ -65,7 +64,7 @@ internal static partial class WmsApiHarness
         return bin;
     }
 
-    public static async Task<T> ScalarAsync<T>(PostgreSqlContainer database, string sql, params (string Name, object? Value)[] parameters)
+    public static async Task<T> ScalarAsync<T>(TestDatabase database, string sql, params (string Name, object? Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -74,7 +73,7 @@ internal static partial class WmsApiHarness
         return value is null or DBNull ? default! : (T)value;
     }
 
-    public static async Task<int> ExecuteAsync(PostgreSqlContainer database, string sql, params (string Name, object? Value)[] parameters)
+    public static async Task<int> ExecuteAsync(TestDatabase database, string sql, params (string Name, object? Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -99,7 +98,7 @@ internal static partial class WmsApiHarness
     /// <summary>Crea por la API una bodega con dos bins y por SQL un dueño <c>Client</c>: el mínimo para insertar movimientos crudos.
     /// Con <paramref name="tenantId"/> los crea en otra empresa, que ya tiene que estar sembrada.</summary>
     public static async Task<MovementAnchors> SeedMovementAnchorsAsync(
-        QepApiFactory factory, PostgreSqlContainer database, string tenantId = TenantId)
+        QepApiFactory factory, TestDatabase database, string tenantId = TenantId)
     {
         using var manager = CreateClient(factory, SubjectId, tenantId, AllPermissions);
         var warehouse = await CreateWarehouseAsync(manager, "ANC", tenantId);
@@ -119,7 +118,7 @@ internal static partial class WmsApiHarness
 
     /// <summary>Inserta una fila del ledger con todos los <c>NOT NULL</c> y devuelve su <c>id</c>. Para las pruebas del trigger, de
     /// las particiones y de las FKs, que no pasan por el ledger.</summary>
-    public static async Task<Guid> InsertRawMovementAsync(PostgreSqlContainer database, MovementAnchors anchors, DateTimeOffset occurredAt)
+    public static async Task<Guid> InsertRawMovementAsync(TestDatabase database, MovementAnchors anchors, DateTimeOffset occurredAt)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(

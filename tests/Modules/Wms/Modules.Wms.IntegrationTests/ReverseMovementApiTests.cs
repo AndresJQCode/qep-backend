@@ -31,7 +31,7 @@ public sealed class ReverseMovementApiTests
     }
 
     private static async Task<(AdjustmentDto Adjustment, Guid MovementId)> PostedMovementAsync(
-        Modules.Wms.IntegrationTests.WmsApiHarness.QepApiFactory factory, Testcontainers.PostgreSql.PostgreSqlContainer database, LedgerSetup s, decimal delta)
+        Modules.Wms.IntegrationTests.WmsApiHarness.QepApiFactory factory, TestDatabase database, LedgerSetup s, decimal delta)
     {
         var posted = await PostedAsync(s.Manager, s, s.BinA, delta);
         var movementId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.stock_movements WHERE document_id = @id", ("id", posted.Id));

@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Infrastructure.Persistence;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -59,7 +58,7 @@ public sealed class InboundReceivingMigrationTests
         await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
     }
 
-    private static Task<Guid> DockOfAsync(PostgreSqlContainer database, Guid warehouseId) =>
+    private static Task<Guid> DockOfAsync(TestDatabase database, Guid warehouseId) =>
         ScalarAsync<Guid>(
             database,
             "SELECT id FROM wms.locations WHERE warehouse_id = @w AND role = 'Receiving' AND kind = 'Dock'",
@@ -148,7 +147,7 @@ public sealed class InboundReceivingMigrationTests
         Assert.Equal(dock, await ScalarAsync<Guid>(database, "SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w", ("w", warehouse.Id)));
     }
 
-    private static Task<int> CopyDockAsync(PostgreSqlContainer database, Guid source, Guid id, string code, bool isVirtual) =>
+    private static Task<int> CopyDockAsync(TestDatabase database, Guid source, Guid id, string code, bool isVirtual) =>
         ExecuteAsync(
             database,
             """
@@ -426,7 +425,7 @@ public sealed class InboundReceivingMigrationTests
         }
     }
 
-    private static async Task<Guid> InsertDocumentAsync(PostgreSqlContainer database, LedgerSetup s, Guid warehouse, Guid source, string status)
+    private static async Task<Guid> InsertDocumentAsync(TestDatabase database, LedgerSetup s, Guid warehouse, Guid source, string status)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -442,7 +441,7 @@ public sealed class InboundReceivingMigrationTests
         return id;
     }
 
-    private static async Task<Guid> InsertReceiptAsync(PostgreSqlContainer database, LedgerSetup s, Guid document, string status)
+    private static async Task<Guid> InsertReceiptAsync(TestDatabase database, LedgerSetup s, Guid document, string status)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -456,7 +455,7 @@ public sealed class InboundReceivingMigrationTests
         return id;
     }
 
-    private static Task<int> InsertCountAsync(PostgreSqlContainer database, Guid tenant, Guid receipt, Guid variant, string key) =>
+    private static Task<int> InsertCountAsync(TestDatabase database, Guid tenant, Guid receipt, Guid variant, string key) =>
         ExecuteAsync(
             database,
             InsertCount,
@@ -468,7 +467,7 @@ public sealed class InboundReceivingMigrationTests
             ("key", key));
 
     private static Task<int> InsertIncidentAsync(
-        PostgreSqlContainer database, LedgerSetup s, Guid document, string type, string status, string? resolution) =>
+        TestDatabase database, LedgerSetup s, Guid document, string type, string status, string? resolution) =>
         ExecuteAsync(
             database,
             InsertIncident,

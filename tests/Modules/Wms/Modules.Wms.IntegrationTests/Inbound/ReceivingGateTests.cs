@@ -14,7 +14,7 @@ public sealed class ReceivingGateTests
 
     private static IEnumerable<TenantModuleKey> WithoutWms() => TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms);
 
-    private static Task<int> EnableAsync(Testcontainers.PostgreSql.PostgreSqlContainer database) =>
+    private static Task<int> EnableAsync(TestDatabase database) =>
         ExecuteAsync(
             database,
             "INSERT INTO wms.settings (tenant_id, receiving_enabled, version, updated_at) VALUES (@t, true, 1, now())",

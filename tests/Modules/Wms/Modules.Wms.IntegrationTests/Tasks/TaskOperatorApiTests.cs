@@ -5,7 +5,6 @@ using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -24,7 +23,7 @@ public sealed class TaskOperatorApiTests
     private sealed record Floor(LedgerSetup Setup, Guid Destination, TaskDto Task, Guid Worker, HttpClient Client);
 
     private static async Task<Floor> ArrangeFloorAsync(
-        PostgreSqlContainer database, QepApiFactory factory, decimal quantity = 4)
+        TestDatabase database, QepApiFactory factory, decimal quantity = 4)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -74,7 +73,7 @@ public sealed class TaskOperatorApiTests
         return await client.SendAsync(request, Ct);
     }
 
-    private static Task<long> TaskMovementsAsync(PostgreSqlContainer database) =>
+    private static Task<long> TaskMovementsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_type = 'Task'");
 
     // B3: la historia va en el orden del servidor y la confirmación tardía conserva su hora de escaneo.

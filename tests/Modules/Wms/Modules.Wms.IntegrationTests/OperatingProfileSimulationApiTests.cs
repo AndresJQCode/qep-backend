@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using Equipment = Modules.Wms.IntegrationTests.EquipmentTestSupport;
 using static Modules.Wms.IntegrationTests.IntelligenceTestSupport;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
@@ -39,7 +38,7 @@ public sealed class OperatingProfileSimulationApiTests
 
     /// <summary>El plano con un carro de lote (cuatro compartimentos) y su perfil.</summary>
     private static async Task<(Plan Plan, Dictionary<string, object?> Profile)> ArrangeSimulationAsync(
-        PostgreSqlContainer database, QepApiFactory factory, bool withLayout = true)
+        TestDatabase database, QepApiFactory factory, bool withLayout = true)
     {
         var plan = await ArrangePlanAsync(database, factory, withLayout);
         var s = plan.Setup;

@@ -6,7 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -619,7 +618,7 @@ public sealed class VariantProfileApiTests
         return document.RootElement.Clone();
     }
 
-    private static Task<string> ChangedFieldsAsync(PostgreSqlContainer database, string action, Guid variantId) =>
+    private static Task<string> ChangedFieldsAsync(TestDatabase database, string action, Guid variantId) =>
         ScalarAsync<string>(
             database,
             "SELECT changed_fields::text FROM audit.entries WHERE action = @action AND resource_id = @id",

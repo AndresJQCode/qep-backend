@@ -24,7 +24,7 @@ public sealed class TaskDependencyTests
 
     private sealed record Floor(LedgerSetup S, Guid Reserve, Guid Picking);
 
-    private static async Task<Floor> ArrangeAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var picking = await CreateDestinationAsync(s);
@@ -103,7 +103,7 @@ public sealed class TaskDependencyTests
         return dependent;
     }
 
-    private static async Task<string> StatusOfAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, WarehouseTask task) =>
+    private static async Task<string> StatusOfAsync(TestDatabase database, WarehouseTask task) =>
         await ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", task.Id));
 
     // Por id sólo se reclama lo que «siguiente» ofreció: el trabajo nuevo del pool llega por ahí.

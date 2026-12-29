@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests.Inbound;
@@ -81,10 +80,10 @@ internal sealed class FakePurchaseOrderReader : IWmsPurchaseOrderReader
 /// de recepción necesita. Las pruebas encienden el ajuste escribiendo la fila (T3a no tiene ruta que lo encienda).</summary>
 internal sealed class ReceivingFixture : IAsyncDisposable
 {
-    private readonly PostgreSqlContainer _database;
+    private readonly TestDatabase _database;
 
     private ReceivingFixture(
-        PostgreSqlContainer database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid memberId, Guid warehouseId)
+        TestDatabase database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid memberId, Guid warehouseId)
     {
         _database = database;
         Factory = factory;
@@ -96,7 +95,7 @@ internal sealed class ReceivingFixture : IAsyncDisposable
 
     public static Guid Tenant { get; } = Guid.Parse(TenantId);
 
-    public PostgreSqlContainer Database => _database;
+    public TestDatabase Database => _database;
 
     public QepApiFactory Factory { get; }
 
@@ -136,7 +135,7 @@ internal sealed class ReceivingFixture : IAsyncDisposable
     /// <summary>T8: las ayudas de recepción sobre una base y una bodega que ya armó otra fixture (la de pedidos de salida), que es quien las
     /// dispone: esta no se dispone.</summary>
     public static ReceivingFixture Over(
-        PostgreSqlContainer database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid warehouseId) =>
+        TestDatabase database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid warehouseId) =>
         new(database, factory, orders, manager, Guid.Empty, warehouseId);
 
     public async Task SetReceivingAsync(bool enabled) =>

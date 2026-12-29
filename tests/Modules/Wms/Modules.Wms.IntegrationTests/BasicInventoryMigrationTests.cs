@@ -82,11 +82,11 @@ public sealed class BasicInventoryMigrationTests
     }
 
     private static Task<int> InsertDemandAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, LedgerSetup s, Guid demand, Guid line, string status) =>
+        TestDatabase database, LedgerSetup s, Guid demand, Guid line, string status) =>
         InsertReservationAsync(database, s, null, demand, line, status);
 
     private static Task<int> InsertReservationAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, LedgerSetup s, Guid? location, Guid demand, Guid line, string status) =>
+        TestDatabase database, LedgerSetup s, Guid? location, Guid demand, Guid line, string status) =>
         ExecuteAsync(
             database,
             InsertReservation,

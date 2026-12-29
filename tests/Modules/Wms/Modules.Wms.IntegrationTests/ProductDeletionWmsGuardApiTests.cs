@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using Npgsql;
 using Qep.Testing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -40,7 +39,7 @@ public sealed class ProductDeletionWmsGuardApiTests
         return request;
     }
 
-    private static async Task<IReadOnlyList<string>> OutboxPayloadsAsync(PostgreSqlContainer database, string eventName)
+    private static async Task<IReadOnlyList<string>> OutboxPayloadsAsync(TestDatabase database, string eventName)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);
@@ -57,7 +56,7 @@ public sealed class ProductDeletionWmsGuardApiTests
         return payloads;
     }
 
-    private static async Task<bool> HasDeletedAuditAsync(PostgreSqlContainer database, Guid productId) =>
+    private static async Task<bool> HasDeletedAuditAsync(TestDatabase database, Guid productId) =>
         (await OutboxPayloadsAsync(database, "platform.audit.recorded.v1"))
             .Select(json => JsonDocument.Parse(json).RootElement)
             .Any(payload => payload.GetProperty("action").GetString() == "catalog.product.deleted"

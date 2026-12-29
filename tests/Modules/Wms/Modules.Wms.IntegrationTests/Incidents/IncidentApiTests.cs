@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -63,7 +62,7 @@ public sealed class IncidentApiTests
         return await ReadAsync<IncidentDto>(response);
     }
 
-    private static Task<long> IncidentCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> IncidentCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.incidents");
 
     [Fact]
@@ -558,7 +557,7 @@ public sealed class IncidentApiTests
     private sealed record Conflict(LedgerSetup Setup, Guid Destination, TaskDto Task, Guid Reporter, HttpClient ReporterClient, Incident Incident);
 
     /// <summary>10 en A-01-02, un movimiento de 5 a B-01-01 y una novedad <c>SyncConflict</c> del operario por <paramref name="found"/>.</summary>
-    private static async Task<Conflict> ArrangeConflictAsync(PostgreSqlContainer database, QepApiFactory factory, decimal found = 3)
+    private static async Task<Conflict> ArrangeConflictAsync(TestDatabase database, QepApiFactory factory, decimal found = 3)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -574,7 +573,7 @@ public sealed class IncidentApiTests
         return new Conflict(s, destination, task, reporter, client, incident);
     }
 
-    private static Task<long> IncidentMovementsAsync(PostgreSqlContainer database) =>
+    private static Task<long> IncidentMovementsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_type = 'Incident'");
 
     [Fact]

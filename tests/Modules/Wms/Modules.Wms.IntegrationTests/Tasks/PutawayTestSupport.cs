@@ -4,7 +4,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -147,17 +146,17 @@ internal static class PutawayTestSupport
     }
 
     /// <summary>Las ubicaciones sugeridas guardadas en la línea, tal como están en la base y en orden.</summary>
-    public static async Task<Guid[]> StoredSuggestionsAsync(PostgreSqlContainer database, Guid taskId) =>
+    public static async Task<Guid[]> StoredSuggestionsAsync(TestDatabase database, Guid taskId) =>
         await ScalarAsync<Guid[]?>(
             database,
             "SELECT suggested_location_ids FROM wms.task_lines WHERE task_id = @id",
             ("id", taskId)) ?? [];
 
-    public static Task<Guid?> StoredDestinationAsync(PostgreSqlContainer database, Guid taskId) =>
+    public static Task<Guid?> StoredDestinationAsync(TestDatabase database, Guid taskId) =>
         ScalarAsync<Guid?>(database, "SELECT to_location_id FROM wms.task_lines WHERE task_id = @id", ("id", taskId));
 
     public static Task<decimal> OnHandAtAsync(
-        PostgreSqlContainer database, Guid location, Guid variant, StockStatus status, Guid? lot = null) =>
+        TestDatabase database, Guid location, Guid variant, StockStatus status, Guid? lot = null) =>
         OnHandAsync(database, location, variant, status, lot);
 
     /// <summary>Un cliente de operario nuevo con la membresía sembrada.</summary>

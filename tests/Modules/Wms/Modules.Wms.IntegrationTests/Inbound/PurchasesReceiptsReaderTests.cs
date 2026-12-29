@@ -5,7 +5,6 @@ using Modules.Purchases.Application;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.IntegrationTests.Incidents;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 using static Modules.Wms.IntegrationTests.Inbound.ReceivingFixture;
@@ -24,7 +23,7 @@ public sealed class PurchasesReceiptsReaderTests
 
     // La fila de la orden en Compras, la mínima que el adaptador necesita (tenant, proveedor y estado): el WMS de estas pruebas lee
     // las órdenes de un lector en memoria, así que la orden real de Compras se siembra aparte.
-    private static async Task InsertOrderAsync(PostgreSqlContainer database, Guid tenantId, Guid orderId, Guid supplierId) =>
+    private static async Task InsertOrderAsync(TestDatabase database, Guid tenantId, Guid orderId, Guid supplierId) =>
         await ExecuteAsync(
             database,
             """

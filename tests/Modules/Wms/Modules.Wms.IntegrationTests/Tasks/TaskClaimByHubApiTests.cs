@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -30,7 +29,7 @@ public sealed class TaskClaimByHubApiTests
         factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
 
     /// <summary>Un movimiento con stock, un operario en turno en la bodega y la tarea ya tomada por él con «Siguiente tarea».</summary>
-    private static async Task<Floor> ClaimedAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ClaimedAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -43,7 +42,7 @@ public sealed class TaskClaimByHubApiTests
         return new Floor(s, await ReadAsync<TaskDto>(next), worker, client);
     }
 
-    private static Task<int> SetLeaseAsync(PostgreSqlContainer database, Guid taskId, int minutesFromNow) =>
+    private static Task<int> SetLeaseAsync(TestDatabase database, Guid taskId, int minutesFromNow) =>
         ExecuteAsync(
             database,
             "UPDATE wms.tasks SET lease_expires_at = now() + make_interval(mins => @m) WHERE id = @id",
@@ -51,13 +50,13 @@ public sealed class TaskClaimByHubApiTests
             ("id", taskId));
 
     // Npgsql devuelve timestamptz como DateTime (UTC), no como DateTimeOffset.
-    private static Task<DateTime?> LeaseOfAsync(PostgreSqlContainer database, Guid taskId) =>
+    private static Task<DateTime?> LeaseOfAsync(TestDatabase database, Guid taskId) =>
         ScalarAsync<DateTime?>(database, "SELECT lease_expires_at FROM wms.tasks WHERE id = @id", ("id", taskId));
 
-    private static Task<string> StatusOfAsync(PostgreSqlContainer database, Guid taskId) =>
+    private static Task<string> StatusOfAsync(TestDatabase database, Guid taskId) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", taskId));
 
-    private static async Task WaitForLeaseBeyondAsync(PostgreSqlContainer database, Guid taskId, TimeSpan fromNow, string what)
+    private static async Task WaitForLeaseBeyondAsync(TestDatabase database, Guid taskId, TimeSpan fromNow, string what)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
         while (DateTimeOffset.UtcNow < deadline)

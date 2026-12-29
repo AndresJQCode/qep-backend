@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.RelocationTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -28,7 +27,7 @@ public sealed partial class RelocationProposalApiTests
             await client.SendAsync(Post($"{ProposalsUrl(warehouseId)}/recommendation"), Ct), HttpStatusCode.OK))
         .GetProperty("aiRequestId").GetGuid();
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, Site Site, HttpClient Client, FakeWarehouseAiAnalyst Ai)>
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, Site Site, HttpClient Client, FakeWarehouseAiAnalyst Ai)>
         ArrangeAiAsync()
     {
         var ai = new FakeWarehouseAiAnalyst();

@@ -16,7 +16,7 @@ public sealed class NextByModeApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<(LedgerSetup Setup, TaskDto Task, Guid Worker, HttpClient Client)> ArrangeMoveAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory, string? mode)
+        TestDatabase database, QepApiFactory factory, string? mode)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);

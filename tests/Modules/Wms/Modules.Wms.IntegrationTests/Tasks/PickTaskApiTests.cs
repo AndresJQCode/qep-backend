@@ -9,7 +9,6 @@ using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Persistence;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -28,7 +27,7 @@ public sealed class PickTaskApiTests
     /// <summary>10 unidades en A-01-02, la ubicación HANDLING de la bodega, una estación de empaque PACK-1 y un operario que recoge.</summary>
     private sealed record Floor(LedgerSetup Setup, Guid Handling, Guid Packing, Guid Worker, HttpClient Client);
 
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
@@ -98,10 +97,10 @@ public sealed class PickTaskApiTests
         return document.RootElement.GetProperty("code").GetString()!;
     }
 
-    private static Task<decimal> AtAsync(PostgreSqlContainer database, LedgerSetup s, Guid location) =>
+    private static Task<decimal> AtAsync(TestDatabase database, LedgerSetup s, Guid location) =>
         OnHandAsync(database, location, s.VariantId, StockStatus.Available);
 
-    private static Task<decimal> ReservedAsync(PostgreSqlContainer database, LedgerSetup s, Guid location) =>
+    private static Task<decimal> ReservedAsync(TestDatabase database, LedgerSetup s, Guid location) =>
         ScalarAsync<decimal>(
             database,
             "SELECT coalesce(sum(reserved), 0) FROM wms.stock_balances WHERE location_id = @l AND variant_id = @v AND status = 'Available'",

@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -79,10 +78,10 @@ internal sealed class FakeOrderReader : IWmsOrderReader
 /// mismos puertos que usa el consumidor.</summary>
 internal sealed class OutboundFixture : IAsyncDisposable
 {
-    private readonly PostgreSqlContainer _database;
+    private readonly TestDatabase _database;
 
     private OutboundFixture(
-        PostgreSqlContainer database, QepApiFactory factory, FakeOrderReader orders, LedgerSetup setup, Guid handling, Guid packing)
+        TestDatabase database, QepApiFactory factory, FakeOrderReader orders, LedgerSetup setup, Guid handling, Guid packing)
     {
         _database = database;
         Factory = factory;
@@ -94,7 +93,7 @@ internal sealed class OutboundFixture : IAsyncDisposable
 
     public static Guid Tenant { get; } = Guid.Parse(TenantId);
 
-    public PostgreSqlContainer Database => _database;
+    public TestDatabase Database => _database;
 
     public QepApiFactory Factory { get; }
 

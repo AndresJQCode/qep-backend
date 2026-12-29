@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.OperatingProfileTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -117,7 +116,7 @@ public sealed class OperatingProfileLayoutApiTests
     }
 
     /// <summary>La bodega pasa a ser la principal por la API: eso crea <c>GENERAL</c>. Si ya lo era, no hace nada.</summary>
-    private static async Task MakePrincipalAsync(PostgreSqlContainer database, HttpClient manager, Guid warehouseId)
+    private static async Task MakePrincipalAsync(TestDatabase database, HttpClient manager, Guid warehouseId)
     {
         if (await ScalarAsync<bool>(database, "SELECT is_principal FROM wms.warehouses WHERE id = @w", ("w", warehouseId)))
         {

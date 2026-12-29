@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -27,7 +26,7 @@ public sealed class WmsUrgentFreePushOutboxTests
 
     private sealed record UrgentFree(Guid TenantId, Guid MemberId, Guid TaskId, Guid WarehouseId, Guid EventId);
 
-    private static async Task<IReadOnlyList<UrgentFree>> UrgentFreeAsync(PostgreSqlContainer database)
+    private static async Task<IReadOnlyList<UrgentFree>> UrgentFreeAsync(TestDatabase database)
     {
         var json = await ScalarAsync<string>(
             database,
@@ -45,7 +44,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         ];
     }
 
-    private static Task<long> CountAsync(PostgreSqlContainer database, string eventName) =>
+    private static Task<long> CountAsync(TestDatabase database, string eventName) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = @name", ("name", eventName));
 
     private static async Task SetPushAsync(HttpClient manager, string mode, long version)
@@ -59,14 +58,14 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static async Task<Guid> PriorityEventOfAsync(PostgreSqlContainer database, Guid taskId) =>
+    private static async Task<Guid> PriorityEventOfAsync(TestDatabase database, Guid taskId) =>
         await ScalarAsync<Guid>(
             database,
             "SELECT id FROM wms.task_events WHERE task_id = @task AND kind = 'PriorityChanged' ORDER BY recorded_at DESC, id DESC LIMIT 1",
             ("task", taskId));
 
     private static async Task<(LedgerSetup S, TaskDto Task, Guid Actor)> ArrangeAsync2(
-        PostgreSqlContainer database, QepApiFactory factory, Guid? assignTo = null)
+        TestDatabase database, QepApiFactory factory, Guid? assignTo = null)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -117,7 +116,7 @@ public sealed class WmsUrgentFreePushOutboxTests
     }
 
     private static async Task<Guid[]> RecipientsAfterRaisingAsync(
-        PostgreSqlContainer database, LedgerSetup s, TaskDto task, FixedDirectory members, string? mode)
+        TestDatabase database, LedgerSetup s, TaskDto task, FixedDirectory members, string? mode)
     {
         await SetPushAsync(s.Manager, "WarehouseOperators", 0);
         if (mode is not null)
