@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-29 — **El PDF del pedido imprime la ciudad de una dirección propia en Colombia** (antes salía sólo la calle, también en las copiadas de la libreta).
+  Sin migración; la cotización no cambia; rama `claude/pensive-bose-77743d`, sin tarjeta.
 - 2026-12-29 — **El PDF del pedido siempre muestra «Facturar a» y «Entregar en», con los datos del cliente escritos** (antes se ocultaban o decían «Los mismos datos del cliente»); un pedido de Shopify sin dirección resuelta dice «Dirección por confirmar».
   Sin migración; rama `claude/pensive-bose-77743d`, sin tarjeta.
 - 2026-12-28 — **Las cotizaciones en borrador siguen el precio y el IVA vigentes del catálogo** (antes cada línea guardaba la foto del momento en que se agregó).
