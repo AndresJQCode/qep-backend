@@ -10424,8 +10424,8 @@ dotnet test --no-build
 
 | Nivel                              | Comando                       | Cuándo                                         |
 | ---------------------------------- | ----------------------------- | ---------------------------------------------- |
-| Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | Antes de mergear a `develop`                   |
-| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, a mano; siempre antes de llevarlo a `main` |
+| Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | De noche, sobre `develop` (`-DryRun` antes de mergear) |
+| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, de noche o a mano; siempre antes de llevarlo a `main` |
 
 La suite completa **no se lanza en el PC de desarrollo en horas de trabajo** (decisión del owner, 2026-12-01). El Mac necesita
 PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin
@@ -10452,7 +10452,7 @@ la variable es `DOCKER_HOST=unix://$HOME/.kiri/run/docker.sock` (verificado el 2
 Docker Desktop, al que apuntan el contexto activo y `/var/run/docker.sock`.
 
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
-compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
+restauración (`--locked-mode`) y compilación, `ArchitectureTests`, las unitarias de cada módulo
 tocado, `Bootstrapper.UnitTests` si tocaste `Bootstrapper` o `Api`, y **sólo las clases de integración nuevas o
 modificadas**; un proyecto de integración que no declara `MaxParallelThreads` corre con 4 hilos, y el que lo declara,
 con el suyo. No corre las demás clases de integración que tu cambio pueda romper; esas aparecen en la corrida
