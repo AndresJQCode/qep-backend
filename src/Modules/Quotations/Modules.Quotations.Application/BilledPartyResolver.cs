@@ -35,7 +35,9 @@ internal static class BilledPartyResolver
         var personType = party?.PersonType ?? customerPersonType;
         var name = party?.Name is { Length: > 0 } billingName
             ? billingName
-            : CustomerName(usesBusinessName, customer, personType);
+            : customer is null
+                ? string.Empty
+                : CustomerName(usesBusinessName, personType == PartyPersonType.Juridica, customer.Name, customer.BusinessName);
         // Ciudad, departamento, país y nombre de ciudad salen juntos de una sola fuente: la parte de facturación si declara ciudad o
         // país, y si no, la ficha. La facturación colombiana guarda CO (una vieja, null con CityId: el país efectivo la lee como CO).
         // Con el país pendiente (spec 2026-11-27) no se sabe a qué país factura: no se completa nada con la ficha y el armador de
@@ -67,16 +69,9 @@ internal static class BilledPartyResolver
     }
 
     // La razón social cuando el documento factura a ella (BillingUsesBusinessName) o la persona es jurídica; si no, el nombre de contacto.
-    private static string CustomerName(bool usesBusinessName, QuotationCustomerRef? customer, PartyPersonType? personType)
-    {
-        if (customer is null)
-        {
-            return string.Empty;
-        }
-
-        var useBusinessName = usesBusinessName || personType == PartyPersonType.Juridica;
-        return useBusinessName && !string.IsNullOrWhiteSpace(customer.BusinessName) ? customer.BusinessName : customer.Name;
-    }
+    // También la usa el PDF del pedido.
+    internal static string CustomerName(bool usesBusinessName, bool isJuridica, string name, string? businessName) =>
+        (usesBusinessName || isJuridica) && !string.IsNullOrWhiteSpace(businessName) ? businessName : name;
 
     private static string? FirstNonBlank(string? first, string? second) =>
         !string.IsNullOrWhiteSpace(first) ? first.Trim() : string.IsNullOrWhiteSpace(second) ? null : second.Trim();
