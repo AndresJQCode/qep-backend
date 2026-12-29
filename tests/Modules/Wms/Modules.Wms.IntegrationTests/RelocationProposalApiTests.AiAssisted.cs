@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.RelocationTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -28,14 +27,18 @@ public sealed partial class RelocationProposalApiTests
             await client.SendAsync(Post($"{ProposalsUrl(warehouseId)}/recommendation"), Ct), HttpStatusCode.OK))
         .GetProperty("aiRequestId").GetGuid();
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, Site Site, HttpClient Client, FakeWarehouseAiAnalyst Ai)>
+    // Host propio: cambia servicios del contenedor.
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, Site Site, HttpClient Client, FakeWarehouseAiAnalyst Ai)>
         ArrangeAiAsync()
     {
         var ai = new FakeWarehouseAiAnalyst();
         var (database, factory) = await OpenAsync(configureServices: ai.Register);
-        var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site);
-        return (database, factory, site, CreatePlanner(factory), ai);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            var site = await ArrangeSiteAsync(database, factory);
+            await ActivateProfileAsync(factory, site);
+            return (database, factory, site, CreatePlanner(factory), ai);
+        });
     }
 
     private static IEnumerable<string?> ExplanationOf(JsonElement proposal) =>

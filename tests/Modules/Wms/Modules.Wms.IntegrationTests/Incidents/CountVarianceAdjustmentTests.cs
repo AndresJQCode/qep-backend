@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskCountApiTests;
@@ -20,7 +19,7 @@ public sealed class CountVarianceAdjustmentTests
 
     private sealed record Variance(Shortage Shortage, Guid Counter, Guid AdjustmentId, Guid VarianceId, AdjustmentDto Adjustment);
 
-    private static async Task<Variance> ArrangeVarianceAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Variance> ArrangeVarianceAsync(TestDatabase database, QepApiFactory factory)
     {
         var shortage = await ArrangeShortageAsync(database, factory);
         var (counter, client) = await SeedCounterAsync(factory);
@@ -47,15 +46,14 @@ public sealed class CountVarianceAdjustmentTests
     private static async Task<HttpClient> ApproverAsync(QepApiFactory factory, string subject) =>
         (await SeedMemberAsync(factory, subject, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove)).Client;
 
-    private static Task<string> IncidentStatusAsync(PostgreSqlContainer database, Guid id) =>
+    private static Task<string> IncidentStatusAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.incidents WHERE id = @id", ("id", id));
 
     [Fact]
     public async Task TheReporterOfTheShortCannotApproveTheAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var v = await ArrangeVarianceAsync(database, factory);
         using var _r = v.Shortage.ReporterClient;
         // El reportante recibe el permiso de aprobar, y aun así no puede aprobar el ajuste que su faltante provocó.
@@ -72,9 +70,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task TheReporterWhoseShortWasAcceptedByHandBeforeTheCountClosesCannotApproveIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         // El supervisor acepta el faltante a mano antes de que alguien cuente: la novedad ya no está abierta, pero sigue enlazada al Count.
@@ -102,9 +99,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task TheCounterCannotApproveIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var v = await ArrangeVarianceAsync(database, factory);
         using var _r = v.Shortage.ReporterClient;
         using var counter = CreateClient(
@@ -120,9 +116,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task AnotherApproverApprovesAndPostingResolvesTheCountVariance()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var v = await ArrangeVarianceAsync(database, factory);
         using var _r = v.Shortage.ReporterClient;
         using var approver = await ApproverAsync(factory, "01900000-0000-7000-8000-000000000006");
@@ -147,9 +142,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task RejectingTheAdjustmentRejectsTheCountVariance()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var v = await ArrangeVarianceAsync(database, factory);
         using var _r = v.Shortage.ReporterClient;
         using var approver = await ApproverAsync(factory, "01900000-0000-7000-8000-000000000006");
@@ -168,9 +162,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task ACountVarianceCannotBeResolvedOrRejectedByHand()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var v = await ArrangeVarianceAsync(database, factory);
         using var _r = v.Shortage.ReporterClient;
         var manager = v.Shortage.Setup.Manager;
@@ -192,9 +185,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task ASurplusInAStorageBinAdjustsItsAvailableKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (_, client) = await SeedCounterAsync(factory);
@@ -212,9 +204,8 @@ public sealed class CountVarianceAdjustmentTests
     [Fact]
     public async Task AnAdjustmentWithoutIncidentIsApprovedAsBefore()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // Quien propone y quien aprueba es el mismo sujeto: sin novedad detrás no se pide membresía ni separación.
         using var both = CreateClient(

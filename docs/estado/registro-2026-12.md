@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-29 — **Pruebas: Wms pasa a hosts y bases reutilizables; el proyecto baja de 2 h 41 min a 24 min en el Mac** (1.829 en verde, de 4 a 16 a la vez).
+  Sólo pruebas, sin migración; rama `chore/wms-test-host-pool`, tarjeta https://trello.com/c/ODo1mzRY.
 - 2026-12-28 — **La suite y el gate restauran los paquetes antes de compilar:** en un worktree nuevo, como el del gate nocturno, fallaban con `NETSDK1004`.
   Rama `fix/night-scripts-restore`, sin tarjeta. **Falta** activar la tarea de noche.
 - 2026-12-28 — **El gate pasa a ser nocturno:** cada rama se mergea con build, pruebas de la tarjeta y revisión; la suite y el gate corren a las 22:00 sobre `develop`.

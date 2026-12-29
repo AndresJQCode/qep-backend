@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <!-- El pool de pares base + host (tests/Shared/TestHostPool, enlazado desde tests/Directory.Build.props con Respawn). -->
+    <UsesTestHostPool>true</UsesTestHostPool>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="coverlet.collector" />

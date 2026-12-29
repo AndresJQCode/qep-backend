@@ -13,9 +13,8 @@ public sealed class TaskWarehouseFilterTests
 
     private static async Task AssertForbiddenAsync(string path)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync(path, Ct);
@@ -48,9 +47,8 @@ public sealed class TaskWarehouseFilterTests
     [Fact]
     public async Task NextInAForeignWarehouseIsForbidden()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await NextRawAsync(s.Manager, Guid.NewGuid());

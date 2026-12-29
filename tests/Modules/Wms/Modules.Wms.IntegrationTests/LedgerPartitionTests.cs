@@ -7,9 +7,8 @@ public sealed class LedgerPartitionTests
     [Fact]
     public async Task TheMigrationCreatesTheDefaultTheCurrentAndTheNextMonthPartitions()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         // Los nombres salen del mes UTC: la migración calcula con now() en UTC (S26). El mes esperado se lee del reloj de ese mismo
         // Postgres, no del PC: con el reloj del contenedor desfasado unos segundos, cerca de la medianoche UTC del fin de mes los dos
@@ -29,9 +28,8 @@ public sealed class LedgerPartitionTests
     [Fact]
     public async Task AMovementOutsideEveryMonthlyPartitionLandsInTheDefaultPartition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         var farFuture = DateTimeOffset.UtcNow.AddMonths(6);
 
@@ -45,9 +43,8 @@ public sealed class LedgerPartitionTests
     [Fact]
     public async Task PartitionBoundsAreUtc()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         var now = DateTimeOffset.UtcNow;
         var lastInstantOfMonth = new DateTimeOffset(now.Year, now.Month, DateTime.DaysInMonth(now.Year, now.Month), 23, 30, 0, TimeSpan.Zero);

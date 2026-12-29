@@ -47,9 +47,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task ListingANewTenantReturnsOnlyTheSelfOwner()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var items = (await ListAsync(client)).GetProperty("items");
@@ -63,9 +62,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task CreatingAClientOwnerReturns201AndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(
@@ -86,9 +84,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task DeactivatingTheSelfOwnerIs422SelfImmutable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var self = (await ListAsync(client)).GetProperty("items")[0];
 
@@ -106,9 +103,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task DeactivatingAClientWorksAndAStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateClientOwnerAsync(client);
         var id = created.GetProperty("id").GetGuid();
@@ -127,6 +123,7 @@ public sealed class OwnerApiTests
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task DeactivatingAClientWithStockIs422()
     {
@@ -149,9 +146,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task AnInvalidEmailIs422ValidationFailedWithTheField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Post, OwnersUrl, new { name = "Acme", contactEmail = "no-es-un-correo" }), Ct);
@@ -165,9 +161,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task AnUnknownOwnerIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Put, $"{OwnersUrl}/{Guid.NewGuid()}", UpdateBody("Acme", true, 1)), Ct);
@@ -179,9 +174,8 @@ public sealed class OwnerApiTests
     [Fact]
     public async Task AnOverlongNameIs422ValidationFailedInsteadOfAServerError()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Post, OwnersUrl, new { name = new string('x', 121) }), Ct);

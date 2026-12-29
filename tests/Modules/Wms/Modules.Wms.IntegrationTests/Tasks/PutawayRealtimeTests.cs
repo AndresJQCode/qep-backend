@@ -28,6 +28,7 @@ public sealed class PutawayRealtimeTests
             Guid.CreateVersion7(),
             DateTimeOffset.UtcNow);
 
+    // Host propio: usa el hub o la presencia.
     [Fact]
     public async Task OneWarehouseNoticePerCommit()
     {

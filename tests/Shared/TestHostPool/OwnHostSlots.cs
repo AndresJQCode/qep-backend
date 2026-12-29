@@ -1,13 +1,16 @@
-namespace Modules.Tenancy.IntegrationTests;
+namespace Qep.Testing;
 
 /// <summary>
-/// Un tope de hosts propios vivos a la vez (<see cref="TenancyTestDatabase.OwnHostCapacity"/>). Cada base propia toma un cupo al
+/// Un tope de hosts propios vivos a la vez (el <c>OwnHostCapacity</c> de cada harness). Cada base propia toma un cupo al
 /// crearse y lo suelta al borrarse, así que el cupo dura lo que dura el host que la prueba arma encima. Los pares del pool no lo
 /// toman: su host no corre workers y lo acota el pool.
 ///
 /// <para>Por qué: un host propio arranca sus ~64 <c>IHostedService</c> y los inicializadores de cada módulo, que llenan su pool de
 /// Npgsql (45 a 47 conexiones medidas). Con 16 hilos eran hasta 16 arranques a la vez, que se comían la CPU: el 2026-11-30, 13
 /// pruebas de Tenancy dieron <c>TaskCanceledException</c> (el <c>HttpClient</c> vence a los 100 s) y la corrida tardó 33 min.</para>
+///
+/// Se compila en cada proyecto que declara <c>&lt;UsesTestHostPool&gt;true&lt;/UsesTestHostPool&gt;</c>
+/// (<c>tests/Directory.Build.props</c>).
 /// </summary>
 #pragma warning disable CA1001 // Vive en un campo estático del harness, todo el ensamblado: su SemaphoreSlim muere con el proceso.
 internal sealed class OwnHostSlots(int capacity, TimeSpan waitLimit)

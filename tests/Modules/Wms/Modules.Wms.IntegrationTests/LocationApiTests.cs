@@ -106,9 +106,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task ListingReturnsTheFlatTreeWithParentIdsAndPathsOrderedByPath()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -129,9 +128,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task CreatingAZoneAndABinBuildsThePathAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -151,9 +149,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task ADuplicateCodeInTheWarehouseIs422CodeTaken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -168,9 +165,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task APostedLocationWithATakenCodeHasNoStationExtensions()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -189,9 +185,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task AVirtualKindOrRoleIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -207,9 +202,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task AParentFromAnotherWarehouseIs422ParentInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateWarehouseAsync(client, "BOG");
         var second = await CreateWarehouseAsync(client, "MED");
@@ -225,9 +219,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task MovingALocationUpdatesTheChildrenPaths()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var zoneA = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -254,9 +247,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task UpdatingAStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var zone = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -274,9 +266,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task AnUnknownLocationIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var zone = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -296,9 +287,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task UpdatingAVirtualLocationIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var transit = ByCode(await ListAsync(client, warehouseId), LocationCodes.Transit);
@@ -318,9 +308,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task AnInvalidBodyIs422ValidationFailedWithTheField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -338,9 +327,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task AnUnknownKindIsAFieldErrorNeverA500()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -354,9 +342,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task DeletingAVirtualIs422AndDeletingAnEmptyBinIs204()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var zone = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -379,9 +366,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task TheHandlingLocationIsReadOnlyThroughTheApi()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var handling = (await ListAsync(client, warehouseId)).Single(item => item.GetProperty("role").GetString() == "Handling");
@@ -416,9 +402,8 @@ public sealed class LocationApiTests
     [InlineData("REC-01")]
     public async Task TheReceivingZoneAndItsDockCannotBeDeleted(string code)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var location = ByCode(await ListAsync(client, warehouseId), code);
@@ -436,9 +421,8 @@ public sealed class LocationApiTests
     [InlineData(null, "1000000")]
     public async Task ACapacityThatOverflowsTheColumnIs422InsteadOf500(string? weight, string? volume)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var body = new
@@ -465,9 +449,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task DeletingAZoneWithChildrenIs422HasChildren()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var zone = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
@@ -483,9 +466,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task TheScannableListExcludesVirtualsAndCarriesTheEtag()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -504,9 +486,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task TheScannableEtagIsStableUntilALocationChanges()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
 
@@ -528,9 +509,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task IfNoneMatchWithTheCurrentEtagIs304()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         var etag = (await ScannableAsync(client, warehouseId)).Headers.ETag!.ToString();
@@ -547,9 +527,8 @@ public sealed class LocationApiTests
     [Fact]
     public async Task AnotherTenantsWarehouseIs403OnLocations()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
         await SeedTenantAsync(factory, OtherTenantId);

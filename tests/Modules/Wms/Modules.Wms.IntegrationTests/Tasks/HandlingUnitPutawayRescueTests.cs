@@ -51,15 +51,14 @@ public sealed class HandlingUnitPutawayRescueTests
     private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
 
-    private static Task<long> PutawayCountAsync(Testcontainers.PostgreSql.PostgreSqlContainer database) =>
+    private static Task<long> PutawayCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks WHERE type = 'Putaway'");
 
     [Fact]
     public async Task CreatesOneTaskForThePlaca()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
 
@@ -76,9 +75,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task ForeignPlacaIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await PostAsync(s.Manager, PlacaBody(s.WarehouseId, Guid.NewGuid()));
@@ -90,9 +88,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task OtherWarehouseIs422Invalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
         var other = await CreateWarehouseAsync(s.Manager, "MED");
@@ -107,6 +104,7 @@ public sealed class HandlingUnitPutawayRescueTests
         Assert.Equal(0L, await PutawayCountAsync(database));
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task APlacaOutOfTheCallersScopeIs403Not422()
     {
@@ -137,9 +135,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task NotReadyIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(
             database, factory, s, new PlacaContent(s.VariantId, 6), new PlacaContent(s.VariantId, 2, StockStatus.Quarantine));
@@ -153,9 +150,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task OpenTaskIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
         var open = await SeedPlacaPutawayAsync(factory, s, unit);
@@ -173,9 +169,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task LinesAndPlacaTogetherIs422ValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
 
@@ -199,9 +194,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task NeedsTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
         using var operatorClient = await OperatorAsync(factory);
@@ -215,9 +209,8 @@ public sealed class HandlingUnitPutawayRescueTests
     [Fact]
     public async Task WritesAuditInTheSameTransaction()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
 

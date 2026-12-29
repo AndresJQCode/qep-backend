@@ -6,7 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -88,9 +87,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task TheDefaultProfileOfAKilogramVariantCanBeSavedAsItIsRead()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "KG-1", null, [], "Harina", salesUnit: "Kilogram");
         using var client = CreateManager(factory);
         var profile = await GetOneAsync(client, variantId);
@@ -111,9 +109,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task APrecisionAboveTheUnitAndTheCurrentProfileIsStillRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "KG-2", null, [], "Azúcar", salesUnit: "Kilogram");
         using var client = CreateManager(factory);
 
@@ -127,9 +124,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task GettingAnUnsavedProfileReturnsTheDefaultWithConversionsFromPackagingUnits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", "7701234567890", [12, 144], "Camisa");
         using var client = CreateManager(factory);
 
@@ -154,9 +150,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task UnknownVariantIdsAreOmitted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, [12]);
         using var client = CreateManager(factory);
 
@@ -171,9 +166,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task MoreThanTwoHundredIdsIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var ids = string.Join(',', Enumerable.Range(0, 201).Select(_ => Guid.NewGuid()));
 
@@ -186,9 +180,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task NoIdsAtAllIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.GetAsync(ProfilesUrl, Ct);
@@ -200,9 +193,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AMalformedIdIs422InsteadOfAServerError()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.GetAsync($"{ProfilesUrl}?variantIds=not-a-guid", Ct);
@@ -213,9 +205,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task TheFirstPutCreatesTheProfileTheIdentifiersAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", "7701234567890", [12, 144]);
         using var client = CreateManager(factory);
 
@@ -249,9 +240,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task ASecondPutUpdatesKeepsTheConversionIdAndReplacesThePresentationIdentifiers()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         var created = await client.SendAsync(
@@ -280,9 +270,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AVariantWhoseCodeEqualsItsBarcodeCanSaveItsProfileTwice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         // SKU = EAN es válido en Catalog (los chequea en conjuntos separados) y es común en retail.
         var variantId = await CreateVariantAsync(factory, "7701234567890", "7701234567890", []);
         using var client = CreateManager(factory);
@@ -299,9 +288,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AFactorFinerThanTheColumnScaleIs422InsteadOf500()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -315,9 +303,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task ChangingTrackingWithoutStockIsAllowed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Put(variantId, Body(0)), Ct)).StatusCode);
@@ -329,6 +316,7 @@ public sealed class VariantProfileApiTests
         Assert.Equal("Lot", document.RootElement.GetProperty("tracking").GetString());
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task ChangingTrackingWithStockIs422()
     {
@@ -348,6 +336,7 @@ public sealed class VariantProfileApiTests
         Assert.True(stored.GetProperty("hasStock").GetBoolean());
     }
 
+    // Host propio: cambia servicios del contenedor.
     // I4 (pendiente de confirmación del owner): con saldo la unidad base no cambia; sin saldo, sí.
     [Fact]
     public async Task WithStockChangingTheBaseUomIs422()
@@ -369,9 +358,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task WithoutStockChangingTheBaseUomIs200()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Put(variantId, Body(0)), Ct)).StatusCode);
@@ -386,9 +374,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AnUnknownBaseUomIs422UomUnknown()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -401,9 +388,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AnUnknownDisplayUomIs422UomUnknown()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -416,9 +402,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task PrecisionAboveTheUnitIs422PrecisionExceeded()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -431,9 +416,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AConversionBarcodeTakenByAnotherVariantIs422ValueTaken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var first = await CreateVariantAsync(factory, "SKU-1", "7701234567890", [], "Uno");
         var second = await CreateVariantAsync(factory, "SKU-2", null, [], "Dos");
         using var client = CreateManager(factory);
@@ -450,9 +434,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Put(variantId, Body(0)), Ct)).StatusCode);
@@ -468,9 +451,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AVersionAboveZeroWithoutARowIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -482,9 +464,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AVariantOfAnotherTenantIs422VariantUnknown()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         var foreign = await CreateVariantAsync(factory, "SKU-X", null, [], tenantId: OtherTenantId);
         using var client = CreateManager(factory);
@@ -500,9 +481,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task AnEmptyConversionCodeIs422ValidationFailedWithTheIndexedField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -518,9 +498,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task ADuplicateConversionCodeIs422ConversionDuplicate()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
 
@@ -543,9 +522,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task MovingABarcodeBetweenConversionsInOnePutWorks()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         Assert.Equal(
@@ -568,9 +546,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task SwappingTwoBarcodesInOnePutWorks()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         Assert.Equal(
@@ -619,7 +596,7 @@ public sealed class VariantProfileApiTests
         return document.RootElement.Clone();
     }
 
-    private static Task<string> ChangedFieldsAsync(PostgreSqlContainer database, string action, Guid variantId) =>
+    private static Task<string> ChangedFieldsAsync(TestDatabase database, string action, Guid variantId) =>
         ScalarAsync<string>(
             database,
             "SELECT changed_fields::text FROM audit.entries WHERE action = @action AND resource_id = @id",
@@ -629,9 +606,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task HandlingFlagsDefaultFalseAndRoundTrip()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         // Sin fila, el default ya trae las tres en false.
@@ -651,9 +627,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task APutWithoutTheFlagsKeepsThem()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         await PutOkAsync(client, variantId, WithHandling(0, isFragile: true, isBulky: true, specialHandling: true));
@@ -669,9 +644,8 @@ public sealed class VariantProfileApiTests
     [Fact]
     public async Task ChangingAFlagIsAudited()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
         using var client = CreateManager(factory);
         await PutOkAsync(client, variantId, Body(0));

@@ -17,9 +17,8 @@ public sealed class ConcurrentAdjustmentTests
     [Fact]
     public async Task TwoPostsTakingEightFromTenEndWithOneSuccessOneInsufficientAndTwoLeft()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostedAsync(s.Manager, s, s.BinA, 10);
         var first = await ApprovedAsync(s.Manager, s, s.BinA, -8);
@@ -45,9 +44,8 @@ public sealed class ConcurrentAdjustmentTests
     [Fact]
     public async Task TwoSimultaneousProposalsGetConsecutiveNumbers()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.BinA, s.VariantId, 5)]);
 

@@ -9,7 +9,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Messaging;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -25,31 +24,32 @@ public sealed class BasicInventoryEndToEndTests
 
     private sealed record OrderLine(Guid LineId, Guid? VariantId, decimal Quantity, string Kind = "Physical");
 
-    private sealed class World(PostgreSqlContainer database, QepApiFactory factory)
+    private sealed class World(PooledLease lease)
     {
+        public PooledLease Lease { get; } = lease;
+
         private int _tick;
 
-        public PostgreSqlContainer Database { get; } = database;
+        public TestDatabase Database { get; } = lease.Database;
 
-        public QepApiFactory Factory { get; } = factory;
+        public QepApiFactory Factory { get; } = lease.Factory;
 
-        public WmsInventoryEventsProcessor Processor { get; } = factory.Services.GetRequiredService<WmsInventoryEventsProcessor>();
+        public WmsInventoryEventsProcessor Processor { get; } = lease.Factory.Services.GetRequiredService<WmsInventoryEventsProcessor>();
 
         public DateTimeOffset NextAt() => DateTimeOffset.UtcNow.AddHours(-1).AddSeconds(++_tick);
     }
 
     private static async Task<World> OpenWorldAsync(IEnumerable<TenantModuleKey>? modules = null)
     {
-        var (database, factory) = await OpenAsync(modules);
-        await SeedCallerMembershipAsync(factory);
-        return new World(database, factory);
+        var lease = await RentAsync(modules);
+        return await DisposeOnFailureAsync(lease.DisposeAsync, async () =>
+        {
+            await SeedCallerMembershipAsync(lease.Factory);
+            return new World(lease);
+        });
     }
 
-    private static async Task DisposeAsync(World world)
-    {
-        world.Factory.Dispose();
-        await world.Database.DisposeAsync();
-    }
+    private static async Task DisposeAsync(World world) => await world.Lease.DisposeAsync();
 
     private static async Task<Guid> VariantAsync(World world, string code) =>
         await CreateVariantAsync(world.Factory, code, null, [12], name: "Producto " + code);

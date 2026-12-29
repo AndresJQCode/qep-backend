@@ -18,15 +18,18 @@ public sealed class ReceivingSerialApiTests
     private static async Task<Setup> ArrangeAsync(string code, decimal expected = 10, bool serial = true)
     {
         var f = await CreateAsync();
-        var variant = await f.VariantAsync(code);
-        var line = Line(variant, expected);
-        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(line).Id);
-        if (serial)
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
         {
-            await f.SetTrackingAsync(variant, "Serial");
-        }
+            var variant = await f.VariantAsync(code);
+            var line = Line(variant, expected);
+            var document = await f.OpenDocumentAsync(f.ConfirmedOrder(line).Id);
+            if (serial)
+            {
+                await f.SetTrackingAsync(variant, "Serial");
+            }
 
-        return new Setup(f, variant, line.LineId, document, await f.StartReceiptAsync(document.Id));
+            return new Setup(f, variant, line.LineId, document, await f.StartReceiptAsync(document.Id));
+        });
     }
 
     private static object SerialBody(Guid variant, string? serial, decimal delta = 1, Guid? handlingUnitId = null) =>

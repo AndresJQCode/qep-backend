@@ -35,9 +35,8 @@ public sealed class OperatingProfileFactsReaderTests
     [Fact]
     public async Task TheReaderReadsTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var now = DateTimeOffset.UtcNow;
         var (v1, v2) = (Guid.CreateVersion7(), Guid.CreateVersion7());

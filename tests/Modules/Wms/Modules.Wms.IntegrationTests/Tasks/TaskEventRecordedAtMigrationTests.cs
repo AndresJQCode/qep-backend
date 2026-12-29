@@ -15,6 +15,7 @@ public sealed class TaskEventRecordedAtMigrationTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheMigrationBackfillsRecordedAtAndAnOldPodCanStillInsert()
     {

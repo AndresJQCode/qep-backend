@@ -14,7 +14,7 @@ public sealed class ReceivingGateTests
 
     private static IEnumerable<TenantModuleKey> WithoutWms() => TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms);
 
-    private static Task<int> EnableAsync(Testcontainers.PostgreSql.PostgreSqlContainer database) =>
+    private static Task<int> EnableAsync(TestDatabase database) =>
         ExecuteAsync(
             database,
             "INSERT INTO wms.settings (tenant_id, receiving_enabled, version, updated_at) VALUES (@t, true, 1, now())",
@@ -29,9 +29,8 @@ public sealed class ReceivingGateTests
     [Fact]
     public async Task WithoutASettingsRowReceivingIsOff()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         Assert.False(await IsEnabledAsync(factory));
     }
@@ -39,9 +38,8 @@ public sealed class ReceivingGateTests
     [Fact]
     public async Task TheRowOnButTheWmsModuleOffIsOff()
     {
-        var (database, factory) = await OpenAsync(WithoutWms());
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync(WithoutWms());
+        var (database, factory) = lease;
         await EnableAsync(database);
 
         Assert.False(await IsEnabledAsync(factory));
@@ -50,9 +48,8 @@ public sealed class ReceivingGateTests
     [Fact]
     public async Task TheRowOnAndTheModuleOnIsOn()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await EnableAsync(database);
 
         Assert.True(await IsEnabledAsync(factory));
@@ -61,9 +58,8 @@ public sealed class ReceivingGateTests
     [Fact]
     public async Task ARowThatIsOffKeepsReceivingOff()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await ExecuteAsync(
             database,
             "INSERT INTO wms.settings (tenant_id, receiving_enabled, version, updated_at) VALUES (@t, false, 1, now())",
@@ -75,9 +71,8 @@ public sealed class ReceivingGateTests
     [Fact]
     public async Task EnsuringWhileOffIsReceivingDisabled()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         var gate = scope.ServiceProvider.GetRequiredService<ReceivingGate>();
 

@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Workers;
@@ -22,7 +21,7 @@ public sealed class PickRecoveryApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static TaskLeaseSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        factory.Services.GetRequiredService<TaskLeaseSweeper>();
 
     private static Task<(Guid MemberId, HttpClient Client)> SeedPickerAsync(QepApiFactory factory, string subject = OperatorSubject) =>
         SeedMemberAsync(factory, subject, WmsPermissions.DocumentRead, WmsPermissions.PickPerform);
@@ -45,9 +44,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task TheSweeperSendsAPickWithStockInHandToNeedsRecovery()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var member = Guid.CreateVersion7();
         var claimedAt = DateTimeOffset.UtcNow;
@@ -74,9 +72,8 @@ public sealed class PickRecoveryApiTests
     [InlineData("unassign")]
     public async Task HoldingOrUnassigningANeedsRecoveryIs422StockInHand(string action)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var task = RecoveringPick(s, Guid.CreateVersion7(), taken: 2);
         await SaveAsync(factory, task);
@@ -94,9 +91,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task TheSweeperStillReturnsAPickWithNothingInHandToThePool()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var claimedAt = DateTimeOffset.UtcNow;
         var task = NewPick(s, createdAt: claimedAt);
@@ -115,9 +111,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task APausedOperatorsPickGoesToNeedsRecoveryAndResumesWithNext()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (member, client) = await SeedPickerAsync(factory);
         await Availability.AvailabilityApiSupport.PutAsync(client, "Available", s.WarehouseId);
@@ -138,9 +133,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task TheClaimantResumesItsNeedsRecoveryWithClaim()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (member, client) = await SeedPickerAsync(factory);
         var task = RecoveringPick(s, member);
@@ -156,9 +150,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task AnotherOperatorCannotClaimANeedsRecovery()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (member, _) = await SeedPickerAsync(factory);
         var (_, other) = await SeedPickerAsync(factory, SecondOperatorSubject);
@@ -176,9 +169,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task ClaimingAnotherTaskWhileHoldingANeedsRecoveryIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (member, client) = await SeedPickerAsync(factory);
         var recovering = RecoveringPick(s, member);
@@ -198,9 +190,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task NextInAnotherWarehouseWhileHoldingANeedsRecoveryIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateWarehouseAsync(s.Manager, "MED");
         var (member, client) = await SeedPickerAsync(factory);
@@ -218,9 +209,8 @@ public sealed class PickRecoveryApiTests
     [Fact]
     public async Task MyTasksListsTheNeedsRecoveryOfTheCaller()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (member, client) = await SeedPickerAsync(factory);
         var (otherMember, _) = await SeedPickerAsync(factory, SecondOperatorSubject);

@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskCountApiTests;
@@ -22,7 +21,7 @@ public sealed class TaskCountRecordingApiTests
 
     private sealed record Counting(Shortage Shortage, Guid Counter, HttpClient Client, TaskDto Count);
 
-    private static async Task<Counting> ArrangeCountingAsync(PostgreSqlContainer database, QepApiFactory factory, decimal found = 2)
+    private static async Task<Counting> ArrangeCountingAsync(TestDatabase database, QepApiFactory factory, decimal found = 2)
     {
         var shortage = await ArrangeShortageAsync(database, factory, found);
         var (counter, client) = await SeedCounterAsync(factory);
@@ -40,21 +39,20 @@ public sealed class TaskCountRecordingApiTests
             CountBody(c.Count.LeaseToken!.Value, location ?? c.Shortage.Setup.BinA, counted, lot, occurredAt),
             key ?? NewKey());
 
-    private static Task<long> LongAsync(PostgreSqlContainer database, string sql, params (string, object?)[] parameters) =>
+    private static Task<long> LongAsync(TestDatabase database, string sql, params (string, object?)[] parameters) =>
         ScalarAsync<long>(database, sql, parameters);
 
-    private static Task<long> MovementsAsync(PostgreSqlContainer database) =>
+    private static Task<long> MovementsAsync(TestDatabase database) =>
         LongAsync(database, "SELECT count(*) FROM wms.stock_movements");
 
-    private static Task<string> TaskStatusAsync(PostgreSqlContainer database, Guid id) =>
+    private static Task<string> TaskStatusAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", id));
 
     [Fact]
     public async Task CountingWhatTheSystemHasClosesTheIncidentsWithoutAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -77,7 +75,7 @@ public sealed class TaskCountRecordingApiTests
     }
 
     private static async Task<(Guid AdjustmentId, Guid VarianceId)> AssertVarianceAsync(
-        PostgreSqlContainer database, QepApiFactory factory, Counting c, decimal counted, decimal delta, string key)
+        TestDatabase database, QepApiFactory factory, Counting c, decimal counted, decimal delta, string key)
     {
         var adjustment = await ScalarAsync<Guid>(database, "SELECT id FROM wms.adjustments");
         Assert.Equal(1L, await LongAsync(database, "SELECT count(*) FROM wms.adjustments"));
@@ -107,9 +105,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingLessProposesACountVarianceAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -128,9 +125,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingMoreProposesAPositiveDelta()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -144,9 +140,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingZeroIsValid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -159,7 +154,7 @@ public sealed class TaskCountRecordingApiTests
     }
 
     // Una variante por lote, un faltante con cero encontrado (el Count nace sin lote) y 10 del lote L1 en la ubicación.
-    private static async Task<(Counting Counting, Guid Lot)> ArrangeLotCountingAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<(Counting Counting, Guid Lot)> ArrangeLotCountingAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
@@ -183,9 +178,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingALotLineUsesTheScannedLot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (c, lot) = await ArrangeLotCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -203,9 +197,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task ALotTrackedVariantWithoutLotIs422LotRequired()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (c, _lot) = await ArrangeLotCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -221,9 +214,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingASerialVariantIs422SerialRequired()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
         var seeded = NewCount(s, s.BinA);
@@ -245,9 +237,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task RepeatingTheCountReturnsTheSavedResponse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -267,9 +258,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task AWrongLocationIs422LocationMismatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -284,9 +274,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task ConfirmingOrShortingACountIs422InvalidTransition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -319,9 +308,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingAMoveIs422InvalidTransition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -341,9 +329,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task ACountScanBeforeTheReleaseFloorIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -358,9 +345,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CountingWithoutCountPerformIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var c = await ArrangeCountingAsync(database, factory);
         using var _r = c.Shortage.ReporterClient;
         using var _c = c.Client;
@@ -373,7 +359,7 @@ public sealed class TaskCountRecordingApiTests
         Assert.Equal("InProgress", await TaskStatusAsync(database, c.Count.Id));
     }
 
-    private static async Task<string> UnlinkedIncidentAsync(PostgreSqlContainer database, Guid incidentId)
+    private static async Task<string> UnlinkedIncidentAsync(TestDatabase database, Guid incidentId)
     {
         Assert.Equal(
             "Open", await ScalarAsync<string>(database, "SELECT status FROM wms.incidents WHERE id = @id", ("id", incidentId)));
@@ -389,9 +375,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CancellingTheCountUnlinksItsIncidents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);
@@ -406,9 +391,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task CancellingTheOnlyLineOfTheCountDoesTheSame()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);
@@ -427,9 +411,8 @@ public sealed class TaskCountRecordingApiTests
     [Fact]
     public async Task AnotherShortAfterTheCountIsCancelledCreatesANewCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);

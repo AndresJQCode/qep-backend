@@ -7,7 +7,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Availability;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Shifts.OperatorShiftApiTests;
@@ -31,7 +30,7 @@ public sealed class MyProductivityApiTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    internal sealed record Floor(PostgreSqlContainer Database, QepApiFactory Factory, MovableClock Clock, LedgerSetup Setup, Guid Destination);
+    internal sealed record Floor(TestDatabase Database, QepApiFactory Factory, MovableClock Clock, LedgerSetup Setup, Guid Destination);
 
     /// <summary>Hora de Bogotá, como instante UTC: Npgsql sólo escribe <c>timestamptz</c> con offset 0, y el reloj real siempre lo da así.</summary>
     internal static DateTimeOffset Local(int month, int day, int hour, int minute) =>
@@ -40,6 +39,7 @@ public sealed class MyProductivityApiTests
     private static string ProductivityUrl(Guid warehouseId, string? period = null, string tenantId = TenantId) =>
         $"{WmsUrl(tenantId)}/warehouses/{warehouseId}/me/productivity" + (period is null ? string.Empty : $"?period={period}");
 
+    // Host propio: cambia servicios del contenedor.
     /// <summary>Base, host con el reloj movible, bodega con 1000 unidades en A-01-02 y el destino B-01-01.</summary>
     internal static async Task<Floor> OpenFloorAsync(DateTimeOffset now, Action<IServiceCollection>? configureServices = null)
     {
@@ -49,12 +49,15 @@ public sealed class MyProductivityApiTests
             services.AddSingleton<IClock>(clock);
             configureServices?.Invoke(services);
         });
-        var setup = await ArrangeAsync(database, factory);
-        var destination = await CreateDestinationAsync(setup);
-        await PostAsync(
-            factory,
-            Batch(setup, Entry(setup, setup.Supplier, StockStatus.Available, setup.BinA, StockStatus.Available, 1000, occurredAt: now)));
-        return new Floor(database, factory, clock, setup, destination);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            var setup = await ArrangeAsync(database, factory);
+            var destination = await CreateDestinationAsync(setup);
+            await PostAsync(
+                factory,
+                Batch(setup, Entry(setup, setup.Supplier, StockStatus.Available, setup.BinA, StockStatus.Available, 1000, occurredAt: now)));
+            return new Floor(database, factory, clock, setup, destination);
+        });
     }
 
     /// <summary>Un movimiento nuevo de <paramref name="lines"/> líneas de una unidad, asignado a <paramref name="member"/> (reclamar por id
@@ -455,9 +458,8 @@ public sealed class MyProductivityApiTests
     [Fact]
     public async Task TheCompletedIndexExists()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var definition = await ScalarAsync<string>(
             database, "SELECT coalesce(max(indexdef), '') FROM pg_indexes WHERE schemaname = 'wms' AND indexname = 'IX_tasks_completed'");

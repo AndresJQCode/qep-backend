@@ -5,7 +5,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -24,7 +23,7 @@ public sealed class InventoryLedgerHandlingUnitTests
 
     private static StockKey Boxed(LedgerSetup s, Guid location, Guid unit) => Loose(s, location) with { HandlingUnitId = unit };
 
-    private static Task<decimal> ReservedAsync(PostgreSqlContainer database, StockKey key) =>
+    private static Task<decimal> ReservedAsync(TestDatabase database, StockKey key) =>
         ScalarAsync<decimal>(
             database,
             """
@@ -79,9 +78,8 @@ public sealed class InventoryLedgerHandlingUnitTests
     [Fact]
     public async Task PackingMovesLooseStockIntoTheUnitWithItsReservation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservation = await AllocateAsync(factory, s, s.BinA, 3);
@@ -113,9 +111,8 @@ public sealed class InventoryLedgerHandlingUnitTests
     [Fact]
     public async Task AUnitCannotEndInTwoLocations()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 4);
         var box = await SeedHandlingUnitAsync(database, s, s.BinA, "Building");
@@ -143,9 +140,8 @@ public sealed class InventoryLedgerHandlingUnitTests
     [Fact]
     public async Task AClosedUnitReceivesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 4);
         var box = await SeedHandlingUnitAsync(database, s, s.BinA, "Closed");
@@ -160,9 +156,8 @@ public sealed class InventoryLedgerHandlingUnitTests
     [Fact]
     public async Task AnUnknownUnitIsInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 4);
 
@@ -178,9 +173,8 @@ public sealed class InventoryLedgerHandlingUnitTests
     [Fact]
     public async Task TheUnitRowIsLockedBeforeTheBalances()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 4);
         var box = await SeedHandlingUnitAsync(database, s, s.BinA, "Building");

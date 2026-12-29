@@ -12,6 +12,7 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests.Realtime;
 
+// Host propio en todas: cambia servicios del contenedor.
 /// <summary>Spec 2026-11-28 §4.1: la unidad de trabajo real, sin hub: la instantánea sobrevive a un <c>FlushAsync</c> antes del commit y
 /// una transacción que se deshace no publica ni escribe nada.</summary>
 public sealed class WmsUnitOfWorkRealtimeTests
@@ -168,8 +169,7 @@ public sealed class WmsUnitOfWorkRealtimeTests
         await SaveAsync(factory, task);
         var liveBefore = spy.Published.Count;
         var bellBefore = await ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'wms.task.notice.v1'");
-        var sweeper = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper>();
 
         // InProgress vuelve a Assigned con el mismo asignado: no es un «te asignaron». Desde el spec 2026-12-01 §6.2 el reclamante oye
         // «LeaseExpired» en vivo (la app ya no late para enterarse), sin entrada de la campana.

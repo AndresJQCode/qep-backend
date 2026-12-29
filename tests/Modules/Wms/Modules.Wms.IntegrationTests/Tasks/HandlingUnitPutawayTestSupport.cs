@@ -1,7 +1,6 @@
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -17,7 +16,7 @@ internal static class HandlingUnitPutawayTestSupport
 {
     /// <summary>Una placa <c>Active</c> en el muelle con <paramref name="contents"/> adentro.</summary>
     public static async Task<Guid> SeedPlacaAtDockAsync(
-        PostgreSqlContainer database, QepApiFactory factory, LedgerSetup s, params PlacaContent[] contents)
+        TestDatabase database, QepApiFactory factory, LedgerSetup s, params PlacaContent[] contents)
     {
         var unit = await SeedHandlingUnitAsync(database, s, s.Receiving);
         await PostAsync(
@@ -51,22 +50,22 @@ internal static class HandlingUnitPutawayTestSupport
         return task;
     }
 
-    public static Task<string> PlacaStatusAsync(PostgreSqlContainer database, Guid unit) =>
+    public static Task<string> PlacaStatusAsync(TestDatabase database, Guid unit) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.handling_units WHERE id = @id", ("id", unit));
 
-    public static Task<Guid> PlacaLocationAsync(PostgreSqlContainer database, Guid unit) =>
+    public static Task<Guid> PlacaLocationAsync(TestDatabase database, Guid unit) =>
         ScalarAsync<Guid>(database, "SELECT current_location_id FROM wms.handling_units WHERE id = @id", ("id", unit));
 
     /// <summary>Lo que queda dentro de la placa, en cualquier ubicación y estado.</summary>
-    public static Task<decimal> InsidePlacaAsync(PostgreSqlContainer database, Guid unit) =>
+    public static Task<decimal> InsidePlacaAsync(TestDatabase database, Guid unit) =>
         ScalarAsync<decimal>(
             database, "SELECT coalesce(sum(on_hand), 0) FROM wms.stock_balances WHERE handling_unit_id = @id", ("id", unit));
 
     /// <summary>El saldo suelto (sin placa) de una clave.</summary>
     public static Task<decimal> LooseAsync(
-        PostgreSqlContainer database, LedgerSetup s, Guid location, Guid variant, StockStatus status, Guid? lot = null) =>
+        TestDatabase database, LedgerSetup s, Guid location, Guid variant, StockStatus status, Guid? lot = null) =>
         OnHandAsync(database, new StockKey(s.OwnerId, location, variant, lot, status));
 
-    public static Task<long> TaskMovementsAsync(PostgreSqlContainer database) =>
+    public static Task<long> TaskMovementsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_type = 'Task'");
 }

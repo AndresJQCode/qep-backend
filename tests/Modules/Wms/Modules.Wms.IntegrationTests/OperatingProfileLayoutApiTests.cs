@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.OperatingProfileTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -48,9 +47,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task AWarehouseWithoutLayoutReadsAnIncompleteLayoutWithOnlyNoLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -80,9 +78,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task AWarehouseWithAPlanReadsWhatTheVisorCounts()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var plan = await ArrangePlanAsync(database, factory);
         var warehouseId = plan.Setup.WarehouseId;
         using var client = CreateIntelligenceReader(factory);
@@ -117,7 +114,7 @@ public sealed class OperatingProfileLayoutApiTests
     }
 
     /// <summary>La bodega pasa a ser la principal por la API: eso crea <c>GENERAL</c>. Si ya lo era, no hace nada.</summary>
-    private static async Task MakePrincipalAsync(PostgreSqlContainer database, HttpClient manager, Guid warehouseId)
+    private static async Task MakePrincipalAsync(TestDatabase database, HttpClient manager, Guid warehouseId)
     {
         if (await ScalarAsync<bool>(database, "SELECT is_principal FROM wms.warehouses WHERE id = @w", ("w", warehouseId)))
         {
@@ -136,9 +133,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task AFreshPrincipalWarehouseWithItsReceivingZoneOnThePlanHasNoLocationsOutside()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -173,9 +169,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task UserLocationsAndTheReceivingDockOutsideThePlanStillCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var plan = await ArrangePlanAsync(database, factory);
         var warehouseId = plan.Setup.WarehouseId;
         await MakePrincipalAsync(database, plan.Setup.Manager, warehouseId);
@@ -194,9 +189,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task ChangedSinceActiveTurnsOnWhenThePlanChangesAfterSavingTheActive()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var plan = await ArrangePlanAsync(database, factory);
         var warehouseId = plan.Setup.WarehouseId;
         using var client = CreateIntelligence(factory);
@@ -219,9 +213,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task SaveAndActivateRespondTheSameLayoutAsTheReading()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var plan = await ArrangePlanAsync(database, factory);
         var warehouseId = plan.Setup.WarehouseId;
         using var client = CreateIntelligence(factory);
@@ -241,9 +234,8 @@ public sealed class OperatingProfileLayoutApiTests
     [Fact]
     public async Task ReplayingASaveReturnsTheStoredLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var plan = await ArrangePlanAsync(database, factory);
         var warehouseId = plan.Setup.WarehouseId;
         using var client = CreateIntelligence(factory);

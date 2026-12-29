@@ -1,12 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -17,9 +15,9 @@ namespace Modules.Wms.IntegrationTests;
 public sealed class WmsHousekeepingTests
 {
     private static WmsHousekeepingWorker WorkerOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<WmsHousekeepingWorker>().Single();
+        factory.Services.GetRequiredService<WmsHousekeepingWorker>();
 
-    private static Task<int> InsertReceiptAsync(PostgreSqlContainer database, string key, DateTimeOffset createdAt) =>
+    private static Task<int> InsertReceiptAsync(TestDatabase database, string key, DateTimeOffset createdAt) =>
         ExecuteAsync(
             database,
             """
@@ -34,9 +32,8 @@ public sealed class WmsHousekeepingTests
     [Fact]
     public async Task ReceiptsOlderThanTheRetentionAreDeletedAndRecentOnesKept()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await InsertReceiptAsync(database, "old", DateTimeOffset.UtcNow.AddDays(-46));
         await InsertReceiptAsync(database, "recent", DateTimeOffset.UtcNow.AddDays(-44));
 
@@ -51,9 +48,8 @@ public sealed class WmsHousekeepingTests
     [Fact]
     public async Task TheFirstPassRunsSoonAfterStartWithoutWaitingTheInterval()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await InsertReceiptAsync(database, "old", DateTimeOffset.UtcNow.AddDays(-46));
         // Un worker propio con espera de arranque 0 y un intervalo de 24 h: si sólo corriera al cumplirse el intervalo, el recibo seguiría ahí.
         using var worker = new WmsHousekeepingWorker(
@@ -76,9 +72,8 @@ public sealed class WmsHousekeepingTests
     [Fact]
     public async Task EmptyBalancesArePrunedAndOccupiedOnesKept()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         // Devolverlo todo deja la fila del bin en cero; las del proveedor (0 tras volver) también.
@@ -98,9 +93,8 @@ public sealed class WmsHousekeepingTests
     [Fact]
     public async Task EmptyBalancesArePrunedInBatchesUntilNoneRemain()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.Receiving, 3);
         await SeedEmptyBalancesAsync(database, s);
@@ -118,9 +112,8 @@ public sealed class WmsHousekeepingTests
     [Fact]
     public async Task AnEmptyBalanceLockedByAnotherTransactionIsSkippedNotAwaited()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SeedEmptyBalancesAsync(database, s);
         using var worker = BatchWorkerOf(factory, batchSize: 2);
@@ -157,7 +150,7 @@ public sealed class WmsHousekeepingTests
             NullLogger<WmsHousekeepingWorker>.Instance);
 
     /// <summary>Cinco saldos en cero del bin, uno por estado (la clave del saldo incluye el estado).</summary>
-    private static async Task SeedEmptyBalancesAsync(PostgreSqlContainer database, LedgerSetup s)
+    private static async Task SeedEmptyBalancesAsync(TestDatabase database, LedgerSetup s)
     {
         foreach (var status in new[] { StockStatus.Available, StockStatus.Received, StockStatus.Quarantine, StockStatus.Blocked, StockStatus.Damaged })
         {
@@ -165,7 +158,7 @@ public sealed class WmsHousekeepingTests
         }
     }
 
-    private static async Task<List<string>> ReadKeysAsync(PostgreSqlContainer database)
+    private static async Task<List<string>> ReadKeysAsync(TestDatabase database)
     {
         var count = await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operation_receipts");
         var keys = new List<string>();

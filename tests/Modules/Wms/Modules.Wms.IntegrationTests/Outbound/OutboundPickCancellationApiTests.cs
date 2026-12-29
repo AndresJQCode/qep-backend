@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPickingApiTests;
@@ -174,7 +173,7 @@ public sealed class OutboundPickCancellationApiTests
         var otherReleased = await f.ReleaseAsync(otherOrder.Id);
         var otherAllocated = await f.AllocateAsync(otherReleased.Id, otherReleased.Version);
         var otherPick = Assert.Single(await PicksAsync(f, otherAllocated.Id));
-        var sweeper = f.Factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = f.Factory.Services.GetRequiredService<TaskLeaseSweeper>();
         Assert.Equal(1, await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), TestContext.Current.CancellationToken));
         await ActionAsync(f.Manager, otherPick.Id, "assign", new { memberId = member, version = (await GetAsync(f.Manager, otherPick.Id)).Version });
         var claimB = await picker.PostAsJsonAsync(

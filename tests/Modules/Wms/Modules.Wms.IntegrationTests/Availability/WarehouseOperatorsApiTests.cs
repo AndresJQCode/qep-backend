@@ -17,9 +17,8 @@ public sealed class WarehouseOperatorsApiTests
     [Fact]
     public async Task BoardCountsAlwaysCarryTheFourStatuses()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -38,9 +37,8 @@ public sealed class WarehouseOperatorsApiTests
     [Fact]
     public async Task BoardShowsTheStateAndTheCurrentTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -69,9 +67,8 @@ public sealed class WarehouseOperatorsApiTests
     [Fact]
     public async Task BoardOfAForeignWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         await SeedCallerMembershipAsync(factory, OtherTenantId, OtherSubjectId);
         var foreign = await CreateWarehouseAsync(CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions), "MED", OtherTenantId);
@@ -87,9 +84,8 @@ public sealed class WarehouseOperatorsApiTests
     [Fact]
     public async Task BoardNeedsTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -103,9 +99,8 @@ public sealed class WarehouseOperatorsApiTests
     [Fact]
     public async Task AssigneesCarryTheirAvailability()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);

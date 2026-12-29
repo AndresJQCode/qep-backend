@@ -54,9 +54,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task AWarehouseWithoutALayoutAnswersNullBuildingAndNoElements()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory, withLayout: false);
 
         var layout = await GetJsonAsync(p.Setup.Manager, LayoutUrl(p.Setup.WarehouseId));
@@ -73,9 +72,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheLayoutNamesTheElementKindsWithAndWithoutALayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var empty = await CreateWarehouseAsync(p.Setup.Manager, "MED");
 
@@ -94,9 +92,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task ALayoutAnswersTheBuildingAndEveryElementWithItsGeometry()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
 
         var layout = await GetJsonAsync(p.Setup.Manager, LayoutUrl(p.Setup.WarehouseId));
@@ -129,9 +126,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task EveryDrawableLeafComesOnceWithItsElementLevelAndPosition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
 
         var bins = await GetJsonAsync(p.Setup.Manager, LayoutUrl(p.Setup.WarehouseId) + "/bins");
@@ -157,9 +153,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheDisplayStateFollowsTheStatusTheRoleAndTheStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         // Bin1A (capacidad 10) con 4 → Partial; Bin1B (capacidad 10) lleno → Occupied; Bin2A bloqueado; el de piso en cuarentena.
         await StockAsync(factory, p.Setup, p.Bin1A, 4);
@@ -181,9 +176,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task AnEmptyBinIsAvailableAReservedOneIsReservedAndACountedOneIsInactive()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await StockAsync(factory, p.Setup, p.Bin1A, 5);
         await ExecuteAsync(
@@ -200,9 +194,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheTotalsCountTheWholeWarehouseAndAFilterOnlyNarrowsTheItems()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await StockAsync(factory, p.Setup, p.Bin1A, 4);
         await StockAsync(factory, p.Setup, p.Bin2A, 2);
@@ -235,9 +228,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task RepeatedKeysFilterWithOrAndDifferentKeysWithAnd()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await StockAsync(factory, p.Setup, p.Bin1A, 10);
         await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", p.Setup.BinA));
@@ -258,9 +250,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheTotalsKeepTheirFieldsAndAddEachStateTheGroupsAndTheAttention()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await StockAsync(factory, p.Setup, p.Bin1A, 4);
         await StockAsync(factory, p.Setup, p.Bin2A, 2);
@@ -314,9 +305,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheLevelAndOccupancyBandFiltersNarrowTheItems()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await StockAsync(factory, p.Setup, p.Bin1A, 4);
         var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
@@ -332,9 +322,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheVariantFilterKeepsOnlyTheBinsHoldingIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var other = await CreateVariantAsync(factory, "V2", null, [12]);
         await StockAsync(factory, p.Setup, p.Bin1A, 4);
@@ -349,9 +338,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task RepeatedVariantIdsKeepTheBinsHoldingAnyAndAddUpWithTheOtherFilters()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var second = await CreateVariantAsync(factory, "V2", null, [12]);
         var third = await CreateVariantAsync(factory, "V3", null, [12]);
@@ -375,9 +363,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task MoreThanAHundredVariantIdsIs422OnVariantId()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
         string Query(int count) => string.Join('&', Enumerable.Range(0, count).Select(_ => $"variantId={Guid.NewGuid()}"));
@@ -396,9 +383,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task AnUnknownRoleOrStateIs422WithItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
 
@@ -425,9 +411,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheDetailShowsWhereTheBinIsWhatItHoldsAndItsHandlingUnits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await StockAsync(factory, p.Setup, p.Bin1A, 4);
         var unit = await SeedHandlingUnitAsync(database, p.Setup, p.Bin1A);
@@ -459,9 +444,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheDetailListsTheTenMostRecentMovementsNewestFirst()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var s = p.Setup;
         var now = DateTimeOffset.UtcNow;
@@ -504,9 +488,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task TheDetailOfAMoveShowsBothEndsAndTheDetailOfABinWithoutMovementsHasAnEmptyList()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var s = p.Setup;
         await PostAsync(factory, Batch(s, Entry(
@@ -531,9 +514,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task ALocationThatIsNotADrawableLeafOfTheWarehouseIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
 
         var rack = await p.Setup.Manager.GetAsync($"{LayoutUrl(p.Setup.WarehouseId)}/bins/{p.Rack}", Ct);
@@ -549,9 +531,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task AWarehouseThatIsNotTheTenantsIsForbiddenOnTheThreeReads()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         var stranger = Guid.NewGuid();
 
@@ -569,9 +550,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task WithoutTheReadPermissionTheThreeReadsAreForbidden()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         using var outsider = CreateClient(factory, SubjectId, TenantId, Modules.Wms.Application.WmsPermissions.StockRead);
 
@@ -587,9 +567,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task ADocumentReaderCanReadTheLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         using var reader = CreateReader(factory);
 
@@ -630,9 +609,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task StationLocationsListThePackingBinsByCodeWithTheirElement()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
         var pack2 = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-2");
         var pack10 = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-10");
@@ -666,9 +644,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task StationLocationsShowTheBinANewStationCreated()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
         var put = await manager.PutAsJsonAsync(
             LayoutUrl(warehouse),
@@ -699,9 +676,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task StationLocationsIgnoreTheStatus()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
         var pack = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-1");
         var location = (await ListLocationsAsync(manager, warehouse)).Single(value => value.Id == pack);
@@ -721,9 +697,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task StationLocationsOfANewWarehouseAreEmpty()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
 
@@ -735,9 +710,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task StationLocationsOfAForeignWarehouseOrWithoutPermissionAreForbidden()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
         using var outsider = CreateClient(factory, SubjectId, TenantId, Modules.Wms.Application.WmsPermissions.StockRead);
@@ -754,9 +728,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task ADocumentReaderCanReadTheStationLocations()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
         await CreatePackingBinAsync(manager, warehouse, zone, "PACK-1");
         using var reader = CreateReader(factory);
@@ -769,9 +742,8 @@ public sealed class WarehouseLayoutApiTests
     [Fact]
     public async Task FiveThousandLocationsAnswerFromTheSameThreeQueries()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
         await ExecuteAsync(
             database,

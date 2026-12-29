@@ -5,6 +5,7 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
 
+// Host propio en todas: deja DDL en la base.
 public sealed class PartitionMaintenanceTests
 {
     private static DateOnly NextMonth() => DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(1);

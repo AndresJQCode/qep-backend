@@ -1,7 +1,6 @@
 using System.Net;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.PutawayTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -17,7 +16,7 @@ public sealed class QtyMismatchTests
     private sealed record Floor(LedgerSetup Setup, Guid Bin, HttpClient Client, TaskDto Task, Guid Worker);
 
     // 10 recibidas en el muelle, un bin S-01 (el que se sugiere primero) y la tarea de 10 ya reclamada.
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var bin = await CreateStorageBinAsync(s, "S-01", priority: 9);
@@ -36,15 +35,14 @@ public sealed class QtyMismatchTests
             ShortBody(floor.Task.LeaseToken!.Value, found, type),
             key ?? Guid.NewGuid().ToString());
 
-    private static Task<long> Count(PostgreSqlContainer database, string table, string where = "true") =>
+    private static Task<long> Count(TestDatabase database, string table, string where = "true") =>
         ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table} WHERE {where}");
 
     [Fact]
     public async Task ShortMovesWhatWasFoundToThePlannedBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = Guid.NewGuid().ToString();
@@ -75,9 +73,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task ShortWithZeroFoundOnlyReportsAndVerifiesTheDock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -98,9 +95,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task CountOfTheDockKeyProposesTheAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         Assert.Equal(HttpStatusCode.OK, (await ShortAsync(floor, 4)).StatusCode);
@@ -137,9 +133,8 @@ public sealed class QtyMismatchTests
     [InlineData("LocationFull")]
     public async Task ShortMoveIsNotAllowedOnAPutawayTask(string type)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -154,9 +149,8 @@ public sealed class QtyMismatchTests
     [Fact]
     public async Task QtyMismatchIsNotAllowedOnAMoveTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await TaskTestSupport.CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);

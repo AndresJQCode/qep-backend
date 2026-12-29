@@ -28,9 +28,8 @@ public sealed class IntelligenceBinsApiTests
     [Fact]
     public async Task WithoutLayoutIs422NoLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory, withLayout: false);
         using var client = CreatePlanner(factory);
 
@@ -43,9 +42,8 @@ public sealed class IntelligenceBinsApiTests
     [Fact]
     public async Task ValuesMatchTheSeededWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
 
@@ -69,9 +67,8 @@ public sealed class IntelligenceBinsApiTests
     [Fact]
     public async Task BinsAddUpToTheSummaryAisles()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
 
@@ -87,9 +84,8 @@ public sealed class IntelligenceBinsApiTests
     [Fact]
     public async Task WithoutPicksWindowIsZeroAndStockedBinsAreClassC()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory, withPicks: false);
         using var client = CreatePlanner(factory);
 
@@ -106,9 +102,8 @@ public sealed class IntelligenceBinsApiTests
     [Fact]
     public async Task ItWritesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
         var before = await InventoryOfAsync(database);
@@ -124,9 +119,8 @@ public sealed class IntelligenceBinsApiTests
     [Fact]
     public async Task AnotherTenantOrWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
         using var withoutPermission = CreateClient(factory, SubjectId, TenantId, WmsPermissions.DocumentRead);

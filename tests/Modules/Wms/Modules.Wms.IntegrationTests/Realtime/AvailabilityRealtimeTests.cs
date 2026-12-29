@@ -4,7 +4,6 @@ using BuildingBlocks.Application.Realtime;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
@@ -16,6 +15,7 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests.Realtime;
 
+// Host propio en todas: usa el hub o la presencia.
 /// <summary>Spec 2026-11-30 §7.4 (R1) contra el hub real: <c>wmsAvailabilityChanged</c> a todos los dispositivos del operario y
 /// <c>wmsOperatorsChanged</c> al tópico <c>wms:operators:{id}</c>, que pide <c>wms.task.manage</c>. Los publica <c>WmsUnitOfWork</c> tras
 /// el commit.</summary>
@@ -167,7 +167,7 @@ public sealed class AvailabilityRealtimeTests
         var (console, board) = await SubscribeBoardAsync(factory, warehouse.Id);
         await using var _c = console;
 
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<OperatorSignalSweeper>();
         await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddHours(10).AddMinutes(1), Ct);
 
         await heard.WaitAsync(value => value.Versions().Count == 2, "the wmsAvailabilityChanged of the close");

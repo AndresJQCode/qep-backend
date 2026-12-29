@@ -36,9 +36,8 @@ public sealed class IntelligenceAiRequestRepositoryTests
     [Fact]
     public async Task ARequestRoundTripsWithItsAnswer()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var question = Start(s, Guid.CreateVersion7(), Now, IntelligenceAiKind.Question, question: "¿Cómo va la bodega?");
         var explanation = Start(s, Guid.CreateVersion7(), Now, IntelligenceAiKind.Explanation, proposalId: Guid.CreateVersion7());
@@ -81,9 +80,8 @@ public sealed class IntelligenceAiRequestRepositoryTests
     [Fact]
     public async Task MemberTimesAreOfThatTenantAndMemberOnly()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var member = Guid.CreateVersion7();
         await SaveAsync(
@@ -104,9 +102,8 @@ public sealed class IntelligenceAiRequestRepositoryTests
     [Fact]
     public async Task TheLogIsNewestFirstAndPagesByKeyset()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var member = Guid.CreateVersion7();
         // Dos con el mismo instante: el id desempata y ninguna se salta ni se repite entre páginas.

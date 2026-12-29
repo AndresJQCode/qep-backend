@@ -22,9 +22,8 @@ public sealed class WmsAccessApiTests
     [Fact]
     public async Task WithoutThePermissionTheWarehousesAre403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         // Con permisos de otro módulo, pero sin wms.document.read: la política frena antes del handler.
         using var client = CreateClient(factory, SubjectId, WmsApiHarness.TenantId, "tenancy.settings.read");
 
@@ -36,9 +35,8 @@ public sealed class WmsAccessApiTests
     [Fact]
     public async Task AnotherTenantInTheRouteIs403Never404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         // Quien opera en el otro tenant y apunta a la ruta de éste: 403, nunca 404.
         using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, WmsApiHarness.AllPermissions);
@@ -53,9 +51,8 @@ public sealed class WmsAccessApiTests
     public async Task WithTheModuleOffTheWarehousesAre403()
     {
         // Con el módulo apagado la máscara de entitlements quita el permiso antes de que llegue el handler.
-        var (database, factory) = await OpenAsync(TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms));
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync(TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms));
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.GetAsync(WarehousesUrl(), Ct);
@@ -67,9 +64,8 @@ public sealed class WmsAccessApiTests
     [Fact]
     public async Task WithTheModuleOnAnEmptyTenantListsNoWarehouses()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateReader(factory);
 
         var response = await client.GetAsync(WarehousesUrl(), Ct);
@@ -82,9 +78,8 @@ public sealed class WmsAccessApiTests
     [Fact]
     public async Task TheFirstListProvisionsTheSelfOwnerAndTheSixUnits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateReader(factory);
 
         var response = await client.GetAsync(WarehousesUrl(), Ct);

@@ -31,7 +31,7 @@ public sealed class ReverseMovementApiTests
     }
 
     private static async Task<(AdjustmentDto Adjustment, Guid MovementId)> PostedMovementAsync(
-        Modules.Wms.IntegrationTests.WmsApiHarness.QepApiFactory factory, Testcontainers.PostgreSql.PostgreSqlContainer database, LedgerSetup s, decimal delta)
+        Modules.Wms.IntegrationTests.WmsApiHarness.QepApiFactory factory, TestDatabase database, LedgerSetup s, decimal delta)
     {
         var posted = await PostedAsync(s.Manager, s, s.BinA, delta);
         var movementId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.stock_movements WHERE document_id = @id", ("id", posted.Id));
@@ -43,9 +43,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task APostedAdjustmentAndItsReversalEachEnqueueTheBalanceChange()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 10);
         await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
@@ -65,9 +64,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingAMovementRestoresTheBalancesAndSharesTheBatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (posted, movementId) = await PostedMovementAsync(factory, database, s, 10);
         Assert.Equal(10m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
@@ -103,9 +101,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task TheReversalRestoresTheHandlingUnitOfEachSide()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedHandlingUnitAsync(database, s, s.BinA);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, StockStatus.Available, s.Receiving, StockStatus.Received, 5, MovementReason.Receipt)));
@@ -136,9 +133,8 @@ public sealed class ReverseMovementApiTests
     [InlineData("PurchaseOrder")]
     public async Task ReversingAMovementOfAnOrderIsRejected(string documentType)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         var customer = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == LocationCodes.Customer).Id;
@@ -162,9 +158,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingAMovementOfAnInboundDocumentIsRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var posting = await PostAsync(factory, Batch(s, new LedgerEntry(
             new StockKey(s.OwnerId, s.Supplier, s.VariantId, null, StockStatus.Received),
@@ -185,9 +180,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingTwiceIs422AlreadyReversed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, movementId) = await PostedMovementAsync(factory, database, s, 10);
         var first = await ReverseRawAsync(s.Manager, movementId, "c7ef0e43-20e4-5fd1-a849-5c110e73ea69");
@@ -203,9 +197,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingAReversalIs422AlreadyReversed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, movementId) = await PostedMovementAsync(factory, database, s, 10);
         var first = await ReverseRawAsync(s.Manager, movementId, "c7ef0e43-20e4-5fd1-a849-5c110e73ea69");
@@ -220,9 +213,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingWithoutTheHeaderIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, movementId) = await PostedMovementAsync(factory, database, s, 10);
 
@@ -236,9 +228,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingWithTheSameKeyReplays()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, movementId) = await PostedMovementAsync(factory, database, s, 10);
 
@@ -257,9 +248,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingAMovementWhoseStockWasConsumedIs422Insufficient()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, movementId) = await PostedMovementAsync(factory, database, s, 10);
         await PostedAsync(s.Manager, s, s.BinA, -8);
@@ -276,9 +266,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task AnUnknownMovementIs404AndTheReadOnlyRoleIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, movementId) = await PostedMovementAsync(factory, database, s, 10);
         using var reader = CreateReader(factory);
@@ -294,9 +283,8 @@ public sealed class ReverseMovementApiTests
     [Fact]
     public async Task ReversingDoesNotRevalidateACaptureWhoseConversionWasRemoved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var created = await s.Manager.PutAsJsonAsync(
             $"{WmsUrl()}/variant-profiles/{s.VariantId}",

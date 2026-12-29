@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -39,7 +38,7 @@ internal static class LayoutTestSupport
 
     /// <summary>La zona «A» (la de <see cref="ArrangeAsync"/>, con el bin de piso <c>A-01-02</c>) con un pasillo, una estantería, dos niveles
     /// y tres bins; el plano con un elemento para la estantería y otro para la zona.</summary>
-    public static async Task<Plan> ArrangePlanAsync(PostgreSqlContainer database, QepApiFactory factory, bool withLayout = true)
+    public static async Task<Plan> ArrangePlanAsync(TestDatabase database, QepApiFactory factory, bool withLayout = true)
     {
         var s = await ArrangeAsync(database, factory);
         var zone = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == "A").Id;

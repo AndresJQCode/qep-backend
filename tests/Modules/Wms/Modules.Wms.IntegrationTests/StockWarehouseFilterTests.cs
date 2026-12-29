@@ -13,9 +13,8 @@ public sealed class StockWarehouseFilterTests
     [Fact]
     public async Task AWarehouseThatIsNotTheTenantsGetsForbiddenNotAnEmptyPage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/stock?warehouseId={Guid.NewGuid()}", Ct);
@@ -27,9 +26,8 @@ public sealed class StockWarehouseFilterTests
     [Fact]
     public async Task TheSummaryOfAWarehouseThatIsNotTheTenantsGetsForbidden()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/stock/summary?warehouseId={Guid.NewGuid()}", Ct);
@@ -40,9 +38,8 @@ public sealed class StockWarehouseFilterTests
     [Fact]
     public async Task TheTenantsOwnWarehouseStillAnswersWithItsBalances()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 3);
 

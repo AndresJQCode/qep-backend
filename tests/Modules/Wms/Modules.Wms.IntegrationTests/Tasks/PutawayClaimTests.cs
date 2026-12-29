@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
@@ -20,9 +19,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task NextTaskSuggestsAtClaimTimeAndStoresIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var first = await CreateStorageBinAsync(s, "S-01", priority: 9);
         var second = await CreateStorageBinAsync(s, "S-02", priority: 8);
@@ -52,9 +50,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task TheReasonSaysWhyEachLocationWasSuggested()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var holds = await CreateStorageBinAsync(s, "S-01", priority: 1);
         await CreateStorageBinAsync(s, "S-02", priority: 9);
@@ -74,9 +71,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task OnlyAvailableStockCountsAsHoldingTheSameProduct()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var blocked = await CreateStorageBinAsync(s, "S-01", priority: 1);
         var available = await CreateStorageBinAsync(s, "S-02", priority: 1);
@@ -104,9 +100,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task RenewingTheClaimKeepsTheSuggestion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var first = await CreateStorageBinAsync(s, "S-01", priority: 9);
         await ReceiveAtDockAsync(factory, s, 10);
@@ -127,9 +122,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task ReclaimingAfterTheSweepRecalculates()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var first = await CreateStorageBinAsync(s, "S-01", priority: 9);
         await ReceiveAtDockAsync(factory, s, 10);
@@ -140,7 +134,7 @@ public sealed class PutawayClaimTests
         var better = await CreateStorageBinAsync(s, "S-99", priority: 99);
         // El lease vence y el barrido devuelve la tarea al pool: la ocupación cambia, así que al volver a reclamarla se recalcula.
         await ExecuteAsync(database, "UPDATE wms.tasks SET lease_expires_at = now() - interval '1 minute' WHERE id = @id", ("id", seeded.Id));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         await sweeper.RunOnceAsync(DateTimeOffset.UtcNow, Ct);
 
         var reclaimed = await NextAsync(client, s.WarehouseId);
@@ -154,9 +148,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task SupervisorAssignedTaskIsSuggestedOnClaim()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var first = await CreateStorageBinAsync(s, "S-01", priority: 9);
         await ReceiveAtDockAsync(factory, s, 10);
@@ -179,9 +172,8 @@ public sealed class PutawayClaimTests
     [Fact]
     public async Task WithoutCandidatesTheClaimStillWorksAndTheLineHasNoSuggestions()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // El único bin de la bodega (A-01-02) está bloqueado: no hay a dónde sugerir (D-5).
         await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", s.BinA));

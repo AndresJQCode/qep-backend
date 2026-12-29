@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -21,9 +20,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task SerialMovesOnlyFromWhereItIs()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var serial = await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
 
@@ -41,9 +39,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task AnEntryWithTwoSerialsWritesOneMovementPerSerial()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var a = await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
         var b = await ReceiveSerialAsync(factory, s, "IMEI-2", s.BinA);
@@ -63,9 +60,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task TwoBatchesWithTheSameSerialSerialize()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var serial = await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
 
@@ -90,9 +86,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task WholePlacaMovesItsSerialsWithoutScanning()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var placa = await SeedHandlingUnitAsync(database, s, s.BinA);
         var a = await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA, placa);
@@ -125,9 +120,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task PartialPlacaWithoutSerialsIsRejected()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var placa = await SeedHandlingUnitAsync(database, s, s.BinA);
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA, placa);
@@ -149,9 +143,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task ReturnedSerialReentersByReceipt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var customer = await ScalarAsync<Guid>(
             database, "SELECT id FROM wms.locations WHERE warehouse_id = @w AND role = 'Customer'", ("w", s.WarehouseId));
@@ -173,9 +166,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task ARegisteredSerialThatAlreadyExistsIsAlreadyInStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
 
@@ -187,9 +179,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task ASerialAppearingTwiceInTheBatchIsDuplicate()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var serial = await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
 
@@ -203,9 +194,8 @@ public sealed class InventoryLedgerSerialTests
     [Fact]
     public async Task BatchWithoutSerialsTakesNoSerialLock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeSerialAsync(database, factory);
         var serial = await ReceiveSerialAsync(factory, s, "IMEI-1", s.BinA);
         var plain = await CreateVariantAsync(factory, "V2", null, [12]);
@@ -226,7 +216,7 @@ public sealed class InventoryLedgerSerialTests
         await transaction.RollbackAsync(Ct);
     }
 
-    private static async Task<LedgerSetup> ArrangeSerialAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<LedgerSetup> ArrangeSerialAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Serial");
@@ -251,6 +241,6 @@ public sealed class InventoryLedgerSerialTests
             serialUnitIds: serials);
 
 
-    private static Task<Guid> LocationOfAsync(PostgreSqlContainer database, Guid serial) =>
+    private static Task<Guid> LocationOfAsync(TestDatabase database, Guid serial) =>
         ScalarAsync<Guid>(database, "SELECT current_location_id FROM wms.serial_units WHERE id = @id", ("id", serial));
 }

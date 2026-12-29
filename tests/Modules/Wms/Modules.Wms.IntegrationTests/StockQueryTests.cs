@@ -27,9 +27,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task FindOnHandAsyncReadsTheExactKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // Una variante sin control de lote y otra por lote: el ledger no admite las dos formas en la misma variante.
         var lotVariant = await CreateVariantAsync(factory, "V2", null, [12]);
@@ -56,9 +55,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task TheStockPageCarriesTotalsOfTheWholeFilterNotOfThePage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, s.BinA, Available, 10)));
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, s.BinA, StockStatus.Quarantine, 20)));
@@ -76,9 +74,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task VirtualLocationsNeverReachTotalsNorSummary()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostAsync(factory, Batch(s, Entry(s, s.Adjustment, Available, s.BinA, Available, 10)));
 
@@ -97,9 +94,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task TheSummarySplitsReceivedBlockedAndInTransit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, s.Receiving, StockStatus.Received, 5, MovementReason.Receipt)));
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, s.Receiving, StockStatus.Quarantine, 2, MovementReason.Receipt)));
@@ -122,9 +118,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task PickableFollowsAllowsPicking()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var reserve = await CreateBinAsync(s.Manager, s.WarehouseId, "B", "B-01-01", allowsPicking: false);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, reserve.Id, Available, 7)));
@@ -147,9 +142,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task TheStockRowCarriesTheCatalogNamesAndTheBaseUom()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, Available, s.BinA, Available, 4)));
 
@@ -167,9 +161,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task AnUnknownStatusIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/stock?status=Nonsense", Ct);
@@ -181,9 +174,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task TheMovementHistoryIsCursorPagedNewestFirstAndFilteredByLocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateBinAsync(s.Manager, s.WarehouseId, "B", "B-01-01");
         var start = DateTimeOffset.UtcNow.AddMinutes(-30);
@@ -224,9 +216,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task MovementsSharingOccurredAtAreNeitherSkippedNorRepeatedAcrossPages()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var newest = DateTimeOffset.UtcNow.AddMinutes(-5);
         var shared = DateTimeOffset.UtcNow.AddMinutes(-10);
@@ -255,9 +246,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task AGarbageCursorIs422ValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/stock/movements?cursor=zzz", Ct);
@@ -272,9 +262,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task AnotherTenantGetsForbiddenNeverNotFound()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
 
         foreach (var path in new[] { "/stock", "/stock/summary", "/stock/movements" })
@@ -314,9 +303,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task ADemandReservationWithoutBalanceAppearsInTheSummary()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         await OpenDemandAsync(factory, s, 2, Guid.CreateVersion7());
@@ -333,9 +321,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task TheListTotalsMatchTheSummary()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await OpenDemandAsync(factory, s, 3, Guid.CreateVersion7());
@@ -359,9 +346,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task RowsByLocationDoNotShowDemandReservations()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         await OpenDemandAsync(factory, s, 3, Guid.CreateVersion7());
@@ -379,9 +365,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task ADemandReservationDoesNotTouchTheQueueUntilTheCallerEnqueues()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
 
@@ -401,9 +386,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task OpeningADemandReservationEnqueuesABalanceChange()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
 
@@ -425,9 +409,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task DemandReservationsCloseConsumeAndReopen()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var order = Guid.CreateVersion7();
         var lineA = Guid.CreateVersion7();
@@ -473,9 +456,8 @@ public sealed class StockQueryTests
     [Fact]
     public async Task AReaderWithoutStockReadGetsForbidden()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var reader = CreateReader(factory);
 
         var response = await reader.GetAsync($"{WmsUrl()}/stock", Ct);

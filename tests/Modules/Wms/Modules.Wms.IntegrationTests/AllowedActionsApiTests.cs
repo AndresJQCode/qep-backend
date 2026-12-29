@@ -15,9 +15,8 @@ public sealed class AllowedActionsApiTests
     [Fact]
     public async Task ATaskCarriesItsActionsForTheSupervisorAndNoneForAReader()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (_, reader) = await SeedMemberAsync(factory, OperatorSubject, WmsPermissions.DocumentRead);
@@ -35,9 +34,8 @@ public sealed class AllowedActionsApiTests
     [Fact]
     public async Task AnAdjustmentCarriesItsActionsForTheApproverAndNoneForAReader()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, reader) = await SeedMemberAsync(factory, OperatorSubject, WmsPermissions.DocumentRead);
         var proposed = await AdjustmentTestSupport.ProposeAsync(

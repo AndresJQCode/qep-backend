@@ -10,9 +10,8 @@ public sealed class CrossDockMigrationTests
     [Fact]
     public async Task CrossDockMigrationAddsTheSwitchAndTheType()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         Assert.Equal(
             "cross_dock_enabled:boolean:NO:false|cross_dock_max_wait_hours:smallint:NO:24",

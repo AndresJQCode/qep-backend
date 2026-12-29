@@ -23,9 +23,8 @@ public sealed class ShiftSettingsApiTests
     [Fact]
     public async Task GetSettingsCarriesTheShiftDefaultsWithoutARow()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var settings = await JsonOfAsync(await CreateReader(factory).GetAsync(SettingsUrl, Ct));
 
@@ -37,9 +36,8 @@ public sealed class ShiftSettingsApiTests
     [Fact]
     public async Task PutShiftSettingsCreatesTheRowAuditsAndAnOldPodGetsTheDefaults()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await CreateManager(factory).PutAsJsonAsync($"{SettingsUrl}/shifts", new { shiftGraceMinutes = 45, version = 0 }, Ct);
 
@@ -57,9 +55,8 @@ public sealed class ShiftSettingsApiTests
     [Fact]
     public async Task PutShiftSettingsWithZeroGraceOnANewRowStoresZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await CreateManager(factory).PutAsJsonAsync($"{SettingsUrl}/shifts", new { shiftGraceMinutes = 0, version = 0 }, Ct);
 
@@ -72,9 +69,8 @@ public sealed class ShiftSettingsApiTests
     [Fact]
     public async Task PutShiftSettingsOutOfRangeIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await CreateManager(factory).PutAsJsonAsync(
             $"{SettingsUrl}/shifts", new { shiftGraceMinutes = 121, maxShiftMinutes = 59, version = 0 }, Ct);
@@ -91,9 +87,8 @@ public sealed class ShiftSettingsApiTests
     [Fact]
     public async Task PutShiftSettingsNeedsTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await CreateReader(factory).PutAsJsonAsync($"{SettingsUrl}/shifts", new { shiftGraceMinutes = 45, version = 0 }, Ct);
 

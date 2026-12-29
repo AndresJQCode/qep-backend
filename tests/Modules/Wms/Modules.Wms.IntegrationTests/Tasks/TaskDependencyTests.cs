@@ -24,7 +24,7 @@ public sealed class TaskDependencyTests
 
     private sealed record Floor(LedgerSetup S, Guid Reserve, Guid Picking);
 
-    private static async Task<Floor> ArrangeAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var picking = await CreateDestinationAsync(s);
@@ -103,7 +103,7 @@ public sealed class TaskDependencyTests
         return dependent;
     }
 
-    private static async Task<string> StatusOfAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, WarehouseTask task) =>
+    private static async Task<string> StatusOfAsync(TestDatabase database, WarehouseTask task) =>
         await ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", task.Id));
 
     // Por id sólo se reclama lo que «siguiente» ofreció: el trabajo nuevo del pool llega por ahí.
@@ -135,9 +135,8 @@ public sealed class TaskDependencyTests
     [Fact]
     public async Task ConfirmingTheLastLineOfAReplenishUnblocksItsDependent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var replenish = await ReplenishAsync(factory, floor);
         var dependent = await BlockedOnAsync(factory, floor, replenish);
@@ -160,9 +159,8 @@ public sealed class TaskDependencyTests
     [Fact]
     public async Task TheLastLineOfAReplenishShortedUnblocksItsDependentToo()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var replenish = await ReplenishAsync(factory, floor);
         var dependent = await BlockedOnAsync(factory, floor, replenish);
@@ -195,9 +193,8 @@ public sealed class TaskDependencyTests
     [InlineData("cancel-line")]
     public async Task ACancelledReplenishLeavesItsDependentBlockedWithAnEvent(string path)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var replenish = await ReplenishAsync(factory, floor);
         var dependent = await BlockedOnAsync(factory, floor, replenish);
@@ -225,9 +222,8 @@ public sealed class TaskDependencyTests
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var (database, factory) = await OpenAsync();
-            await using var _ = database;
-            using var __ = factory;
+            await using var lease = await RentAsync();
+            var (database, factory) = lease;
             var floor = await ArrangeAsync(database, factory);
             var first = await ReplenishAsync(factory, floor);
             var second = await ReplenishAsync(factory, floor);
@@ -254,9 +250,8 @@ public sealed class TaskDependencyTests
     [Fact]
     public async Task BlockedTasksAreNotInThePoolOrTheOldPodsBoard()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var replenish = await ReplenishAsync(factory, floor);
         var dependent = await BlockedOnAsync(factory, floor, replenish);
@@ -286,9 +281,8 @@ public sealed class TaskDependencyTests
     [Fact]
     public async Task TheBoardCountsBlockedEvenAtZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var url = $"{TasksUrl()}/summary?warehouseId={floor.S.WarehouseId}";
 
@@ -311,9 +305,8 @@ public sealed class TaskDependencyTests
     [Fact]
     public async Task ABlockedTaskNeedsItsReasonAndAnOpenBlockedLineStillProtectsTheVariant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var replenish = await ReplenishAsync(factory, floor);
         var dependent = await BlockedOnAsync(factory, floor, replenish);
@@ -332,9 +325,8 @@ public sealed class TaskDependencyTests
     [Fact]
     public async Task DeletingATaskDeletesItsDependencyRows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory);
         var replenish = await ReplenishAsync(factory, floor);
         var dependent = await BlockedOnAsync(factory, floor, replenish);

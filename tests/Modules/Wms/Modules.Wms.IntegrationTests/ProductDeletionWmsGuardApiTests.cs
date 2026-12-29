@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using Npgsql;
 using Qep.Testing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -40,7 +39,7 @@ public sealed class ProductDeletionWmsGuardApiTests
         return request;
     }
 
-    private static async Task<IReadOnlyList<string>> OutboxPayloadsAsync(PostgreSqlContainer database, string eventName)
+    private static async Task<IReadOnlyList<string>> OutboxPayloadsAsync(TestDatabase database, string eventName)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);
@@ -57,7 +56,7 @@ public sealed class ProductDeletionWmsGuardApiTests
         return payloads;
     }
 
-    private static async Task<bool> HasDeletedAuditAsync(PostgreSqlContainer database, Guid productId) =>
+    private static async Task<bool> HasDeletedAuditAsync(TestDatabase database, Guid productId) =>
         (await OutboxPayloadsAsync(database, "platform.audit.recorded.v1"))
             .Select(json => JsonDocument.Parse(json).RootElement)
             .Any(payload => payload.GetProperty("action").GetString() == "catalog.product.deleted"
@@ -66,9 +65,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWithAWmsMovementIs409AndTouchesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await PostedAsync(s.Manager, s, s.BinA, 2m);
         using var catalog = CatalogClient(factory);
@@ -88,9 +86,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWhoseOnlyWmsUseIsAnOpenAdjustmentIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await CreateVariantAsync(factory, "V-PROPOSED", null, [12]);
         await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, proposed, 3m)]));
@@ -106,9 +103,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWhoseOnlyWmsUseIsALotIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var lotted = await CreateVariantAsync(factory, "V-LOT", null, [12]);
         await CreateLotAsync(factory, s, lotted, "LOT-1");
@@ -125,9 +121,8 @@ public sealed class ProductDeletionWmsGuardApiTests
     [Fact]
     public async Task DeletingAProductWithARejectedAdjustmentOnlyIs204()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var rejectedVariant = await CreateVariantAsync(factory, "V-REJECTED", null, [12]);
         var rejected = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, rejectedVariant, 3m)]));

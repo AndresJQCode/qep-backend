@@ -17,10 +17,13 @@ public sealed class InboundCloseApiTests
     private static async Task<Setup> ArrangeAsync(string code, decimal expected = 10)
     {
         var f = await CreateAsync();
-        var variant = await f.VariantAsync(code);
-        var line = Line(variant, expected);
-        var order = f.ConfirmedOrder(line);
-        return new Setup(f, variant, line.LineId, order, await f.OpenDocumentAsync(order.Id));
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var variant = await f.VariantAsync(code);
+            var line = Line(variant, expected);
+            var order = f.ConfirmedOrder(line);
+            return new Setup(f, variant, line.LineId, order, await f.OpenDocumentAsync(order.Id));
+        });
     }
 
     // Cuenta y confirma una recepción; devuelve el documento como quedó.

@@ -12,9 +12,8 @@ public sealed class WmsUnitOfWorkTests
     [Fact]
     public async Task TheDocumentLockIsExclusiveWhileTheTransactionIsOpen()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var documentId = Guid.CreateVersion7();
         await using var firstScope = factory.Services.CreateAsyncScope();
         await using var secondScope = factory.Services.CreateAsyncScope();
@@ -41,9 +40,8 @@ public sealed class WmsUnitOfWorkTests
     [Fact]
     public async Task TryLockWithoutATransactionThrows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
 

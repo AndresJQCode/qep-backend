@@ -5,7 +5,6 @@ using Modules.Purchases.Application;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.IntegrationTests.Incidents;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 using static Modules.Wms.IntegrationTests.Inbound.ReceivingFixture;
@@ -24,7 +23,7 @@ public sealed class PurchasesReceiptsReaderTests
 
     // La fila de la orden en Compras, la mínima que el adaptador necesita (tenant, proveedor y estado): el WMS de estas pruebas lee
     // las órdenes de un lector en memoria, así que la orden real de Compras se siembra aparte.
-    private static async Task InsertOrderAsync(PostgreSqlContainer database, Guid tenantId, Guid orderId, Guid supplierId) =>
+    private static async Task InsertOrderAsync(TestDatabase database, Guid tenantId, Guid orderId, Guid supplierId) =>
         await ExecuteAsync(
             database,
             """
@@ -97,9 +96,8 @@ public sealed class PurchasesReceiptsReaderTests
     [Fact]
     public async Task ABasicInventoryReceiptCountsToo()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var supplier = Guid.CreateVersion7();
         var order = Guid.CreateVersion7();
@@ -115,9 +113,8 @@ public sealed class PurchasesReceiptsReaderTests
     [Fact]
     public async Task AnAdjustmentOrAnotherTenantDoesNotCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var supplier = Guid.CreateVersion7();
         var counted = Guid.CreateVersion7();
@@ -148,9 +145,8 @@ public sealed class PurchasesReceiptsReaderTests
     [Fact]
     public async Task WithTheWmsModuleOffThereIsNoReading()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         // El tenant sólo con Compras: sin el módulo wms el ledger no cuenta como inventario, aunque tenga filas viejas.
         await SeedTenantAsync(factory, OtherTenantId, [Modules.Tenancy.Domain.TenantModuleKeys.Purchases]);
 

@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -63,15 +62,14 @@ public sealed class IncidentApiTests
         return await ReadAsync<IncidentDto>(response);
     }
 
-    private static Task<long> IncidentCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> IncidentCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.incidents");
 
     [Fact]
     public async Task ReportingAnUnreadableLabelReturns201Open()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (member, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -98,9 +96,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task RepeatingTheReportReturnsTheSavedResponseWith200()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -119,9 +116,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ReportingALocationMismatchWithAVariantCreatesACount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -141,9 +137,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ALocationMismatchWithoutAVariantHasNoCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -160,9 +155,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task GettingACountVarianceCarriesTheAdjustmentNumberAndStatus()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var adjustment = await AdjustmentTestSupport.ProposeAsync(
             s.Manager, AdjustmentTestSupport.Body(s, [AdjustmentTestSupport.Line(s.BinA, s.VariantId, -3)]));
@@ -186,9 +180,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task GettingAnIncidentWithAVerificationCarriesTheCountNumberAndStatus()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -206,9 +199,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task GettingSignsTheUrlOfAnAvailablePhotoOnlyAndTheActionsKeepIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var ready = await SeedEvidenceFileAsync(factory, s.TenantId, available: true);
         var uploading = await SeedEvidenceFileAsync(factory, s.TenantId);
@@ -233,9 +225,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ReportingWithoutAnyTaskPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SeedOperatorAsync(factory);
         using var reader = CreateClient(factory, OperatorSubject, TenantId, WmsPermissions.DocumentRead);
@@ -253,9 +244,8 @@ public sealed class IncidentApiTests
     [InlineData("SyncConflict")]
     public async Task ReportingATypeThatNeedsALineIs422TypeNotAllowed(string type)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -272,9 +262,8 @@ public sealed class IncidentApiTests
     [InlineData("   ")]
     public async Task ReportingWithoutANoteIs422ValidationFailed(string? note)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -288,9 +277,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ALocationOfAnotherWarehouseIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -307,9 +295,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AnUnknownVariantIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -323,9 +310,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AUnknownLotIs404AndALotWithoutItsVariantIsInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -343,9 +329,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AnUnknownSourceTaskIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -359,9 +344,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AScanOlderThanThirtyDaysIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -375,9 +359,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ReportingWithAPhotoOfAnotherTenantIs422EvidenceInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -394,9 +377,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ReportingWithSixPhotosIs422EvidenceInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -415,9 +397,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ListingFiltersByWarehouseStatusAndTypeNewestFirst()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateWarehouseAsync(s.Manager, "MDE");
         var otherBin = await CreateBinAsync(s.Manager, other.Id, "A", "A-01-01");
@@ -473,9 +454,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task GettingIncludesEvidenceEventsAllowedResolutionsAndNames()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var task = await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination, 5)]));
@@ -524,9 +504,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AnUnknownIncidentIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{IncidentsUrl()}/{Guid.NewGuid()}", Ct);
@@ -558,7 +537,7 @@ public sealed class IncidentApiTests
     private sealed record Conflict(LedgerSetup Setup, Guid Destination, TaskDto Task, Guid Reporter, HttpClient ReporterClient, Incident Incident);
 
     /// <summary>10 en A-01-02, un movimiento de 5 a B-01-01 y una novedad <c>SyncConflict</c> del operario por <paramref name="found"/>.</summary>
-    private static async Task<Conflict> ArrangeConflictAsync(PostgreSqlContainer database, QepApiFactory factory, decimal found = 3)
+    private static async Task<Conflict> ArrangeConflictAsync(TestDatabase database, QepApiFactory factory, decimal found = 3)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -574,15 +553,14 @@ public sealed class IncidentApiTests
         return new Conflict(s, destination, task, reporter, client, incident);
     }
 
-    private static Task<long> IncidentMovementsAsync(PostgreSqlContainer database) =>
+    private static Task<long> IncidentMovementsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_type = 'Incident'");
 
     [Fact]
     public async Task ReviewThenAcceptRoundTrips()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.UnreadableLabel));
         var supervisor = await SupervisorMemberAsync(factory);
@@ -609,9 +587,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.UnreadableLabel));
 
@@ -630,9 +607,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task TwoConcurrentReviewsLeaveOneWinnerAndOneStale()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.UnreadableLabel));
 
@@ -653,9 +629,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ResolvingWithANotAllowedResolutionIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var label = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.UnreadableLabel));
         var variance = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.CountVariance));
@@ -677,9 +652,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ResolvingOrRejectingFromAClosedStateIs422InvalidTransition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.UnreadableLabel));
         var conflict = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.SyncConflict));
@@ -703,9 +677,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task RejectingAShortMoveIs422ResolutionNotAllowed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.ShortMove));
 
@@ -720,9 +693,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task RejectingASyncConflictWithANote()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.SyncConflict));
 
@@ -744,9 +716,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AcceptingASyncConflictIntoStockMovesTheStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeConflictAsync(database, factory);
         using var _c = floor.ReporterClient;
         var s = floor.Setup;
@@ -777,9 +748,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task TheReporterCannotAcceptIntoStockTheirOwnConflict()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeConflictAsync(database, factory);
         using var _c = floor.ReporterClient;
         using var reporter = CreateClient(
@@ -797,9 +767,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AConflictWithNothingFoundCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeConflictAsync(database, factory, found: 0);
         using var _c = floor.ReporterClient;
 
@@ -817,9 +786,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task TwoConcurrentResolvesLeaveOneWinnerAndNoServerError()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.LocationMismatch));
 
@@ -841,9 +809,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ResolvingAndRejectingAConflictAtTheSameTimeNeverDoesBoth()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeConflictAsync(database, factory);
         using var _c = floor.ReporterClient;
         var supervisor = floor.Setup.Manager;
@@ -866,9 +833,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AFailureMovingTheStockRollsBackTheResolutionEntirely()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeConflictAsync(database, factory, found: 3);
         using var _c = floor.ReporterClient;
         var incident = floor.Incident;
@@ -909,9 +875,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AConflictFromACountCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await Tasks.TaskCountApiTests.ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);
@@ -935,9 +900,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task RepeatingTheResolveReturnsTheSavedResponse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeConflictAsync(database, factory);
         using var _c = floor.ReporterClient;
         var body = new { version = 1, resolution = "AcceptIntoStock" };
@@ -955,9 +919,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task ReviewResolveAndRejectWithoutDiscrepancyResolveAre403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.SyncConflict));
         var (_, operatorClient) = await SeedOperatorAsync(factory);
@@ -980,9 +943,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task AnUnknownIncidentIs404OnEveryAction()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unknown = Guid.NewGuid();
 
@@ -1002,9 +964,8 @@ public sealed class IncidentApiTests
     [Fact]
     public async Task OperatorActionsLeaveNoAudit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
