@@ -48,6 +48,45 @@ public sealed class ExportOrderPdfHandlerTests
         Assert.Equal($"Pedido-{harness.Order.OrderNumber}.pdf", harness.Storage.RequestedFileName);
     }
 
+    // La parte colombiana guarda sólo el id de su ciudad: el nombre lo pone Geography al generar.
+    [Fact]
+    public async Task TheOwnPartiesPrintTheNameOfTheirCity()
+    {
+        var medellin = Guid.CreateVersion7();
+        var cali = Guid.CreateVersion7();
+        var parties = QuotationParties.Empty with
+        {
+            BillingVatSurplus = false,
+            Billing = Party("Carrera 7 # 8-9", cali) with
+            {
+                IdentificationNumber = "1020304050",
+                IdentificationType = PartyIdentificationType.Cc,
+                PersonType = PartyPersonType.Natural,
+            },
+            Shipping = Party("Calle 10 # 20-30", medellin),
+        };
+        var geography = new StubQuotationGeographyLookup(
+            new Dictionary<Guid, string> { [medellin] = "Medellín", [cali] = "Cali" });
+        var harness = NewHarness(parties: parties, geography: geography);
+
+        await harness.Handler.HandleAsync(
+            new ExportOrderPdfCommand(TenantId, harness.Order.Id.Value), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Carrera 7 # 8-9, Cali", harness.Renderer.Last!.Billing.Location);
+        Assert.Equal("Calle 10 # 20-30, Medellín", harness.Renderer.Last.Shipping.Location);
+        Assert.Equal(1, geography.FindCityNamesCalls);
+    }
+
+    private static QuotationPartyDetails Party(string address, Guid cityId) => new()
+    {
+        Name = "Ana Ruiz",
+        Phone = "3109998877",
+        Email = "ana@ejemplo.co",
+        Address = address,
+        DepartmentId = Guid.CreateVersion7(),
+        CityId = cityId,
+    };
+
     // Descargar es leer: un pedido anulado sigue siendo el registro de lo acordado. El envío sí lo frena.
     [Fact]
     public async Task ACancelledOrderCanBeDownloaded()
@@ -92,9 +131,14 @@ public sealed class ExportOrderPdfHandlerTests
         CountingPdfRenderer Renderer,
         RecordingPdfStorage Storage);
 
-    private static Harness NewHarness(bool cancelled = false, IExecutionContext? executionContext = null)
+    private static Harness NewHarness(
+        bool cancelled = false,
+        IExecutionContext? executionContext = null,
+        QuotationParties? parties = null,
+        StubQuotationGeographyLookup? geography = null)
     {
-        var order = OrderBuilders.Pending(TenantId, AdvisorId, Now.AddDays(-1), clientId: ClientId);
+        geography ??= new StubQuotationGeographyLookup(new Dictionary<Guid, string>());
+        var order = OrderBuilders.Pending(TenantId, AdvisorId, Now.AddDays(-1), clientId: ClientId, parties: parties);
         if (cancelled)
         {
             order.Cancel(AdvisorId, "El cliente desistió", Now.AddHours(-1));
@@ -115,13 +159,13 @@ public sealed class ExportOrderPdfHandlerTests
                 new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
                 new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
                 new StubQuotationWithholdingLookup(),
-                new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+                geography,
                 new StubQuotationBuyerAccountLookup(),
                 new FixedTenantClock(Now),
                 new StubTenantDirectory()),
             new OrderPdfProvider(
                 renderer, storage, new FixedTenantClock(Now), new StubQuotationLogoLookup(),
-                new StubTenantDirectory(), new StubPdfContentStore(), new RichTextHtmlReader()),
+                new StubTenantDirectory(), new StubPdfContentStore(), new RichTextHtmlReader(), geography),
             storage,
             executionContext ?? new StubExecutionContext(SubjectId, TenantId),
             new FixedClock(Now));
