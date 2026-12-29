@@ -302,6 +302,103 @@ try {
 }
 finally { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
 
+# Descendientes de un proceso, sobre una foto inventada: la raíz es el 10 y arrancó a las 12:00.
+$rootStarted = [datetime]'2026-12-29T12:00:00'
+function Node([int]$id, [int]$parent, $started) { [pscustomobject]@{ ProcessId = $id; ParentProcessId = $parent; CreationDate = $started } }
+function Descendants($procs) { (@(Get-DescendantProcesses -Processes $procs -RootId 10 -RootStarted $rootStarted) | ForEach-Object ProcessId | Sort-Object) -join "," }
+$tree = @(
+    (Node 10 1 $rootStarted),
+    (Node 11 10 $rootStarted.AddSeconds(1)),
+    (Node 12 11 $rootStarted.AddSeconds(2)),
+    (Node 20 1 $rootStarted.AddSeconds(3)))
+Assert-Equal "descendientes: hijo y nieto, sin la raíz ni el de otro padre" "11,12" (Descendants $tree)
+# Windows reutiliza los PID: un huérfano viejo puede nombrar como padre un PID que hoy es de la raíz.
+Assert-Equal "descendientes: el que arrancó antes que la raíz no es hijo" "" (Descendants @((Node 30 10 $rootStarted.AddMinutes(-5))))
+Assert-Equal "descendientes: el que arrancó antes que su padre no es nieto" "11" (Descendants @((Node 11 10 $rootStarted.AddSeconds(5)), (Node 31 11 $rootStarted.AddSeconds(2))))
+Assert-Equal "descendientes: sin hora de arranque no cuenta" "" (Descendants @((Node 40 10 $null)))
+$cycle = @((Node 10 12 $rootStarted), (Node 11 10 $rootStarted), (Node 12 11 $rootStarted))
+Assert-Equal "descendientes: un ciclo termina" "11,12" (Descendants $cycle)
+
+# El árbol por el camino de respaldo (el de Windows PowerShell 5.1, sin Process.Kill(bool)), con procesos reales: uno
+# que lanza un hijo y otro independiente. Cada uno anota su PID, así sólo se tocan los que lanzó esta prueba.
+$treeDir = Join-Path ([IO.Path]::GetTempPath()) "engine-tree-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory $treeDir | Out-Null
+function Encode([string]$command) { [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)) }
+function Sleeper([string]$pidPath) { "Set-Content -LiteralPath '$pidPath' -Value `$PID; Start-Sleep 60" }
+function Start-Shell([string]$command) { Start-Process -FilePath $shell -ArgumentList "-NoProfile -EncodedCommand $(Encode $command)" -NoNewWindow -PassThru }
+function Wait-Pid([string]$pidPath) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while ($deadline.Elapsed.TotalSeconds -lt 30) {
+        $text = Get-Content -LiteralPath $pidPath -ErrorAction SilentlyContinue
+        if ($text) { return [int]$text }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "El proceso de prueba no anotó su PID en $pidPath"
+}
+function Test-Alive([int]$id) { $null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) }
+$launched = @()
+try {
+    $parentFile = Join-Path $treeDir "parent.pid"
+    $childFile = Join-Path $treeDir "child.pid"
+    $otherFile = Join-Path $treeDir "other.pid"
+    $parentCommand = "`$null = Start-Process -FilePath '$shell' -ArgumentList '-NoProfile -EncodedCommand $(Encode (Sleeper $childFile))' -NoNewWindow; $(Sleeper $parentFile)"
+    $root = Start-Shell $parentCommand
+    $launched += $root.Id
+    $other = Start-Shell (Sleeper $otherFile)
+    $launched += $other.Id
+    $parentId = Wait-Pid $parentFile
+    $childId = Wait-Pid $childFile
+    $otherId = Wait-Pid $otherFile
+    $launched += $parentId, $childId, $otherId
+
+    Stop-ProcessTree -Process $root -UseSnapshot
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "árbol por respaldo: muere el que se lanzó" "False,False" "$(Test-Alive $root.Id),$(Test-Alive $parentId)"
+    Assert-Equal "árbol por respaldo: muere su hijo" $false (Test-Alive $childId)
+    Assert-Equal "árbol por respaldo: el independiente sigue vivo" $true (Test-Alive $otherId)
+
+    # El que se cuelga puede haber lanzado otro: al vencer el plazo mueren los dos.
+    $hungChildFile = Join-Path $treeDir "hung-child.pid"
+    $hungCommand = "`$null = Start-Process -FilePath '$shell' -ArgumentList '-NoProfile -EncodedCommand $(Encode (Sleeper $hungChildFile))' -NoNewWindow; Start-Sleep 30"
+    Assert-Equal "motor colgado con hijo: plazo vencido" "False,True" (Check $hungCommand 10)
+    $hungChildId = Wait-Pid $hungChildFile
+    $launched += $hungChildId
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "motor colgado con hijo: el hijo muere" $false (Test-Alive $hungChildId)
+
+    # El PID sólo se detiene si sigue siendo el proceso que arrancó a la hora de la foto.
+    $sameFile = Join-Path $treeDir "same.pid"
+    $launched += (Start-Shell (Sleeper $sameFile)).Id
+    $sameId = Wait-Pid $sameFile
+    $launched += $sameId
+    $sameStarted = (Get-Process -Id $sameId).StartTime
+    Stop-SameProcess -Id $sameId -Started $sameStarted.AddMinutes(-5)
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "identidad: con otra hora de arranque no se toca" $true (Test-Alive $sameId)
+    Stop-SameProcess -Id $sameId -Started $sameStarted
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "identidad: con su hora de arranque se detiene" $false (Test-Alive $sameId)
+
+    # Si la foto falla (WMI colgado), la raíz se detiene igual. La foto es el borde con el sistema: se reemplaza dentro
+    # del módulo y se vuelve a importar después.
+    $noSnapshotFile = Join-Path $treeDir "no-snapshot.pid"
+    $noSnapshot = Start-Shell (Sleeper $noSnapshotFile)
+    $launched += $noSnapshot.Id
+    $launched += Wait-Pid $noSnapshotFile
+    try {
+        & (Get-Module TestSelection) { function script:Get-LiveProcesses { throw "WMI no responde" } }
+        Stop-ProcessTree -Process $noSnapshot -UseSnapshot -WarningVariable treeWarnings -WarningAction SilentlyContinue
+    }
+    finally { Import-Module (Join-Path $PSScriptRoot "..\TestSelection.psm1") -Force }
+    Start-Sleep -Milliseconds 500
+    Assert-Equal "foto que falla: la raíz muere igual" $false (Test-Alive $noSnapshot.Id)
+    Assert-Equal "foto que falla: se avisa" $true ("$treeWarnings" -like "*WMI no responde*")
+}
+finally {
+    $launched | Where-Object { Test-Alive $_ } | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $treeDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # El separador «--» y lo que le sigue van al final: `dotnet test` ignora un `-e` que llega después de «--»
 # y Testcontainers cae a Docker Desktop.
 $base = @("test", "p.csproj", "--no-build")

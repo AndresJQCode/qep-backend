@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-29 — **Pruebas: si el motor de contenedores no responde, el script detiene también lo que ese proceso haya lanzado** (en el Mac quedaba vivo un hijo).
+  Falta correr `TestSelection.Tests.ps1` con la última corrección, en el Mac y en PowerShell 5.1; rama `fix/engine-check-kills-children-921`, tarjeta https://trello.com/c/BezSm2v0.
 - 2026-12-29 — **Pruebas: las 5 de Quotations y Messaging que fallaban con carga quedan corregidas:** máximo 4 hosts propios a la vez, y la purga ya no compite con el worker.
   Quotations baja de 34 a 24 min y Messaging de 62 a 47; sólo pruebas, rama `fix/own-host-slots-quotations-messaging`, tarjeta https://trello.com/c/41AR4yTw.
 - 2026-12-29 — **Pruebas: Wms pasa a hosts y bases reutilizables; el proyecto baja de 2 h 41 min a 24 min en el Mac** (1.829 en verde, de 4 a 16 a la vez).
