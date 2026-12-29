@@ -551,6 +551,9 @@ public sealed class DuplicateProjectQuotationHandlerTests
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public void DiscardPendingChanges() => Discards++;
     }
 }

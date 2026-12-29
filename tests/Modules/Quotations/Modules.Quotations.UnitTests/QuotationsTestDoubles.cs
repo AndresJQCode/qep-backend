@@ -136,6 +136,9 @@ internal sealed class TokenAwareQuotationsUnitOfWork(Exception? failure = null) 
         return Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
     }
 
+    public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     public void DiscardPendingChanges()
     {
     }
@@ -542,7 +545,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind));
+        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.ClientId));
 
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
@@ -680,6 +683,9 @@ internal sealed class NoOpQuotationsUnitOfWork : IQuotationsUnitOfWork
 
     public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
+
+    public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 
     public void DiscardPendingChanges()
     {
@@ -899,7 +905,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult(
-            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind) : null);
+            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind, first.ClientId) : null);
 
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,

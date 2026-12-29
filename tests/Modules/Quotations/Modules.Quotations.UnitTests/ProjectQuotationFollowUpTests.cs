@@ -227,6 +227,9 @@ public sealed class ProjectQuotationFollowUpTests
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IQuotationsTransaction>(this);
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public void DiscardPendingChanges()
         {
         }

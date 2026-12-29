@@ -86,6 +86,8 @@ public sealed class ExternalQuotationService(
                 repository, unitOfWork, numberGenerator, numberingFormats, tenantClock, draft.TenantId, externalKey,
                 async (quotationNumber, today, now) =>
                 {
+                    // Antes de que el armado lea al cliente (spec 902).
+                    await unitOfWork.HoldCustomerReferenceAsync(draft.TenantId, draft.ClientId, cancellationToken);
                     built = await drafts.BuildAsync(
                         new QuotationDraftInput(draft.TenantId, draft.ClientId, quotationNumber, advisor, command, today, now),
                         cancellationToken);

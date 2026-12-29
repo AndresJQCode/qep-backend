@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Ai.Application;
 using Modules.Authorization.Application;
 using Modules.Identity.Application;
@@ -13,8 +14,10 @@ namespace Bootstrapper;
 /// Spec 2026-10-29 §8.3 y P-4: el borrador de cotización del agente sobre <see cref="IExternalQuotationWriter"/>. Traduce los rechazos de
 /// Quotations a lo que el agente necesita decidir: un cliente que no se puede cotizar traspasa (P-4); cualquier otro rechazo vuelve al modelo
 /// con su código. Corre fuera de la transacción de Ai (D-A13): la escritura es la transacción propia de Quotations.
+/// <para>Cada llamada resuelve el escritor en un scope propio (spec 902): un trabajo de IA hace varias en el suyo, y lo que Quotations
+/// memoiza por scope (<c>QuotationRequestMemo</c>) haría que una usara el cliente leído antes de tomar su candado.</para>
 /// </summary>
-internal sealed class AiQuotationDrafts(IExternalQuotationWriter writer) : IAiQuotationDrafts
+internal sealed class AiQuotationDrafts(IServiceScopeFactory scopes) : IAiQuotationDrafts
 {
     /// <summary>Los códigos de <c>QuotationCustomerEligibility</c>, en su orden, más el de un cliente borrado mientras se guardaba
     /// (<c>CustomerReferenceWrites</c> usa el mismo <c>client_not_found</c>).</summary>
@@ -35,6 +38,8 @@ internal sealed class AiQuotationDrafts(IExternalQuotationWriter writer) : IAiQu
         try
         {
             var account = request.BillingAccount;
+            await using var scope = scopes.CreateAsyncScope();
+            var writer = scope.ServiceProvider.GetRequiredService<IExternalQuotationWriter>();
             var created = await writer.CreateDraftAsync(
                 new ExternalQuotationDraft(
                     request.TenantId,

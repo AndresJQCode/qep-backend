@@ -98,6 +98,19 @@ public sealed class SaveQuotationHandler(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
         var now = clock.UtcNow;
 
+        // El candado del cliente antes de que ApplyAsync relea lo suyo, y hasta el commit (spec 902).
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.HoldCustomerReferenceAsync(command.TenantId, quotation.ClientId, cancellationToken);
+        // Una fusión confirmada entre la carga y el candado le cambia el cliente a la fila sin subir la versión: lo cargado es
+        // del cliente anterior, y es el mismo 412 que si la versión hubiera cambiado.
+        var stored = await repository.FindHeaderAsync(command.TenantId, quotation.Id, cancellationToken);
+        if (stored?.ClientId != quotation.ClientId)
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The quotation changed after it was loaded.");
+        }
+
         var outcome = await QuotationEditsApplication.ApplyAsync(
             quotation, command, command.TenantId, companyLookup, pricingLookup, settingsStore, priceRounding,
             shippingResolver,
@@ -152,6 +165,7 @@ public sealed class SaveQuotationHandler(
             outcome.ItemEdits, format, updatedBy, now, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return quotation.ToDto();
     }

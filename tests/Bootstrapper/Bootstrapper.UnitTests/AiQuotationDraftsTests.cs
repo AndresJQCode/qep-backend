@@ -1,6 +1,7 @@
 using Bootstrapper;
 using FluentValidation;
 using FluentValidation.Results;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Ai.Application;
 using Modules.Ai.Domain;
 using Modules.Quotations.Application;
@@ -27,7 +28,7 @@ public sealed class AiQuotationDraftsTests
     {
         var writer = new FakeWriter { Next = new ExternalQuotationResult(Guid.CreateVersion7(), "COT-0007", Advisor) };
 
-        var result = await new AiQuotationDrafts(writer).CreateAsync(Request(), Ct);
+        var result = await Drafts(writer).CreateAsync(Request(), Ct);
 
         Assert.Equal(AiQuotationDraftResult.Created("COT-0007", Advisor), result);
         var draft = Assert.Single(writer.Drafts);
@@ -45,7 +46,7 @@ public sealed class AiQuotationDraftsTests
     {
         var writer = new FakeWriter { Throw = new QuotationsDomainException(code, "no") };
 
-        Assert.Equal(AiQuotationDraftResult.CustomerNotReady(code), await new AiQuotationDrafts(writer).CreateAsync(Request(), Ct));
+        Assert.Equal(AiQuotationDraftResult.CustomerNotReady(code), await Drafts(writer).CreateAsync(Request(), Ct));
     }
 
     [Fact]
@@ -55,7 +56,7 @@ public sealed class AiQuotationDraftsTests
 
         Assert.Equal(
             AiQuotationDraftResult.Rejected("quotation.billing.account_not_found"),
-            await new AiQuotationDrafts(writer).CreateAsync(Request(), Ct));
+            await Drafts(writer).CreateAsync(Request(), Ct));
     }
 
     [Fact]
@@ -63,8 +64,11 @@ public sealed class AiQuotationDraftsTests
     {
         var writer = new FakeWriter { Throw = new ValidationException([new ValidationFailure("Items", "duplicada")]) };
 
-        Assert.Equal(AiQuotationDraftResult.Rejected("validation.failed"), await new AiQuotationDrafts(writer).CreateAsync(Request(), Ct));
+        Assert.Equal(AiQuotationDraftResult.Rejected("validation.failed"), await Drafts(writer).CreateAsync(Request(), Ct));
     }
+
+    private static AiQuotationDrafts Drafts(IExternalQuotationWriter writer) =>
+        new(new ServiceCollection().AddScoped(_ => writer).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
 
     private static AiQuotationDraftRequest Request() =>
         new(Tenant, Customer, Advisor, Account, [new AiQuotationDraftLine(Variant, 4)], "Nota", "ai:job:call");

@@ -208,6 +208,9 @@ public sealed class QuotationVariantDeletionTests
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("El servicio no abre transacciones.");
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public void DiscardPendingChanges()
         {
         }

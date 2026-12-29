@@ -1,43 +1,13 @@
 using BuildingBlocks.Application;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Modules.Quotations.Infrastructure.Messaging;
 
-// Spec 901: copia de QuotationsSupportEventsWorker. Espera el timbre del outbox hasta la red de seguridad; con Valkey caído, cada
-// 10 s. Sólo el apagado del host lo detiene; un tick fallido se registra y el siguiente reintenta.
-internal sealed partial class QuotationsCustomerEventsWorker(
-    IQueueDoorbell doorbell, QuotationsCustomerEventsProcessor processor, ILogger<QuotationsCustomerEventsWorker> logger) : BackgroundService
+// Spec 901.
+internal sealed class QuotationsCustomerEventsWorker(
+    IQueueDoorbell doorbell, QuotationsCustomerEventsProcessor processor, ILogger<QuotationsCustomerEventsWorker> logger)
+    : QuotationsOutboxWorker(doorbell, logger)
 {
-    internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Quotations Customers events tick failed.")]
-    private static partial void LogTickFailed(ILogger logger, Exception exception);
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var listener = doorbell.Listen(DoorbellQueues.Outbox);
-        await DoorbellPolling.RunAsync(
-            listener,
-            PollInterval,
-            DoorbellQueues.SafetyNet(DoorbellQueues.Outbox),
-            async _ =>
-            {
-                try
-                {
-                    return await processor.ProcessBatchAsync(stoppingToken);
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    LogTickFailed(logger, exception);
-                }
-
-                return false;
-            },
-            stoppingToken);
-    }
+    protected override Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
+        processor.ProcessBatchAsync(cancellationToken);
 }

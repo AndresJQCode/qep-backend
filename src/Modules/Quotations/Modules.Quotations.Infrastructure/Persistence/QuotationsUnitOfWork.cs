@@ -91,6 +91,9 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
 
     public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
 
+    public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        CustomerReferenceWrites.HoldAsync(dbContext.Database, tenantId, customerId, cancellationToken);
+
     // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; tarjeta 587): guardar una cotización o un pedido con cliente es escribir una
     // referencia a customers.customers, que no tiene FK. CustomerReferenceWrites toma el candado compartido de cada
     // cliente y, ya con él, comprueba que la fila exista y siga activa, todo dentro de la transacción que guarda (con transacción

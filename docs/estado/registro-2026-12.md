@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-29 — **Un borrador creado, guardado o cambiado de cliente mientras se edita la ficha ya no queda con los datos tributarios viejos;** guardar mientras se fusiona al cliente responde `412`.
+  Deuda de la 901, sin migración; sus pruebas nuevas quedan sin correr por decisión del owner; rama `fix/draft-customer-tax-debt-902`, tarjeta https://trello.com/c/KuyzCtvm.
 - 2026-12-29 — **Pruebas: si el motor de contenedores no responde, el script detiene también lo que ese proceso haya lanzado** (en el Mac quedaba vivo un hijo).
   Falta correr `TestSelection.Tests.ps1` con la última corrección, en el Mac y en PowerShell 5.1; rama `fix/engine-check-kills-children-921`, tarjeta https://trello.com/c/BezSm2v0.
 - 2026-12-29 — **Pruebas: las 5 de Quotations y Messaging que fallaban con carga quedan corregidas:** máximo 4 hosts propios a la vez, y la purga ya no compite con el worker.

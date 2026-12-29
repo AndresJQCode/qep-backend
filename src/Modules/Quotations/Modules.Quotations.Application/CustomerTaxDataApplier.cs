@@ -40,16 +40,10 @@ public sealed class CustomerTaxDataApplier(
             return false;
         }
 
-        // La fecha del documento y no la de hoy, como al cambiar de cliente: es el mismo documento.
-        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
-        var documentDate = DocumentDates.LocalDate(calendar, quotation.CreatedAt);
-        var customerWithholdings = await withholdingLookup.ForCustomerAsync(
-            tenantId, quotation.ClientId, country: null, documentDate, cancellationToken);
-        var municipal = await MunicipalContexts.ForCityAsync(
-            withholdingLookup, tenantId, quotation.ClientId, quotation.BillingAccount, quotation.OperationCityId,
-            documentDate, cancellationToken);
+        var taxes = await CustomerTaxSnapshot.ReadAsync(
+            withholdingLookup, tenantClock, quotation, quotation.ClientId, cancellationToken);
 
-        var sync = quotation.SyncCustomerTaxData(customer.VatSurplus, customerWithholdings, municipal, now);
+        var sync = quotation.SyncCustomerTaxData(customer.VatSurplus, taxes.Withholdings, taxes.Municipal, now);
         if (sync is null)
         {
             return false;

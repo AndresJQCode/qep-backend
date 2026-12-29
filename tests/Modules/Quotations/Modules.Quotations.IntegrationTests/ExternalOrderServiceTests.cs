@@ -487,6 +487,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             inner.BeginTransactionAsync(cancellationToken);
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            inner.HoldCustomerReferenceAsync(tenantId, customerId, cancellationToken);
+
         public void DiscardPendingChanges()
         {
             Discards++;

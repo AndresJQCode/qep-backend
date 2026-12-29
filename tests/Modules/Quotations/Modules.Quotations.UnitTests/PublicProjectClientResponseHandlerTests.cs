@@ -713,6 +713,9 @@ public sealed class PublicProjectClientResponseHandlerTests
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public void DiscardPendingChanges()
         {
             (_trackedQuotation, _trackedLink) = (null, null);

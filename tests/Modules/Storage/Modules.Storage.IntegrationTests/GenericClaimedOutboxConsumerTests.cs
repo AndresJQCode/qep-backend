@@ -109,6 +109,53 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
+    public async Task RenewingExtendsTheClaimFromNow()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = await AddEventAsync(factory, EventName, 1);
+        var consumer = ConsumerFor(factory);
+        var renewed = false;
+        InboxRow? before = null;
+        InboxRow? after = null;
+
+        await consumer.ProcessBatchAsync(
+            async (message, token) =>
+            {
+                before = await FindAsync(database.GetConnectionString(), messageId);
+                renewed = await consumer.RenewClaimAsync(message, token);
+                after = await FindAsync(database.GetConnectionString(), messageId);
+            },
+            (_, _, _) => { },
+            Ct);
+
+        Assert.True(renewed);
+        Assert.True(after!.ClaimedUntil > before!.ClaimedUntil);
+        Assert.Equal(1, after.Attempts);
+    }
+
+    [Fact]
+    public async Task RenewingFailsWhenAnotherReplicaReclaimedTheMessage()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = await AddEventAsync(factory, EventName, 1);
+        var consumer = ConsumerFor(factory);
+        bool? renewed = null;
+
+        await consumer.ProcessBatchAsync(
+            async (message, token) =>
+            {
+                await ReclaimAsync(factory, messageId);
+                renewed = await consumer.RenewClaimAsync(message, token);
+            },
+            (_, _, _) => { },
+            Ct);
+
+        Assert.False(renewed);
+    }
+
+    [Fact]
     public async Task TheMarkThrowsWhenAnotherReplicaAlreadyFinished()
     {
         await using var database = await StartDatabaseAsync();
@@ -222,6 +269,15 @@ public sealed class GenericClaimedOutboxConsumerTests
         var now = DateTimeOffset.UtcNow;
         await InboxClaims.TryClaimAsync<StorageInboxMessage>(dbContext, Consumer, messageId, now, Curve, Ct);
         Assert.True(await InboxClaims.TryMarkProcessedAsync<StorageInboxMessage>(dbContext, Consumer, messageId, now, Ct));
+    }
+
+    /// <summary>Otra réplica retoma el mensaje como si el reclamo de ésta ya hubiera vencido.</summary>
+    private static async Task ReclaimAsync(StorageApiFactory factory, Guid messageId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+        Assert.Equal(2, await InboxClaims.TryClaimAsync<StorageInboxMessage>(
+            dbContext, Consumer, messageId, DateTimeOffset.UtcNow.AddHours(1), Curve, Ct));
     }
 
     private sealed record InboxRow(DateTimeOffset? ProcessedAt, DateTimeOffset? ClaimedUntil, int Attempts);

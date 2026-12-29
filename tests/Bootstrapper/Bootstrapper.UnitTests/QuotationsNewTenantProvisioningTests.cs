@@ -57,6 +57,9 @@ public sealed class QuotationsNewTenantProvisioningTests
             return Task.FromResult<IQuotationsTransaction>(new Transaction(steps));
         }
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public void DiscardPendingChanges() => throw new NotSupportedException();
     }
 
