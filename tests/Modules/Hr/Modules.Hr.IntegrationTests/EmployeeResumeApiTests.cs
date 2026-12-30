@@ -376,6 +376,21 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
     }
 
     [Fact]
+    public async Task AResumeTheStoreNoLongerHasIs404()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        var fileId = _fixture.Documents.Seed();
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, fileId));
+        _fixture.Documents.Seed(fileId, HrDocumentState.NotFound);
+
+        var response = await tenant.Hr.GetAsync(ResumeUrl(tenant, detail), Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("hr.file.not_found", CodeOf(await JsonOfAsync(response)));
+    }
+
+    [Fact]
     public async Task TheDownloadNeedsEmployeeRead()
     {
         var (tenant, _, detail) = await HiredAsync();

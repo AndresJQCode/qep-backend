@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Hr.Application;
-using Modules.Hr.Domain;
 using Modules.Storage.Application;
 using Npgsql;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
@@ -33,16 +32,6 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
     {
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode} {response.StatusCode}: {await BodyAsync(response)}");
         return await JsonOfAsync(response);
-    }
-
-    // Todavía no hay ruta que la escriba: se adjunta por el repositorio y la unidad de trabajo del host.
-    private async Task AttachResumeAsync(HrTenant tenant, JsonElement detail, Guid fileId)
-    {
-        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
-        var employeeId = new EmployeeId(detail.GetProperty("employee").GetProperty("id").GetGuid());
-        var employee = await scope.ServiceProvider.GetRequiredService<IEmployeeRepository>().FindAsync(tenant.Id, employeeId, Ct);
-        employee!.SetResume(new DocumentRef(fileId, "hoja.pdf"), HrApiFixture.DefaultNow);
-        await scope.ServiceProvider.GetRequiredService<IHrUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     [Fact]
@@ -82,7 +71,7 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
         var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
         await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/medical-exams/{examId}/document", new { fileId = examFile }, Ct));
         var resumeFile = _fixture.Documents.Seed();
-        await AttachResumeAsync(tenant, detail, resumeFile);
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/resume", new { fileId = resumeFile }, Ct));
 
         Guid[] used = [contractFile, salaryFile, assignmentFile, renewalFile, examFile, resumeFile];
         Guid[] asked = [.. used, Guid.NewGuid()];
@@ -125,7 +114,7 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
         var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
         await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/medical-exams/{examId}/document", new { fileId = examFile }, Ct));
         var resumeFile = _fixture.Documents.Seed();
-        await AttachResumeAsync(tenant, detail, resumeFile);
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/resume", new { fileId = resumeFile }, Ct));
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var usage = scope.ServiceProvider.GetRequiredService<IHrDocumentUsage>();

@@ -187,6 +187,30 @@ public sealed class HrDocumentReleaseApiTests : IClassFixture<HrApiFixture>
     }
 
     [Fact]
+    public async Task AResumeWriteThatLosesTheRaceChangesAndReleasesNothing()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        var url = $"{EmployeeUrl(tenant, detail)}/resume";
+        var previous = _fixture.Documents.Seed();
+        var winning = _fixture.Documents.Seed();
+        var losing = _fixture.Documents.Seed();
+        await OkAsync(await PutDocumentAsync(tenant, url, previous));
+        // La perdedora ya cargó la ficha cuando completa su archivo: ahí se guarda la ganadora, antes de que ella guarde.
+        _fixture.Documents.BeforeCompleting(losing, async () => await OkAsync(await PutDocumentAsync(tenant, url, winning)));
+
+        var response = await PutDocumentAsync(tenant, url, losing);
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Equal("concurrency.conflict", CodeOf(await JsonOfAsync(response)));
+        var read = await GetEmployeeAsync(tenant, detail);
+        Assert.Equal(winning, read.GetProperty("employee").GetProperty("resume").GetProperty("fileId").GetGuid());
+        // Sólo el aviso de la ganadora: el de la perdedora se iba en el mismo SaveChanges que no se confirmó.
+        Assert.Equal([previous], Assert.Single(await ReleasesAsync(tenant)));
+    }
+
+    [Fact]
     public async Task DeletingAnExamWithoutPdfReleasesNothing()
     {
         using var tenant = await NewTenantAsync(_fixture);
