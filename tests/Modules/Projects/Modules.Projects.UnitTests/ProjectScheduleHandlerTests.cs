@@ -163,6 +163,34 @@ public sealed class ProjectScheduleHandlerTests
     }
 
     [Fact]
+    public async Task TheStoriesCarryTheirAcceptanceCriteriaCounts()
+    {
+        var project = Quoted(Item("Uno"), Item("Dos"));
+        var target = project.Stories[0];
+        project.EditStory(
+            target.Id,
+            null,
+            new StoryEdit(
+                target.Title,
+                null,
+                target.EpicId,
+                null,
+                null,
+                [
+                    new AcceptanceCriterionInput(null, "Agenda enviada", true),
+                    new AcceptanceCriterionInput(null, "Acta firmada", true),
+                    new AcceptanceCriterionInput(null, "Alcance revisado", false),
+                ]),
+            MemberId,
+            DateTimeOffset.UtcNow);
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal([2, 0], schedule.Stories.Select(story => story.CriteriaDone));
+        Assert.Equal([3, 0], schedule.Stories.Select(story => story.CriteriaTotal));
+    }
+
+    [Fact]
     public async Task DoneOverdueAndUndatedStories()
     {
         _clock = new FakeTenantClock(new DateTimeOffset(2027, 3, 10, 12, 0, 0, TimeSpan.Zero));

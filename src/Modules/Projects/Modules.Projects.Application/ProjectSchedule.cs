@@ -42,7 +42,9 @@ public sealed record ProjectScheduleEpicDto(
 /// <c>null</c> sin responsable o sin nombre, como en el tablero. <c>estimatedMinutes</c> y <c>overdue</c> son reglas del dominio (la foto del
 /// alcance y el «hoy» de la empresa) que la pantalla no puede calcular. <c>dependsOnStoryIds</c> va por número de historia y vacía si no depende de
 /// ninguna. <c>dependencyConflict</c> es <c>true</c> si empieza antes de que termine alguna de ellas: viaja porque la regla cuenta historias hechas y
-/// fechas sueltas, y la pantalla no debe repetirla. <c>baselineStartDate</c> y <c>baselineDueDate</c> son las fechas de la línea base, <c>null</c>
+/// fechas sueltas, y la pantalla no debe repetirla. <c>criteriaDone</c> y <c>criteriaTotal</c> son los criterios de aceptación cumplidos y
+/// todos, los mismos conteos del tablero: el cronograma no trae los criterios, y van los dos y no un porcentaje para distinguir «sin criterios»
+/// de «ninguno cumplido». <c>baselineStartDate</c> y <c>baselineDueDate</c> son las fechas de la línea base, <c>null</c>
 /// si no estaba en ella. <c>delayBusinessDays</c> son los días hábiles entre la fecha objetivo acordada y la de hoy (positivo es atraso, negativo
 /// adelanto), <c>null</c> si falta alguna o no se puede medir: viaja calculado porque los festivos los sabe el backend.</summary>
 public sealed record ProjectScheduleStoryDto(
@@ -55,6 +57,8 @@ public sealed record ProjectScheduleStoryDto(
     DateOnly? StartDate,
     DateOnly? DueDate,
     int? EstimatedMinutes,
+    int CriteriaDone,
+    int CriteriaTotal,
     bool Overdue,
     IReadOnlyList<Guid> DependsOnStoryIds,
     bool DependencyConflict,
@@ -111,22 +115,29 @@ public sealed class ProjectScheduleComposer(
             project.Epics.OrderBy(epic => epic.Position).Select(epic => EpicOf(epic, storiesByEpic[epic.Id].ToList())).ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
-                .Select(story => new ProjectScheduleStoryDto(
-                    story.Id,
-                    story.Key,
-                    story.Title,
-                    story.EpicId,
-                    story.Column.ToString(),
-                    story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
-                    story.StartDate,
-                    story.DueDate,
-                    project.EstimatedMinutesOf(story),
-                    story.IsOverdue(today),
-                    dependsOn[story.Id],
-                    conflicted.Contains(story.Id),
-                    story.BaselineStartDate,
-                    story.BaselineDueDate,
-                    story.BaselineDueDate is { } agreed && story.DueDate is { } due ? delay.Between(agreed, due) : null))
+                .Select(story =>
+                {
+                    // La propiedad ordena y copia la lista en cada lectura: se lee una sola vez.
+                    var criteria = story.Criteria;
+                    return new ProjectScheduleStoryDto(
+                        story.Id,
+                        story.Key,
+                        story.Title,
+                        story.EpicId,
+                        story.Column.ToString(),
+                        story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
+                        story.StartDate,
+                        story.DueDate,
+                        project.EstimatedMinutesOf(story),
+                        criteria.Count(criterion => criterion.Done),
+                        criteria.Count,
+                        story.IsOverdue(today),
+                        dependsOn[story.Id],
+                        conflicted.Contains(story.Id),
+                        story.BaselineStartDate,
+                        story.BaselineDueDate,
+                        story.BaselineDueDate is { } agreed && story.DueDate is { } due ? delay.Between(agreed, due) : null);
+                })
                 .ToList(),
             milestones,
             baseline is null
