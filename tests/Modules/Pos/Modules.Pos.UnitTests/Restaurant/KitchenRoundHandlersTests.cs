@@ -384,4 +384,21 @@ public sealed class KitchenRoundHandlersTests
             (entry.Action, entry.ResourceType, entry.ResourceId));
         Assert.Equal([$"check:{check.Id.Value}", "item:HAM-1:1.5"], entry.ChangedFields);
     }
+
+    [Fact]
+    public async Task TheFloorShowsTheTotalOfEachCheck()
+    {
+        var check = Seed();
+        var empty = _world.NewCheck(_world.Floors.Stored[0].Tables[1]);
+        _world.Checks.Stored.Add(empty);
+        await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(), Lemonade());
+
+        var floor = await new GetFloorHandler(
+                _world.Floors, _world.Checks, _world.Context(RestaurantPermissions.TableRead), _world.TenantClock)
+            .HandleAsync(new GetFloorQuery(_world.TenantId), Ct);
+
+        Assert.Equal(
+            [("COP", 43_000m), (null, 0m)],
+            floor.Tables.Select(table => (table.Check!.Currency, table.Check.Total)));
+    }
 }

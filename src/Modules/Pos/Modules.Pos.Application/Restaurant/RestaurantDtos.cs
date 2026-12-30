@@ -54,13 +54,17 @@ public sealed record FloorElementDto(
 /// <summary>Cifras del salón entero; van calculadas para que la pantalla no las sume.</summary>
 public sealed record FloorSummaryDto(int TableCount, int OccupiedTableCount, int GuestCount);
 
+/// <param name="Currency">Nula mientras no se haya enviado ninguna comanda.</param>
+/// <param name="Total">Lo consumido, sin los platos cancelados: el salón lo muestra sin traer la cuenta.</param>
 public sealed record TableCheckSummaryDto(
     Guid Id,
     int GuestCount,
     DateTimeOffset OpenedAt,
     DateTimeOffset OpenedAtLocal,
     string WaiterName,
-    bool HasItems);
+    bool HasItems,
+    string? Currency,
+    decimal Total);
 
 /// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
 public sealed record TableCheckDto(
