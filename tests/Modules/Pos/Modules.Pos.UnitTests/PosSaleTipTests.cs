@@ -106,4 +106,63 @@ public sealed class PosSaleTipTests
 
         Assert.Equal((400m, 40m), (sale.Total, sale.TipAmount));
     }
+
+    // La caja del ejemplo: base 100.000, venta de 43.000 y propina de 4.300.
+    private static (CashSession Session, PosSale Sale) Register(PosPaymentInput payment)
+    {
+        var session = OpenSession();
+        var sale = Sell([payment], 4_300m, session);
+        session.RegisterSale(sale, Now);
+        return (session, sale);
+    }
+
+    [Fact]
+    public void TheTipIsExpectedCashButNotSales()
+    {
+        var (session, _) = Register(Cash(47_300m));
+
+        Assert.Equal(
+            (43_000m, 43_000m, 4_300m, 147_300m),
+            (session.SalesTotal, session.CashTotal, session.CashTipTotal, session.LiveExpectedCash));
+        Assert.Equal((0m, 0m), (session.CardTipTotal, session.TransferTipTotal));
+    }
+
+    [Fact]
+    public void ACardTipLeavesTheExpectedCashAsItWas()
+    {
+        var (session, _) = Register(Card(47_300m));
+
+        Assert.Equal(
+            (43_000m, 43_000m, 4_300m, 0m, 100_000m),
+            (session.SalesTotal, session.CardTotal, session.CardTipTotal, session.CashTipTotal, session.LiveExpectedCash));
+    }
+
+    [Fact]
+    public void VoidingWhileOpenTakesTheTipBack()
+    {
+        var (session, sale) = Register(Cash(47_300m));
+        sale.Void("Se equivocó de mesa", Cashier, Now);
+
+        session.RegisterVoid(sale, Now);
+
+        Assert.Equal(
+            (0m, 0m, 0m, 100_000m),
+            (session.SalesTotal, session.CashTotal, session.CashTipTotal, session.LiveExpectedCash));
+    }
+
+    [Fact]
+    public void VoidingAfterCloseReportsTheTipApart()
+    {
+        var (session, sale) = Register(Cash(47_300m));
+        session.Close(147_300m, null, Now);
+        sale.Void("Se equivocó de mesa", Cashier, Now);
+
+        session.RegisterVoid(sale, Now);
+
+        Assert.Equal((147_300m, 43_000m, 4_300m), (session.ExpectedCash, session.CashTotal, session.CashTipTotal));
+        Assert.Equal(
+            (43_000m, 43_000m, 4_300m, 0m, 0m),
+            (session.VoidedAfterCloseTotal, session.VoidedAfterCloseCashTotal, session.VoidedAfterCloseCashTipTotal,
+                session.VoidedAfterCloseCardTipTotal, session.VoidedAfterCloseTransferTipTotal));
+    }
 }
