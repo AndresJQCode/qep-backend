@@ -26,7 +26,9 @@ internal sealed partial class DraftCatalogRefreshProcessor(
     [LoggerMessage(Level = LogLevel.Error, Message = "Quotation {QuotationId} of tenant {TenantId} could not leave the catalog refresh queue or be moved in it; its row stays and is retried.")]
     private static partial void LogSettleFailed(ILogger logger, Exception exception, Guid quotationId, Guid tenantId);
 
-    /// <returns><c>true</c> si tomó alguna fila: el lote lleva un tope por tenant, así que puede haber más.</returns>
+    /// <returns><c>true</c> si movió alguna fila (la actualizó, la descartó o la reagendó): el lote lleva un tope por tenant, así que
+    /// puede haber más. <c>false</c> si no movió ninguna: no había vencidas, las tiene otra réplica, o fallaron y tampoco se pudieron
+    /// descartar ni reagendar.</returns>
     public async Task<bool> ProcessBatchAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<DraftCatalogRefresh> due;

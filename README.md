@@ -2132,9 +2132,9 @@ Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-des
   `quotations.draft_catalog_refreshes`, y el mismo worker actualiza cada borrador en su propia transacción, máximo 10 por empresa y
   50 por lote. Deja una entrada `Edited` sin miembro en el historial (con el precio, el IVA y el descuento de antes y de ahora) y la
   auditoría `quotation.quotation.catalog_pricing_synced`. Si nada cambia, el borrador no se toca.
-- **Reparto de los mensajes:** cada pasada del consumidor toma primero el mensaje más viejo de cada empresa, después el segundo de
-  cada una, así que una sincronización grande no demora a las demás. Un mensaje de toda la empresa termina de una vez, en su misma
-  transacción, hasta 500 mensajes pendientes suyos que ningún otro pod haya tomado.
+- **Reparto de los mensajes:** cada pasada del consumidor toma primero el mensaje más viejo de cada espacio de trabajo, después el
+  segundo de cada uno, así que una sincronización grande no demora a los demás. Un mensaje de todo el espacio de trabajo termina de una
+  vez, en su misma transacción, hasta 500 mensajes pendientes suyos que ningún otro pod haya tomado.
 - **Qué no sigue:** las enviadas, convertidas, anuladas, vencidas, eliminadas, las de proyecto y los pedidos; el flete; y una línea
   cuyo producto quedó inactivo, sin precio en la moneda o ya no existe, que conserva el precio y el impuesto hasta que se reactive.
   Cambiar **sólo** la regla de redondeo o la compra mínima de la empresa no dispara nada.

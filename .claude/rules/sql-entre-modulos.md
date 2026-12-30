@@ -307,3 +307,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   formato de `correlation_id` (id del pedido, formato «D») o la propiedad `tenantId` del payload no falla: la marca deja de verse y un
   `created` tardío vuelve a enlazar un pedido eliminado. Lo amarran `QuotationEventsWorkerTests` (contra el esquema migrado, con filas
   sembradas a mano) y `OrderDeleteApiTests.DeletingWritesTheAuditEntryAndTheDeletedEvent` (lo que escribe el publicador).
+- **`InboxClaims.FairBatch` (BuildingBlocks) lee `platform.outbox_messages` por nombre** (`event_name`, `correlation_id`,
+  `occurred_at`, `id`; spec 917). La usa el consumidor `quotations.catalog-events`. Renombrar una de esas columnas compila y deja el
+  lote fallando en cada pasada; la amarra `GenericClaimedOutboxConsumerTests.AFairBatchStartsWithTheOldestOfEachCorrelation`.

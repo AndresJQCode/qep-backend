@@ -73,12 +73,16 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
         {
             // Antes de encolar: un mensaje visible aquí ya tiene su cambio confirmado, y cada borrador relee el catálogo después.
             // Uno que llegue más tarde no está en la lista y se procesa aparte.
+            // null: el mensaje es de variantes y no cubre a ningún otro.
             var covered = effective.VariantIds is null
                 ? await ListCoveredAsync(message, effective.TenantId, cancellationToken)
-                : [];
+                : null;
             await message.Services.GetRequiredService<IDraftCatalogRefreshQueue>()
                 .EnqueueAsync(effective.TenantId, effective.VariantIds, message.Now, cancellationToken);
-            await claims.FinishUnclaimedAsync(message, covered, cancellationToken);
+            if (covered is not null)
+            {
+                await claims.FinishUnclaimedAsync(message, covered, cancellationToken);
+            }
         }
 
         await claims.MarkProcessedAsync(message, cancellationToken);

@@ -135,6 +135,36 @@ public sealed class DraftCatalogRefreshProcessorTests
             $"WHERE message_id = '{claimed}' AND processed_at IS NULL AND attempts = 1");
     }
 
+    // La lista de cubiertos se lee antes de encolar: un cambio que llega mientras se encola no está en ella, y no se pierde.
+    [Fact]
+    public async Task AChangeArrivingWhileEnqueuingIsNotFinished()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory);
+        await DraftAsync(fx);
+        await DrainAsync(factory);
+        var first = await PublishAsync(fx, null, DateTimeOffset.UtcNow);
+        var late = Guid.CreateVersion7();
+        await ExecuteSqlAsync(
+            factory,
+            "CREATE FUNCTION quotations.publish_late() RETURNS trigger LANGUAGE plpgsql AS $body$ BEGIN " +
+            "INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts) " +
+            $"VALUES ('{late}', 'catalog.pricing.changed.v1', " +
+            $"jsonb_build_object('tenantId', '{fx.TenantId}', 'variantIds', null), '{fx.TenantId}', now(), 0); " +
+            "RETURN NULL; END $body$");
+        await ExecuteSqlAsync(
+            factory,
+            "CREATE TRIGGER publish_late AFTER INSERT ON quotations.draft_catalog_refreshes FOR EACH STATEMENT " +
+            "EXECUTE FUNCTION quotations.publish_late()");
+
+        await factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.Equal(1, await FinishedAsync(fx, [first]));
+        await SqlAsync(fx, $"UPDATE platform.outbox_messages SET attempts = attempts WHERE id = '{late}'");
+        Assert.Equal(0, await FinishedAsync(fx, [late]));
+    }
+
     [Fact]
     public async Task AFailedExpansionFinishesNothing()
     {
@@ -292,11 +322,14 @@ public sealed class DraftCatalogRefreshProcessorTests
         await PutFirstAsync(fx, broken.Id);
         await BreakAsync(fx, broken.Id);
         await BreakQueueAsync(fx, "UPDATE", broken.Id);
+        var logger = new RecordingLogger<DraftCatalogRefreshProcessor>();
 
-        var taken = await factory.Services.GetRequiredService<DraftCatalogRefreshProcessor>().ProcessBatchAsync(Ct);
+        var taken = await ProcessorWith(factory, logger).ProcessBatchAsync(Ct);
 
         Assert.True(taken);
         Assert.Equal(238_000m, (await GetAsync(fx, healthy.Id)).Total);
+        // El primer intento es un aviso: el único error es el de la fila que no se pudo reagendar.
+        Assert.Equal((object)broken.Id, Assert.Single(Errors(logger)).State["QuotationId"]);
         await FixQueueAsync(fx);
         await SqlAsync(
             fx,
@@ -316,11 +349,13 @@ public sealed class DraftCatalogRefreshProcessorTests
         await EnqueueAsync(fx);
         await PutFirstAsync(fx, broken.Id);
         var fail = new OnError<DraftCatalogRefreshProcessor>(() => BreakQueueAsync(fx, "DELETE", broken.Id));
-        var processor = new DraftCatalogRefreshProcessor(factory.Services.GetRequiredService<IServiceScopeFactory>(), fail);
 
-        await processor.ProcessBatchAsync(Ct);
+        var taken = await ProcessorWith(factory, fail).ProcessBatchAsync(Ct);
 
+        Assert.True(taken);
         Assert.Equal(119_000m, (await GetAsync(fx, healthy.Id)).Total);
+        // Dos errores del roto: que no cabe, y que su fila no se pudo descartar.
+        Assert.Equal([broken.Id, broken.Id], Errors(fail.Recorded).Select(entry => (Guid)entry.State["QuotationId"]!));
         await FixQueueAsync(fx);
         Assert.Equal(1, await QueuedAsync(fx));
     }
@@ -337,16 +372,27 @@ public sealed class DraftCatalogRefreshProcessorTests
         await EnqueueAsync(fx);
         await BreakAsync(fx, broken.Id);
         await BreakQueueAsync(fx, "UPDATE", broken.Id);
+        var logger = new RecordingLogger<DraftCatalogRefreshProcessor>();
 
-        var taken = await factory.Services.GetRequiredService<DraftCatalogRefreshProcessor>().ProcessBatchAsync(Ct);
+        var taken = await ProcessorWith(factory, logger).ProcessBatchAsync(Ct);
 
         Assert.False(taken);
+        Assert.Equal((object)broken.Id, Assert.Single(Errors(logger)).State["QuotationId"]);
     }
+
+    private static DraftCatalogRefreshProcessor ProcessorWith(
+        QepApiFactory factory, ILogger<DraftCatalogRefreshProcessor> logger) =>
+        new(factory.Services.GetRequiredService<IServiceScopeFactory>(), logger);
+
+    private static IEnumerable<RecordedLogEntry> Errors(RecordingLogger<DraftCatalogRefreshProcessor> logger) =>
+        logger.Entries.Where(entry => entry.Level == LogLevel.Error);
 
     // Corre la acción una vez, en el primer log de error.
     private sealed class OnError<T>(Func<Task> action) : ILogger<T>
     {
         private Func<Task>? _pending = action;
+
+        public RecordingLogger<T> Recorded { get; } = new();
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -355,6 +401,7 @@ public sealed class DraftCatalogRefreshProcessorTests
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            Recorded.Log(logLevel, eventId, state, exception, formatter);
             if (logLevel == LogLevel.Error)
             {
                 Interlocked.Exchange(ref _pending, null)?.Invoke().GetAwaiter().GetResult();
