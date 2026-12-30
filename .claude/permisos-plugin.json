@@ -8,8 +8,6 @@
     "PowerShell(.\\scripts\\test-feature.ps1 *)",
     "Bash(./scripts/test-feature.ps1)",
     "Bash(./scripts/test-feature.ps1 *)",
-    "PowerShell(dotnet restore *)",
-    "Bash(dotnet restore *)",
     "PowerShell(.\\scripts\\run-all-tests.ps1)",
     "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
     "Bash(./scripts/run-all-tests.ps1)",
