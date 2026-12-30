@@ -36,4 +36,6 @@ public sealed record WholesalerFinalLine(
     decimal Quantity,
     decimal UnitCost,
     decimal TaxRatePercent,
-    decimal? UnitPrice = null);
+    decimal? UnitPrice = null,
+    // Tarjeta 941: por qué el mayorista cambió la línea; una agregada no lleva.
+    string? ChangeReason = null);

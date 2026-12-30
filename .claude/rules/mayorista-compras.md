@@ -19,6 +19,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   fallo a mitad dejaría la invitación gastada y la relación a medias, sin link para reintentar. Si otra pestaña crea el tenant
   reservado mientras ésta valida el slug, el `slug.taken` es el propio y la aceptación termina sobre él
   (`DistributorInvitationService`, Review Focus 1).
+- **El motivo del ajuste vive con lo pedido, no en la línea** (tarjeta 941). `quotations.order_requested_lines` guarda, una fila por
+  variante pedida, la línea de la orden de compra, el nombre, la cantidad y el precio con IVA con que nació, y el motivo; la fila
+  sobrevive aunque la línea se quite. **«Ajustada» no se guarda**: `Order.WholesaleAdjustments` compara lo pedido con las líneas de
+  hoy, y todo lector del motivo (respuesta y evento) pasa por ahí, para que nunca se vea el de una línea que volvió a lo pedido. Un
+  pedido creado antes del cambio (o por un pod viejo) se captura en su primera edición o al agregarle productos, sólo si su
+  historial no tiene un `ItemsChanged`; si ya fue editado, se queda sin ajustes ni motivos. La limpieza de motivos
+  (`DropSettledChangeReasons`) va al final del guardado y no dentro de los mutadores de líneas: entre cambiar la cantidad y el precio
+  la línea puede coincidir con lo pedido sin haber vuelto. Compras empareja el motivo de una línea quitada por **id de línea de la
+  orden** (`removedLines` del evento), nunca por variante ni por código.
 - **`Supplier.LinkedTenantId` lo escribe sólo `ISupplierLinking`** (D-8). El formulario de proveedores no lo acepta (un
   `linkedTenantId` en el cuerpo se ignora) y un proveedor vinculado no cambia de documento: 422
   `suppliers.supplier.linked_identity_locked`.

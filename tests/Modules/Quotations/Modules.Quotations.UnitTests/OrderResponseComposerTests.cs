@@ -433,6 +433,46 @@ public sealed class OrderResponseComposerTests
         Assert.All(response.Items, item => Assert.Null(item.FromPurchaseOrder));
     }
 
+    // Tarjeta 941: los ajustes viajan con lo pedido y con las líneas quitadas, que ya no están en items.
+    [Fact]
+    public async Task AdjustmentsTravelWithTheRequestedQuantityAndTheRemovedLines()
+    {
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        var order = WholesaleOrderFixtures.Wholesale(
+            WholesaleOrderFixtures.Line(a, 10m, 11_900m), WholesaleOrderFixtures.Line(b, 5m, 8_000m));
+        order.UpdateItemQuantity(order.Items.Single(item => item.VariantId == a).Id, 6m, 0m, 0, WholesaleOrderFixtures.Advisor, Now);
+        order.RemoveItem(order.Items.Single(item => item.VariantId == b).Id, WholesaleOrderFixtures.Advisor, Now);
+        order.SetChangeReasons(
+            new Dictionary<Guid, string?> { [a] = "Sin existencias" }, WholesaleOrderFixtures.Advisor, Now);
+
+        var response = await Composer().ComposeAsync(
+            TenantId, new OrderDetailDto(order.ToDto(), null, []), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [
+                new OrderWholesaleAdjustmentDto(a, "Aceite", 10m, "Sin existencias"),
+                new OrderWholesaleAdjustmentDto(b, "Aceite", 5m, null),
+            ],
+            response.WholesaleAdjustments);
+    }
+
+    [Fact]
+    public async Task AnOrderWithoutAdjustmentsCarriesAnEmptyList()
+    {
+        var wholesale = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(Guid.CreateVersion7(), 1m, 8_500m));
+        var manual = OrderBuilders.Pending(TenantId, AdvisorId, Now, ClientId);
+
+        foreach (var order in new[] { wholesale, manual })
+        {
+            var response = await Composer().ComposeAsync(
+                TenantId, new OrderDetailDto(order.ToDto(), null, []), TestContext.Current.CancellationToken);
+
+            Assert.NotNull(response.WholesaleAdjustments);
+            Assert.Empty(response.WholesaleAdjustments);
+        }
+    }
+
     // Spec 2026-12-03 miniaturas-producto: el detalle del pedido reutiliza el composer de las líneas y trae la miniatura.
     [Fact]
     public async Task TheOrderLineCarriesTheProductThumbnail()

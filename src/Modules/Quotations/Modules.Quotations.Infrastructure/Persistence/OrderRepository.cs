@@ -20,15 +20,16 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         return string.IsNullOrEmpty(trimmed) ? null : $"%{EscapeLikeWildcards(trimmed)}%";
     }
 
-    // El agregado entero: líneas, partes y comprobantes. Lo que lee un pedido para mostrarlo o
-    // editarlo necesita las tres. AsSplitQuery: tres colecciones en una sola consulta darían el producto cartesiano
-    // líneas × partes × comprobantes por cada lectura; así es un comando por colección (más el del pedido). Todos los
-    // llamadores traen un pedido por clave, sin Skip/Take, así que el split no necesita un orden estable.
+    // El agregado entero: líneas, partes, comprobantes y lo pedido (tarjeta 941). Lo que lee un pedido para mostrarlo o
+    // editarlo necesita las cuatro. AsSplitQuery: cuatro colecciones en una sola consulta darían el producto cartesiano
+    // líneas × partes × comprobantes × pedidas por cada lectura; así es un comando por colección (más el del pedido). Todos
+    // los llamadores traen un pedido por clave, sin Skip/Take, así que el split no necesita un orden estable.
     private static IQueryable<Order> WithAggregate(IQueryable<Order> orders) =>
         orders
             .Include(order => order.PaymentProofs)
             .Include(order => order.Items)
             .Include(order => order.Parties)
+            .Include(order => order.RequestedLines)
             .AsSplitQuery();
 
     // Tarjeta 606: lo eliminado (borrado lógico) no sale en ninguna lectura que lo muestre.

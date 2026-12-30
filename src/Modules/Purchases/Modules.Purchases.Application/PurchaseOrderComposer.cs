@@ -260,7 +260,8 @@ public sealed class PurchaseOrderComposer(
         line.GrossUnitPrice is not null ? line.Amounts?.Total : null,
         line.VariantId is { } variantId && ownProducts.TryGetValue(variantId, out var own)
             ? new PurchaseOrderLineOwnProductDto(own.VariantId, own.Code, own.Name)
-            : null);
+            : null,
+        line.ChangeReason);
 
     private static string ModeOf(PurchaseOrder order) =>
         order.IsLinked ? PurchaseOrderModes.Linked : PurchaseOrderModes.External;

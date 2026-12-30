@@ -290,11 +290,14 @@ public sealed class PurchaseOrder
     /// <para>Spec 2026-12-17 rama 1 (R2/R6): <paramref name="header"/> es la foto de los totales del pedido (envío,
     /// excedente de IVA, retenciones y desglose) que llega con el evento; nula en un evento publicado antes del cambio,
     /// y la orden queda con envío y retenciones en 0.</para>
+    /// <para>Tarjeta 941: <paramref name="removedReasons"/> son los motivos de las líneas que el mayorista quitó, por id de
+    /// línea; un id ajeno o de una línea que sí llegó se ignora.</para>
     /// </summary>
     public bool ApplyWholesalerApproval(
         IReadOnlyList<WholesalerFinalLine> lines,
         DateTimeOffset now,
-        WholesalerApprovalHeader? header = null)
+        WholesalerApprovalHeader? header = null,
+        IReadOnlyDictionary<Guid, string>? removedReasons = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         if (!IsLinked || Status != PurchaseOrderStatus.Sent)
@@ -309,7 +312,7 @@ public sealed class PurchaseOrder
             // Un id que no es de la orden, o que ya se usó, es una línea que el mayorista agregó.
             if (final.SourceLineId is { } sourceId && pending.Remove(sourceId, out var line))
             {
-                line.Confirm(final.Quantity, final.UnitCost, final.UnitPrice);
+                line.Confirm(final.Quantity, final.UnitCost, final.UnitPrice, final.ChangeReason);
             }
             else
             {
@@ -319,7 +322,7 @@ public sealed class PurchaseOrder
 
         foreach (var dropped in pending.Values)
         {
-            dropped.Confirm(0m, dropped.UnitCost);
+            dropped.Confirm(0m, dropped.UnitCost, changeReason: removedReasons?.GetValueOrDefault(dropped.Id));
         }
 
         _lines.AddRange(added);

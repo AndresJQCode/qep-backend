@@ -483,7 +483,14 @@ internal static class LinkedPurchasesHarness
         }
 
         /// <summary>«Editar pedido» del mayorista con el estado final de las líneas; precio nulo deja el de la lista (D-5).</summary>
-        public async Task EditWholesaleOrderAsync(Guid orderId, params (Guid VariantId, decimal Quantity, decimal? UnitPrice)[] items)
+        public Task EditWholesaleOrderAsync(Guid orderId, params (Guid VariantId, decimal Quantity, decimal? UnitPrice)[] items) =>
+            EditWholesaleOrderAsync(orderId, reasons: null, items);
+
+        /// <summary>Lo mismo con los motivos del ajuste (tarjeta 941); null no los toca.</summary>
+        public async Task EditWholesaleOrderAsync(
+            Guid orderId,
+            IReadOnlyList<(Guid VariantId, string Reason)>? reasons,
+            params (Guid VariantId, decimal Quantity, decimal? UnitPrice)[] items)
         {
             var current = await wholesaler.GetAsync(OrderUrl(orderId), Ct);
             await EnsureSuccessAsync(current);
@@ -502,6 +509,7 @@ internal static class LinkedPurchasesHarness
                     proofs = (object?)null,
                     notes = (string?)null,
                     isRetail = false,
+                    wholesaleReasons = reasons?.Select(entry => new { variantId = entry.VariantId, reason = entry.Reason }).ToArray(),
                 });
             await EnsureSuccessAsync(response);
         }

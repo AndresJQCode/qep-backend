@@ -117,7 +117,10 @@ public sealed class OrderResponseComposer(
             municipal.BillingCompanyCity,
             municipal.Entries,
             buyerAccount is null ? null : new BuyerAccountResponse(buyerAccount.Id, buyerAccount.Email),
-            await WholesaleAsync(order.Wholesale, members, cancellationToken));
+            await WholesaleAsync(order.Wholesale, members, cancellationToken))
+        {
+            WholesaleAdjustments = order.WholesaleAdjustments ?? [],
+        };
     }
 
     // Tarjeta 939: el disponible por id de línea. Sólo de un pedido mayorista por aprobar, en las líneas que mueven

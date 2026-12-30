@@ -16,6 +16,9 @@ public static class WholesaleOrderErrors
     /// <see cref="Order.CancelByBuyer"/>): no viaja por HTTP, Application lo traduce.</summary>
     public const string NotCancellableByBuyer = BuyerOrderErrors.NotCancellableByBuyer;
 
+    /// <summary>Tarjeta 941: el validador lo marca antes en el campo; esto guarda la regla del dominio.</summary>
+    public const string ChangeReasonTooLong = "order.wholesale.change_reason_too_long";
+
     /// <summary>D-4: el precio por línea sólo se edita en un pedido mayorista.</summary>
     public const string UnitPriceNotEditable = "order.item.unit_price_not_editable";
 }

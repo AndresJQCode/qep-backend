@@ -51,6 +51,7 @@ public sealed class Order
     private readonly List<OrderItem> _items = [];
     private readonly List<OrderParty> _parties = [];
     private readonly List<DocumentWithholding> _withholdings = [];
+    private readonly List<OrderRequestedLine> _requestedLines = [];
 
     // La regla con que se preció el documento (spec 2026-10-27 §4). Nulas en un documento anterior a la
     // regla: se leen con la de siempre de su moneda (D4). EF las materializa por el campo.
@@ -264,6 +265,12 @@ public sealed class Order
         foreach (var item in _items)
         {
             item.ApplyDiscount(item.DiscountPercentage, item.DiscountOrigin, Currency, rounding, occurredAt);
+        }
+
+        // Lo pedido se redondea con la misma regla: si no, cambiarla marcaría como ajustadas líneas que nadie tocó.
+        foreach (var requested in _requestedLines)
+        {
+            requested.RoundPrice(rounding);
         }
 
         RecalculateTotals();
@@ -566,6 +573,30 @@ public sealed class Order
     public IReadOnlyCollection<OrderPaymentProof> PaymentProofs => _paymentProofs;
 
     public IReadOnlyCollection<OrderItem> Items => _items;
+
+    /// <summary>Lo que pidió el distribuidor (tarjeta 941). Vacía fuera de un pedido mayorista y en uno creado antes de
+    /// guardarlo que ya se había editado.</summary>
+    public IReadOnlyCollection<OrderRequestedLine> RequestedLines => _requestedLines;
+
+    /// <summary>
+    /// Las líneas pedidas que hoy están cambiadas (cantidad o precio) o quitadas, en el orden en que se pidieron. No se
+    /// guarda: se compara al leer, así que una edición que no conoce lo pedido no la desactualiza. Todo lector del motivo
+    /// pasa por acá, para que nunca se vea el de una línea que volvió a lo pedido.
+    /// </summary>
+    public IReadOnlyList<OrderWholesaleAdjustment> WholesaleAdjustments =>
+        _requestedLines
+            .OrderBy(requested => requested.Position)
+            .Select(requested => (Requested: requested, Item: FindPaidItem(requested.VariantId)))
+            .Where(pair => pair.Item is null
+                || pair.Item.Quantity != pair.Requested.Quantity
+                || pair.Item.UnitPrice != pair.Requested.UnitPrice)
+            .Select(pair => new OrderWholesaleAdjustment(
+                pair.Requested.VariantId, pair.Requested.SourcePurchaseOrderLineId, pair.Requested.ProductName,
+                pair.Requested.Quantity, pair.Requested.ChangeReason, pair.Item is null))
+            .ToArray();
+
+    private OrderItem? FindPaidItem(Guid variantId) =>
+        _items.Find(item => item.VariantId == variantId && !item.IsGift);
 
     /// <summary>
     /// Si el pedido vende algo que se despacha (spec 2026-11-18 §5), con la misma regla que
@@ -877,6 +908,7 @@ public sealed class Order
         order.BuyerNotes = NormalizeNotes(buyerNotes);
         order.BuyerTenantId = buyerTenantId;
         order.PurchaseOrderId = purchaseOrderId;
+        order.CaptureRequestedLines();
         return order;
     }
 
@@ -1387,12 +1419,109 @@ public sealed class Order
         var item = AddItemCore(
             itemId, variantId, productId, quantity, unitPrice, discountPercentage, taxPercentage,
             QuotationDiscountOrigin.Own, null, kind, salesUnit, occurredAt);
+        // Una línea pedida que se quitó y vuelve recupera su línea de la orden de compra: si no, la orden la daría por
+        // rechazada y crearía otra agregada.
+        if (_requestedLines.Find(requested => requested.VariantId == variantId) is { } requestedLine)
+        {
+            item.LinkPurchaseOrderLine(requestedLine.SourcePurchaseOrderLineId);
+        }
+
         if (sold)
         {
             item.FreezeCost(unitCost, occurredAt);
         }
 
         Touch(updatedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// Guarda lo pedido con las líneas de hoy. Sólo en un pedido mayorista por aprobar que todavía no lo tiene; quien llama
+    /// comprueba que nadie le haya cambiado las líneas. No es una edición: no sube <see cref="Version"/>.
+    /// </summary>
+    public void CaptureRequestedLines()
+    {
+        if (!IsAwaitingWholesaleApproval || _requestedLines.Count > 0)
+        {
+            return;
+        }
+
+        var position = 0;
+        foreach (var item in _items.OrderBy(item => item.Position))
+        {
+            if (item.SourcePurchaseOrderLineId is { } sourceLineId)
+            {
+                _requestedLines.Add(OrderRequestedLine.Capture(item, sourceLineId, ++position));
+            }
+        }
+    }
+
+    /// <summary>Sólo un pedido mayorista lleva motivos del ajuste.</summary>
+    public void EnsureAcceptsChangeReasons()
+    {
+        if (Source != OrderSource.Wholesale)
+        {
+            throw new QuotationsDomainException(
+                WholesaleOrderErrors.SourceInvalid, "Only a wholesale order has adjustment reasons.");
+        }
+    }
+
+    /// <summary>Borra el motivo de toda línea que volvió a lo pedido. Va al final de una edición y no en cada mutador: un
+    /// guardado cambia la cantidad y después el precio, y entre los dos la línea puede coincidir sin haber vuelto.</summary>
+    public void DropSettledChangeReasons()
+    {
+        var adjusted = WholesaleAdjustments.Select(adjustment => adjustment.VariantId).ToHashSet();
+        foreach (var requested in _requestedLines.Where(requested => !adjusted.Contains(requested.VariantId)))
+        {
+            requested.SetChangeReason(null);
+        }
+    }
+
+    /// <summary>
+    /// Deja los motivos de las líneas ajustadas como <paramref name="reasons"/>, que es la lista entera: la que no venga
+    /// queda sin motivo, y lo que no sea un ajuste se ignora. Sube <see cref="Version"/> una vez si algo cambió.
+    /// </summary>
+    public IReadOnlyList<OrderChangeReasonEdit> SetChangeReasons(
+        IReadOnlyDictionary<Guid, string?> reasons, MemberId updatedBy, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(reasons);
+        EnsureAcceptsChangeReasons();
+        EnsureEditable("The adjustment reasons can only change while the order is editable.");
+        // Todos antes de escribir: un motivo largo no deja la lista a medias.
+        var normalized = reasons.ToDictionary(pair => pair.Key, pair => NormalizeChangeReason(pair.Value));
+        var changes = new List<OrderChangeReasonEdit>();
+        foreach (var adjustment in WholesaleAdjustments)
+        {
+            var reason = normalized.GetValueOrDefault(adjustment.VariantId);
+            if (reason == adjustment.ChangeReason)
+            {
+                continue;
+            }
+
+            _requestedLines.Find(requested => requested.VariantId == adjustment.VariantId)!.SetChangeReason(reason);
+            changes.Add(new OrderChangeReasonEdit(adjustment.ProductName, reason));
+        }
+
+        if (changes.Count > 0)
+        {
+            Touch(updatedBy, occurredAt);
+        }
+
+        return changes;
+    }
+
+    private static string? NormalizeChangeReason(string? reason)
+    {
+        var trimmed = reason?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        return trimmed.Length > OrderRequestedLine.ChangeReasonMaxLength
+            ? throw new QuotationsDomainException(
+                WholesaleOrderErrors.ChangeReasonTooLong,
+                $"The adjustment reason cannot exceed {OrderRequestedLine.ChangeReasonMaxLength} characters.")
+            : trimmed;
     }
 
     /// <summary>Agrega una línea de regalo (spec 2026-11-21): precio de lista real con descuento fijo en 100 %. Misma regla
