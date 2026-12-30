@@ -11,12 +11,12 @@ public sealed record SetMedicalExamDocumentCommand(Guid TenantId, Guid EmployeeI
     : ICommand<EmployeeMedicalExamsDto>;
 
 /// <summary>
-/// Attaches (or removes) the certificate PDF of an exam. A file that does not exist, is not of this tenant or was rejected is 422
-/// and writes nothing, like every other Hr document. There is no <c>If-Match</c> on this route (spec §7), but the exam's version
+/// Attaches (or removes) the certificate PDF of an exam. A file that does not exist, is not of this tenant, was rejected or is
+/// already used by another Hr record is 422 and writes nothing: an exam is read with fewer permissions than a contract. There is no <c>If-Match</c> on this route (spec §7), but the exam's version
 /// still goes up.
 /// </summary>
 public sealed class SetMedicalExamDocumentHandler(
-    MedicalExamWrites writes, IHrDocumentStore documents, IHrDocumentReleases documentReleases)
+    MedicalExamWrites writes, IHrDocumentStore documents, IHrDocumentUsage documentUsage, IHrDocumentReleases documentReleases)
     : ICommandHandler<SetMedicalExamDocumentCommand, EmployeeMedicalExamsDto>
 {
     public async Task<EmployeeMedicalExamsDto> HandleAsync(SetMedicalExamDocumentCommand command, CancellationToken cancellationToken)
@@ -25,7 +25,8 @@ public sealed class SetMedicalExamDocumentHandler(
 
         var context = await writes.LoadAsync(command.TenantId, command.EmployeeId, cancellationToken);
         var exam = MedicalExamWrites.Find(context, command.ExamId);
-        var document = await HrDocumentAttachment.ResolveAsync(documents, command.TenantId, command.FileId, cancellationToken);
+        var document = await HrDocumentAttachment.ResolveUnusedAsync(
+            documents, documentUsage, command.TenantId, exam.DocumentFileId, command.FileId, cancellationToken);
         var hadDocument = exam.DocumentFileId is not null;
         var beforeFileId = exam.DocumentFileId;
         exam.SetDocument(document?.FileId, context.Calendar.UtcNow);

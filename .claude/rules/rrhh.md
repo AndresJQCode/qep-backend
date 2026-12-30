@@ -37,7 +37,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `HrDocument` del tenant en Storage, así que `CompleteAsync` acepta el de un contrato o un examen. Un camino nuevo de ese tipo
   adjunta con `HrDocumentAttachment.ResolveUnusedAsync` (422 `hr.file.not_found` si ya lo usa cualquier registro), no con
   `ResolveAsync`; la hoja de vida además tiene el índice único `IX_employees_resume_file_id`, que `HrUnitOfWork` traduce al mismo
-  422. Los PDF de contrato no la usan: pueden compartir archivo entre sí.
+  422. El certificado de un examen (`PUT …/medical-exams/{id}/document`, 957) también la usa, con el archivo actual del examen
+  como excepción para que reenviarlo siga funcionando. Ahí **no** hay índice único: dos escrituras a la vez con el mismo archivo
+  pueden pasar las dos consultas, y es una ventana aceptada (exige conocer el `fileId`, y dos exámenes piden los mismos permisos
+  médicos); crear el índice fallaría al arrancar si ya hay dos exámenes con el mismo archivo. Los PDF de contrato no la usan:
+  pueden compartir archivo entre sí.
 - **Si la referencia aparece después de la marca y el objeto ya no está en R2, el archivo queda `Purged` con un `Error` en el
   log** (decisión del owner): devolverlo a `Available` dejaría una fila sin objeto. Es la ventana residual del spec; ese `Error`
   («used by Hr but its object was already deleted from R2») es la única señal de un registro que nombra un PDF purgado.
