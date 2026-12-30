@@ -360,6 +360,30 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.Equal(withChanges, Assert.Single(_events.WholesaleConfirmed).withChanges);
     }
 
+    // Tarjeta 954 (CA-1): con IVA de 19 %, 100,00 y 99,99 dan el mismo costo redondeado (84,03); la línea igual cambió.
+    [Fact]
+    public async Task AOneCentPriceChangeConfirmsTheOrderWithChanges()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+        [
+            PurchaseOrderTestData.LinkedLine(quantity: 2m, unitCost: 84.03m, code: "SKU-1", unitPrice: 100m),
+            PurchaseOrderTestData.LinkedLine(quantity: 2m, unitCost: 84.03m, code: "SKU-2", unitPrice: 100m),
+        ]));
+        var first = order.Lines[0];
+        var second = order.Lines[1];
+
+        await Applier().ApplyApprovedAsync(
+            Approval(order, Final(first, 2m, 99.99m) with { ChangeReason = "Ajuste de lista" }, Final(second, 2m, 100m)),
+            Later,
+            Ct);
+
+        Assert.Equal((PurchaseOrderLineStatus.Changed, "Ajuste de lista"), (first.Status, first.ChangeReason));
+        Assert.Equal(PurchaseOrderLineStatus.Unchanged, second.Status);
+        Assert.Equal((84.03m, 84.03m), (first.ConfirmedUnitCost, second.ConfirmedUnitCost));
+        Assert.True(order.ConfirmedWithChanges);
+        Assert.True(Assert.Single(_events.WholesaleConfirmed).withChanges);
+    }
+
     [Fact]
     public async Task ARepeatedApprovalPublishesNothingElse()
     {

@@ -25,7 +25,8 @@ namespace Bootstrapper;
 /// se adopta: 409 <c>wholesaler_rejected</c>, y el distribuidor edita la orden para volver a preciarla.</item>
 /// <item>Cada línea vuelve como foto de la orden con el costo sin IVA (D-9) y el precio con IVA del pedido; una sin línea de
 /// origen (agregada por el mayorista antes del reintento) recibe un id nuevo. Los importes de la línea salen del precio con IVA,
-/// con la cuenta del pedido (spec 2026-12-17): el costo sin IVA queda para el estado de la línea y el producto que se crea.</item>
+/// con la cuenta del pedido (spec 2026-12-17): el costo sin IVA queda para el estado de la línea (junto con el precio con IVA,
+/// tarjeta 954) y el producto que se crea.</item>
 /// </list>
 /// </summary>
 internal sealed partial class PurchasesWholesaleOrderIntake(

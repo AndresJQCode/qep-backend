@@ -93,10 +93,16 @@ public sealed class PurchaseOrderLine
         (null, _) => PurchaseOrderLineStatus.Added,
         (_, null) => PurchaseOrderLineStatus.Pending,
         (_, 0m) => PurchaseOrderLineStatus.Rejected,
-        var (requested, confirmed) when confirmed == requested && (UnitCost is null || ConfirmedUnitCost == UnitCost) =>
-            PurchaseOrderLineStatus.Unchanged,
+        var (requested, confirmed) when confirmed == requested && KeepsRequestedPrice => PurchaseOrderLineStatus.Unchanged,
         _ => PurchaseOrderLineStatus.Changed,
     };
+
+    // Tarjeta 954: el costo sin IVA va redondeado, así que dos precios con IVA distintos pueden dar el mismo (con 19 %, 100,00 y
+    // 99,99 dan 84,03). Donde se conocen los dos precios con IVA, también tienen que ser iguales.
+    private bool KeepsRequestedPrice =>
+        UnitCost is null
+        || (ConfirmedUnitCost == UnitCost
+            && (ListUnitPrice is null || ConfirmedListUnitPrice is null || ConfirmedListUnitPrice == ListUnitPrice));
 
     /// <summary>
     /// Subtotal sin IVA e IVA efectivos (D-5): con los valores confirmados si la línea ya se confirmó, aunque la orden se haya

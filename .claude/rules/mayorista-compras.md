@@ -8,6 +8,7 @@ paths:
   - "tests/Modules/Suppliers/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/PurchasesInAppConsumer.cs"
   - "src/Bootstrapper/PurchaseNoticeRecipients.cs"
+  - "src/Bootstrapper/ModuleNoticeRecipients.cs"
 ---
 
 # Mayorista, Compras y Proveedores
@@ -24,7 +25,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El aviso de «te aprobaron la orden» sale de `purchases.order.wholesale-confirmed.v1`** (tarjeta 943), publicado sólo cuando
   `ApplyWholesalerApproval` devolvió `true` y en la transacción de la orden; nunca de `quotations.order.wholesale-approved.v1`, que
   puede ignorarse o reintentarse. El destinatario pasa por `IPurchaseNoticeRecipients` (módulo, membresía activa y
-  `purchases.order.read`) y el nombre del proveedor se lee al servir la campana: la entrada guarda sólo `supplierId`.
+  `purchases.order.read`; el adaptador compone por `ModuleNoticeRecipients`, el mismo de Proyectos, y el consumidor
+  pregunta con `InAppOutboxConsumer.AskAsync`) y el nombre del proveedor se lee al servir la campana: la entrada guarda sólo `supplierId`.
+- **«Sin cambios» compara el costo sin IVA y el precio con IVA** (tarjeta 954, `PurchaseOrderLine.Status`). El costo va redondeado:
+  con 19 %, 100,00 y 99,99 dan 84,03, así que comparar sólo el costo esconde un centavo que el pedido del mayorista sí marca. La
+  condición del precio se suma a la del costo y sólo aplica donde se conocen los dos (`ListUnitPrice` y `ConfirmedListUnitPrice`).
+  `confirmed_with_changes` es lo que se dijo al confirmar: no se recalcula al leer ni se rellena en órdenes viejas.
 - **El motivo del ajuste vive con lo pedido, no en la línea** (tarjeta 941). `quotations.order_requested_lines` guarda, una fila por
   variante pedida, la línea de la orden de compra, el nombre, la cantidad y el precio con IVA con que nació, y el motivo; la fila
   sobrevive aunque la línea se quite. **«Ajustada» no se guarda**: `Order.WholesaleAdjustments` compara lo pedido con las líneas de
@@ -187,7 +193,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   subtotal = total − IVA (`PurchaseOrderMath.VatIncluded`, calca `VatIncludedLine.Compute` con descuento 0). El precio es
   `list_unit_price` en lo pedido y `confirmed_list_unit_price` (el `UnitPrice` del evento de aprobación) en lo confirmado; una
   línea confirmada antes del spec, sin ese campo, usa `list_unit_price` si el costo no cambió y la cuenta del neto si cambió.
-  `UnitCost` sin IVA sigue guardándose (estado de la línea y costo del producto que crea la confirmación), pero **no** se usa
+  `UnitCost` sin IVA sigue guardándose (estado de la línea, junto con el precio con IVA, y costo del producto que crea la confirmación), pero **no** se usa
   para los importes: no vuelvas a calcular la línea vinculada con `NetOfVat` × cantidad + IVA encima, que da 69.999,99 donde el
   pedido dice 70.000. La orden externa sí sigue con el costo sin IVA y el IVA encima (D-19). La vista previa usa la misma
   `PurchaseOrderMath.Line`. **El envío, el excedente de IVA y las retenciones llegan hechos con la aprobación** (spec 2026-12-17,

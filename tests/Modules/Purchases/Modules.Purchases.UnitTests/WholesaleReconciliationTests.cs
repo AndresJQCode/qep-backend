@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Purchases.Domain;
 using static Modules.Purchases.UnitTests.PurchaseOrderTestData;
 
@@ -36,6 +37,49 @@ public sealed class WholesaleReconciliationTests
         Assert.Equal(1m, first.ConfirmedQuantity);
         Assert.Equal(PurchaseOrderLineStatus.Changed, second.Status);
         Assert.Equal(9000m, second.ConfirmedUnitCost);
+    }
+
+    // Tarjeta 954 (CA-1): con 19 % de IVA, 100,00 y 99,99 dan el mismo costo 84,03. Sin precio confirmado (evento anterior al
+    // spec 2026-12-17) sólo queda el costo.
+    [Theory]
+    [InlineData("99.99", PurchaseOrderLineStatus.Changed)]
+    [InlineData("100.00", PurchaseOrderLineStatus.Unchanged)]
+    [InlineData(null, PurchaseOrderLineStatus.Unchanged)]
+    public void ALineIsUnchangedOnlyWithTheSamePriceWithVat(string? confirmedPrice, PurchaseOrderLineStatus expected)
+    {
+        var order = SentLinkedOrder([LinkedLine(unitCost: 84.03m, unitPrice: 100m)]);
+        var line = order.Lines[0];
+        var price = confirmedPrice is null ? (decimal?)null : decimal.Parse(confirmedPrice, CultureInfo.InvariantCulture);
+
+        order.ApplyWholesalerApproval([FinalOf(line) with { UnitPrice = price }], Later);
+
+        Assert.Equal(expected, line.Status);
+        Assert.Equal(expected == PurchaseOrderLineStatus.Changed, order.ConfirmedWithChanges);
+    }
+
+    // Tarjeta 954: la condición del precio se suma a la del costo, no la reemplaza.
+    [Fact]
+    public void AnotherTaxRateWithTheSamePriceIsStillChanged()
+    {
+        var order = SentLinkedOrder([LinkedLine(unitCost: 84.03m, unitPrice: 100m)]);
+        var line = order.Lines[0];
+
+        order.ApplyWholesalerApproval([FinalOf(line, unitCost: 95.24m) with { UnitPrice = 100m, TaxRatePercent = 5m }], Later);
+
+        Assert.Equal(PurchaseOrderLineStatus.Changed, line.Status);
+    }
+
+    [Fact]
+    public void AOneCentPriceChangeKeepsTheAmountsOfTheWholesalerOrder()
+    {
+        var order = SentLinkedOrder([LinkedLine(quantity: 2m, unitCost: 84.03m, unitPrice: 100m)]);
+
+        order.ApplyWholesalerApproval([FinalOf(order.Lines[0]) with { UnitPrice = 99.99m }], Later);
+
+        var totals = order.Totals()!;
+        var requested = order.RequestedTotals()!;
+        Assert.Equal((168.05m, 31.93m, 199.98m), (totals.Subtotal, totals.Tax, totals.Total));
+        Assert.Equal((168.07m, 31.93m, 200.00m), (requested.Subtotal, requested.Tax, requested.Total));
     }
 
     [Fact]
