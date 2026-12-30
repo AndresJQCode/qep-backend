@@ -943,6 +943,50 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.ToTable("order_payment_proofs", "quotations");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.OrderRequestedLine", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.Property<string>("ChangeReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("change_reason");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("product_name");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("requested_quantity");
+
+                    b.Property<Guid>("SourcePurchaseOrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_purchase_order_line_id");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("requested_unit_price");
+
+                    b.HasKey("OrderId", "VariantId");
+
+                    b.ToTable("order_requested_lines", "quotations");
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.OrdersExportLayout", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -2422,6 +2466,15 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.OrderRequestedLine", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.Order", null)
+                        .WithMany("RequestedLines")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.OrdersExportLayout", b =>
                 {
                     b.OwnsMany("Modules.Quotations.Domain.OrdersExportColumnSetting", "Columns", b1 =>
@@ -2698,6 +2751,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Navigation("Parties");
 
                     b.Navigation("PaymentProofs");
+
+                    b.Navigation("RequestedLines");
                 });
 
             modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>

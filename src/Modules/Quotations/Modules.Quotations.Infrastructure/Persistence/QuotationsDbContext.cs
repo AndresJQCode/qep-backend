@@ -93,6 +93,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigureOrderPaymentProof(modelBuilder);
         ConfigureOrderItem(modelBuilder);
         ConfigureOrderParty(modelBuilder);
+        ConfigureOrderRequestedLine(modelBuilder);
         ConfigureOrderHistoryEntry(modelBuilder);
         ConfigureOrderNumberCounter(modelBuilder);
         ConfigureExportJob(modelBuilder);
@@ -1013,6 +1014,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         order.Property(value => value.OperationCityId).HasColumnName("operation_city_id");
         order.Navigation(value => value.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
         order.Navigation(value => value.Parties).UsePropertyAccessMode(PropertyAccessMode.Field);
+        order.Navigation(value => value.RequestedLines).UsePropertyAccessMode(PropertyAccessMode.Field);
+        // Se calcula al leer (tarjeta 941): sin esto EF la toma por una colección más.
+        order.Ignore(value => value.WholesaleAdjustments);
 
         // La foto de las tasas de retención del pedido (spec impuestos por tipo §7.5): misma forma que la de la
         // cotización, con una sola fuente ('Document').
@@ -1240,6 +1244,36 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
         item.HasOne<Order>()
             .WithMany(order => order.Items)
+            .HasForeignKey(value => value.OrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Tarjeta 941: lo que pidió el distribuidor en un pedido mayorista, una fila por línea pedida.
+    private static void ConfigureOrderRequestedLine(ModelBuilder modelBuilder)
+    {
+        var line = modelBuilder.Entity<OrderRequestedLine>();
+        line.ToTable("order_requested_lines", "quotations");
+        // ValueGeneratedNever en las dos: con la clave puesta por el dominio, sin eso EF puede tomar una fila nueva por
+        // existente.
+        line.HasKey(value => new { value.OrderId, value.VariantId });
+        line.Property(value => value.OrderId)
+            .HasColumnName("order_id")
+            .HasConversion(id => id.Value, value => new OrderId(value))
+            .ValueGeneratedNever();
+        line.Property(value => value.VariantId).HasColumnName("variant_id").ValueGeneratedNever();
+        line.Property(value => value.SourcePurchaseOrderLineId).HasColumnName("source_purchase_order_line_id");
+        line.Property(value => value.ProductName)
+            .HasColumnName("product_name")
+            .HasMaxLength(QuotationProductSnapshot.NameMaxLength)
+            .IsRequired();
+        line.Property(value => value.Quantity).HasColumnName("requested_quantity").HasPrecision(10, 2);
+        line.Property(value => value.UnitPrice).HasColumnName("requested_unit_price").HasPrecision(14, 2);
+        line.Property(value => value.Position).HasColumnName("position");
+        line.Property(value => value.ChangeReason)
+            .HasColumnName("change_reason")
+            .HasMaxLength(OrderRequestedLine.ChangeReasonMaxLength);
+        line.HasOne<Order>()
+            .WithMany(order => order.RequestedLines)
             .HasForeignKey(value => value.OrderId)
             .OnDelete(DeleteBehavior.Cascade);
     }
