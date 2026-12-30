@@ -12,6 +12,8 @@ public sealed record ReplaceFloorLayoutCommand(Guid TenantId, long ExpectedVersi
 /// <summary>Reglas de forma (spec 905): responden por campo. Las de negocio viven en <see cref="Floor.Replace"/>.</summary>
 public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloorLayoutCommand>
 {
+    private const string NullCharacterMessage = "The name does not accept the null character.";
+
     public ReplaceFloorLayoutValidator()
     {
         RuleFor(command => command.Layout.WidthM)
@@ -41,7 +43,8 @@ public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloor
         {
             zone.RuleFor(value => value.Id).NotEmpty();
             zone.RuleFor(value => value.Name).NotEmpty()
-                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.");
+                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
+                .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
             zone.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
             zone.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
             zone.RuleFor(value => value.FloorStyle).Must(IsNameOf<FloorStyle>).WithMessage("Unknown floor style.");
@@ -51,7 +54,8 @@ public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloor
         {
             table.RuleFor(value => value.Id).NotEmpty();
             table.RuleFor(value => value.Name).NotEmpty()
-                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.");
+                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
+                .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
             table.RuleFor(value => value.Seats).InclusiveBetween(RestaurantLimits.MinSeats, RestaurantLimits.MaxSeats);
             table.RuleFor(value => value.Shape).Must(IsNameOf<TableShape>).WithMessage("Unknown table shape.");
             table.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
@@ -64,7 +68,8 @@ public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloor
         {
             element.RuleFor(value => value.Id).NotEmpty();
             element.RuleFor(value => value.Name)
-                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.");
+                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
+                .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
             element.RuleFor(value => value.Kind).Must(IsNameOf<FloorElementKind>).WithMessage("Unknown element kind.");
             element.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
             element.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
@@ -96,6 +101,9 @@ public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloor
             Check(layout.Elements?.Select(element => element?.Id), "elements");
         });
     }
+
+    // PostgreSQL no guarda el carácter NUL en un texto: sin esta regla el guardado responde 500.
+    private static bool HasNoNullCharacter(string? name) => name is null || !name.Contains('\0', StringComparison.Ordinal);
 
     private static bool FitsInName(string? name) => name is null || name.Trim().Length <= RestaurantLimits.NameMaxLength;
 

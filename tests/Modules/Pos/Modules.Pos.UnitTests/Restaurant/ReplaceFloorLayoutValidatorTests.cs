@@ -45,6 +45,9 @@ public sealed class ReplaceFloorLayoutValidatorTests
             { "tooManyTables", "tables" },
             { "missingZones", "zones" },
             { "nullElement", "elements[0]" },
+            { "nulZoneName", "zones[0].name" },
+            { "nulTableName", "tables[0].name" },
+            { "nulElementName", "elements[0].name" },
             { "rotation", "tables[0].rotationDeg" },
         };
 
@@ -71,6 +74,9 @@ public sealed class ReplaceFloorLayoutValidatorTests
         "tooManyTables" => Layout() with { Tables = [.. Enumerable.Range(0, 201).Select(_ => Table())] },
         "missingZones" => Layout() with { Zones = null },
         "nullElement" => Layout() with { Elements = [null!] },
+        "nulZoneName" => Layout() with { Zones = [Zone() with { Name = "Terraza\0" }] },
+        "nulTableName" => WithTable(table => table with { Name = "Mesa\01" }),
+        "nulElementName" => Layout() with { Elements = [Element() with { Name = "Barra\0" }] },
         "rotation" => WithTable(table => table with { RotationDeg = 361m }),
         _ => throw new ArgumentOutOfRangeException(nameof(rule)),
     };
