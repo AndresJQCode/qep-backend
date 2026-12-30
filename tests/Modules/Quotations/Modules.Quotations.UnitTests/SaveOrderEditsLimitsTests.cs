@@ -141,6 +141,40 @@ public sealed class SaveOrderEditsLimitsTests
         Assert.Equal("Items", failure.PropertyName);
     }
 
+    // Otro dejó el pedido con menos líneas: la pantalla vieja debe recargar (412), no ver un tope que no le toca.
+    [Fact]
+    public async Task AStaleVersionWinsOverTheListLimit()
+    {
+        var variants = Variants(600);
+        var order = ManualOrder(variants[..400]);
+        var command = Command(order, variants) with { ExpectedVersion = order.Version - 1 };
+
+        await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => Harness(order, variants).Handler.HandleAsync(command, Ct));
+    }
+
+    // Un pedido mayorista sin captura completa captura sus líneas pagadas después, en el mismo guardado.
+    [Fact]
+    public async Task ReasonsCoverEveryPaidLineEvenBeforeTheyAreCaptured()
+    {
+        var variants = Variants(501);
+        var order = Fixtures.Wholesale(Fixtures.Line(variants[0], 1m, 1_000m));
+        foreach (var variant in variants[1..])
+        {
+            order.AddItem(
+                OrderItemId.New(), variant, variant, 1m, 1_000m, 0m, 0, OrderLineCosts.None, Fixtures.Advisor, Fixtures.Now);
+        }
+
+        var command = Command(order, variants) with
+        {
+            WholesaleReasons = [.. variants.Select(variant => new WholesaleReasonRequest(variant, "Motivo"))],
+        };
+
+        await Harness(order, variants).Handler.HandleAsync(command, Ct);
+
+        Assert.Equal(501, order.Items.Count);
+    }
+
     // La nota se mide recortada, como la guarda el pedido.
     [Fact]
     public async Task ANoteOfFourThousandCharactersIsSaved()

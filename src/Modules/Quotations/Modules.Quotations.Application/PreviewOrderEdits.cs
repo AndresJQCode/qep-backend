@@ -66,7 +66,7 @@ public sealed class PreviewOrderEditsHandler(
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, OrdersPermissions.OrderManage);
         await OrderEditLimits.EnsureListSizesAsync(
-            query, orderRepository, query.TenantId, query.OrderId, cancellationToken);
+            query, orderRepository, query.TenantId, query.OrderId, expectedVersion: null, cancellationToken);
         // Sin tracking: el preview muta el agregado en memoria y nada de eso puede llegar a un
         // SaveChangesAsync del mismo scope.
         await validator.ValidateAndThrowAsync(query, cancellationToken);

@@ -78,7 +78,7 @@ public sealed class SaveOrderEditsHandler(
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, OrdersPermissions.OrderManage);
         await OrderEditLimits.EnsureListSizesAsync(
-            command, orderRepository, command.TenantId, command.OrderId, cancellationToken);
+            command, orderRepository, command.TenantId, command.OrderId, command.ExpectedVersion, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var order = await orderRepository.FindByIdAsync(
@@ -112,9 +112,7 @@ public sealed class SaveOrderEditsHandler(
         // copia pública de un comprobante publicada.
         if (order.Version != command.ExpectedVersion)
         {
-            throw new RequestConcurrencyException(
-                "concurrency.conflict",
-                "The order changed after it was loaded.");
+            throw OrderEditLimits.VersionConflict();
         }
 
         // Después del If-Match, para comparar contra la versión que la pantalla cargó, y antes de publicar copias.

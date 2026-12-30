@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using FluentValidation.Results;
 using Modules.Quotations.Domain;
@@ -13,6 +14,9 @@ internal static class OrderEditLimits
 
     public const int NotesMaxLength = 4000;
 
+    public static RequestConcurrencyException VersionConflict() =>
+        new("concurrency.conflict", "The order changed after it was loaded.");
+
     /// <summary>La nota admite <see cref="NotesMaxLength"/> caracteres, medidos recortados, o el largo de la guardada si es
     /// mayor: toda nota guardada se puede reenviar y acortar, pero no crecer. Se compara el largo y no el texto porque un
     /// <c>textarea</c> convierte <c>\r\n</c> en <c>\n</c>.</summary>
@@ -27,9 +31,16 @@ internal static class OrderEditLimits
     }
 
     /// <summary>Cada lista admite <see cref="MaxListEntries"/> elementos, o los que el pedido ya tiene si son más. Va antes
-    /// del validador, para que una lista enorme dé un solo error. El pedido se lee sólo si alguna pasa.</summary>
+    /// del validador, para que una lista enorme dé un solo error. El pedido se lee sólo si alguna pasa; ahí la versión vieja
+    /// (<paramref name="expectedVersion"/>, null en la vista previa) gana al tope, porque el pedido pudo encoger. Los motivos
+    /// admiten además las líneas pagadas: un pedido mayorista sin captura las captura después, en el mismo guardado.</summary>
     public static async Task EnsureListSizesAsync(
-        IOrderEdits edits, IOrderRepository orders, Guid tenantId, Guid orderId, CancellationToken cancellationToken)
+        IOrderEdits edits,
+        IOrderRepository orders,
+        Guid tenantId,
+        Guid orderId,
+        long? expectedVersion,
+        CancellationToken cancellationToken)
     {
         var items = edits.Items.Count;
         var gifts = edits.Gifts?.Count ?? 0;
@@ -41,10 +52,16 @@ internal static class OrderEditLimits
 
         var order = await orders.FindUntrackedByIdAsync(tenantId, new OrderId(orderId), cancellationToken)
             ?? throw OrderNotFound.ById(orderId);
+        if (expectedVersion is { } version && order.Version != version)
+        {
+            throw VersionConflict();
+        }
+
+        var paid = order.Items.Count(item => !item.IsGift);
         var failures = new List<ValidationFailure>();
-        Check(nameof(IOrderEdits.Items), items, order.Items.Count(item => !item.IsGift), "productos");
+        Check(nameof(IOrderEdits.Items), items, paid, "productos");
         Check(nameof(IOrderEdits.Gifts), gifts, order.Items.Count(item => item.IsGift), "regalos");
-        Check(nameof(IOrderEdits.WholesaleReasons), reasons, order.RequestedLines.Count, "motivos");
+        Check(nameof(IOrderEdits.WholesaleReasons), reasons, Math.Max(order.RequestedLines.Count, paid), "motivos");
         if (failures.Count > 0)
         {
             throw new ValidationException(failures);
