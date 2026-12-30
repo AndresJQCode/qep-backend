@@ -8,15 +8,12 @@ public static class RestaurantPermissions
 {
     public const string TableRead = "restaurant.table.read";
 
-    /// <summary>Abrir, mover y liberar la cuenta de una mesa. No cobra.</summary>
+    /// <summary>Abrir, mover y liberar la cuenta de una mesa, enviar sus comandas y marcar lo entregado. No cobra.</summary>
     public const string TableServe = "restaurant.table.serve";
 
     public const string LayoutManage = "restaurant.layout.manage";
 
-    /// <summary>
-    /// Nace sin ruta que lo use (D-15): una plantilla se siembra una sola vez, así que el rol «Cocina» tiene que traerlo desde
-    /// el principio. Las comandas llegan en la rebanada 3.
-    /// </summary>
+    /// <summary>Ver las comandas en la cocina y marcar los platos listos (spec 909). Es el del rol «Cocina», que no ve cuentas ni precios.</summary>
     public const string KitchenOperate = "restaurant.kitchen.operate";
 
     /// <summary>Cancelar, con motivo, un plato ya enviado (spec 907). Es de un encargado: ninguna plantilla sembrada lo lleva.</summary>

@@ -72,6 +72,13 @@ internal static class PosRegistration
         services.AddScoped<ICommandHandler<SendKitchenRoundCommand, KitchenRoundSending>, SendKitchenRoundHandler>();
         services.AddScoped<ICommandHandler<CancelCheckItemCommand, TableCheckDetailDto>, CancelCheckItemHandler>();
         services.AddScoped<IQueryHandler<GetTableCheckQuery, TableCheckDetailDto>, GetTableCheckHandler>();
+        services.AddScoped<IQueryHandler<GetKitchenQuery, KitchenBoardDto>, GetKitchenHandler>();
+        services.AddScoped<ICommandHandler<MarkCheckItemReadyCommand, KitchenTicketDto>, MarkCheckItemReadyHandler>();
+        services.AddScoped<ICommandHandler<MarkCheckItemServedCommand, TableCheckDetailDto>, MarkCheckItemServedHandler>();
+        services.AddScoped<IQueryHandler<GetRestaurantSettingsQuery, RestaurantSettingsDto>, GetRestaurantSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateRestaurantSettingsCommand, RestaurantSettingsDto>,
+            UpdateRestaurantSettingsHandler>();
         services.AddScoped<
             IQueryHandler<SearchRestaurantProductsQuery, PosPage<PosCatalogProductResponse>>,
             SearchRestaurantProductsHandler>();
@@ -183,7 +190,7 @@ internal static class PosRegistration
         services.AddSingleton(new PermissionDefinition(
             RestaurantPermissions.TableServe,
             "Atender mesas",
-            "Permite abrir, mover y liberar la cuenta de una mesa, y enviar sus comandas.",
+            "Permite abrir, mover y liberar la cuenta de una mesa, enviar sus comandas y marcar lo entregado.",
             "Pos",
             "medium",
             RequiredModules: [ModuleKeys.Restaurant])
@@ -193,7 +200,7 @@ internal static class PosRegistration
         services.AddSingleton(new PermissionDefinition(
             RestaurantPermissions.LayoutManage,
             "Armar el salón",
-            "Permite cambiar las medidas, zonas, mesas y elementos del salón.",
+            "Permite cambiar las medidas, zonas, mesas y elementos del salón, y qué categorías no pasan por cocina.",
             "Pos",
             "medium",
             RequiredModules: [ModuleKeys.Restaurant])

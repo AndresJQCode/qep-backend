@@ -5,6 +5,7 @@ using Modules.Pos.Application.Restaurant;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
+using static Modules.Pos.IntegrationTests.RestaurantScene;
 using static Modules.Pos.IntegrationTests.RestaurantTenant;
 
 namespace Modules.Pos.IntegrationTests;
@@ -13,80 +14,6 @@ namespace Modules.Pos.IntegrationTests;
 public sealed class RestaurantRoundsApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static readonly Guid TableId = Guid.CreateVersion7();
-
-    private sealed record Scene(RestaurantTenant Restaurant, Guid BurgerId, Guid LemonadeId, Guid CheckId)
-    {
-        public HttpClient Manager => Restaurant.Manager;
-
-        public Guid TenantId => Restaurant.Tenant.TenantId;
-
-        public string Url => Restaurant.Url;
-    }
-
-    /// <summary>Un salón con una mesa ocupada y dos productos; la cuenta la abre el dueño.</summary>
-    private static async Task<Scene> ArrangeSceneAsync(QepApiFactory factory, PostgreSqlContainer database)
-    {
-        var restaurant = await ArrangeAsync(factory, database);
-        await restaurant.SaveAsync(0, Layout(Table(TableId, "Mesa 1", 3m)));
-        var tenant = restaurant.Tenant;
-        var burger = await CreateProductAsync(tenant.Seeder, tenant.TenantId, "HAM-1", "Hamburguesa", 18_500m, null);
-        var lemonade = await CreateProductAsync(tenant.Seeder, tenant.TenantId, "LIM-1", "Limonada", 6_000m, null);
-        var checkId = Guid.CreateVersion7();
-        var opened = await restaurant.Manager.PostAsJsonAsync(
-            $"{restaurant.Url}/checks", new { id = checkId, tableId = TableId, guestCount = 3 }, Ct);
-        Assert.Equal(HttpStatusCode.Created, opened.StatusCode);
-        return new Scene(
-            restaurant,
-            await VariantOfAsync(restaurant, "Hamburguesa"),
-            await VariantOfAsync(restaurant, "Limonada"),
-            checkId);
-    }
-
-    private static async Task<Guid> VariantOfAsync(RestaurantTenant restaurant, string name)
-    {
-        var page = await restaurant.Manager.GetFromJsonAsync<PosPage<PosCatalogProductResponse>>(
-            $"{restaurant.Url}/products?search={name}", Ct);
-        return Assert.Single(Assert.Single(page!.Items).Variants).VariantId;
-    }
-
-    private static object Item(Guid variantId, decimal quantity = 1m, string? note = null) =>
-        new { variantId, quantity, note };
-
-    private static Task<HttpResponseMessage> SendAsync(
-        string url, HttpClient client, Guid checkId, Guid roundId, params object[] items) =>
-        client.PostAsJsonAsync($"{url}/checks/{checkId}/rounds", new { id = roundId, items }, Ct);
-
-    private static Task<HttpResponseMessage> CancelAsync(string url, HttpClient client, Guid itemId, string? reason) =>
-        client.PostAsJsonAsync($"{url}/items/{itemId}/cancel", new { reason }, Ct);
-
-    private static Task<HttpResponseMessage> ReleaseAsync(Scene scene) =>
-        scene.Manager.PostAsync($"{scene.Url}/checks/{scene.CheckId}/release", content: null, Ct);
-
-    private static async Task<TableCheckDetailDto> DetailAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var text = await response.Content.ReadAsStringAsync(Ct);
-        Assert.True(response.StatusCode == status, $"{response.StatusCode}: {text}");
-        var check = await response.Content.ReadFromJsonAsync<TableCheckDetailDto>(Ct);
-        Assert.NotNull(check);
-        return check;
-    }
-
-    private static async Task<TableCheckDetailDto> ReadAsync(Scene scene) =>
-        await DetailAsync(await scene.Manager.GetAsync($"{scene.Url}/checks/{scene.CheckId}", Ct), HttpStatusCode.OK);
-
-    private static Task<long> RoundsOfAsync(PostgreSqlContainer database, Guid tenantId) =>
-        CountAsync(database, "SELECT count(*) FROM pos.kitchen_rounds WHERE tenant_id = @tenantId", ("tenantId", tenantId));
-
-    private static Task<NpgsqlTransaction> HoldCheckAsync(NpgsqlConnection holder, Scene scene) =>
-        HoldAsync(holder, "SELECT 1 FROM pos.table_checks WHERE id = @id FOR UPDATE", ("id", scene.CheckId));
-
-    private static Task WaitForLockQueueAsync(
-        PostgreSqlContainer database, long length, params Task<HttpResponseMessage>[] requests) =>
-        WaitUntilAsync(
-            async () => await WaitingOnTableChecksAsync(database) == length,
-            $"{length} requests to be waiting on the check", requests);
 
     [Fact]
     public async Task AWaiterSendsARoundAndReadsTheCheck()

@@ -17,6 +17,7 @@ internal sealed record RestaurantTenant(PosTenant Tenant, HttpClient Manager)
         RestaurantPermissions.TableServe,
         RestaurantPermissions.LayoutManage,
         RestaurantPermissions.ItemCancel,
+        RestaurantPermissions.KitchenOperate,
     ];
 
     public static readonly string[] WaiterPermissions =
@@ -90,12 +91,17 @@ internal sealed record RestaurantTenant(PosTenant Tenant, HttpClient Manager)
 
     /// <summary>Cuántas peticiones están haciendo fila por un candado de las cuentas.</summary>
     public static Task<long> WaitingOnTableChecksAsync(PostgreSqlContainer database) =>
+        WaitingOnAsync(database, "table_checks");
+
+    /// <summary>Cuántas peticiones están haciendo fila por un candado con una consulta sobre esa tabla.</summary>
+    public static Task<long> WaitingOnAsync(PostgreSqlContainer database, string table) =>
         CountAsync(
             database,
             """
             SELECT count(*) FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%table_checks%'
-            """);
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%' || @table || '%'
+            """,
+            ("table", table));
 
     /// <summary>El cuerpo de un problema, ya comprobado su estado y su código.</summary>
     public static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
