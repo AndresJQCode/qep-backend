@@ -300,6 +300,9 @@ internal sealed class FakeCashierLookup : IPosCashierLookup
 
     public Task<string?> FindNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
         Task.FromResult(Names.TryGetValue(membershipId, out var name) ? name : null);
+
+    public Task<string?> FindWaiterNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
+        FindNameAsync(tenantId, membershipId, cancellationToken);
 }
 
 /// <summary>Costos por moneda y variante; registra cada consulta para probar que una repetición no consulta.</summary>

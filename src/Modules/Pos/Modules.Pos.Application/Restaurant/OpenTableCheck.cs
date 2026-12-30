@@ -39,7 +39,7 @@ public sealed class OpenTableCheckHandler(
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var waiter = await PosCashierResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
-        var waiterName = await waiters.FindNameAsync(command.TenantId, waiter.Value, cancellationToken)
+        var waiterName = await waiters.FindWaiterNameAsync(command.TenantId, waiter.Value, cancellationToken)
             ?? waiter.Value.ToString();
         var checkId = new TableCheckId(command.Id);
         TableCheck check;
