@@ -51,6 +51,11 @@ public sealed class TableCheckChargeTests
 
     private static string CodeOf(Action action) => Assert.Throws<PosDomainException>(action).Code;
 
+    // Paga todo lo que tenga, sin mirar entregas: con eso se prueba una cuenta cerrada con platos pendientes.
+    private static bool ChargeAll(TableCheck check, MemberId member, DateTimeOffset at) =>
+        check.Charge(
+            [.. check.ActiveItems().Select(item => new CheckItemCharge(item, item.Quantity, item.LineTotal))], member, at);
+
     [Theory]
     [InlineData("sent")]
     [InlineData("ready")]
@@ -64,7 +69,7 @@ public sealed class TableCheckChargeTests
             check.MarkItemReady(item.Id, Waiter, Now);
         }
 
-        Assert.Equal("restaurant.check.pending_items", CodeOf(() => check.EnsureChargeable("COP", 6_000m)));
+        Assert.Equal("restaurant.check.pending_items", CodeOf(() => check.SelectForCharge(null, "COP", 6_000m)));
     }
 
     [Fact]
@@ -75,7 +80,7 @@ public sealed class TableCheckChargeTests
         check.MarkItemServed(items[0].Id, Waiter, Now);
         check.CancelItem(items[1].Id, "se cayó", Waiter, Now);
 
-        check.EnsureChargeable("COP", 18_500m);
+        check.SelectForCharge(null, "COP", 18_500m);
 
         Assert.Equal(["Hamburguesa"], check.ActiveItems().Select(item => item.ProductName));
     }
@@ -99,16 +104,16 @@ public sealed class TableCheckChargeTests
 
         if (closed)
         {
-            check.Charge(Waiter, Now);
+            ChargeAll(check, Waiter, Now);
         }
 
         Assert.Equal(
             code,
-            CodeOf(() => check.EnsureChargeable(otherCurrency ? "USD" : "COP", otherTotal ? 1m : 6_000m)));
+            CodeOf(() => check.SelectForCharge(null, otherCurrency ? "USD" : "COP", otherTotal ? 1m : 6_000m)));
     }
 
     [Fact]
-    public void ACheckWithoutRoundsHasNoCurrencyToCompare() => Open().EnsureChargeable("USD", 0m);
+    public void ACheckWithoutRoundsHasNoCurrencyToCompare() => Open().SelectForCharge(null, "USD", 0m);
 
     [Fact]
     public void ChargingClosesTheCheck()
@@ -117,7 +122,7 @@ public sealed class TableCheckChargeTests
         var cashier = new MemberId(Guid.CreateVersion7());
         var item = check.ActiveItems()[0];
 
-        check.Charge(cashier, Now.AddHours(1));
+        ChargeAll(check, cashier, Now.AddHours(1));
 
         Assert.Equal(
             (TableCheckStatus.Charged, (MemberId?)cashier, (DateTimeOffset?)Now.AddHours(1)),
@@ -128,7 +133,7 @@ public sealed class TableCheckChargeTests
         Assert.Equal("restaurant.check.closed", CodeOf(() => check.MoveTo(Tables().Second)));
         Assert.Equal("restaurant.check.closed", CodeOf(() => check.Release(Waiter, Now)));
         Assert.Equal("restaurant.check.closed", CodeOf(() => check.RequestBill(Now)));
-        Assert.Equal("restaurant.check.closed", CodeOf(() => check.Charge(cashier, Now)));
+        Assert.Equal("restaurant.check.closed", CodeOf(() => check.Charge([], cashier, Now)));
     }
 
     [Fact]
@@ -157,11 +162,11 @@ public sealed class TableCheckChargeTests
     {
         var check = Served();
 
-        var net = check.NetTotal(tax => tax);
+        var net = check.RemainingNetTotal(tax => tax);
 
         Assert.Equal(40_259.26m, net);
         Assert.Equal(4_025m, Tip.Suggest(net, 10m, Pesos));
-        Assert.Equal(43_000m, check.NetTotal(_ => 0));
+        Assert.Equal(43_000m, check.RemainingNetTotal(_ => 0));
         Assert.Equal(4_300m, Tip.Suggest(43_000m, 10m, Pesos));
         Assert.Equal(4_025.92m, Tip.Suggest(net, 10m, new PriceRounding(2, PriceRoundingMode.Nearest)));
         Assert.Equal(0m, Tip.Suggest(net, 0m, Pesos));

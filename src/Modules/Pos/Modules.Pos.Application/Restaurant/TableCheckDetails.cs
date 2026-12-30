@@ -60,7 +60,7 @@ public sealed class TableCheckDetails(
         var selling = await PosSellingCurrency.ResolveContextAsync(
             sessions, membershipDirectory, tenantDefaultCurrency, executionContext, check.TenantId, cancellationToken);
         var rounding = await priceRounding.GetAsync(check.TenantId, currency, cancellationToken);
-        return (percentage, Tip.Suggest(check.NetTotal(selling.EffectiveTaxPercentage), percentage, rounding));
+        return (percentage, Tip.Suggest(check.RemainingNetTotal(selling.EffectiveTaxPercentage), percentage, rounding));
     }
 
     /// <summary>Abierta, la cuenta muestra el nombre que la mesa tiene hoy; cerrada, la foto.</summary>

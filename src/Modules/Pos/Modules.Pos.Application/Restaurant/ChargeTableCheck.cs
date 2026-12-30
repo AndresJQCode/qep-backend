@@ -78,16 +78,17 @@ public sealed class ChargeTableCheckHandler(
         var check = await checks.FindWithRoundsAsync(
                 command.TenantId, new TableCheckId(command.CheckId), forUpdate: true, cancellationToken)
             ?? throw TableCheckErrors.NotFound(command.CheckId);
-        check.EnsureChargeable(session.Currency, command.ExpectedTotal!.Value);
+        var charges = check.SelectForCharge(null, session.Currency, command.ExpectedTotal!.Value);
 
-        var items = check.ActiveItems();
         var unitCosts = await costs.FindAsync(
-            command.TenantId, session.Currency, items.Select(item => item.VariantId).Distinct().ToArray(), cancellationToken);
-        var lines = items
-            .Select(item => new PosSaleLineInput(
-                item.VariantId, item.ProductId, item.ProductCode, item.ProductName, item.Quantity, item.UnitPrice, 0m,
-                session.EffectiveTaxPercentage(item.TaxPercentage),
-                unitCosts.TryGetValue(item.VariantId, out var cost) ? cost : null))
+            command.TenantId, session.Currency, charges.Select(charge => charge.Item.VariantId).Distinct().ToArray(),
+            cancellationToken);
+        var lines = charges
+            .Select(charge => new PosSaleLineInput(
+                charge.Item.VariantId, charge.Item.ProductId, charge.Item.ProductCode, charge.Item.ProductName,
+                charge.Quantity, charge.Item.UnitPrice, 0m,
+                session.EffectiveTaxPercentage(charge.Item.TaxPercentage),
+                unitCosts.TryGetValue(charge.Item.VariantId, out var cost) ? cost : null))
             .ToArray();
 
         // La regla fija y no la vigente del tenant: el precio ya es el que vio el cliente.
@@ -97,7 +98,7 @@ public sealed class ChargeTableCheckHandler(
             TableCheckId = check.Id,
             OnRegistered = (sale, now) =>
             {
-                check.Charge(cashier, now);
+                check.Charge(charges, cashier, now);
                 auditPublisher.Publish(
                     command.TenantId, executionContext.SubjectId, "restaurant.check.charged", "table_check",
                     check.Id.Value.ToString(), "success",

@@ -80,6 +80,31 @@ public sealed class CheckItem
     /// <summary>Derivado y no persistido. Un plato cancelado lo conserva para mostrarlo tachado.</summary>
     public decimal LineTotal => VatIncludedLine.Round(Quantity * UnitPrice);
 
+    /// <summary>
+    /// Lo que las ventas ya pagaron (spec 913). Sólo lo mira la cuenta abierta: las cobradas antes de dividir la cuenta quedan en
+    /// 0 y se leen como pagadas por su estado (<see cref="TableCheck.RemainingQuantityOf"/>).
+    /// </summary>
+    public decimal PaidQuantity { get; private set; }
+
+    public decimal PaidAmount { get; private set; }
+
+    internal decimal UnpaidQuantity => Quantity - PaidQuantity;
+
+    internal decimal UnpaidAmount => LineTotal - PaidAmount;
+
+    /// <summary>
+    /// Al pagar la cantidad que falta se cobra todo el importe que falta; al pagar menos, la cantidad por el precio redondeada, sin
+    /// pasar de lo que falta. Así las partes de un plato suman exacto su importe.
+    /// </summary>
+    internal decimal AmountOf(decimal quantity) =>
+        quantity == UnpaidQuantity ? UnpaidAmount : Math.Min(VatIncludedLine.Round(quantity * UnitPrice), UnpaidAmount);
+
+    internal void Pay(decimal quantity, decimal amount)
+    {
+        PaidQuantity += quantity;
+        PaidAmount += amount;
+    }
+
     /// <summary>Recorta; una nota vacía es «sin nota».</summary>
     public static string? NormalizeNote(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 
@@ -125,6 +150,12 @@ public sealed class CheckItem
         if (Status == CheckItemStatus.Cancelled)
         {
             throw new PosDomainException("restaurant.item.already_cancelled", "The item is already cancelled.");
+        }
+
+        // Cancelar lo pagado, entero o a medias, dejaría una venta sin plato; anular la venta lo devuelve.
+        if (PaidQuantity > 0)
+        {
+            throw SplitException.ItemAlreadyPaid();
         }
 
         var trimmed = reason?.Trim();
