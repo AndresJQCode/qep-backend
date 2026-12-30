@@ -87,6 +87,20 @@ internal sealed class InMemoryRestaurantSettingsRepository : IRestaurantSettings
     public void Add(RestaurantSettings settings) => Added.Add(settings);
 }
 
+internal sealed class FakeKitchenBoardReader : IKitchenBoardReader
+{
+    public List<KitchenBoardRound> Rounds { get; } = [];
+
+    public List<(Guid TenantId, DateTimeOffset CancelledSince)> Calls { get; } = [];
+
+    public Task<IReadOnlyList<KitchenBoardRound>> ListAsync(
+        Guid tenantId, DateTimeOffset cancelledSince, CancellationToken cancellationToken)
+    {
+        Calls.Add((tenantId, cancelledSince));
+        return Task.FromResult<IReadOnlyList<KitchenBoardRound>>(Rounds);
+    }
+}
+
 /// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
 internal sealed class RestaurantWorld
 {
@@ -123,6 +137,8 @@ internal sealed class RestaurantWorld
     public FakeCategoryLookup Categories { get; } = new();
 
     public InMemoryRestaurantSettingsRepository Settings { get; } = new();
+
+    public FakeKitchenBoardReader Kitchen { get; } = new();
 
     /// <summary>La moneda del tenant; se reemplaza para probar que la cuenta conserva la de su primera comanda.</summary>
     public FakeTenantDefaultCurrency DefaultCurrency { get; set; } = new();
