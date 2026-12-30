@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
-using Modules.Tenancy.Application;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -1819,31 +1818,6 @@ public sealed class OrderEditsApiTests(SharedQuotationsHost sharedHost) : IClass
                 $"shop-1:{Guid.CreateVersion7()}", null),
             TestContext.Current.CancellationToken);
         return result.OrderId;
-    }
-
-    /// <summary>Un pedido mayorista sin aprobar, por el puerto que usa la orden de compra vinculada.</summary>
-    private static async Task<(Guid OrderId, Guid ProductId)> CreateWholesaleOrderAsync(
-        HttpClient client, QepApiFactory factory, Guid tenantId, Guid ownerUserId)
-    {
-        var clientId = await CreateActiveCustomerAsync(client, tenantId);
-        var productId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m);
-        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
-        await using var scope = factory.Services.CreateAsyncScope();
-        var advisorId = await AdvisorMembershipIdAsync(scope.ServiceProvider, tenantId, ownerUserId);
-        var result = await scope.ServiceProvider.GetRequiredService<IWholesaleOrderGateway>().CreateAsync(
-            new WholesaleOrderDraft(
-                tenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), "OC-0001", clientId, advisorId, billing.CompanyId,
-                billing.Currency, null, [new WholesaleOrderLine(Guid.CreateVersion7(), productId, 1m, 90_000m)]),
-            TestContext.Current.CancellationToken);
-        return (result.OrderId, productId);
-    }
-
-    private static async Task<Guid> AdvisorMembershipIdAsync(IServiceProvider services, Guid tenantId, Guid userId)
-    {
-        var advisorId = await services.GetRequiredService<IMembershipDirectory>()
-            .FindActiveMembershipIdAsync(userId, tenantId, TestContext.Current.CancellationToken);
-        Assert.NotNull(advisorId);
-        return advisorId.Value;
     }
 
     private static Task<HttpResponseMessage> PreviewEditsAsync(

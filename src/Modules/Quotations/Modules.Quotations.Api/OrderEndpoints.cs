@@ -247,12 +247,14 @@ public static class OrderEndpoints
         string? timeZone = null,
         string? fulfillmentStatus = null,
         string? invoiced = null,
-        string? wholesaleApproval = null)
+        string? wholesaleApproval = null,
+        string? clientName = null)
     {
         var result = await dispatcher.QueryAsync(
             new ListOrdersQuery(
                 tenantId, clientId, advisorId, status, paymentStatus, convertedFrom, convertedTo,
-                clientCuc, orderNumber, source, page, pageSize, timeZone, fulfillmentStatus, invoiced, wholesaleApproval),
+                clientCuc, orderNumber, source, page, pageSize, timeZone, fulfillmentStatus, invoiced, wholesaleApproval,
+                clientName),
             cancellationToken);
         return Results.Ok(new OrdersPageResponse(
             result.Items.Select(ToListItemResponse).ToArray(),

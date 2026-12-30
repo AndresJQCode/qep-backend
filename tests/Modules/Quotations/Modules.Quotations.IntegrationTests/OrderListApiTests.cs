@@ -153,6 +153,106 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
         Assert.Equal(wantedId, Assert.Single(page.Items).ClientId);
     }
 
+    // Spec 934: el nombre no vive en el pedido; se resuelve a ids contra Customers, sin distinguir mayúsculas ni tildes.
+    [Fact]
+    public async Task ListFiltersByClientNameIgnoringAccents()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var anaId = await CreateActiveCustomerAsync(client, tenantId, name: "Ana Pérez");
+        var carlaId = await CreateActiveCustomerAsync(client, tenantId, name: "Carla Ruiz", businessName: "Lulo SAS");
+        var ana = await CreateSentQuotationAsync(client, factory, tenantId, anaId, productId);
+        await ConvertToOrderAsync(client, tenantId, ana.Id);
+        var carla = await CreateSentQuotationAsync(client, factory, tenantId, carlaId, productId);
+        await ConvertToOrderAsync(client, tenantId, carla.Id);
+
+        var byName = await ListAsync(client, tenantId, "clientName=perez");
+        var byBusinessName = await ListAsync(client, tenantId, "clientName=Lulo");
+        var nobody = await ListAsync(client, tenantId, "clientName=nadie");
+
+        Assert.Equal((anaId, 1), (Assert.Single(byName.Items).ClientId, byName.Total));
+        Assert.Equal(carlaId, Assert.Single(byBusinessName.Items).ClientId);
+        Assert.Empty(nobody.Items);
+        Assert.Equal(0, nobody.Total);
+    }
+
+    [Fact]
+    public async Task ListCombinesClientNameAndCuc()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var firstId = await CreateActiveCustomerAsync(client, tenantId, name: "Ana Pérez");
+        var secondId = await CreateActiveCustomerAsync(client, tenantId, name: "Ana Perez");
+        var thirdId = await CreateActiveCustomerAsync(client, tenantId, name: "Beto Gómez");
+        foreach (var customerId in new[] { firstId, secondId, thirdId })
+        {
+            var quotation = await CreateSentQuotationAsync(client, factory, tenantId, customerId, productId);
+            await ConvertToOrderAsync(client, tenantId, quotation.Id);
+        }
+
+        var secondCuc = await ReadCucAsync(client, tenantId, secondId);
+        var thirdCuc = await ReadCucAsync(client, tenantId, thirdId);
+
+        var both = await ListAsync(client, tenantId, $"clientName=perez&clientCuc={secondCuc}");
+        var neither = await ListAsync(client, tenantId, $"clientName=perez&clientCuc={thirdCuc}");
+
+        Assert.Equal(secondId, Assert.Single(both.Items).ClientId);
+        Assert.Empty(neither.Items);
+    }
+
+    [Fact]
+    public async Task ListByClientNameCountsOnlyItsPendingWholesaleApprovals()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var anaId = await CreateActiveCustomerAsync(client, tenantId, name: "Ana Pérez");
+        var betoId = await CreateActiveCustomerAsync(client, tenantId, name: "Beto Gómez");
+        await CreateWholesaleOrderAsync(client, factory, tenantId, ownerUserId, anaId);
+        await CreateWholesaleOrderAsync(client, factory, tenantId, ownerUserId, betoId);
+
+        var filtered = await ListAsync(client, tenantId, "clientName=perez");
+        var all = await ListAsync(client, tenantId, string.Empty);
+
+        Assert.Equal(1, filtered.PendingWholesaleApprovals);
+        Assert.Equal(2, all.PendingWholesaleApprovals);
+    }
+
+    [Fact]
+    public async Task ListByClientNameStaysInsideTheTenant()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (otherTenantId, _, otherClient) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var __ = otherClient;
+        var ownId = await CreateActiveCustomerAsync(client, tenantId, name: "Ana Pérez");
+        var own = await CreateSentQuotationAsync(
+            client, factory, tenantId, ownId, await CreateProductWithScalesAsync(client, tenantId));
+        await ConvertToOrderAsync(client, tenantId, own.Id);
+        var foreignId = await CreateActiveCustomerAsync(otherClient, otherTenantId, name: "Ana Pérez");
+        var foreign = await CreateSentQuotationAsync(
+            otherClient, factory, otherTenantId, foreignId, await CreateProductWithScalesAsync(otherClient, otherTenantId));
+        await ConvertToOrderAsync(otherClient, otherTenantId, foreign.Id);
+
+        var page = await ListAsync(client, tenantId, "clientName=perez");
+
+        Assert.Equal(ownId, Assert.Single(page.Items).ClientId);
+        Assert.Equal(1, page.Total);
+    }
+
+    private static async Task<OrdersPageResponse> ListAsync(HttpClient client, Guid tenantId, string query)
+    {
+        var page = await client.GetFromJsonAsync<OrdersPageResponse>(
+            $"{OrdersUrl(tenantId)}?{query}", TestContext.Current.CancellationToken);
+        Assert.NotNull(page);
+        return page;
+    }
+
     [Fact]
     public async Task ListFiltersByStatus()
     {
