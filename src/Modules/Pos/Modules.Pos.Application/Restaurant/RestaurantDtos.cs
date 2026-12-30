@@ -130,3 +130,6 @@ public sealed record CheckItemDto(
 
 /// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
 public sealed record KitchenRoundSending(TableCheckDetailDto Check, bool Created);
+
+/// <summary>Las categorías marcadas como «no pasan por cocina», tal como se eligieron; sus hijas quedan excluidas solas.</summary>
+public sealed record RestaurantSettingsDto(IReadOnlyList<Guid> KitchenExcludedCategoryIds);

@@ -10,7 +10,12 @@ public interface IPosCategoryLookup
 {
     /// <summary>Todas las categorías del tenant en orden por nombre, incluidas las que no tienen productos.</summary>
     Task<PosCategoryList> ListAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>El árbol sin conteos ni nombres: para expandir las categorías excluidas de la cocina (spec 909).</summary>
+    Task<IReadOnlyList<PosCategoryNode>> ListNodesAsync(Guid tenantId, CancellationToken cancellationToken);
 }
+
+public sealed record PosCategoryNode(Guid Id, Guid? ParentId);
 
 /// <param name="ParentId">null en una raíz.</param>
 /// <param name="ProductCount">Activos de la categoría y de todas sus descendientes: lo que encuentra el filtro.</param>

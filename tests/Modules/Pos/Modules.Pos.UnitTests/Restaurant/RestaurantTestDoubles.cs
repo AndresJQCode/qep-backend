@@ -69,6 +69,24 @@ internal sealed class InMemoryTableCheckRepository : ITableCheckRepository
     public void Add(TableCheck check) => Added.Add(check);
 }
 
+/// <summary>Como la de cuentas: lo agregado queda en <see cref="Added"/> y no se ve al leer.</summary>
+internal sealed class InMemoryRestaurantSettingsRepository : IRestaurantSettingsRepository
+{
+    public List<RestaurantSettings> Stored { get; } = [];
+
+    public List<RestaurantSettings> Added { get; } = [];
+
+    public int Reads { get; private set; }
+
+    public Task<RestaurantSettings?> FindAsync(Guid tenantId, bool forUpdate, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult(Stored.SingleOrDefault(settings => settings.TenantId == tenantId));
+    }
+
+    public void Add(RestaurantSettings settings) => Added.Add(settings);
+}
+
 /// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
 internal sealed class RestaurantWorld
 {
@@ -103,6 +121,8 @@ internal sealed class RestaurantWorld
     public FakeProductLookup Products { get; } = new();
 
     public FakeCategoryLookup Categories { get; } = new();
+
+    public InMemoryRestaurantSettingsRepository Settings { get; } = new();
 
     /// <summary>La moneda del tenant; se reemplaza para probar que la cuenta conserva la de su primera comanda.</summary>
     public FakeTenantDefaultCurrency DefaultCurrency { get; set; } = new();

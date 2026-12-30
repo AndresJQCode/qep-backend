@@ -428,6 +428,18 @@ internal sealed class FakeCategoryLookup : IPosCategoryLookup
         Task.FromResult(new PosCategoryList(
             Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category).ToList(),
             Totals.GetValueOrDefault(tenantId)));
+
+    /// <summary>Cuántas veces se pidió el árbol.</summary>
+    public int NodeReads { get; private set; }
+
+    public Task<IReadOnlyList<PosCategoryNode>> ListNodesAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        NodeReads++;
+        return Task.FromResult<IReadOnlyList<PosCategoryNode>>(Categories
+            .Where(entry => entry.TenantId == tenantId)
+            .Select(entry => new PosCategoryNode(entry.Category.Id, entry.Category.ParentId))
+            .ToList());
+    }
 }
 
 /// <summary>El tenant que lee la venta para saber si exige el documento al facturar: sólo
