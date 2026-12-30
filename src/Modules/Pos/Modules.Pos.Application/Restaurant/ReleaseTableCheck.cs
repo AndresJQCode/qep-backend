@@ -33,7 +33,7 @@ public sealed class ReleaseTableCheckHandler(
         {
             auditPublisher.Publish(
                 command.TenantId, executionContext.SubjectId, "restaurant.check.released", "table_check",
-                check.Id.Value.ToString(), "success", [], now);
+                check.Id.Value.ToString(), "success", [$"tableId:{check.TableId}"], now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

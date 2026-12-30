@@ -89,4 +89,49 @@ public sealed class ReplaceFloorLayoutValidatorTests
 
         Assert.Contains(field, result.Errors.Select(error => error.PropertyName), StringComparer.OrdinalIgnoreCase);
     }
+
+    private static IReadOnlyList<TPiece> Many<TPiece>(int count, Func<TPiece> piece) =>
+        [.. Enumerable.Range(0, count).Select(_ => piece())];
+
+    // Cada pieza de la lista excedida está mal, y el local también: nada de eso se reporta.
+    private static FloorLayoutRequest OverTheCap(string list)
+    {
+        var badName = new string('a', 41);
+        var layout = Layout() with { WidthM = 1.99m };
+        return list switch
+        {
+            "zones" => layout with { Zones = Many(31, () => Zone() with { Id = Guid.Empty, Name = badName }) },
+            "tables" => layout with { Tables = Many(201, () => Table() with { Id = Guid.Empty, Name = badName }) },
+            "elements" => layout with { Elements = Many(301, () => Element() with { Id = Guid.Empty, Name = badName }) },
+            _ => throw new ArgumentOutOfRangeException(nameof(list)),
+        };
+    }
+
+    [Theory]
+    [InlineData("zones")]
+    [InlineData("tables")]
+    [InlineData("elements")]
+    public void OverTheCapOnlyTheCapIsReported(string list)
+    {
+        var result = Validate(OverTheCap(list));
+
+        Assert.Equal([list], result.Errors.Select(error => error.PropertyName));
+    }
+
+    [Fact]
+    public void TwoListsOverTheCapReportBothCaps()
+    {
+        var result = Validate(Layout() with { Tables = Many(201, Table), Elements = Many(301, Element) });
+
+        Assert.Equal(["tables", "elements"], result.Errors.Select(error => error.PropertyName));
+    }
+
+    [Fact]
+    public void AtTheCapThePiecesAreStillValidated()
+    {
+        var result = Validate(Layout() with { Tables = [.. Many(199, Table), Table() with { Seats = 0 }] });
+
+        Assert.Equal(
+            "tables[199].seats", Assert.Single(result.Errors).PropertyName, StringComparer.OrdinalIgnoreCase);
+    }
 }

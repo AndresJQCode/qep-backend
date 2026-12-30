@@ -128,7 +128,7 @@ public sealed class TableCheck
     }
 
     /// <returns><c>false</c> si ya estaba en esa mesa.</returns>
-    public bool MoveTo(DiningTable table, DateTimeOffset now)
+    public bool MoveTo(DiningTable table)
     {
         if (Status != TableCheckStatus.Open)
         {

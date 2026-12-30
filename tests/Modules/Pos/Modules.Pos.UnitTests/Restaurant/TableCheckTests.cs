@@ -45,7 +45,7 @@ public sealed class TableCheckTests
         var (first, second) = Tables();
         var check = Open(first);
 
-        Assert.True(check.MoveTo(second, Now));
+        Assert.True(check.MoveTo(second));
         Assert.Equal((second.Id, first.Id, "Mesa 2"), (check.TableId, check.OpenedTableId, check.TableName));
     }
 
@@ -54,7 +54,7 @@ public sealed class TableCheckTests
     {
         var (table, _) = Tables();
 
-        Assert.False(Open(table).MoveTo(table, Now));
+        Assert.False(Open(table).MoveTo(table));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class TableCheckTests
         var check = Open(first);
         check.Release(Waiter, Now);
 
-        var error = Assert.Throws<PosDomainException>(() => check.MoveTo(second, Now));
+        var error = Assert.Throws<PosDomainException>(() => check.MoveTo(second));
 
         Assert.Equal("restaurant.check.closed", error.Code);
     }
@@ -111,7 +111,7 @@ public sealed class TableCheckTests
     {
         var (first, second) = Tables();
         var check = Open(first);
-        check.MoveTo(second, Now);
+        check.MoveTo(second);
 
         Assert.True(check.IsReplayOf(first.Id, Waiter));
         Assert.False(check.IsReplayOf(second.Id, Waiter));
