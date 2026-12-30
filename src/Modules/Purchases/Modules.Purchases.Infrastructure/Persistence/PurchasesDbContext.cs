@@ -234,6 +234,10 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         line.Property(value => value.ListUnitPrice).HasColumnName("list_unit_price").HasPrecision(14, 2);
         // Spec 2026-12-17: el precio con IVA que aprobó el mayorista. Nulo en las filas anteriores (no se migran).
         line.Property(value => value.ConfirmedListUnitPrice).HasColumnName("confirmed_list_unit_price").HasPrecision(14, 2);
+        // Tarjeta 941: el motivo del mayorista. Nulo en las filas anteriores (no se rellenan).
+        line.Property(value => value.ChangeReason)
+            .HasColumnName("change_reason")
+            .HasMaxLength(PurchaseOrderLine.ChangeReasonMaxLength);
         // Las filas que ya existen quedan en false: la migración agrega la columna con ese default.
         line.Property(value => value.CreatedInCatalog).HasColumnName("created_in_catalog");
         line.HasIndex(OrderIdColumn, LineOrdinal).HasDatabaseName("IX_purchase_order_lines_order_ordinal");

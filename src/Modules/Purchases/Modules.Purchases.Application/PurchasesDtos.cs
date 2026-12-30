@@ -84,7 +84,12 @@ public sealed record PurchaseOrderLineDto(
     /// borrador o una enviada todavía no hay nada que vincular en la orden, y una línea rechazada no se compra. La pantalla no
     /// decide «por vincular» por esto: lo cuenta el backend en <c>unlinkedLineCount</c>.
     /// </summary>
-    PurchaseOrderLineOwnProductDto? OwnProduct = null);
+    PurchaseOrderLineOwnProductDto? OwnProduct = null,
+    /// <summary>
+    /// Tarjeta 941: por qué el mayorista cambió o quitó la línea. Lo escribió el mayorista y llega con la aprobación; <c>null</c>
+    /// es sin motivo, una orden externa, una sin aprobar o una aprobada antes del cambio.
+    /// </summary>
+    string? ChangeReason = null);
 
 /// <summary>
 /// Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.

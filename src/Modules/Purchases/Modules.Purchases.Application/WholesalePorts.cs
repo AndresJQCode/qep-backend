@@ -209,7 +209,9 @@ public sealed record WholesaleApprovedLine(
     string Name,
     decimal Quantity,
     decimal UnitPrice,
-    decimal TaxPercentage);
+    decimal TaxPercentage,
+    // Tarjeta 941: por qué el mayorista cambió la línea; nulo sin motivo o en un evento publicado antes del cambio.
+    string? ChangeReason = null);
 
 /// <summary>
 /// El evento de aprobación ya leído por el procesador del inbox: quién lo emite y a qué orden va. <c>Currency</c> es la del
@@ -218,6 +220,7 @@ public sealed record WholesaleApprovedLine(
 /// <para>Spec 2026-12-17 rama 1 (R1): <c>Totals</c> es la foto de los totales del pedido (envío, excedente de IVA,
 /// retenciones y desglose). Nula en un evento publicado antes del cambio: la orden queda con envío y retenciones en 0
 /// (R6).</para>
+/// <para>Tarjeta 941: <c>RemovedReasons</c> son los motivos de las líneas quitadas, por id de línea de la orden.</para>
 /// </summary>
 public sealed record WholesaleApproval(
     Guid WholesalerTenantId,
@@ -226,7 +229,8 @@ public sealed record WholesaleApproval(
     Guid PurchaseOrderId,
     IReadOnlyList<WholesaleApprovedLine> Lines,
     string? Currency = null,
-    WholesalerApprovalHeader? Totals = null);
+    WholesalerApprovalHeader? Totals = null,
+    IReadOnlyDictionary<Guid, string>? RemovedReasons = null);
 
 /// <summary>El evento de anulación (<c>quotations.order.wholesale-cancelled.v1</c>) ya leído por el procesador del inbox.</summary>
 public sealed record WholesaleCancellation(

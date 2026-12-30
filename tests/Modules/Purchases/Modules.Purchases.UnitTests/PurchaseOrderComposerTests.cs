@@ -583,6 +583,26 @@ public sealed class PurchaseOrderComposerTests
         Assert.DoesNotContain("receive", linkedDetail.AllowedActions);
     }
 
+    // Tarjeta 941: el detalle dice por qué cambió cada línea; sin motivo, sin cambio o en una externa es null.
+    [Fact]
+    public async Task TheDetailCarriesTheChangeReasonOfEachLine()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Textiles del Valle");
+        var linked = PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "A"), PurchaseOrderTestData.LinkedLine(code: "B")]);
+        linked.ApplyWholesalerApproval(
+            [PurchaseOrderTestData.FinalOf(linked.Lines[0])], PurchaseOrderTestData.Now,
+            removedReasons: new Dictionary<Guid, string> { [linked.Lines[1].Id] = "Descontinuado" });
+        var composer = Composer(PurchasesPermissions.OrderRead);
+
+        var detail = await composer.DetailAsync(linked, CancellationToken.None);
+        var external = await composer.DetailAsync(
+            PurchaseOrderTestData.OrderIn(PurchaseOrderStatus.Confirmed), CancellationToken.None);
+
+        Assert.Equal([null, "Descontinuado"], detail.Lines.Select(line => line.ChangeReason));
+        Assert.Null(Assert.Single(external.Lines).ChangeReason);
+    }
+
     /// <summary>Una orden vinculada ya aprobada cuya única línea quedó ligada a <paramref name="variantId"/> del catálogo propio.</summary>
     private static PurchaseOrder ConfirmedLinkedOrderLinkedTo(Guid variantId)
     {

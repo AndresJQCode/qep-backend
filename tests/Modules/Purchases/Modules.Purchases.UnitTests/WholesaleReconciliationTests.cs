@@ -228,4 +228,44 @@ public sealed class WholesaleReconciliationTests
         Assert.True(order.Lines[0].CreatedInCatalog);
         Assert.Throws<ArgumentException>(() => order.LinkLineToCatalog(Guid.CreateVersion7(), variantId, created: true));
     }
+
+    // Tarjeta 941: el motivo baja a la línea cambiada y, por el id de línea, a la quitada.
+    [Fact]
+    public void TheReasonReachesTheChangedAndTheRejectedLine()
+    {
+        var order = SentLinkedOrder([LinkedLine(code: "A"), LinkedLine(code: "B")]);
+        var changed = order.Lines[0];
+        var dropped = order.Lines[1];
+
+        order.ApplyWholesalerApproval(
+            [FinalOf(changed, quantity: 1m) with { ChangeReason = "Sin existencias" }], Later,
+            removedReasons: new Dictionary<Guid, string> { [dropped.Id] = "Descontinuado" });
+
+        Assert.Equal((PurchaseOrderLineStatus.Changed, "Sin existencias"), (changed.Status, changed.ChangeReason));
+        Assert.Equal((PurchaseOrderLineStatus.Rejected, "Descontinuado"), (dropped.Status, dropped.ChangeReason));
+    }
+
+    [Fact]
+    public void AReasonForAnotherLineIsIgnored()
+    {
+        var order = SentLinkedOrder([LinkedLine(code: "A"), LinkedLine(code: "B")]);
+
+        order.ApplyWholesalerApproval(
+            [FinalOf(order.Lines[0])], Later,
+            removedReasons: new Dictionary<Guid, string> { [Guid.CreateVersion7()] = "Ajeno", [order.Lines[0].Id] = "Sí llegó" });
+
+        Assert.All(order.Lines, line => Assert.Null(line.ChangeReason));
+    }
+
+    [Fact]
+    public void AnAddedLineHasNoReason()
+    {
+        var order = SentLinkedOrder();
+        var extra = new WholesalerFinalLine(
+            null, Guid.CreateVersion7(), "NEW-1", "Gorra", 3m, 4000m, 19m, ChangeReason: "Motivo suelto");
+
+        order.ApplyWholesalerApproval([.. AsSent(order), extra], Later);
+
+        Assert.Null(order.Lines[1].ChangeReason);
+    }
 }
