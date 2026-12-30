@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Quotations.Application;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -59,6 +60,26 @@ public sealed class OrderRequestLimitsApiTests(SharedQuotationsHost sharedHost) 
         paymentProofs = Array.Empty<object>(),
     };
 
+    // Un pedido manual de una línea.
+    private static async Task<(Guid OrderId, Guid VariantId, long Version)> CreateOrderAsync(
+        HttpClient client, Guid tenantId, string? notes = null)
+    {
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var created = await ReadAsync(
+            await client.PostAsJsonAsync(
+                OrdersUrl(tenantId),
+                new CreateOrderRequest(
+                    clientId, "Transferencia", notes, false, null, null,
+                    new QuotationBillingAccountRequest(billing.CompanyId, billing.BankName, billing.AccountNumber, billing.Currency),
+                    [new OrderEditItemRequest(productId, 1m)], []),
+                Ct),
+            HttpStatusCode.Created);
+        var order = created.GetProperty("order");
+        return (order.GetProperty("id").GetGuid(), productId, order.GetProperty("version").GetInt64());
+    }
+
     [Theory]
     [InlineData("put", "items")]
     [InlineData("put", "gifts")]
@@ -98,6 +119,28 @@ public sealed class OrderRequestLimitsApiTests(SharedQuotationsHost sharedHost) 
         var response = await SendAsync(client, tenantId, route, Body([Line()], notes: "a\0b"));
 
         AssertFailsOn(await ReadAsync(response, HttpStatusCode.UnprocessableEntity), "notes");
+    }
+
+    // Tarjeta 947: el tope de las listas depende del pedido guardado, así que éste tiene que existir.
+    [Theory]
+    [InlineData("put")]
+    [InlineData("preview")]
+    public async Task AListOverTheLimitIs422(string route)
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, _, version) = await CreateOrderAsync(client, tenantId);
+        var url = $"{OrdersUrl(tenantId)}/{orderId}";
+        var body = Body([.. Enumerable.Range(0, 501).Select(_ => Line())]);
+
+        var response = route == "put"
+            ? await PutAsync(client, url, body, version)
+            : await client.PostAsJsonAsync($"{url}/preview", body, Ct);
+        var problem = await ReadAsync(response, HttpStatusCode.UnprocessableEntity);
+
+        AssertFailsOn(problem, "items");
+        Assert.Single(problem.GetProperty("errors").EnumerateObject());
     }
 
     [Theory]

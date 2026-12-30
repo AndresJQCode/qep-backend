@@ -77,6 +77,8 @@ public sealed class SaveOrderEditsHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, OrdersPermissions.OrderManage);
+        await OrderEditLimits.EnsureListSizesAsync(
+            command, orderRepository, command.TenantId, command.OrderId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var order = await orderRepository.FindByIdAsync(
