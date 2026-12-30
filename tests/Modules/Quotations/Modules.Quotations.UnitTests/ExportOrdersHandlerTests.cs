@@ -64,6 +64,42 @@ public sealed class ExportOrdersHandlerTests
         Assert.Equal([ClientId], repository.LastExportSearch!.ClientIds!);
     }
 
+    // Con nombre no hacen falta fechas: el trabajo guarda el texto, no los ids, y la pregunta por filas usa los del nombre.
+    [Fact]
+    public async Task ExportByClientNameStoresTheTermAndAsksForItsClients()
+    {
+        var queue = new InMemoryExportJobQueue();
+        var repository = new StubOrderListRepository(NewRow());
+        var customers = NewCustomerLookup();
+        customers.IdsByNameOrBusinessName.Add(ClientId);
+        var handler = NewHandler(repository, queue, customerLookup: customers);
+
+        await handler.HandleAsync(
+            NewCommand(null, null) with { ClientName = "perez" }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("perez", customers.LastNameOrBusinessNameTerm);
+        Assert.Equal([ClientId], repository.LastExportSearch!.ClientIds!);
+        Assert.Equal(
+            "perez",
+            JsonSerializer.Deserialize<OrdersExportFilters>(Assert.Single(queue.Jobs).Filters)!.ClientName);
+    }
+
+    [Fact]
+    public async Task ExportWithANameThatMatchesNoCustomerIsRejectedAsEmpty()
+    {
+        var queue = new InMemoryExportJobQueue();
+        var repository = new StubOrderListRepository(NewRow());
+        var handler = NewHandler(repository, queue);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            handler.HandleAsync(
+                NewCommand(From, To) with { ClientName = "nadie" }, TestContext.Current.CancellationToken));
+
+        Assert.Equal("order.export.empty", error.Code);
+        Assert.Empty(repository.LastExportSearch!.ClientIds!);
+        Assert.Empty(queue.Jobs);
+    }
+
     [Fact]
     public async Task ExportWithARangeLongerThanOneYearIsRejectedBeforeReading()
     {
@@ -123,6 +159,7 @@ public sealed class ExportOrdersHandlerTests
         Assert.NotNull(filters);
         Assert.Equal("Open", filters.Status);
         Assert.Equal(((string?)null, (string?)null), (filters.FulfillmentStatus, filters.Invoiced));
+        Assert.Null(filters.ClientName);
     }
 
     [Fact]

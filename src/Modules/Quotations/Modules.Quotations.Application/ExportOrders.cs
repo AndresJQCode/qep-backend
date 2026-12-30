@@ -22,7 +22,9 @@ public sealed record ExportOrdersCommand(
     /// <summary>La zona IANA de quien pide el archivo, igual que en <see cref="ListOrdersQuery"/>.</summary>
     string? TimeZone = null,
     string? FulfillmentStatus = null,
-    string? Invoiced = null) : ICommand<ExportJobAccepted>;
+    string? Invoiced = null,
+    /// <summary>Spec 934: igual que en <see cref="ListOrdersQuery"/>.</summary>
+    string? ClientName = null) : ICommand<ExportJobAccepted>;
 
 /// <summary>Lo que viaja serializado en el trabajo y el procesador vuelve a leer.</summary>
 public sealed record OrdersExportFilters(
@@ -30,7 +32,7 @@ public sealed record OrdersExportFilters(
     Guid? AdvisorId,
     string? Status,
     string? PaymentStatus,
-    /// <summary>Nulas cuando se exporta por número de pedido o CUC sin rango: el archivo no corta por fecha.</summary>
+    /// <summary>Nulas cuando se exporta por número de pedido, CUC o nombre sin rango: el archivo no corta por fecha.</summary>
     DateOnly? ConvertedFrom,
     DateOnly? ConvertedTo,
     string? ClientCuc,
@@ -40,13 +42,16 @@ public sealed record OrdersExportFilters(
     string? TimeZone = null,
     /// <summary>Nulos en los jobs encolados antes de los filtros del spec 2026-11-10: exportan sin filtrarlos.</summary>
     string? FulfillmentStatus = null,
-    string? Invoiced = null);
+    string? Invoiced = null,
+    /// <summary>El texto buscado, no los ids: el procesador los vuelve a resolver al correr. Nulo en los jobs encolados antes
+    /// del spec 934: exportan sin ese filtro.</summary>
+    string? ClientName = null);
 
 public sealed class ExportOrdersValidator : AbstractValidator<ExportOrdersCommand>
 {
     public ExportOrdersValidator()
     {
-        // El rango es obligatorio sólo cuando nada más acota el archivo. Con número de pedido o CUC del cliente la
+        // El rango es obligatorio sólo cuando nada más acota el archivo. Con número de pedido, CUC o nombre del cliente la
         // pantalla busca algo puntual y no sabe en qué período cayó: pedirle fechas la obliga a adivinar.
         RuleFor(command => command.ConvertedFrom)
             .NotNull()
@@ -67,7 +72,9 @@ public sealed class ExportOrdersValidator : AbstractValidator<ExportOrdersComman
     }
 
     private static bool NarrowsWithoutDates(ExportOrdersCommand command) =>
-        !string.IsNullOrWhiteSpace(command.OrderNumber) || !string.IsNullOrWhiteSpace(command.ClientCuc);
+        !string.IsNullOrWhiteSpace(command.OrderNumber)
+        || !string.IsNullOrWhiteSpace(command.ClientCuc)
+        || !string.IsNullOrWhiteSpace(command.ClientName);
 }
 
 public sealed class ExportOrdersHandler(
@@ -96,8 +103,8 @@ public sealed class ExportOrdersHandler(
         var invoiced = OrderListing.ParseInvoiced(command.Invoiced);
         var source = OrderListing.ParseSource(command.Source);
         var advisorId = command.AdvisorId is { } advisor ? new MemberId(advisor) : (MemberId?)null;
-        var clientIds = await OrderListing.ResolveClientIdsByCucAsync(
-            customerLookup, command.TenantId, command.ClientCuc, cancellationToken);
+        var clientIds = await OrderListing.ResolveClientIdsAsync(
+            customerLookup, command.TenantId, command.ClientCuc, command.ClientName, cancellationToken);
 
         // 3: al menos un pedido. El rango corta por la fecha del pedido, que ya es un día del tenant (spec 2026-11-16 §4):
         // TimeZone se sigue aceptando y guardando en el trabajo, pero no mueve el filtro. El calendario sólo da el instante
@@ -152,7 +159,8 @@ public sealed class ExportOrdersHandler(
                 command.Source,
                 command.TimeZone,
                 command.FulfillmentStatus,
-                command.Invoiced)),
+                command.Invoiced,
+                command.ClientName)),
             calendar.UtcNow);
         queue.Add(job);
         await unitOfWork.SaveChangesAsync(cancellationToken);

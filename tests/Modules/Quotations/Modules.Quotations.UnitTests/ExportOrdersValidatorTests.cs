@@ -45,15 +45,16 @@ public sealed class ExportOrdersValidatorTests
                 .Order(StringComparer.Ordinal));
     }
 
-    // Buscar un pedido por su número o los de un cliente por su CUC ya acota el archivo: pedir fechas
+    // Buscar un pedido por su número o los de un cliente por su CUC o su nombre ya acota el archivo: pedir fechas
     // obligaría a adivinar en qué período cayó.
     [Theory]
-    [InlineData("PED-2026", null)]
-    [InlineData(null, "CUC-001")]
-    public void AcceptsNoDatesWhenFilteringByOrderNumberOrClientCuc(string? orderNumber, string? clientCuc)
+    [InlineData("PED-2026", null, null)]
+    [InlineData(null, "CUC-001", null)]
+    [InlineData(null, null, "perez")]
+    public void AcceptsNoDatesWhenFilteringByOrderNumberCucOrName(string? orderNumber, string? clientCuc, string? clientName)
     {
         Assert.True(_validator.Validate(
-            NewCommand(null, null) with { OrderNumber = orderNumber, ClientCuc = clientCuc }).IsValid);
+            NewCommand(null, null) with { OrderNumber = orderNumber, ClientCuc = clientCuc, ClientName = clientName }).IsValid);
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class ExportOrdersValidatorTests
     {
         Assert.Equal(
             ["ConvertedFrom", "ConvertedTo"],
-            _validator.Validate(NewCommand(null, null) with { OrderNumber = "  ", ClientCuc = "" }).Errors
+            _validator.Validate(NewCommand(null, null) with { OrderNumber = "  ", ClientCuc = "", ClientName = "  " }).Errors
                 .Select(failure => failure.PropertyName)
                 .Order(StringComparer.Ordinal));
     }

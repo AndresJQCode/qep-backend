@@ -144,31 +144,16 @@ internal static class OrderListing
         CancellationToken cancellationToken)
     {
         // Una consulta después de la otra: comparten DbContext.
-        var byCuc = await ResolveClientIdsByCucAsync(customerLookup, tenantId, clientCuc, cancellationToken);
+        var byCuc = string.IsNullOrWhiteSpace(clientCuc)
+            ? null
+            : await customerLookup.SearchIdsByCucAsync(tenantId, clientCuc, cancellationToken);
         if (string.IsNullOrWhiteSpace(clientName))
         {
-            return byCuc;
+            return byCuc?.ToArray();
         }
 
         var byName = await customerLookup.SearchIdsByNameOrBusinessNameAsync(tenantId, clientName, cancellationToken);
         return byCuc is null ? byName.ToArray() : byCuc.Where(byName.Contains).ToArray();
-    }
-
-    // El CUC no vive en el pedido: se resuelve a ids de cliente contra Customers y recién entonces se
-    // filtra. Sin término no se consulta nada.
-    public static async Task<IReadOnlyCollection<Guid>?> ResolveClientIdsByCucAsync(
-        IQuotationCustomerLookup customerLookup,
-        Guid tenantId,
-        string? clientCuc,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(clientCuc))
-        {
-            return null;
-        }
-
-        var matchedIds = await customerLookup.SearchIdsByCucAsync(tenantId, clientCuc, cancellationToken);
-        return matchedIds.ToArray();
     }
 
     /// <summary>Las filas de la lista: cliente y asesor del pedido resueltos en una consulta cada uno,
