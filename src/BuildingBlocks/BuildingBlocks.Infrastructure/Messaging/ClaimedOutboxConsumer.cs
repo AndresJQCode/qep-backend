@@ -120,16 +120,27 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
         ArgumentNullException.ThrowIfNull(message);
         var consumer = options.Consumer;
         var messageId = message.Record.Id;
-        if (message.DbContext.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException(
-                "The processed mark needs the caller's transaction: begin it on the message DbContext before marking.");
-        }
+        RequireTransaction(message);
 
         if (!await InboxClaims.TryMarkProcessedAsync<TInbox>(message.DbContext, consumer, messageId, message.Now, cancellationToken))
         {
             throw new InvalidOperationException($"Outbox message '{messageId}' was already processed by another replica.");
         }
+    }
+
+    /// <summary>
+    /// Deja terminados otros mensajes que el efecto de <paramref name="message"/> ya cubre y que este consumidor no tiene en el inbox
+    /// (<see cref="InboxClaims.FinishUnclaimedAsync{TInbox}"/>). Va dentro de la transacción de quien llama, como
+    /// <see cref="MarkProcessedAsync"/>: sin ella lanza <see cref="InvalidOperationException"/> antes de escribir.
+    /// </summary>
+    public Task FinishUnclaimedAsync(
+        ClaimedMessage<TContext, TRecord> message, IReadOnlyList<Guid> messageIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(messageIds);
+        RequireTransaction(message);
+        return InboxClaims.FinishUnclaimedAsync<TInbox>(
+            message.DbContext, options.Consumer, messageIds, message.Now, cancellationToken);
     }
 
     /// <summary>Vuelve a dar al mensaje un reclamo entero (<see cref="ClaimedOutboxOptions.ClaimLease"/>) desde ahora, en su propio scope:
@@ -151,6 +162,15 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
     {
         ArgumentNullException.ThrowIfNull(message);
         return ScheduleRetryAsync(message.Record.Id, message.Attempts, cancellationToken);
+    }
+
+    private static void RequireTransaction(ClaimedMessage<TContext, TRecord> message)
+    {
+        if (message.DbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "The processed mark needs the caller's transaction: begin it on the message DbContext before marking.");
+        }
     }
 
     private async Task ScheduleRetryAsync(Guid messageId, int attempt, CancellationToken cancellationToken)

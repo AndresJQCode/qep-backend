@@ -206,6 +206,29 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
+    public async Task FinishingOthersWithoutTheCallersTransactionThrows()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        await AddEventAsync(factory, EventName, 1);
+        var other = await AddEventAsync(factory, OtherEventName, 2);
+        var consumer = ConsumerFor(factory);
+        var failures = new List<Exception>();
+
+        await consumer.ProcessBatchAsync(
+            (message, token) => consumer.FinishUnclaimedAsync(message, [other], token),
+            (exception, _, _) => failures.Add(exception),
+            Ct);
+
+        Assert.IsType<InvalidOperationException>(Assert.Single(failures));
+        // El otro sigue sin terminar: se puede reclamar.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+        Assert.Equal(1, await InboxClaims.TryClaimAsync<StorageInboxMessage>(
+            dbContext, Consumer, other, DateTimeOffset.UtcNow, Curve, Ct));
+    }
+
+    [Fact]
     public async Task AFullBatchReportsThatThereIsMore()
     {
         await using var database = await StartDatabaseAsync();

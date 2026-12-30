@@ -155,6 +155,35 @@ public static class InboxClaims
     }
 
     /// <summary>
+    /// Deja terminados, sin reclamarlos, los mensajes de <paramref name="messageIds"/> que este consumidor no tiene en el inbox, dentro
+    /// de la transacción de quien llama. Uno con fila (reclamado, esperando reintento o terminado) no se toca. Inserta ordenado por id,
+    /// así dos réplicas toman los candados en el mismo orden.
+    /// </summary>
+    /// <returns>Los que quedaron terminados con esta llamada.</returns>
+    public static Task<int> FinishUnclaimedAsync<TInbox>(
+        DbContext dbContext,
+        string consumer,
+        IReadOnlyList<Guid> messageIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+        where TInbox : class, IInboxEntry
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(messageIds);
+        var sql = Sql(
+            InboxTable.Resolve<TInbox>(dbContext),
+            """
+            INSERT INTO {table} (consumer, message_id, processed_at, claimed_until, attempts)
+            SELECT {0}, id, {1}, {1}, 0 FROM unnest({2}) AS id ORDER BY id
+            ON CONFLICT (consumer, message_id) DO NOTHING
+            """,
+            consumer,
+            now,
+            messageIds.ToArray());
+        return dbContext.Database.ExecuteSqlAsync(sql, cancellationToken);
+    }
+
+    /// <summary>
     /// El lote repartido entre los <c>correlation_id</c>: los mensajes de <paramref name="eventNames"/> que este consumidor puede
     /// reclamar (sin fila en el inbox, o sin terminar y con el reclamo vencido), primero el más viejo de cada uno, después el segundo de
     /// cada uno. No hay tope por <c>correlation_id</c>: uno solo llena el lote. Devuelve filas del outbox, para
