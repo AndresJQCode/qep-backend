@@ -43,6 +43,12 @@ public sealed class RestaurantSettingsTests
 
     private Task<RestaurantSettingsDto> SaveAsync(params Guid[] ids) => SaveAsync(ids, RestaurantPermissions.LayoutManage);
 
+    private Task<RestaurantSettingsDto> SaveTipAsync(decimal? percentage, params Guid[] ids) =>
+        new UpdateRestaurantSettingsHandler(
+                _world.Settings, _world.Categories, _world.UnitOfWork, _world.Audit,
+                _world.Context(RestaurantPermissions.LayoutManage), _world.Clock, new UpdateRestaurantSettingsValidator())
+            .HandleAsync(new UpdateRestaurantSettingsCommand(_world.TenantId, ids, percentage), Ct);
+
     private RestaurantSettings Store(params Guid[] ids)
     {
         var settings = RestaurantSettings.CreateDefault(_world.TenantId);
@@ -104,6 +110,56 @@ public sealed class RestaurantSettingsTests
         Assert.Equal(2, saved.KitchenExcludedCategoryIds.Count);
         Assert.Equal(0, _world.UnitOfWork.SaveCalls);
         Assert.Empty(_world.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task APutWithoutTheTipKeepsIt()
+    {
+        Store(_food).ChangeSuggestedTip(5m, RestaurantWorld.Now);
+
+        var saved = await SaveAsync(_drinks);
+
+        Assert.Equal(5m, saved.SuggestedTipPercentage);
+        Assert.Equal(5m, _world.Settings.Stored.Single().SuggestedTipPercentage);
+    }
+
+    [Fact]
+    public async Task OnlyTheChangedFieldsAreAudited()
+    {
+        Store(_food);
+
+        var tipOnly = await SaveTipAsync(5m, _food);
+        var both = await SaveTipAsync(0m, _drinks);
+        var nothing = await SaveTipAsync(0m, _drinks);
+
+        Assert.Equal((5m, 0m, 0m), (tipOnly.SuggestedTipPercentage, both.SuggestedTipPercentage, nothing.SuggestedTipPercentage));
+        Assert.Equal(
+            [["suggestedTipPercentage"], ["kitchenExcludedCategoryIds", "suggestedTipPercentage"]],
+            _world.Audit.Entries.Select(entry => entry.ChangedFields.ToArray()));
+        Assert.Equal(2, _world.UnitOfWork.SaveCalls);
+    }
+
+    [Fact]
+    public async Task WithoutARowTheTipIsTen()
+    {
+        Assert.Equal(10m, (await ReadAsync()).SuggestedTipPercentage);
+        Store(_drinks).ChangeSuggestedTip(3.5m, RestaurantWorld.Now);
+        Assert.Equal(3.5m, (await ReadAsync()).SuggestedTipPercentage);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("10.01")]
+    [InlineData("5.555")]
+    public async Task AnInvalidPercentageIsRejected(string percentage)
+    {
+        var error = await Assert.ThrowsAsync<ValidationException>(
+            () => SaveTipAsync(decimal.Parse(percentage, System.Globalization.CultureInfo.InvariantCulture), _drinks));
+
+        Assert.All(
+            error.Errors,
+            failure => Assert.Equal(nameof(UpdateRestaurantSettingsCommand.SuggestedTipPercentage), failure.PropertyName));
+        Assert.Equal(0, _world.UnitOfWork.SaveCalls);
     }
 
     [Fact]

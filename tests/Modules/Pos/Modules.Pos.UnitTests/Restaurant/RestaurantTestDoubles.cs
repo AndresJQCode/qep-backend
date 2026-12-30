@@ -220,6 +220,9 @@ internal sealed class RestaurantWorld
 
     public FakeExecutionContext Context(params string[] permissions) => new(TenantId, SubjectId, permissions);
 
+    public TableCheckDetails Details(params string[] permissions) =>
+        new(Floors, Settings, Sessions, Members, DefaultCurrency, PriceRounding, TenantClock, Context(permissions));
+
     /// <summary>Un salón guardado (versión 1) con dos mesas.</summary>
     public Floor SeedFloor()
     {

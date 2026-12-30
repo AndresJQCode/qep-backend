@@ -9,9 +9,8 @@ public sealed record GetTableCheckQuery(Guid TenantId, Guid CheckId) : IQuery<Ta
 
 public sealed class GetTableCheckHandler(
     ITableCheckRepository checks,
-    IFloorRepository floors,
     IExecutionContext executionContext,
-    ITenantClock tenantClock)
+    TableCheckDetails details)
     : IQueryHandler<GetTableCheckQuery, TableCheckDetailDto>
 {
     public async Task<TableCheckDetailDto> HandleAsync(GetTableCheckQuery query, CancellationToken cancellationToken)
@@ -21,6 +20,6 @@ public sealed class GetTableCheckHandler(
         var check = await checks.FindWithRoundsAsync(
                 query.TenantId, new TableCheckId(query.CheckId), forUpdate: false, cancellationToken)
             ?? throw TableCheckErrors.NotFound(query.CheckId);
-        return await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken);
+        return await details.BuildAsync(check, cancellationToken);
     }
 }

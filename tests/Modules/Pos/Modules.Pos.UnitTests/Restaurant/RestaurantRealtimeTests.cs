@@ -55,18 +55,18 @@ public sealed class RestaurantRealtimeTests
 
     private Task<KitchenRoundSending> SendAsync(Guid checkId, Guid roundId, Guid variantId) =>
         new SendKitchenRoundHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
                 _world.Products, _world.Settings, _world.Categories, _world.DefaultCurrency, _world.PriceRounding,
-                _world.Context(RestaurantPermissions.TableServe), _world.Clock, _world.TenantClock,
-                new SendKitchenRoundValidator())
+                _world.Context(RestaurantPermissions.TableServe), _world.Clock,
+                _world.Details(RestaurantPermissions.TableServe), new SendKitchenRoundValidator())
             .HandleAsync(new SendKitchenRoundCommand(
                 _world.TenantId, checkId, roundId, [new KitchenRoundItemRequest(variantId, 1m, null)]), Ct);
 
     private Task<TableCheckDetailDto> CancelAsync(Guid itemId) =>
         new CancelCheckItemHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
-                _world.Context(RestaurantPermissions.ItemCancel), _world.Clock, _world.TenantClock,
-                new CancelCheckItemValidator())
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(RestaurantPermissions.ItemCancel), _world.Clock,
+                _world.Details(RestaurantPermissions.ItemCancel), new CancelCheckItemValidator())
             .HandleAsync(new CancelCheckItemCommand(_world.TenantId, itemId, "cambió"), Ct);
 
     private Task<KitchenTicketDto> ReadyAsync(Guid itemId) =>
@@ -77,8 +77,9 @@ public sealed class RestaurantRealtimeTests
 
     private Task<TableCheckDetailDto> ServedAsync(Guid itemId) =>
         new MarkCheckItemServedHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
-                _world.Context(RestaurantPermissions.TableServe), _world.Clock, _world.TenantClock)
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(RestaurantPermissions.TableServe), _world.Clock,
+                _world.Details(RestaurantPermissions.TableServe))
             .HandleAsync(new MarkCheckItemServedCommand(_world.TenantId, itemId), Ct);
 
     private Task<TableCheckOpening> OpenAsync(Guid checkId, Guid tableId) =>

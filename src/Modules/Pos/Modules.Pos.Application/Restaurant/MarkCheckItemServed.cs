@@ -8,14 +8,13 @@ public sealed record MarkCheckItemServedCommand(Guid TenantId, Guid ItemId) : IC
 
 public sealed class MarkCheckItemServedHandler(
     ITableCheckRepository checks,
-    IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
     IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
-    ITenantClock tenantClock)
+    TableCheckDetails details)
     : ICommandHandler<MarkCheckItemServedCommand, TableCheckDetailDto>
 {
     public async Task<TableCheckDetailDto> HandleAsync(
@@ -46,6 +45,6 @@ public sealed class MarkCheckItemServedHandler(
             }
         }
 
-        return await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken);
+        return await details.BuildAsync(check, cancellationToken);
     }
 }

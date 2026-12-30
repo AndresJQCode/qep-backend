@@ -77,8 +77,8 @@ public sealed class KitchenHandlersTests
 
     private Task<TableCheckDetailDto> ServedAsync(Guid itemId, params string[] permissions) =>
         new MarkCheckItemServedHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
-                _world.Context(permissions), _world.Clock, _world.TenantClock)
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(permissions), _world.Clock, _world.Details(permissions))
             .HandleAsync(new MarkCheckItemServedCommand(_world.TenantId, itemId), Ct);
 
     private Task<TableCheckDetailDto> ServedAsync(Guid itemId) => ServedAsync(itemId, RestaurantPermissions.TableServe);
