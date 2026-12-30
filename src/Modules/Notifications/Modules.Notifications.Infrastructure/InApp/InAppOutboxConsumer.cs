@@ -75,6 +75,15 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
     /// «a repeated message». Never for a claim that exhausted its attempts.</summary>
     protected virtual bool RunsHookWithoutEntries(OutboxRecord record) => false;
 
+    /// <summary>Asks a port in a scope of its own, one per message: <c>TenantRoleCatalog</c> remembers the roles for the life of its scope,
+    /// and the one of the tick lasts a whole batch. It throws if the read fails, so the claim expires and the message is retried.</summary>
+    protected async Task<TAnswer> AskAsync<TPort, TAnswer>(Func<TPort, Task<TAnswer>> question)
+        where TPort : notnull
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await question(scope.ServiceProvider.GetRequiredService<TPort>());
+    }
+
     // Called by the loop of NotificationsDeliveryWorker and, directly, by the tests (InternalsVisibleTo). Virtual so the loop tests can
     // count drains without a database. Returns true when the batch came full: there may be more.
     internal virtual async Task<bool> DrainAsync(CancellationToken cancellationToken)
