@@ -428,6 +428,23 @@ internal sealed class FakeCategoryLookup : IPosCategoryLookup
         Task.FromResult(new PosCategoryList(
             Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category).ToList(),
             Totals.GetValueOrDefault(tenantId)));
+
+    /// <summary>Las descendientes de cada categoría, dichas por la prueba: expandirlas es del adaptador.</summary>
+    public Dictionary<Guid, Guid[]> Descendants { get; } = [];
+
+    /// <summary>Cuántas veces se pidió expandir.</summary>
+    public int Expansions { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ExpandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken)
+    {
+        Expansions++;
+        var existing = Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category.Id).ToHashSet();
+        return Task.FromResult<IReadOnlySet<Guid>>(categoryIds
+            .Where(existing.Contains)
+            .SelectMany(id => Descendants.GetValueOrDefault(id, []).Append(id))
+            .ToHashSet());
+    }
 }
 
 /// <summary>El tenant que lee la venta para saber si exige el documento al facturar: sólo

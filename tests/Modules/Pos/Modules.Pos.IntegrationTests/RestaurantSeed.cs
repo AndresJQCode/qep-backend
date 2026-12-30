@@ -44,7 +44,7 @@ internal static class RestaurantSeed
     public static CheckItemInput Item(string name, decimal quantity, decimal unitPrice, string? note = null) =>
         new(Guid.CreateVersion7(), Guid.CreateVersion7(), "PLT-1", name, quantity, unitPrice, 8, note);
 
-    /// <summary>Un salón con una cuenta abierta y una comanda: deja una fila en cada una de las siete tablas del restaurante.</summary>
+    /// <summary>Un salón con una cuenta abierta, una comanda y la configuración: deja una fila en cada tabla del restaurante.</summary>
     public static async Task SeedAsync(QepApiFactory factory, Guid tenantId)
     {
         var floor = NewFloor(tenantId, Layout());
@@ -56,6 +56,9 @@ internal static class RestaurantSeed
             new KitchenRoundId(Guid.CreateVersion7()), [Item("Limonada", 1m, 6_000m)], "COP", PriceRounding.LegacyFor("COP"),
             check.WaiterId, check.WaiterName, Now);
         db.TableChecks.Add(check);
+        var settings = RestaurantSettings.CreateDefault(tenantId);
+        settings.Replace([Guid.CreateVersion7()], Now);
+        db.RestaurantSettings.Add(settings);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 }

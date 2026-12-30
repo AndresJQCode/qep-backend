@@ -27,6 +27,7 @@ public sealed class CheckItem
         UnitPrice = unitPrice;
         TaxPercentage = input.TaxPercentage;
         Note = NormalizeNote(input.Note);
+        SkipsKitchen = input.SkipsKitchen;
         Status = CheckItemStatus.Sent;
     }
 
@@ -62,11 +63,62 @@ public sealed class CheckItem
 
     public MemberId? CancelledBy { get; private set; }
 
+    /// <summary>
+    /// Foto de la configuración al enviar la comanda (spec 909): un plato de una categoría excluida no pasa por cocina, y cambiar
+    /// la configuración después no lo mueve.
+    /// </summary>
+    public bool SkipsKitchen { get; private set; }
+
+    public DateTimeOffset? ReadyAt { get; private set; }
+
+    public MemberId? ReadyBy { get; private set; }
+
+    public DateTimeOffset? ServedAt { get; private set; }
+
+    public MemberId? ServedBy { get; private set; }
+
     /// <summary>Derivado y no persistido. Un plato cancelado lo conserva para mostrarlo tachado.</summary>
     public decimal LineTotal => VatIncludedLine.Round(Quantity * UnitPrice);
 
     /// <summary>Recorta; una nota vacía es «sin nota».</summary>
     public static string? NormalizeNote(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+    /// <returns>
+    /// <c>false</c> si ya estaba listo, o si ya se entregó después de pasar por listo (el reintento de cocina no es un error);
+    /// lanza si el plato no admite el cambio.
+    /// </returns>
+    internal bool CanMarkReady() => Status switch
+    {
+        CheckItemStatus.Ready => false,
+        CheckItemStatus.Served when ReadyAt is not null => false,
+        CheckItemStatus.Sent when !SkipsKitchen => true,
+        _ => throw InvalidStatus(),
+    };
+
+    /// <returns><c>false</c> si ya estaba entregado; lanza si el plato está cancelado.</returns>
+    internal bool CanMarkServed() => Status switch
+    {
+        CheckItemStatus.Served => false,
+        CheckItemStatus.Sent or CheckItemStatus.Ready => true,
+        _ => throw InvalidStatus(),
+    };
+
+    internal void MarkReady(MemberId member, DateTimeOffset now)
+    {
+        Status = CheckItemStatus.Ready;
+        ReadyBy = member;
+        ReadyAt = now;
+    }
+
+    internal void MarkServed(MemberId member, DateTimeOffset now)
+    {
+        Status = CheckItemStatus.Served;
+        ServedBy = member;
+        ServedAt = now;
+    }
+
+    private static PosDomainException InvalidStatus() =>
+        new("restaurant.item.invalid_status", "The item does not accept that change in its current status.");
 
     internal void Cancel(string? reason, MemberId member, DateTimeOffset now)
     {

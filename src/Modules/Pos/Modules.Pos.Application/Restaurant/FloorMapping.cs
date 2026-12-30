@@ -67,5 +67,6 @@ internal static class FloorMapping
             check.WaiterName,
             check.ItemsCount > 0,
             check.Currency,
-            check.Total);
+            check.Total,
+            check.ReadyItemsCount > 0);
 }

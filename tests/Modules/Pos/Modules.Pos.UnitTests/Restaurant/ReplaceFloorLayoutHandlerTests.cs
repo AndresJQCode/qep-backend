@@ -10,8 +10,8 @@ public sealed class ReplaceFloorLayoutHandlerTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private ReplaceFloorLayoutHandler Handler(params string[] permissions) =>
-        new(_world.Floors, _world.Checks, _world.UnitOfWork, _world.Audit, _world.Context(permissions), _world.Clock,
-            _world.TenantClock, new ReplaceFloorLayoutValidator());
+        new(_world.Floors, _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Context(permissions),
+            _world.Clock, _world.TenantClock, new ReplaceFloorLayoutValidator());
 
     private static FloorLayoutRequest Layout(params (Guid Id, string Name, decimal X)[] tables) =>
         new(

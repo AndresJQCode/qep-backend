@@ -20,6 +20,7 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
     private const string TableChecksPrimaryKey = "PK_table_checks";
     private const string RestaurantFloorsPrimaryKey = "PK_restaurant_floors";
     private const string KitchenRoundsPrimaryKey = "PK_kitchen_rounds";
+    private const string RestaurantSettingsPrimaryKey = "PK_restaurant_settings";
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -57,6 +58,11 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, KitchenRoundsPrimaryKey))
         {
             throw new PosDomainException("restaurant.check.id_conflict", "The round id belongs to another round.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, RestaurantSettingsPrimaryKey))
+        {
+            // Interno: UpdateRestaurantSettingsHandler lo consume y reintenta. Nunca sale por HTTP.
+            throw new PosDomainException("restaurant.settings.already_created", "The settings row already exists.");
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, RestaurantFloorsPrimaryKey))
         {

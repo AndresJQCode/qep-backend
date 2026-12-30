@@ -27,6 +27,7 @@ internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataP
         new("pos", "dining_tables"),
         new("pos", "dining_zones"),
         new("pos", "restaurant_floors"),
+        new("pos", "restaurant_settings"),
     ];
 
     /// <summary>Los pagos de las ventas de caja. La vista previa los suma a los comprobantes de pago de los pedidos.</summary>
@@ -66,6 +67,8 @@ internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataP
             $"DELETE FROM pos.dining_zones WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM pos.restaurant_floors WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.restaurant_settings WHERE tenant_id = {tenantId}", cancellationToken);
 
         return rows;
     }

@@ -17,6 +17,7 @@ public sealed class MoveTableCheckHandler(
     ITableCheckRepository checks,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -35,7 +36,7 @@ public sealed class MoveTableCheckHandler(
 
         // El orden de candados es siempre salón y después cuenta.
         var floor = await floors.FindAsync(command.TenantId, FloorLock.Share, cancellationToken);
-        var check = await checks.FindAsync(
+        var check = await checks.FindWithRoundsAsync(
                 command.TenantId, new TableCheckId(command.CheckId), forUpdate: true, cancellationToken)
             ?? throw TableCheckErrors.NotFound(command.CheckId);
         var table = floor?.FindTable(command.TableId) ?? throw TableCheckErrors.TableNotFound();
@@ -57,6 +58,12 @@ public sealed class MoveTableCheckHandler(
                 check.Id.Value.ToString(), "success", [$"tableId:{previousTableId}->{table.Id}"], now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+            // La cocina cambia de nombre de mesa, también en los cancelados que todavía muestra.
+            if (check.Rounds.Any(round => round.KitchenItems.Count > 0))
+            {
+                await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
+            }
         }
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);

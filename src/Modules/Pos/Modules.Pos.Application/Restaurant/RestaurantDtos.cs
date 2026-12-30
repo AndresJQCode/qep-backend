@@ -64,7 +64,8 @@ public sealed record TableCheckSummaryDto(
     string WaiterName,
     bool HasItems,
     string? Currency,
-    decimal Total);
+    decimal Total,
+    bool HasReadyItems);
 
 /// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
 public sealed record TableCheckDto(
@@ -114,7 +115,8 @@ public sealed record KitchenRoundDto(
     IReadOnlyList<CheckItemDto> Items);
 
 /// <param name="LineTotal">Un plato cancelado lo conserva para pintarlo tachado, pero no suma en el total de la cuenta.</param>
-/// <param name="Status"><c>Sent</c> o <c>Cancelled</c>.</param>
+/// <param name="Status"><c>Sent</c>, <c>Ready</c>, <c>Served</c> o <c>Cancelled</c>.</param>
+/// <param name="SkipsKitchen">Sin él, la pantalla pintaría «en cocina» una bebida que nadie prepara.</param>
 public sealed record CheckItemDto(
     Guid Id,
     Guid VariantId,
@@ -126,7 +128,30 @@ public sealed record CheckItemDto(
     string Status,
     string? CancelReason,
     DateTimeOffset? CancelledAt,
-    DateTimeOffset? CancelledAtLocal);
+    DateTimeOffset? CancelledAtLocal,
+    bool SkipsKitchen);
 
 /// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
 public sealed record KitchenRoundSending(TableCheckDetailDto Check, bool Created);
+
+/// <summary>La cocina (spec 909): sus comandas, de la más antigua a la más nueva.</summary>
+public sealed record KitchenBoardDto(IReadOnlyList<KitchenTicketDto> Rounds);
+
+/// <summary>
+/// Una comanda como la prepara la cocina, con los platos tachables. Sin precios: la cocina no los usa y su rol no ve la cuenta.
+/// </summary>
+/// <param name="Items">Sólo los que pasan por cocina, en el orden en que se pidieron.</param>
+public sealed record KitchenTicketDto(
+    Guid Id,
+    Guid CheckId,
+    string TableName,
+    string WaiterName,
+    DateTimeOffset SentAt,
+    DateTimeOffset SentAtLocal,
+    IReadOnlyList<KitchenTicketItemDto> Items);
+
+/// <param name="Status"><c>Sent</c>, <c>Ready</c>, <c>Served</c> o <c>Cancelled</c>.</param>
+public sealed record KitchenTicketItemDto(Guid Id, string ProductName, decimal Quantity, string? Note, string Status);
+
+/// <summary>Las categorías marcadas como «no pasan por cocina», tal como se eligieron; sus hijas quedan excluidas solas.</summary>
+public sealed record RestaurantSettingsDto(IReadOnlyList<Guid> KitchenExcludedCategoryIds);

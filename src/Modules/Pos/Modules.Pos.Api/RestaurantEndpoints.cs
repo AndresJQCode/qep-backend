@@ -80,6 +80,37 @@ public static class RestaurantEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet("/kitchen", GetKitchenAsync)
+            .RequireAuthorization(RestaurantPermissions.KitchenOperate)
+            .Produces<KitchenBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/items/{itemId:guid}/ready", MarkReadyAsync)
+            .RequireAuthorization(RestaurantPermissions.KitchenOperate)
+            .Produces<KitchenTicketDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/items/{itemId:guid}/served", MarkServedAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Produces<TableCheckDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/settings", GetSettingsAsync)
+            .RequireAuthorization(RestaurantPermissions.LayoutManage)
+            .Produces<RestaurantSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPut("/settings", UpdateSettingsAsync)
+            .RequireAuthorization(RestaurantPermissions.LayoutManage)
+            .Accepts<UpdateRestaurantSettingsRequest>("application/json")
+            .Produces<RestaurantSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/items/{itemId:guid}/cancel", CancelItemAsync)
             .RequireAuthorization(RestaurantPermissions.ItemCancel)
             .Accepts<CancelCheckItemRequest>("application/json")
@@ -135,6 +166,30 @@ public static class RestaurantEndpoints
         Results.Ok(await dispatcher.SendAsync(
             new CancelCheckItemCommand(tenantId, itemId, request.Reason), cancellationToken));
 
+    private static async Task<IResult> GetKitchenAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetKitchenQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> MarkReadyAsync(
+        Guid tenantId, Guid itemId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new MarkCheckItemReadyCommand(tenantId, itemId), cancellationToken));
+
+    private static async Task<IResult> MarkServedAsync(
+        Guid tenantId, Guid itemId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new MarkCheckItemServedCommand(tenantId, itemId), cancellationToken));
+
+    private static async Task<IResult> GetSettingsAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetRestaurantSettingsQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> UpdateSettingsAsync(
+        Guid tenantId,
+        UpdateRestaurantSettingsRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateRestaurantSettingsCommand(tenantId, request.KitchenExcludedCategoryIds), cancellationToken));
+
     private static async Task<IResult> OpenCheckAsync(
         Guid tenantId, OpenTableCheckRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
@@ -189,3 +244,5 @@ public sealed record MoveTableCheckRequest(Guid TableId);
 public sealed record SendKitchenRoundRequest(Guid Id, IReadOnlyList<KitchenRoundItemRequest>? Items);
 
 public sealed record CancelCheckItemRequest(string? Reason);
+
+public sealed record UpdateRestaurantSettingsRequest(IReadOnlyList<Guid>? KitchenExcludedCategoryIds);

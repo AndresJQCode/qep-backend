@@ -1,4 +1,3 @@
-using System.Globalization;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Pos.Domain;
@@ -27,6 +26,7 @@ public sealed class CancelCheckItemHandler(
     IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -45,24 +45,20 @@ public sealed class CancelCheckItemHandler(
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
-        var checkId = await checks.FindIdByItemAsync(command.TenantId, itemId, cancellationToken)
-            ?? throw TableCheckErrors.ItemNotFound(command.ItemId);
-        // El plato se lee por primera vez después del candado: de dos cancelaciones a la vez, una ve la otra.
-        var check = await checks.FindWithRoundsAsync(command.TenantId, checkId, forUpdate: true, cancellationToken)
-            ?? throw TableCheckErrors.ItemNotFound(command.ItemId);
+        var check = await CheckByItem.LockAsync(checks, command.TenantId, command.ItemId, cancellationToken);
 
         var now = clock.UtcNow;
         var item = check.CancelItem(itemId, command.Reason, member, now);
         auditPublisher.Publish(
             command.TenantId, executionContext.SubjectId, "restaurant.item.cancelled", "check_item",
-            item.Id.Value.ToString(), "success",
-            [
-                $"check:{check.Id.Value}",
-                string.Create(CultureInfo.InvariantCulture, $"item:{item.ProductCode}:{item.Quantity:0.##}"),
-            ],
-            now);
+            item.Id.Value.ToString(), "success", CheckItemAudit.FieldsOf(check, item), now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+        if (!item.SkipsKitchen)
+        {
+            await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
+        }
 
         return await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken);
     }

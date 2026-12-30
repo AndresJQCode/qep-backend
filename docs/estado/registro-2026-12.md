@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Restaurante 3: la cocina ve las comandas y marca lo listo, y el salón se entera sin recargar;** se eligen las categorías que no pasan por cocina.
+  Migración aditiva `AddKitchenBoard`; capacidad apagada; rama `feature/restaurant-kitchen-909`, tarjeta https://trello.com/c/39b6Vm2e.
 - 2026-12-30 — **Cotizaciones: un espacio de trabajo con miles de borradores ya no demora la actualización de precios de los demás,** y una falla en una fila no corta el lote.
   Deuda de la 903; migración con un índice, no borra datos; rama `chore/draft-catalog-debt-917`, tarjeta https://trello.com/c/si4oI9Uu.
 - 2026-12-30 — **Restaurante 2: el mesero envía comandas con el precio fijo y un encargado cancela platos con motivo;** permiso nuevo `restaurant.item.cancel`, sólo en `admin`.

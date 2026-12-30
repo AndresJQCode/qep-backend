@@ -418,7 +418,15 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **En el restaurante los candados van siempre salón → cuenta** (spec 2026-12-30): `PUT /layout` toma `FOR UPDATE` de
   `restaurant_floors`, abrir y mover toman `FOR SHARE`, y sólo después se bloquea la cuenta. Al abrir, la repetición por `id` se
   mira **antes** que la mesa ocupada, o un reintento de red recibe `restaurant.table.occupied` por su propia cuenta.
-- **`table_checks.items_count` no lo mueve nadie todavía:** lo suma la rebanada 2 (comandas), bajo el `FOR UPDATE` de la cuenta, o
-  liberar contra consumir deja una mesa libre con platos.
+- **`table_checks.items_count` y `ready_items_count` salen de `TableCheck.RecalculateTotals`,** bajo el `FOR UPDATE` de la
+  cuenta, o liberar contra consumir deja una mesa libre con platos; no se ajustan a mano. El plato se lee siempre **después** del
+  candado.
+- **Cocina (spec 909).** La exclusión de categorías se fija **al enviar** (`check_items.skips_kitchen`, con sus hijas expandidas en
+  ese momento): cambiar la configuración no mueve lo ya enviado. Una comanda sale de la lista cuando no queda un plato de cocina en
+  `Sent` ni uno cancelado sin entregar hace 10 minutos o menos (`RestaurantLimits.KitchenCancelledVisibleFor`).
+- **Los avisos en vivo del restaurante van justo después del `CommitAsync`** (`IRestaurantRealtime`), sólo con el `checkId`; nunca
+  antes, dentro de la transacción ni desde el endpoint.
+- **No declares un índice de EF sobre las columnas de una FK** (`(TenantId, RoundId)` en `check_items`): EF quita o vuelve parcial
+  el índice de la FK y la migración trae un `DropIndex` en su `Up`.
 - **Una plantilla de rol con `RequiredModule` («Mesero», «Cocina») se siembra una sola vez:** un permiso nuevo para ella no llega
   solo a los tenants que ya tienen el rol.

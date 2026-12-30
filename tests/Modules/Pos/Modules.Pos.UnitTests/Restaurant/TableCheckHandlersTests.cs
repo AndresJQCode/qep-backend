@@ -13,16 +13,16 @@ public sealed class TableCheckHandlersTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private OpenTableCheckHandler Opening(params string[] permissions) =>
-        new(_world.Floors, _world.Checks, _world.UnitOfWork, _world.Audit, _world.Waiters, _world.Members,
+        new(_world.Floors, _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
             _world.Context(permissions), _world.Clock, _world.TenantClock, new OpenTableCheckValidator());
 
     private MoveTableCheckHandler Moving(params string[] permissions) =>
-        new(_world.Floors, _world.Checks, _world.UnitOfWork, _world.Audit, _world.Members, _world.Context(permissions),
-            _world.Clock, _world.TenantClock, new MoveTableCheckValidator());
+        new(_world.Floors, _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+            _world.Context(permissions), _world.Clock, _world.TenantClock, new MoveTableCheckValidator());
 
     private ReleaseTableCheckHandler Releasing(params string[] permissions) =>
-        new(_world.Checks, _world.UnitOfWork, _world.Audit, _world.Members, _world.Context(permissions), _world.Clock,
-            _world.TenantClock);
+        new(_world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members, _world.Context(permissions),
+            _world.Clock, _world.TenantClock);
 
     private Task<TableCheckOpening> OpenAsync(Guid id, Guid tableId, int guests = 3) =>
         Opening(RestaurantPermissions.TableServe)

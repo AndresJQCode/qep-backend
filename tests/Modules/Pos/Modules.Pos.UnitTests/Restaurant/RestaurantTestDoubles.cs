@@ -69,6 +69,56 @@ internal sealed class InMemoryTableCheckRepository : ITableCheckRepository
     public void Add(TableCheck check) => Added.Add(check);
 }
 
+/// <summary>Como la de cuentas: lo agregado queda en <see cref="Added"/> y no se ve al leer.</summary>
+internal sealed class InMemoryRestaurantSettingsRepository : IRestaurantSettingsRepository
+{
+    public List<RestaurantSettings> Stored { get; } = [];
+
+    public List<RestaurantSettings> Added { get; } = [];
+
+    public int Reads { get; private set; }
+
+    public Task<RestaurantSettings?> FindAsync(Guid tenantId, bool forUpdate, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult(Stored.SingleOrDefault(settings => settings.TenantId == tenantId));
+    }
+
+    public void Add(RestaurantSettings settings) => Added.Add(settings);
+}
+
+internal sealed class FakeKitchenBoardReader : IKitchenBoardReader
+{
+    public List<KitchenBoardRound> Rounds { get; } = [];
+
+    public List<(Guid TenantId, DateTimeOffset CancelledSince)> Calls { get; } = [];
+
+    public Task<IReadOnlyList<KitchenBoardRound>> ListAsync(
+        Guid tenantId, DateTimeOffset cancelledSince, CancellationToken cancellationToken)
+    {
+        Calls.Add((tenantId, cancelledSince));
+        return Task.FromResult<IReadOnlyList<KitchenBoardRound>>(Rounds);
+    }
+}
+
+/// <summary>Un aviso con el estado de la unidad de trabajo en el momento de publicarlo.</summary>
+internal sealed record RealtimeNotice(string Topic, Guid? CheckId, int Commits, bool InTransaction);
+
+internal sealed class FakeRestaurantRealtime(FakeUnitOfWork unitOfWork) : IRestaurantRealtime
+{
+    public List<RealtimeNotice> Notices { get; } = [];
+
+    public Task FloorChangedAsync(Guid tenantId, Guid? checkId) => Record("floor", checkId);
+
+    public Task KitchenChangedAsync(Guid tenantId, Guid? checkId) => Record("kitchen", checkId);
+
+    private Task Record(string topic, Guid? checkId)
+    {
+        Notices.Add(new RealtimeNotice(topic, checkId, unitOfWork.Commits, unitOfWork.InTransaction));
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
 internal sealed class RestaurantWorld
 {
@@ -80,7 +130,10 @@ internal sealed class RestaurantWorld
         Waiters.Names[WaiterId] = "Laura Gómez";
         // La unidad de trabajo es la de la caja; sus ventas no intervienen en el restaurante.
         UnitOfWork = new FakeUnitOfWork(new InMemoryPosSaleRepository(new InMemoryCashSessionRepository()));
+        Realtime = new FakeRestaurantRealtime(UnitOfWork);
     }
+
+    public FakeRestaurantRealtime Realtime { get; }
 
     public Guid TenantId { get; } = Guid.CreateVersion7();
 
@@ -103,6 +156,10 @@ internal sealed class RestaurantWorld
     public FakeProductLookup Products { get; } = new();
 
     public FakeCategoryLookup Categories { get; } = new();
+
+    public InMemoryRestaurantSettingsRepository Settings { get; } = new();
+
+    public FakeKitchenBoardReader Kitchen { get; } = new();
 
     /// <summary>La moneda del tenant; se reemplaza para probar que la cuenta conserva la de su primera comanda.</summary>
     public FakeTenantDefaultCurrency DefaultCurrency { get; set; } = new();

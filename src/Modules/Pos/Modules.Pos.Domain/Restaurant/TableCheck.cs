@@ -38,6 +38,9 @@ public sealed class TableCheck
     /// <summary>Cuántos platos sin cancelar tiene; con todos cancelados la cuenta se puede liberar.</summary>
     public int ItemsCount { get; private set; }
 
+    /// <summary>Cuántos platos están listos y sin entregar (spec 909): el salón lo pinta sin cargar los platos.</summary>
+    public int ReadyItemsCount { get; private set; }
+
     /// <summary>La moneda de los precios. Nula hasta la primera comanda; después no cambia.</summary>
     public string? Currency { get; private set; }
 
@@ -119,12 +122,47 @@ public sealed class TableCheck
     {
         EnsureOpen();
 
-        var item = _rounds.SelectMany(round => round.Items).SingleOrDefault(candidate => candidate.Id == id)
-            ?? throw new InvalidOperationException($"Check item '{id.Value}' is not part of check '{Id.Value}'.");
-
+        var item = FindItem(id);
         item.Cancel(reason, member, now);
         RecalculateTotals();
         return item;
+    }
+
+    /// <summary><paramref name="id"/> tiene que ser de esta cuenta.</summary>
+    public CheckItem FindItem(CheckItemId id) =>
+        _rounds.SelectMany(round => round.Items).SingleOrDefault(candidate => candidate.Id == id)
+        ?? throw new InvalidOperationException($"Check item '{id.Value}' is not part of check '{Id.Value}'.");
+
+    /// <returns><c>false</c> si ya estaba listo.</returns>
+    public bool MarkItemReady(CheckItemId id, MemberId member, DateTimeOffset now)
+    {
+        // Primero el estado del plato: un cancelado responde invalid_status aunque la cuenta ya esté liberada, y el reintento de lo
+        // ya marcado no falla.
+        var item = FindItem(id);
+        if (!item.CanMarkReady())
+        {
+            return false;
+        }
+
+        EnsureOpen();
+        item.MarkReady(member, now);
+        RecalculateTotals();
+        return true;
+    }
+
+    /// <returns><c>false</c> si ya estaba entregado.</returns>
+    public bool MarkItemServed(CheckItemId id, MemberId member, DateTimeOffset now)
+    {
+        var item = FindItem(id);
+        if (!item.CanMarkServed())
+        {
+            return false;
+        }
+
+        EnsureOpen();
+        item.MarkServed(member, now);
+        RecalculateTotals();
+        return true;
     }
 
     /// <returns><c>false</c> si ya estaba en esa mesa.</returns>
@@ -171,6 +209,7 @@ public sealed class TableCheck
         PosSale.EnsureAmountsFit(active.Select(item => item.UnitPrice), total, 0m, 0m, total);
 
         ItemsCount = active.Count;
+        ReadyItemsCount = active.Count(item => item.Status == CheckItemStatus.Ready);
         Total = total;
     }
 }

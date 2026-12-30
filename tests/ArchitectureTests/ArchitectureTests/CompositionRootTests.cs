@@ -2326,6 +2326,23 @@ public sealed class CompositionRootTests
         Assert.Equal(authorizers.Count, authorizers.Select(authorizer => authorizer.Prefix).Distinct(StringComparer.Ordinal).Count());
     }
 
+    /// <summary>Spec 909: los tópicos <c>restaurant:floor</c> y <c>restaurant:kitchen</c>. Como el de Bodegas, lo registra <c>Program</c>.</summary>
+    [Fact]
+    public void TheRestaurantRealtimeAuthorizerClaimsTheRestaurantPrefix()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        Modules.Pos.Api.RestaurantRealtimeExtensions.AddRestaurantRealtimeAuthorizer(services);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        var authorizers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IRealtimeTopicAuthorizer>().ToList();
+
+        var restaurant = Assert.Single(authorizers, authorizer => authorizer.Prefix == "restaurant");
+        Assert.Equal("restaurant.realtime.topic_forbidden", restaurant.ForbiddenCode);
+        Assert.Equal(authorizers.Count, authorizers.Select(authorizer => authorizer.Prefix).Distinct(StringComparer.Ordinal).Count());
+    }
+
     /// <summary>
     /// Observabilidad fase 2: sin el muestreador registrado los gauges de cola no publican nada y nadie se entera; y como los gauges
     /// son singleton, ValidateScopes caza que dependan de un servicio scoped (IClock lo es).

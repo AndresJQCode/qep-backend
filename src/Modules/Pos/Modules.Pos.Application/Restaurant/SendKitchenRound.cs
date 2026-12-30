@@ -42,9 +42,12 @@ public sealed class SendKitchenRoundHandler(
     IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IPosCashierLookup waiters,
     IMembershipDirectory membershipDirectory,
     IPosProductLookup products,
+    IRestaurantSettingsRepository settings,
+    IPosCategoryLookup categories,
     ITenantDefaultCurrency tenantDefaultCurrency,
     ITenantPriceRounding priceRounding,
     IExecutionContext executionContext,
@@ -105,6 +108,11 @@ public sealed class SendKitchenRoundHandler(
             round.Id.Value.ToString(), "success", [$"check:{check.Id.Value}", $"items:{round.Items.Count}"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+        if (round.KitchenItems.Count > 0)
+        {
+            await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
+        }
 
         return new KitchenRoundSending(
             await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken), Created: true);
@@ -116,6 +124,7 @@ public sealed class SendKitchenRoundHandler(
     {
         var found = await products.FindManyAsync(
             tenantId, items.Select(item => item.VariantId).Distinct().ToArray(), cancellationToken);
+        var excluded = await ExcludedCategoriesAsync(tenantId, cancellationToken);
         var inputs = new List<CheckItemInput>(items.Count);
         var unavailable = new List<int>();
         for (var index = 0; index < items.Count; index++)
@@ -130,9 +139,24 @@ public sealed class SendKitchenRoundHandler(
 
             inputs.Add(new CheckItemInput(
                 product.VariantId, product.ProductId, product.Code, product.Name, item.Quantity,
-                product.PriceIn(currency)!.Value, product.TaxPercentage, item.Note));
+                product.PriceIn(currency)!.Value, product.TaxPercentage, item.Note,
+                product.CategoryId is { } categoryId && excluded.Contains(categoryId)));
         }
 
         return unavailable.Count == 0 ? inputs : throw CheckItemException.ProductUnavailable(unavailable);
+    }
+
+    // La configuración se lee sin candado: la comanda usa la de antes o la de después, y las dos valen. Las categorías sólo se
+    // expanden si hay exclusiones: a lo sumo dos consultas por envío. Se expande al enviar y no al guardar, así una hija creada
+    // después queda excluida igual.
+    private async Task<IReadOnlySet<Guid>> ExcludedCategoriesAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var stored = await settings.FindAsync(tenantId, forUpdate: false, cancellationToken);
+        if (stored is null || stored.KitchenExcludedCategoryIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        return await categories.ExpandAsync(tenantId, stored.KitchenExcludedCategoryIds, cancellationToken);
     }
 }

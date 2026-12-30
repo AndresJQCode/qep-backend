@@ -29,9 +29,11 @@ internal sealed class PosUserReferenceProbe(
                 // Spec 905: la cuenta de mesa también es historia de quien la atendió o la liberó.
                 || await dbContext.TableChecks.AnyAsync(
                     check => check.WaiterId == member || check.ClosedBy == member, cancellationToken)
-                // Spec 907: quien envió una comanda o canceló un plato.
+                // Specs 907 y 909: quien envió una comanda, canceló un plato o lo marcó listo o entregado.
                 || await dbContext.Set<KitchenRound>().AnyAsync(round => round.WaiterId == member, cancellationToken)
-                || await dbContext.Set<CheckItem>().AnyAsync(item => item.CancelledBy == member, cancellationToken))
+                || await dbContext.Set<CheckItem>().AnyAsync(
+                    item => item.CancelledBy == member || item.ReadyBy == member || item.ServedBy == member,
+                    cancellationToken))
             {
                 return true;
             }

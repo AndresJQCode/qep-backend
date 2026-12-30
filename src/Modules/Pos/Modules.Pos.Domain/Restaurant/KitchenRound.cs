@@ -44,6 +44,9 @@ public sealed class KitchenRound
 
     public IReadOnlyList<CheckItem> Items => [.. _items.OrderBy(item => item.Position)];
 
+    /// <summary>Los platos que pasan por cocina (spec 909), en su orden.</summary>
+    public IReadOnlyList<CheckItem> KitchenItems => [.. Items.Where(item => !item.SkipsKitchen)];
+
     /// <summary>
     /// Si lo pedido es esta misma comanda: los mismos platos, en el mismo orden, con la misma cantidad y nota. Ni el precio ni
     /// el estado cuentan.

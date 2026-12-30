@@ -30,4 +30,9 @@ public static class RestaurantLimits
 
     /// <summary>La indicación para cocina de un plato.</summary>
     public const int ItemNoteMaxLength = 200;
+
+    /// <summary>Cuánto ve cocina un plato cancelado sin entregar, para que no lo prepare (spec 909).</summary>
+    public static readonly TimeSpan KitchenCancelledVisibleFor = TimeSpan.FromMinutes(10);
+
+    public const int MaxKitchenExcludedCategories = 500;
 }

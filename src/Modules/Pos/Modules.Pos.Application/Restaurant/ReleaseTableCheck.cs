@@ -10,6 +10,7 @@ public sealed class ReleaseTableCheckHandler(
     ITableCheckRepository checks,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -36,6 +37,7 @@ public sealed class ReleaseTableCheckHandler(
                 check.Id.Value.ToString(), "success", [$"tableId:{check.TableId}"], now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
         }
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
