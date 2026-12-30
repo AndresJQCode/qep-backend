@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Pedidos: buscar por CUC o por número con un carácter NUL ya no responde 500;** la lista sale vacía y exportar da `order.export.empty`.
+  Deuda de la 934, sin migración ni códigos nuevos; rama `fix/orders-nul-filters-936`, tarjeta https://trello.com/c/vFnhxDW6.
 - 2026-12-30 — **Pedidos: la lista y el Excel se filtran por nombre o razón social del cliente, sin distinguir tildes;** con el nombre, exportar no exige fechas.
   Migración aditiva `AddCustomerNameSearchIndexes` (dos índices, no borra datos); rama `feature/orders-client-name-934`, tarjeta https://trello.com/c/wXj00x0V.
 - 2026-12-30 — **Restaurante 5: la cuenta de mesa se divide por platos o en partes iguales,** los tiquetes suman exacto el total y la mesa se libera con el último pago.
