@@ -15,15 +15,13 @@ internal sealed class HrDocumentStore(IStorageSystemUploads uploads) : IHrDocume
 {
     private const FileOwnerType OwnerType = FileOwnerType.HrDocument;
 
-    private const string InvalidDeclarationDetail = "The file must be a PDF of up to 10 MB with a simple name of up to 260 characters.";
-
     public async Task<HrUploadSession> OpenUploadAsync(
         Guid tenantId, string fileName, string mimeType, long sizeBytes, CancellationToken cancellationToken)
     {
         // La tabla general de Storage también admite imágenes y documentos de Office: que sólo entre un PDF es regla de Hr.
         if (!HrDocumentPolicy.IsValidDeclaration(fileName, mimeType, sizeBytes))
         {
-            throw new HrDomainException(HrErrorCodes.FileInvalid, InvalidDeclarationDetail);
+            throw new HrDomainException(HrErrorCodes.FileInvalid, HrDocumentPolicy.InvalidDeclarationDetail);
         }
 
         SystemUploadSession session;
@@ -38,7 +36,7 @@ internal sealed class HrDocumentStore(IStorageSystemUploads uploads) : IHrDocume
             "storage.file.name_invalid" or "storage.file.name_too_long" or "storage.file.type_not_allowed"
             or "storage.file.mime_mismatch" or "storage.file.size_invalid")
         {
-            throw new HrDomainException(HrErrorCodes.FileInvalid, InvalidDeclarationDetail);
+            throw new HrDomainException(HrErrorCodes.FileInvalid, HrDocumentPolicy.InvalidDeclarationDetail);
         }
 
         return new HrUploadSession(session.FileId, session.UploadUrl, session.Headers);

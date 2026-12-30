@@ -138,6 +138,23 @@ public sealed class HrFilesApiTests : IClassFixture<HrFilesApiTests.World>
         Assert.Equal("hr.file.invalid", (await JsonOfAsync(response)).GetProperty("code").GetString());
     }
 
+    // 957: el tamaño lo rechaza el caso de uso y el nombre el adaptador; los dos dicen lo mismo.
+    [Theory]
+    [InlineData("contrato.pdf", 10_485_761)]
+    [InlineData("carpeta/contrato.pdf", 2048)]
+    public async Task ARejectedUploadSaysWhatIsAccepted(string fileName, long sizeBytes)
+    {
+        using var client = CreateClient(
+            _world.RealStoreFactory, SubjectId, TenantId, HrPermissions.ContractRead, HrPermissions.ContractManage);
+
+        var response = await client.PostAsJsonAsync(
+            FilesUrl("upload-session"), new { fileName, mimeType = "application/pdf", sizeBytes }, Ct);
+
+        Assert.Equal(
+            "The file must be a PDF of up to 10 MB with a simple name of up to 260 characters.",
+            (await JsonOfAsync(response)).GetProperty("detail").GetString());
+    }
+
     [Fact]
     public async Task WithoutContractManageTheSessionIs403()
     {

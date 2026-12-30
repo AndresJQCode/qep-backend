@@ -13,7 +13,7 @@ internal static class HrDocumentUploads
     {
         if (!HrDocumentPolicy.IsValidDeclaration(fileName, mimeType, sizeBytes))
         {
-            throw new HrDomainException(HrErrorCodes.FileInvalid, "The file must be a PDF of up to 10 MB.");
+            throw new HrDomainException(HrErrorCodes.FileInvalid, HrDocumentPolicy.InvalidDeclarationDetail);
         }
 
         var session = await store.OpenUploadAsync(tenantId, fileName.Trim(), HrDocumentPolicy.MimeType, sizeBytes, cancellationToken);
