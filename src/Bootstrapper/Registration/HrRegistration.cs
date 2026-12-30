@@ -188,6 +188,9 @@ internal static class HrRegistration
             ICommandHandler<Modules.Hr.Application.SetEmployeeResumeCommand, Modules.Hr.Application.EmployeeDetailDto>,
             Modules.Hr.Application.SetEmployeeResumeHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Hr.Application.GetEmployeeResumeQuery, Modules.Hr.Application.HrDownloadUrlDto>,
+            Modules.Hr.Application.GetEmployeeResumeHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Hr.Application.GetHrFileDownloadUrlQuery, Modules.Hr.Application.HrDownloadUrlDto>,
             Modules.Hr.Application.GetHrFileDownloadUrlHandler>();
         // La consola de valores legales del operador (spec 2026-11-22). Sus handlers no revisan el módulo `hr`: el tenant operador

@@ -338,5 +338,57 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         var employeeId = detail.GetProperty("employee").GetProperty("id").GetGuid().ToString();
         Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "hr.employee.resume_updated", employeeId));
     }
-}
 
+    [Fact]
+    public async Task TheReaderGetsTheSignedUrl()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var reader = ReaderOf(tenant);
+        var fileId = _fixture.Documents.Seed();
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, fileId));
+
+        var response = await reader.GetAsync(ResumeUrl(tenant, detail), Ct);
+
+        Assert.Equal($"https://files.test/{fileId}", (await OkAsync(response)).GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task WithoutAResumeTheDownloadIs404()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+
+        var never = await tenant.Hr.GetAsync(ResumeUrl(tenant, detail), Ct);
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed()));
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, null));
+        var removed = await tenant.Hr.GetAsync(ResumeUrl(tenant, detail), Ct);
+        var missing = await tenant.Hr.GetAsync($"{tenant.Url}/employees/{Guid.NewGuid()}/resume", Ct);
+
+        foreach (var response in new[] { never, removed })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("hr.file.not_found", CodeOf(await JsonOfAsync(response)));
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("hr.employee.not_found", CodeOf(await JsonOfAsync(missing)));
+    }
+
+    [Fact]
+    public async Task TheDownloadNeedsEmployeeRead()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var other = await NewTenantAsync(_fixture);
+        using var onlyContracts = tenant.Client(HrPermissions.ContractRead);
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed()));
+
+        var denied = await onlyContracts.GetAsync(ResumeUrl(tenant, detail), Ct);
+        var foreign = await other.Hr.GetAsync(ResumeUrl(tenant, detail), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Equal("authorization.denied", CodeOf(await JsonOfAsync(foreign)));
+    }
+}

@@ -24,6 +24,12 @@ internal static class EmployeeResumeEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet(Resume, GetAsync)
+            .RequireAuthorization(HrPermissions.EmployeeRead)
+            .Produces<HrDownloadUrlDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         // Sin If-Match: el 412 sólo aparece si otra escritura del mismo empleado gana la carrera (Employee.Version).
         group.MapPut(Resume, SetAsync)
             .RequireAuthorization(HrPermissions.EmployeeRead, HrPermissions.EmployeeManage)
@@ -34,6 +40,10 @@ internal static class EmployeeResumeEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> GetAsync(
+        Guid tenantId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetEmployeeResumeQuery(tenantId, employeeId), cancellationToken));
 
     private static async Task<IResult> SetAsync(
         Guid tenantId, Guid employeeId, DocumentRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
