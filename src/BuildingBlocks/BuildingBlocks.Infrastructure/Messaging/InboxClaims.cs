@@ -10,9 +10,9 @@ namespace BuildingBlocks.Infrastructure.Messaging;
 /// parámetros.
 /// </summary>
 /// <remarks>
-/// Cada sentencia es una sola, fuera de toda transacción explícita (salvo la marca, que va en la de quien llama): el reclamo se
-/// commitea solo, así que el intento queda contado aunque la unidad de trabajo del mensaje falle. La PK <c>(consumer, message_id)</c>
-/// da un solo ganador sin candados de fila ni <c>SKIP LOCKED</c>.
+/// Cada sentencia es una sola, sin transacción explícita salvo la marca y <see cref="FinishUnclaimedAsync{TInbox}"/> (la de quien llama): el
+/// reclamo se commitea solo, así que el intento queda contado aunque la unidad de trabajo del mensaje falle. La PK <c>(consumer, message_id)</c>
+/// da un solo ganador sin candados de fila ni <c>SKIP LOCKED</c>. <see cref="FairBatch{TInbox}"/> no reclama nada: sólo arma el lote.
 /// </remarks>
 public static class InboxClaims
 {
@@ -152,6 +152,71 @@ public static class InboxClaims
             consumer,
             messageId);
         return await dbContext.Database.ExecuteSqlAsync(sql, cancellationToken) == 1;
+    }
+
+    /// <summary>
+    /// Deja terminados, sin reclamarlos, los mensajes de <paramref name="messageIds"/> que este consumidor no tiene en el inbox, dentro
+    /// de la transacción de quien llama. Uno con fila (reclamado, esperando reintento o terminado) no se toca. Inserta ordenado por id,
+    /// así dos réplicas toman los candados en el mismo orden.
+    /// </summary>
+    /// <returns>Los que quedaron terminados con esta llamada.</returns>
+    public static Task<int> FinishUnclaimedAsync<TInbox>(
+        DbContext dbContext,
+        string consumer,
+        IReadOnlyList<Guid> messageIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+        where TInbox : class, IInboxEntry
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(messageIds);
+        var sql = Sql(
+            InboxTable.Resolve<TInbox>(dbContext),
+            """
+            INSERT INTO {table} (consumer, message_id, processed_at, claimed_until, attempts)
+            SELECT {0}, id, {1}, {1}, 0 FROM unnest({2}) AS id ORDER BY id
+            ON CONFLICT (consumer, message_id) DO NOTHING
+            """,
+            consumer,
+            now,
+            messageIds.ToArray());
+        return dbContext.Database.ExecuteSqlAsync(sql, cancellationToken);
+    }
+
+    /// <summary>
+    /// El lote repartido entre los <c>correlation_id</c>: los mensajes de <paramref name="eventNames"/> que este consumidor puede
+    /// reclamar (sin fila en el inbox, o sin terminar y con el reclamo vencido), primero el más viejo de cada uno, después el segundo de
+    /// cada uno. No hay tope por <c>correlation_id</c>: uno solo llena el lote. Devuelve filas del outbox, para
+    /// <c>FromSql</c> sin componer nada encima.
+    /// <para>Cada pasada numera y ordena todos los pendientes del evento antes de tomar <paramref name="take"/>. Se acepta porque hoy lo
+    /// usa un solo consumidor, y evitarlo pide un índice por <c>correlation_id</c> sobre el outbox que comparten todos los módulos.</para>
+    /// </summary>
+    public static FormattableString FairBatch<TInbox>(
+        DbContext dbContext, string consumer, IReadOnlyList<string> eventNames, DateTimeOffset now, int take)
+        where TInbox : class, IInboxEntry
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(eventNames);
+        return Sql(
+            InboxTable.Resolve<TInbox>(dbContext),
+            """
+            SELECT ranked.*
+            FROM (
+                SELECT o.*, row_number() OVER (PARTITION BY o.correlation_id ORDER BY o.occurred_at, o.id) AS place
+                FROM platform.outbox_messages o
+                WHERE o.event_name = ANY({0})
+                  AND NOT EXISTS (
+                      SELECT 1 FROM {table} i
+                      WHERE i.consumer = {1} AND i.message_id = o.id
+                        AND (i.processed_at IS NOT NULL OR i.claimed_until >= {2}))
+            ) ranked
+            ORDER BY ranked.place, ranked.occurred_at, ranked.id
+            LIMIT {3}
+            """,
+            eventNames.ToArray(),
+            consumer,
+            now,
+            take);
     }
 
     // Sólo el identificador delimitado, que sale del modelo de EF, se escribe en el texto; todo lo demás son los argumentos del

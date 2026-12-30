@@ -36,17 +36,11 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
 {
     internal const string Consumer = "quotations.customer-events";
 
-    /// <summary>Desde qué intento una falla se loguea en Error: el primero que deja la espera de 5 minutos por delante.</summary>
-    internal const int ErrorAfterAttempts = 3;
-
     /// <summary>Cada cuántos borradores se renueva el reclamo del mensaje.</summary>
     internal const int DraftsPerRenewal = 10;
 
-    private static readonly IReadOnlyList<TimeSpan> RetryDelays =
-        [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
-
     private readonly QuotationsClaimedOutboxConsumer claims = new(
-        scopeFactory, new ClaimedOutboxOptions(Consumer, [QuotationsSubscribedEvents.CustomerTaxDataChanged], RetryDelays));
+        scopeFactory, new ClaimedOutboxOptions(Consumer, [QuotationsSubscribedEvents.CustomerTaxDataChanged], QuotationsRetryPolicy.Delays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -56,15 +50,6 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Quotation {QuotationId} of tenant {TenantId} cannot take its customer's tax data; it is skipped.")]
     private static partial void LogDraftSkipped(ILogger logger, Exception exception, Guid quotationId, Guid tenantId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations could not claim outbox message {MessageId}; it is retried on the next tick.")]
-    private static partial void LogClaimFailed(ILogger logger, Exception exception, Guid messageId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations failed to apply outbox message {MessageId} ({EventName}) on attempt {Attempt}; it is retried when its claim expires.")]
-    private static partial void LogAttemptFailed(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Quotations keeps failing to apply outbox message {MessageId} ({EventName}) on attempt {Attempt}; some drafts do not follow their customer. It is retried when its claim expires.")]
-    private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Another replica claimed outbox message {MessageId}; this one stops and leaves it to it.")]
     private static partial void LogClaimLost(ILogger logger, Guid messageId);
@@ -157,22 +142,7 @@ internal sealed partial class QuotationsCustomerEventsProcessor(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.
-    private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts)
-    {
-        if (attempts is not { } attempt)
-        {
-            LogClaimFailed(logger, exception, record.Id);
-            return;
-        }
-
-        if (attempt >= ErrorAfterAttempts)
-        {
-            LogAttemptFailedRepeatedly(logger, exception, record.Id, record.EventName, attempt);
-        }
-        else
-        {
-            LogAttemptFailed(logger, exception, record.Id, record.EventName, attempt);
-        }
-    }
+    private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts) =>
+        QuotationsRetryPolicy.LogOutboxFailure(
+            logger, exception, record, attempts, "some drafts do not follow their customer");
 }

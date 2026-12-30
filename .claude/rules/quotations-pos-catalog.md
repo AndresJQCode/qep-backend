@@ -42,6 +42,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   no publica y los borradores quedan viejos). Una propiedad nueva que influya en el precio de una línea se agrega a
   `CatalogPricingChanges.Collect`, comparando valor original contra actual (no el estado de EF: un `PUT` recrea las escalas aunque no
   cambien). En `CatalogPricingApplier` la regla de redondeo se aplica **antes** de fijar precios; después sería redondear dos veces.
+  El `correlation_id` del aviso tiene que ser el tenant (también en un script que lo deje a mano): el consumidor reparte el lote por
+  él (spec 917). Y un mensaje de todo el tenant lee la lista de los que termina **antes** de encolar: leída después, podría incluir un
+  cambio que llegó cuando los borradores ya se habían encolado, y se perdería.
 - **El envío por WhatsApp de una cotización o un pedido toma un lease de `quotations.document_send_leases`** (spec
   2026-12-11): `IDocumentSendLeases` en una tabla aparte, no en el agregado, porque tomarlo no puede subir
   `Quotation.Version` ni `Order.Version` (enviar un pedido no cambia su versión) y las dos tablas tienen lectores con SQL

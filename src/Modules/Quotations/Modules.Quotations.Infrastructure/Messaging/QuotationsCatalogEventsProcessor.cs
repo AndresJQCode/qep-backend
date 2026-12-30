@@ -1,4 +1,5 @@
 using BuildingBlocks.Infrastructure.Messaging;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
@@ -19,6 +20,8 @@ namespace Modules.Quotations.Infrastructure.Messaging;
 /// (<see cref="IDraftCatalogRefreshQueue"/>), en la misma transacción que marca el mensaje: un cambio de tasa o de lista toca miles de
 /// borradores y actualizarlos aquí pasaría el arriendo y frenaría a los demás tenants. Los actualiza
 /// <see cref="DraftCatalogRefreshProcessor"/>. Singleton.
+/// <para>Spec 917: el lote se reparte entre tenants (el evento lleva el tenant en <c>correlation_id</c>), y un mensaje de todo el
+/// tenant termina, en su misma transacción, los que ya cubre.</para>
 /// <para>Sin efecto, y procesado: un payload malformado y el de una empresa con su eliminación pedida.</para>
 /// </summary>
 internal sealed partial class QuotationsCatalogEventsProcessor(
@@ -26,29 +29,22 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
 {
     internal const string Consumer = "quotations.catalog-events";
 
-    /// <summary>Desde qué intento una falla se loguea en Error.</summary>
-    internal const int ErrorAfterAttempts = 3;
-
-    private static readonly IReadOnlyList<TimeSpan> RetryDelays =
-        [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
+    /// <summary>Cuántos mensajes termina de una vez uno de todo el tenant.</summary>
+    private const int MaxCovered = 500;
 
     private readonly QuotationsClaimedOutboxConsumer claims = new(
-        scopeFactory, new ClaimedOutboxOptions(Consumer, [QuotationsSubscribedEvents.CatalogPricingChanged], RetryDelays));
+        scopeFactory,
+        new ClaimedOutboxOptions(
+            Consumer,
+            [QuotationsSubscribedEvents.CatalogPricingChanged],
+            QuotationsRetryPolicy.Delays,
+            fairByCorrelation: true));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) belongs to tenant {TenantId}, which is being deleted; it is marked as processed without effect.")]
     private static partial void LogTenantDeleted(ILogger logger, Guid messageId, string eventName, Guid tenantId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations could not claim outbox message {MessageId}; it is retried on the next tick.")]
-    private static partial void LogClaimFailed(ILogger logger, Exception exception, Guid messageId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations failed to queue the drafts of outbox message {MessageId} ({EventName}) on attempt {Attempt}; it is retried.")]
-    private static partial void LogAttemptFailed(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Quotations keeps failing to queue the drafts of outbox message {MessageId} ({EventName}) on attempt {Attempt}; some drafts do not follow the catalog. It is retried.")]
-    private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
@@ -75,30 +71,48 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (effective is not null)
         {
+            // Antes de encolar: un mensaje visible aquí ya tiene su cambio confirmado, y cada borrador relee el catálogo después.
+            // Uno que llegue más tarde no está en la lista y se procesa aparte.
+            // null: el mensaje es de variantes y no cubre a ningún otro.
+            var covered = effective.VariantIds is null
+                ? await ListCoveredAsync(message, effective.TenantId, cancellationToken)
+                : null;
             await message.Services.GetRequiredService<IDraftCatalogRefreshQueue>()
                 .EnqueueAsync(effective.TenantId, effective.VariantIds, message.Now, cancellationToken);
+            if (covered is not null)
+            {
+                await claims.FinishUnclaimedAsync(message, covered, cancellationToken);
+            }
         }
 
         await claims.MarkProcessedAsync(message, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
-    // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.
-    private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts)
+    // Los demás mensajes del mismo evento y tenant sin fila en el inbox. Uno malformado no entra: sigue su camino y deja su log.
+    private static async Task<IReadOnlyList<Guid>> ListCoveredAsync(
+        QuotationsClaimedMessage message, Guid tenantId, CancellationToken cancellationToken)
     {
-        if (attempts is not { } attempt)
-        {
-            LogClaimFailed(logger, exception, record.Id);
-            return;
-        }
-
-        if (attempt >= ErrorAfterAttempts)
-        {
-            LogAttemptFailedRepeatedly(logger, exception, record.Id, record.EventName, attempt);
-        }
-        else
-        {
-            LogAttemptFailed(logger, exception, record.Id, record.EventName, attempt);
-        }
+        var dbContext = message.DbContext;
+        var record = message.Record;
+        var correlationId = tenantId.ToString();
+        var candidates = await dbContext.Outbox
+            .AsNoTracking()
+            .Where(other => other.EventName == record.EventName && other.CorrelationId == correlationId && other.Id != record.Id)
+            .Where(other => !dbContext.Inbox.Any(entry => entry.Consumer == Consumer && entry.MessageId == other.Id))
+            .OrderBy(other => other.OccurredAt)
+            .Take(MaxCovered)
+            .ToListAsync(cancellationToken);
+        return
+        [
+            .. candidates
+                .Where(other => CatalogEventPayloads.TryReadPricingChanged(other.PayloadJson, out var changed)
+                    && changed.TenantId == tenantId)
+                .Select(other => other.Id),
+        ];
     }
+
+    private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts) =>
+        QuotationsRetryPolicy.LogOutboxFailure(
+            logger, exception, record, attempts, "some drafts do not follow the catalog");
 }
