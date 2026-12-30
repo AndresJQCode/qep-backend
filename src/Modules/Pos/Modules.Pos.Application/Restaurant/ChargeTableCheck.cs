@@ -8,10 +8,15 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Pos.Application.Restaurant;
 
+/// <summary>Un plato de la cuenta y la cantidad que se cobra de él (spec 913); <c>ItemId</c> es el <c>id</c> que trae la cuenta.</summary>
+public sealed record ChargeItemRequest(Guid ItemId, decimal Quantity);
+
 /// <param name="Id">El id de la venta, que genera el cliente: es la clave de idempotencia.</param>
 /// <param name="ExpectedTotal">El total de la cuenta que vio el cajero, sin propina. Ausente no es 0.</param>
 /// <param name="TipAmount">La propina; sin propina se manda 0. Ausente no es 0.</param>
-/// <param name="CustomerId">Cliente identificado; opcional y al final, como en la venta de mostrador.</param>
+/// <param name="CustomerId">Cliente identificado; opcional, como en la venta de mostrador.</param>
+/// <param name="Items">Qué se cobra (spec 913). Ausente es todo lo que falte; vacío no: una pantalla sin nada elegido no puede
+/// terminar cobrando la cuenta entera.</param>
 public sealed record ChargeTableCheckCommand(
     Guid TenantId,
     Guid CheckId,
@@ -20,7 +25,8 @@ public sealed record ChargeTableCheckCommand(
     decimal? ExpectedTotal,
     decimal? TipAmount,
     IReadOnlyList<PosPaymentRequest> Payments,
-    Guid? CustomerId = null) : ICommand<PosSaleCreation>;
+    Guid? CustomerId = null,
+    IReadOnlyList<ChargeItemRequest>? Items = null) : ICommand<PosSaleCreation>;
 
 public sealed class ChargeTableCheckValidator : AbstractValidator<ChargeTableCheckCommand>
 {
@@ -34,6 +40,23 @@ public sealed class ChargeTableCheckValidator : AbstractValidator<ChargeTableChe
         RuleFor(command => command.CustomerId).NotEqual(Guid.Empty).When(command => command.CustomerId is not null);
         RuleFor(command => command.Payments).WithinPaymentLimit();
         RuleForEach(command => command.Payments).NotNull().ChildRules(PosPaymentRules.Add);
+        RuleFor(command => command.Items)
+            .Cascade(CascadeMode.Stop)
+            .Must(items => items is null || (items.Count > 0 && items.Count <= PosLimits.MaxLines))
+            .WithMessage($"Elige de 1 a {PosLimits.MaxLines} platos.")
+            .Must(items => items is null
+                || items.Where(item => item is not null).Select(item => item.ItemId).Distinct().Count()
+                    == items.Count(item => item is not null))
+            .WithMessage("No repitas un plato.");
+        RuleForEach(command => command.Items).NotNull().ChildRules(item =>
+        {
+            item.RuleFor(value => value.ItemId).NotEmpty();
+            item.RuleFor(value => value.Quantity)
+                .Cascade(CascadeMode.Stop)
+                .GreaterThan(0m)
+                .LessThanOrEqualTo(PosLimits.MaxQuantity)
+                .Must(PosLimits.HasValidScale).WithMessage("La cantidad admite máximo 2 decimales.");
+        });
     }
 }
 
@@ -78,7 +101,8 @@ public sealed class ChargeTableCheckHandler(
         var check = await checks.FindWithRoundsAsync(
                 command.TenantId, new TableCheckId(command.CheckId), forUpdate: true, cancellationToken)
             ?? throw TableCheckErrors.NotFound(command.CheckId);
-        var charges = check.SelectForCharge(null, session.Currency, command.ExpectedTotal!.Value);
+        var selection = Select(check, command.Items);
+        var charges = check.SelectForCharge(selection, session.Currency, command.ExpectedTotal!.Value);
 
         var unitCosts = await costs.FindAsync(
             command.TenantId, session.Currency, charges.Select(charge => charge.Item.VariantId).Distinct().ToArray(),
@@ -88,7 +112,10 @@ public sealed class ChargeTableCheckHandler(
                 charge.Item.VariantId, charge.Item.ProductId, charge.Item.ProductCode, charge.Item.ProductName,
                 charge.Quantity, charge.Item.UnitPrice, 0m,
                 session.EffectiveTaxPercentage(charge.Item.TaxPercentage),
-                unitCosts.TryGetValue(charge.Item.VariantId, out var cost) ? cost : null))
+                unitCosts.TryGetValue(charge.Item.VariantId, out var cost) ? cost : null,
+                // Siempre el importe de la cuenta: en una línea entera da lo mismo y en una parte es lo que la hace sumar exacto.
+                FixedLineTotal: charge.Amount,
+                CheckItemId: charge.Item.Id))
             .ToArray();
 
         // La regla fija y no la vigente del tenant: el precio ya es el que vio el cliente.
@@ -98,14 +125,38 @@ public sealed class ChargeTableCheckHandler(
             TableCheckId = check.Id,
             OnRegistered = (sale, now) =>
             {
-                check.Charge(charges, cashier, now);
+                var closed = check.Charge(charges, cashier, now);
+                List<string> fields =
+                    [$"sale:{sale.Id}", string.Create(CultureInfo.InvariantCulture, $"tip:{sale.TipAmount:0.##}")];
+                if (!closed)
+                {
+                    fields.Add(string.Create(CultureInfo.InvariantCulture, $"remaining:{check.RemainingTotal:0.##}"));
+                }
+
                 auditPublisher.Publish(
                     command.TenantId, executionContext.SubjectId, "restaurant.check.charged", "table_check",
-                    check.Id.Value.ToString(), "success",
-                    [$"sale:{sale.Id}", string.Create(CultureInfo.InvariantCulture, $"tip:{sale.TipAmount:0.##}")], now);
+                    check.Id.Value.ToString(), "success", [.. fields], now);
             },
-            // A cocina no: no queda nada pendiente.
+            // A cocina no: lo pagado ya estaba entregado.
             OnCommitted = () => realtime.FloorChangedAsync(command.TenantId, check.Id.Value),
         };
+    }
+
+    // La cuenta cerrada se dice antes que un plato ajeno, y los dos antes que lo que juzga la cuenta.
+    private static List<CheckItemSelection>? Select(TableCheck check, IReadOnlyList<ChargeItemRequest>? items)
+    {
+        if (items is null)
+        {
+            return null;
+        }
+
+        check.EnsureOpen();
+        var selection = items.Select(item => new CheckItemSelection(new CheckItemId(item.ItemId), item.Quantity)).ToList();
+        if (selection.FirstOrDefault(chosen => !check.HasItem(chosen.ItemId)) is { } unknown)
+        {
+            throw TableCheckErrors.ItemNotFound(unknown.ItemId.Value);
+        }
+
+        return selection;
     }
 }
