@@ -655,20 +655,6 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
 
     /// <summary>Convierte sin comprobantes: el pago queda pendiente, que es el unico caso en el
     /// que la conversion no los exige. Estas pruebas miran el listado, no el asistente.</summary>
-    private static async Task<OrderResponse> ConvertToOrderAsync(
-        HttpClient client, Guid tenantId, Guid quotationId)
-    {
-        var response = await client.PostAsJsonAsync(
-            $"{QuotationsUrl(tenantId)}/{quotationId}/order",
-            new ConvertQuotationToOrderRequest(null, []),
-            TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        var order = await response.Content.ReadConvertedOrderAsync(
-            TestContext.Current.CancellationToken);
-        Assert.NotNull(order);
-        return order;
-    }
-
     private static async Task<string> ReadCucAsync(
         HttpClient client, Guid tenantId, Guid customerId)
     {

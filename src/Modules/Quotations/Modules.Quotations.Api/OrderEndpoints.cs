@@ -279,12 +279,13 @@ public static class OrderEndpoints
         string? source = null,
         string? timeZone = null,
         string? fulfillmentStatus = null,
-        string? invoiced = null)
+        string? invoiced = null,
+        string? clientName = null)
     {
         var accepted = await dispatcher.SendAsync(
             new ExportOrdersCommand(
                 tenantId, clientId, advisorId, status, paymentStatus, convertedFrom, convertedTo,
-                clientCuc, orderNumber, source, timeZone, fulfillmentStatus, invoiced),
+                clientCuc, orderNumber, source, timeZone, fulfillmentStatus, invoiced, clientName),
             cancellationToken);
         return Results.Accepted(value: new ExportJobAcceptedResponse(accepted.JobId, accepted.RequestedAt));
     }

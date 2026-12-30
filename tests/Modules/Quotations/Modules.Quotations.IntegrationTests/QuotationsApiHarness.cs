@@ -603,8 +603,14 @@ internal static class QuotationsApiHarness
         var quotation = await CreateSentQuotationAsync(
             client, factory, tenantId, customerId, productId,
             parties: isStorePickup ? new QuotationPartiesRequest(null, null, IsStorePickup: true) : null);
+        return await ConvertToOrderAsync(client, tenantId, quotation.Id);
+    }
+
+    /// <summary>Convierte una cotización enviada en pedido, sin comprobantes.</summary>
+    public static async Task<OrderResponse> ConvertToOrderAsync(HttpClient client, Guid tenantId, Guid quotationId)
+    {
         var response = await client.PostAsJsonAsync(
-            $"{QuotationsUrl(tenantId)}/{quotation.Id}/order",
+            $"{QuotationsUrl(tenantId)}/{quotationId}/order",
             new ConvertQuotationToOrderRequest(null, []),
             TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
