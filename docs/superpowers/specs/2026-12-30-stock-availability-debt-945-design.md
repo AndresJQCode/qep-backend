@@ -145,6 +145,11 @@ migraciones aplicadas.
 
 `Decisión tomada: Precision reserva la cantidad exacta del pedido, sin truncar; alternativa: truncarla a la precisión del perfil; se deshace con: redondear en el aplicador; fuente: la tarjeta pide reservar también esas líneas, reservations.quantity es numeric(18,6), la línea del pedido es numeric(10,2) y OutboundAllocator ya deja la fracción como faltante.`
 
+Corrección de la revisión sobre la decisión anterior: Quotations no limita los decimales, así que la cantidad de una línea apartada se
+redondea a los 6 decimales de `reservations.quantity` (`MidpointRounding.AwayFromZero`, como `numeric`) y lo que queda en 0 no abre
+reserva (`InventoryLineFilter.ReservingLines`): rompería `CK_reservations_quantity` y trabaría el evento. La línea sigue en
+`skipped_line_ids`.
+
 `Decisión tomada: preparar o archivar sin salida de bodega consume la demanda de una línea con lote o serie aunque el ledger no se mueva, así que el disponible vuelve a subir hasta que un ajuste registre la salida; alternativa: dejarla abierta; se deshace con: excluir esas líneas de ConsumeAllAsync; fuente: la tarjeta pide no mover el ledger, y nada cerraría después esa reserva, porque un pedido preparado ya no tiene evento obligado que la suelte.`
 
 `Decisión tomada: al deshacer, las líneas apartadas se reabren desde su última reserva si quedó Consumed; alternativa: desde las líneas del pedido; se deshace con: cambiar ReopenConsumedAsync; fuente: unprepared y unarchived no traen líneas (InventoryEventPayloads) y RestoreAsync ya toma la última fila de demanda de la línea.`
