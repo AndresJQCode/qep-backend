@@ -66,6 +66,8 @@ public sealed class ProjectScheduleApiTests
         Assert.Equal("2026-12-20", schedule.GetProperty("today").GetString());
         Assert.Equal("2026-12-14", schedule.GetProperty("startsOn").GetString());
         Assert.Equal("2027-03-31", schedule.GetProperty("endsOn").GetString());
+        // HU-4 sólo tiene inicio y es la última fecha de las historias; el hito «Cierre» es posterior y no cuenta.
+        Assert.Equal("2027-01-12", schedule.GetProperty("storiesEndOn").GetString());
         var milestone = Assert.Single(schedule.GetProperty("milestones").EnumerateArray());
         Assert.Equal("Cierre", milestone.GetProperty("name").GetString());
         Assert.Equal("2027-03-31", milestone.GetProperty("date").GetString());
@@ -84,15 +86,16 @@ public sealed class ProjectScheduleApiTests
 
         Assert.Equal(
             [
-                "version", "today", "startsOn", "endsOn", "nonWorkingDays", "epics", "stories", "milestones", "baseline", "delayBusinessDays",
-                "allowedActions",
+                "version", "today", "startsOn", "endsOn", "storiesEndOn", "nonWorkingDays", "epics", "stories", "milestones", "baseline",
+                "delayBusinessDays", "allowedActions",
             ],
             NamesOf(schedule));
         Assert.Equal(["id", "name", "startsOn", "endsOn", "storiesDone", "storiesTotal"], NamesOf(schedule.GetProperty("epics")[0]));
         Assert.Equal(
             [
-                "id", "key", "title", "epicId", "column", "assigneeName", "startDate", "dueDate", "estimatedMinutes", "overdue",
-                "dependsOnStoryIds", "dependencyConflict", "baselineStartDate", "baselineDueDate", "delayBusinessDays",
+                "id", "key", "title", "epicId", "column", "assigneeName", "startDate", "dueDate", "estimatedMinutes", "criteriaDone",
+                "criteriaTotal", "overdue", "dependsOnStoryIds", "dependencyConflict", "baselineStartDate", "baselineDueDate",
+                "delayBusinessDays",
             ],
             NamesOf(fourth));
         Assert.Equal(["id", "name", "date"], NamesOf(milestone));
