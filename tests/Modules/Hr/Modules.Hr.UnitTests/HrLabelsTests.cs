@@ -38,6 +38,7 @@ public sealed class HrLabelsTests
         Assert.Equal("Miércoles", HrLabels.RestDays[DayOfWeek.Wednesday]);
         Assert.Equal("Sí", HrLabels.Yes);
         Assert.Equal("No", HrLabels.No);
+        Assert.Equal("Hoja de vida", HrLabels.ActivityActions[HrActivityAction.ResumeUpdated]);
     }
 
     [Fact]

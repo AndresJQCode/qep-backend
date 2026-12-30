@@ -414,6 +414,53 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
     }
 
     [Fact]
+    public async Task TheResumeRoundTrips()
+    {
+        var tenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+        var employee = Hire(tenant, settings, "1");
+        var resume = new DocumentRef(Guid.NewGuid(), new string('h', 256) + ".pdf");
+        employee.SetResume(resume, Now);
+        await AddAsync(employee);
+        var entry = new EmployeeActivityEntry(
+            Guid.NewGuid(), tenant, employee.Id, Now, Guid.NewGuid(), "Laura Gómez", HrActivityAction.ResumeUpdated,
+            HrActivityCategory.Personal, null,
+            [new ActivityChange("resume", null, JsonSerializer.SerializeToElement("hoja.pdf"), false)]);
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IEmployeeActivityLog>().Append(entry);
+            await SaveAsync(provider);
+        });
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeRepository>()
+            .FindAsync(tenant, employee.Id, Ct));
+        var activity = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeActivityLog>().ListAsync(
+            tenant, employee.Id, new HashSet<HrActivityCategory> { HrActivityCategory.Personal }, 1, 25, Ct));
+
+        Assert.Equal(260, found!.ResumeFileName!.Length);
+        Assert.Equal(resume, found.Resume);
+        Assert.Equal(HrActivityAction.ResumeUpdated, Assert.Single(activity.Items).Action);
+    }
+
+    [Fact]
+    public async Task TwoEmployeesCannotShareAResumeFile()
+    {
+        var tenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+        var resume = new DocumentRef(Guid.NewGuid(), "hoja.pdf");
+        var first = Hire(tenant, settings, "1");
+        first.SetResume(resume, Now);
+        await AddAsync(first);
+        await AddAsync(Hire(tenant, settings, "2"), Hire(tenant, settings, "3"));
+        var second = Hire(tenant, settings, "4");
+        second.SetResume(resume, Now);
+
+        var exception = await Assert.ThrowsAsync<HrDomainException>(() => AddAsync(second));
+
+        Assert.Equal("hr.file.not_found", exception.Code);
+    }
+
+    [Fact]
     public async Task TwoEmployeesCannotLinkTheSameMember()
     {
         var tenant = Guid.NewGuid();

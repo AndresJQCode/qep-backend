@@ -420,6 +420,15 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("rest_days");
 
+                    b.Property<Guid?>("ResumeFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resume_file_id");
+
+                    b.Property<string>("ResumeFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("resume_file_name");
+
                     b.Property<string>("SeveranceFund")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)")
@@ -450,6 +459,11 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnName("work_email");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ResumeFileId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_employees_resume_file_id")
+                        .HasFilter("resume_file_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "DocumentNumber")
                         .IsUnique()
@@ -1295,7 +1309,7 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
 
                     b.ToTable("employee_activity", "hr", t =>
                         {
-                            t.HasCheckConstraint("CK_employee_activity_action", "action IN ('EmployeeCreated','EmployeeImported','PersonalDataUpdated','PaymentUpdated','SalaryCreated','SalaryRewritten','AssignmentCreated','ContractRenewed','ContractConvertedToIndefinite','ContractTypeChanged','ContractTerminated','EmployeeDeactivated','EmployeeReincorporated','DocumentAttached','MedicalExamRecorded','MedicalExamUpdated','MedicalExamDeleted','ExitExamNotAttended','AssignmentRewritten','AssignmentDeleted')");
+                            t.HasCheckConstraint("CK_employee_activity_action", "action IN ('EmployeeCreated','EmployeeImported','PersonalDataUpdated','PaymentUpdated','SalaryCreated','SalaryRewritten','AssignmentCreated','ContractRenewed','ContractConvertedToIndefinite','ContractTypeChanged','ContractTerminated','EmployeeDeactivated','EmployeeReincorporated','DocumentAttached','MedicalExamRecorded','MedicalExamUpdated','MedicalExamDeleted','ExitExamNotAttended','AssignmentRewritten','AssignmentDeleted','ResumeUpdated')");
 
                             t.HasCheckConstraint("CK_employee_activity_category", "category IN ('Personal','Lifecycle','Payment','Salary','Assignment','Contract','Medical')");
                         });

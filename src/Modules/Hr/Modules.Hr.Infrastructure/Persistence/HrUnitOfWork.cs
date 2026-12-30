@@ -82,6 +82,12 @@ internal sealed class HrUnitOfWork(HrDbContext dbContext) : IHrUnitOfWork
             throw new HrDomainException(
                 HrErrorCodes.MedicalExamDuplicate, "Ya hay un examen de ese tipo registrado para ese empleado en esa fecha.");
         }
+        // Two writers attaching the same PDF as the resume of two employees: the use case checks first, the index decides. Same 422 as
+        // the pre-check, so it does not reveal that the file exists.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, HrDbContext.EmployeeResumeIndex))
+        {
+            throw new HrDomainException(HrErrorCodes.FileNotFound, "The file was not found or was not uploaded.");
+        }
     }
 
     private bool IsSettingStillReferenced(DbUpdateException exception) =>

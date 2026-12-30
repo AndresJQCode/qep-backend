@@ -283,6 +283,8 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
             .HasDatabaseName("IX_positions_tenant_normalized_name");
     }
 
+    internal const string EmployeeResumeIndex = "IX_employees_resume_file_id";
+
     private static void ConfigureEmployee(ModelBuilder modelBuilder)
     {
         var employee = modelBuilder.Entity<Employee>();
@@ -332,11 +334,20 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         employee.Property(value => value.BankCode).HasColumnName("bank_code").HasMaxLength(BankCatalog.BankCodeMaxLength);
         employee.Property(value => value.BankAccountType).HasColumnName("bank_account_type").HasConversion<string>().HasMaxLength(32);
         employee.Property(value => value.BankAccountNumber).HasColumnName("bank_account_number").HasMaxLength(17);
+        // 260 y no 255: Storage admite nombres de hasta 260, y uno más largo que la columna sería un 500.
+        employee.Property(value => value.ResumeFileId).HasColumnName("resume_file_id");
+        employee.Property(value => value.ResumeFileName).HasColumnName("resume_file_name").HasMaxLength(260);
         employee.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
         employee.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         employee.Property(value => value.CreatedAt).HasColumnName("created_at");
         employee.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         employee.Ignore(value => value.Payment);
+        employee.Ignore(value => value.Resume);
+        // Único: dos empleados no comparten hoja de vida, ni siquiera con dos escrituras a la vez.
+        employee.HasIndex(value => value.ResumeFileId)
+            .IsUnique()
+            .HasFilter("resume_file_id IS NOT NULL")
+            .HasDatabaseName(EmployeeResumeIndex);
         employee.Ignore(value => value.ActiveContract);
         employee.Ignore(value => value.CanDelete);
         employee.HasMany(value => value.Contracts)
