@@ -31,5 +31,11 @@ internal sealed class FloorRepository(PosDbContext dbContext) : IFloorRepository
         return floor;
     }
 
+    public Task<string?> FindTableNameAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken) =>
+        dbContext.Set<DiningTable>()
+            .Where(table => table.TenantId == tenantId && table.Id == tableId)
+            .Select(table => table.Name)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public void Add(Floor floor) => dbContext.Floors.Add(floor);
 }

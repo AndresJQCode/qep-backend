@@ -32,6 +32,7 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         ConfigureCounter(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
         ConfigureRestaurant(modelBuilder);
+        ConfigureKitchenRounds(modelBuilder);
     }
 
     // Spec 905, «Persistencia». La clave de piezas y cuentas lleva tenant_id porque el id lo pone el cliente: un id
@@ -119,6 +120,9 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         check.Property(value => value.WaiterName).HasColumnName("waiter_name").HasMaxLength(PosLimits.CashierNameMaxLength);
         check.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(10);
         check.Property(value => value.ItemsCount).HasColumnName("items_count").HasDefaultValue(0);
+        check.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        // Con default 0, un pod viejo sigue abriendo cuentas durante el rollout.
+        check.Property(value => value.Total).HasColumnName("items_total").HasPrecision(14, 2).HasDefaultValue(0m);
         check.Property(value => value.OpenedAt).HasColumnName("opened_at");
         check.Property(value => value.ClosedAt).HasColumnName("closed_at");
         check.Property(value => value.ClosedBy).HasColumnName("closed_by").HasConversion(MemberIdConverter);
@@ -128,6 +132,66 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .IsUnique()
             .HasFilter("status = 'Open'")
             .HasDatabaseName("IX_table_checks_one_open_per_table");
+    }
+
+    // Spec 907, «Persistencia». Las fotos del producto van sin FK a catalog, como en pos.sale_lines.
+    private static void ConfigureKitchenRounds(ModelBuilder modelBuilder)
+    {
+        var check = modelBuilder.Entity<TableCheck>();
+        check.HasMany(value => value.Rounds).WithOne()
+            .HasForeignKey(round => new { round.TenantId, round.CheckId })
+            .OnDelete(DeleteBehavior.Cascade);
+        check.Navigation(value => value.Rounds).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var round = modelBuilder.Entity<KitchenRound>();
+        round.ToTable("kitchen_rounds", "pos");
+        // La clave la pone el cliente: PosUnitOfWork traduce su 23505 a restaurant.check.id_conflict.
+        round.HasKey(value => new { value.TenantId, value.Id }).HasName("PK_kitchen_rounds");
+        round.Property(value => value.TenantId).HasColumnName("tenant_id");
+        round.Property(value => value.Id)
+            .HasColumnName("id")
+            .HasConversion(id => id.Value, value => new KitchenRoundId(value))
+            .ValueGeneratedNever();
+        round.Property(value => value.CheckId)
+            .HasColumnName("check_id")
+            .HasConversion(id => id.Value, value => new TableCheckId(value));
+        // La fija el agregado bajo el candado de la cuenta: sin índice único.
+        round.Property(value => value.Position).HasColumnName("position");
+        round.Property(value => value.WaiterId).HasColumnName("waiter_id").HasConversion(MemberIdConverter);
+        round.Property(value => value.WaiterName).HasColumnName("waiter_name").HasMaxLength(PosLimits.CashierNameMaxLength);
+        round.Property(value => value.SentAt).HasColumnName("sent_at");
+        round.HasMany(value => value.Items).WithOne()
+            .HasForeignKey(item => new { item.TenantId, item.RoundId })
+            .OnDelete(DeleteBehavior.Cascade);
+        round.Navigation(value => value.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var item = modelBuilder.Entity<CheckItem>();
+        item.ToTable("check_items", "pos");
+        item.HasKey(value => new { value.TenantId, value.Id }).HasName("PK_check_items");
+        item.Property(value => value.TenantId).HasColumnName("tenant_id");
+        item.Property(value => value.Id)
+            .HasColumnName("id")
+            .HasConversion(id => id.Value, value => new CheckItemId(value))
+            .ValueGeneratedNever();
+        item.Property(value => value.RoundId)
+            .HasColumnName("round_id")
+            .HasConversion(id => id.Value, value => new KitchenRoundId(value));
+        item.Property(value => value.Position).HasColumnName("position");
+        item.Property(value => value.VariantId).HasColumnName("variant_id");
+        item.Property(value => value.ProductId).HasColumnName("product_id");
+        item.Property(value => value.ProductCode).HasColumnName("product_code").HasMaxLength(60);
+        item.Property(value => value.ProductName).HasColumnName("product_name").HasMaxLength(PosSaleLine.ProductNameMaxLength);
+        item.Property(value => value.Quantity).HasColumnName("quantity").HasPrecision(10, 2);
+        item.Property(value => value.UnitPrice).HasColumnName("unit_price").HasPrecision(14, 2);
+        item.Property(value => value.TaxPercentage).HasColumnName("tax_percentage");
+        item.Property(value => value.Note).HasColumnName("note").HasMaxLength(RestaurantLimits.ItemNoteMaxLength);
+        item.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        item.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(PosLimits.VoidReasonMaxLength);
+        item.Property(value => value.CancelledAt).HasColumnName("cancelled_at");
+        item.Property(value => value.CancelledBy).HasColumnName("cancelled_by").HasConversion(MemberIdConverter);
+        item.Ignore(value => value.LineTotal);
+        // Bootstrapper.CatalogVariantUsageChecker filtra por tenant y variante en cada GET y PUT de producto.
+        item.HasIndex(value => new { value.TenantId, value.VariantId }).HasDatabaseName("IX_check_items_variant");
     }
 
     private static void ConfigureCashSession(ModelBuilder modelBuilder)

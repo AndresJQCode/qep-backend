@@ -19,7 +19,8 @@ namespace Bootstrapper;
 /// iría por otra conexión y la palabra «transacción» no significaría nada.
 ///
 /// Las líneas no tienen <c>tenant_id</c> propio: el tenant se filtra por el documento dueño
-/// (<c>quotations.quotations</c>, <c>quotations.orders</c>, <c>pos.sales</c>). Todo método que
+/// (<c>quotations.quotations</c>, <c>quotations.orders</c>, <c>pos.sales</c>). Los platos de las cuentas de mesa
+/// (<c>pos.check_items</c>, spec 907) sí lo traen y cuentan todos, también los cancelados. Todo método que
 /// toca otro esquema recibe el tenant, aunque los ids de variante ya sean únicos: un id de otro
 /// tenant no puede decir «en uso» acá.
 ///
@@ -29,7 +30,8 @@ namespace Bootstrapper;
 /// <c>AddVariantToSaleLines</c> (Pos). Renombrar una columna allá compila y rompe esta consulta en
 /// ejecución con <c>42703 undefined_column</c>: las pruebas gemelas contra el esquema migrado son
 /// <c>VariantLinesMigrationTests</c> y <c>SaleLinesVariantMigrationTests</c>
-/// (<c>TheCatalogUsageQueryFindsTheBackfilledVariant</c>).
+/// (<c>TheCatalogUsageQueryFindsTheBackfilledVariant</c>). <c>pos.check_items</c> la amarra
+/// <c>RestaurantRoundsPersistenceTests.TheCatalogUsageQueryFindsAServedVariant</c>.
 ///
 /// **El ledger de WMS también cuenta como uso** (spec WMS 2026-10-31 §17): <c>wms.stock_movements</c> y <c>wms.stock_balances</c>
 /// llevan <c>tenant_id</c> y <c>variant_id</c> propios, sin join. Una variante con un solo movimiento —aunque su saldo haya vuelto a
@@ -79,6 +81,10 @@ internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVa
         FROM pos.sale_lines sl
         JOIN pos.sales s ON s.id = sl.sale_id
         WHERE s.tenant_id = @tenant_id AND sl.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT ci.variant_id
+        FROM pos.check_items ci
+        WHERE ci.tenant_id = @tenant_id AND ci.variant_id = ANY(@variant_ids)
         """;
 
     private const string WmsUsageSql = """

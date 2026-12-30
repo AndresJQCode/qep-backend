@@ -201,7 +201,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
         Assert.Empty(PermissionsOf(catalog, "billing", "pos."));
     }
 
-    /// <summary>Spec 2026-12-30 (restaurante): los cuatro permisos, sólo de admin salvo ver el salón, que también lleva el
+    /// <summary>Spec 2026-12-30 (restaurante): los cinco permisos (el quinto, cancelar platos, es de la 907), sólo de admin salvo ver el salón, que también lleva el
     /// Cajero.</summary>
     [Fact]
     public async Task TheCatalogNamesTheRestaurantPermissions()
@@ -217,6 +217,8 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
         Assert.NotNull(catalog);
         CatalogPermissionPayload[] expected =
         [
+            new("restaurant.item.cancel", "Cancelar platos",
+                "Permite cancelar, con un motivo, un plato ya enviado.", "Pos", "high"),
             new("restaurant.kitchen.operate", "Trabajar en la cocina",
                 "Permite trabajar las comandas en la cocina.", "Pos", "medium"),
             new("restaurant.layout.manage", "Armar el salón",
@@ -224,7 +226,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
             new("restaurant.table.read", "Ver el salón",
                 "Permite ver el salón, sus mesas y las cuentas abiertas.", "Pos", "low"),
             new("restaurant.table.serve", "Atender mesas",
-                "Permite abrir, mover y liberar la cuenta de una mesa.", "Pos", "medium"),
+                "Permite abrir, mover y liberar la cuenta de una mesa, y enviar sus comandas.", "Pos", "medium"),
         ];
         Assert.Equal(
             expected,

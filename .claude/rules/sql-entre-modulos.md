@@ -121,7 +121,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a
-  `pos.sales`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`
+  `pos.sales`), `pos.check_items` (`tenant_id` y `variant_id` propios, sin join ni filtro de estado: un plato de una cuenta de
+  mesa, también cancelado, usa su variante; spec 907, la amarran `CatalogVariantUsageCheckerTests.CheckerFindsVariantUsedOnlyByACheckItem`
+  y `RestaurantRoundsPersistenceTests.TheCatalogUsageQueryFindsAServedVariant`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`
   por el tenant, sólo los ajustes abiertos: `Proposed` y `Approved`, que todavía pueden contabilizarse), `wms.lots` y
   `wms.task_lines` (unida a `wms.tasks` por el tenant: líneas `line_status = 'Open'` de tareas `Planned`, `Ready`,
   `Assigned`, `InProgress`, `Blocked` o `NeedsRecovery` (T6: el picking abandonado con mercancía en la mano sigue abierto); un estado

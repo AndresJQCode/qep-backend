@@ -54,13 +54,17 @@ public sealed record FloorElementDto(
 /// <summary>Cifras del salón entero; van calculadas para que la pantalla no las sume.</summary>
 public sealed record FloorSummaryDto(int TableCount, int OccupiedTableCount, int GuestCount);
 
+/// <param name="Currency">Nula mientras no se haya enviado ninguna comanda.</param>
+/// <param name="Total">Lo consumido, sin los platos cancelados: el salón lo muestra sin traer la cuenta.</param>
 public sealed record TableCheckSummaryDto(
     Guid Id,
     int GuestCount,
     DateTimeOffset OpenedAt,
     DateTimeOffset OpenedAtLocal,
     string WaiterName,
-    bool HasItems);
+    bool HasItems,
+    string? Currency,
+    decimal Total);
 
 /// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
 public sealed record TableCheckDto(
@@ -76,3 +80,53 @@ public sealed record TableCheckDto(
 
 /// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
 public sealed record TableCheckOpening(TableCheckDto Check, bool Created);
+
+/// <summary>Un plato de la comanda que se envía: sin precio ni nombre, que salen del catálogo.</summary>
+public sealed record KitchenRoundItemRequest(Guid VariantId, decimal Quantity, string? Note);
+
+/// <summary>
+/// La cuenta entera, como la pinta la pantalla del mesero. El total viene calculado porque los platos cancelados no suman y la
+/// pantalla no tiene que repetir esa regla; incluye los impuestos.
+/// </summary>
+/// <param name="TableName">Con la cuenta abierta, el nombre que la mesa tiene hoy.</param>
+/// <param name="Currency">Nula mientras no se haya enviado ninguna comanda.</param>
+/// <param name="Rounds">En el orden de envío.</param>
+public sealed record TableCheckDetailDto(
+    Guid Id,
+    Guid TableId,
+    string TableName,
+    int GuestCount,
+    string Status,
+    DateTimeOffset OpenedAt,
+    DateTimeOffset OpenedAtLocal,
+    string WaiterName,
+    bool HasItems,
+    string? Currency,
+    decimal Total,
+    IReadOnlyList<KitchenRoundDto> Rounds);
+
+/// <param name="Items">En el orden en que se pidieron.</param>
+public sealed record KitchenRoundDto(
+    Guid Id,
+    string WaiterName,
+    DateTimeOffset SentAt,
+    DateTimeOffset SentAtLocal,
+    IReadOnlyList<CheckItemDto> Items);
+
+/// <param name="LineTotal">Un plato cancelado lo conserva para pintarlo tachado, pero no suma en el total de la cuenta.</param>
+/// <param name="Status"><c>Sent</c> o <c>Cancelled</c>.</param>
+public sealed record CheckItemDto(
+    Guid Id,
+    Guid VariantId,
+    string ProductName,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal LineTotal,
+    string? Note,
+    string Status,
+    string? CancelReason,
+    DateTimeOffset? CancelledAt,
+    DateTimeOffset? CancelledAtLocal);
+
+/// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
+public sealed record KitchenRoundSending(TableCheckDetailDto Check, bool Created);

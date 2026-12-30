@@ -351,30 +351,6 @@ public sealed class RestaurantChecksApiTests
         Assert.Equal(["Free", "Free"], (await restaurant.GetAsync()).Tables.Select(table => table.Status));
     }
 
-    /// <summary>Abre una transacción que toma un candado y lo retiene hasta que se deshaga.</summary>
-    private static async Task<NpgsqlTransaction> HoldAsync(
-        NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
-    {
-        await connection.OpenAsync(Ct);
-        var transaction = await connection.BeginTransactionAsync(Ct);
-        await using var command = new NpgsqlCommand(sql, connection, transaction);
-        foreach (var (name, value) in parameters)
-        {
-            command.Parameters.AddWithValue(name, value);
-        }
-
-        await command.ExecuteNonQueryAsync(Ct);
-        return transaction;
-    }
-
-    private static Task<long> WaitingOnTableChecksAsync(PostgreSqlContainer database) =>
-        CountAsync(
-            database,
-            """
-            SELECT count(*) FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%table_checks%'
-            """);
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
