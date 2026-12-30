@@ -3682,6 +3682,16 @@ permisos de empleado: las de `/files/*` exigen permisos de contrato.
   escribe historial.
 - **Borrado del PDF:** reemplazarla, quitarla o eliminar el empleado avisa a Storage, que borra el archivo sólo si ningún registro de
   RRHH lo usa (ver [PDF de RRHH liberados](#biblioteca-de-archivos-cloudflare-r2)).
+- **Al crear al empleado** (spec [`2026-12-30-employee-create-resume-952-design.md`](docs/superpowers/specs/2026-12-30-employee-create-resume-952-design.md)),
+  `POST /employees` acepta `resumeFileId`, el id de un PDF ya subido con la sesión de arriba; `null` o ausente significa sin hoja
+  de vida. Sigue exigiendo los cuatro permisos de empleados y contratos, y la ficha nace en la versión 1 con `employee.resume`.
+  - **Errores:** `422 hr.file.not_found` (no existe, es de otro tenant, no se terminó de subir, ya lo usa otro registro de RRHH o
+    es el mismo PDF del contrato de la petición) y `422 hr.file.rejected`, los dos con `errors.resumeFileId`; no se crea ni el
+    empleado ni el contrato. Un error del PDF del contrato no trae esa clave, y es el que se responde si fallan los dos.
+  - **Historial y auditoría:** la entrada `EmployeeCreated` suma el cambio `resume`, visible con `hr.employee.read`; la auditoría
+    `hr.employee.created` suma `resume` a los nombres de campo. La importación por Excel no cambia.
+  - **Orden de despliegue:** backend primero y después el frontend. Un pod con la versión anterior ignora `resumeFileId` y crea
+    al empleado sin hoja de vida.
 - **Durante el rollout,** un pod con la versión anterior falla con `500` al leer el historial de un empleado que ya tiene una
   entrada `ResumeUpdated`, hasta que ese pod muere.
 - **Si hay que volver atrás de versión,** nunca a una anterior al commit `feat(hr): keep the resume of an employee out of the purge
