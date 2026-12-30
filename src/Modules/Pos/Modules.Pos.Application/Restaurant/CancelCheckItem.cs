@@ -26,6 +26,7 @@ public sealed class CancelCheckItemHandler(
     IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -57,6 +58,11 @@ public sealed class CancelCheckItemHandler(
             item.Id.Value.ToString(), "success", CheckItemAudit.FieldsOf(check, item), now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+        if (!item.SkipsKitchen)
+        {
+            await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
+        }
 
         return await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken);
     }

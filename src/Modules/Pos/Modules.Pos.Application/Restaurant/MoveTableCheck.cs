@@ -17,6 +17,7 @@ public sealed class MoveTableCheckHandler(
     ITableCheckRepository checks,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -57,6 +58,12 @@ public sealed class MoveTableCheckHandler(
                 check.Id.Value.ToString(), "success", [$"tableId:{previousTableId}->{table.Id}"], now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+            // Con platos, la comanda de cocina cambia de nombre de mesa.
+            if (check.ItemsCount > 0)
+            {
+                await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
+            }
         }
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);

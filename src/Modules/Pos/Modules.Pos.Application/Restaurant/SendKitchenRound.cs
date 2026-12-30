@@ -42,6 +42,7 @@ public sealed class SendKitchenRoundHandler(
     IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IPosCashierLookup waiters,
     IMembershipDirectory membershipDirectory,
     IPosProductLookup products,
@@ -107,6 +108,11 @@ public sealed class SendKitchenRoundHandler(
             round.Id.Value.ToString(), "success", [$"check:{check.Id.Value}", $"items:{round.Items.Count}"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+        if (round.KitchenItems.Count > 0)
+        {
+            await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
+        }
 
         return new KitchenRoundSending(
             await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken), Created: true);

@@ -131,6 +131,7 @@ public sealed class ReplaceFloorLayoutHandler(
     ITableCheckRepository checks,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IExecutionContext executionContext,
     IClock clock,
     ITenantClock tenantClock,
@@ -169,6 +170,9 @@ public sealed class ReplaceFloorLayoutHandler(
                 command.TenantId.ToString(), "success", [], now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            // Del salón entero: sin checkId. La cocina también, porque puede cambiar un nombre de mesa.
+            await realtime.FloorChangedAsync(command.TenantId, null);
+            await realtime.KitchenChangedAsync(command.TenantId, null);
         }
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);

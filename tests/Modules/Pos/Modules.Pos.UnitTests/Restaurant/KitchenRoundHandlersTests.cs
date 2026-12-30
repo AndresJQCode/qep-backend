@@ -24,7 +24,8 @@ public sealed class KitchenRoundHandlersTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private SendKitchenRoundHandler Sending(params string[] permissions) =>
-        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Waiters, _world.Members, _world.Products,
+        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
+            _world.Products,
             _world.Settings, _world.Categories, _world.DefaultCurrency, _world.PriceRounding, _world.Context(permissions), _world.Clock, _world.TenantClock,
             new SendKitchenRoundValidator());
 
@@ -32,8 +33,8 @@ public sealed class KitchenRoundHandlersTests
         new(_world.Checks, _world.Floors, _world.Context(permissions), _world.TenantClock);
 
     private CancelCheckItemHandler Cancelling(params string[] permissions) =>
-        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Members, _world.Context(permissions),
-            _world.Clock, _world.TenantClock, new CancelCheckItemValidator());
+        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+            _world.Context(permissions), _world.Clock, _world.TenantClock, new CancelCheckItemValidator());
 
     private Task<TableCheckDetailDto> CancelAsync(Guid itemId, string? reason) =>
         Cancelling(RestaurantPermissions.ItemCancel)

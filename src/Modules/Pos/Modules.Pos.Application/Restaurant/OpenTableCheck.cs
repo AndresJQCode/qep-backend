@@ -25,6 +25,7 @@ public sealed class OpenTableCheckHandler(
     ITableCheckRepository checks,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IPosCashierLookup waiters,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
@@ -75,6 +76,7 @@ public sealed class OpenTableCheckHandler(
                     check.Id.Value.ToString(), "success", [$"tableId:{table.Id}"], now);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
             }
         }
         // La carrera la deciden el índice de una cuenta abierta por mesa y la clave: limpiar y releer una vez.

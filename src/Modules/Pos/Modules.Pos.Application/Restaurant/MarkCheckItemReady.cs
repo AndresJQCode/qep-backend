@@ -11,6 +11,7 @@ public sealed class MarkCheckItemReadyHandler(
     IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -42,6 +43,9 @@ public sealed class MarkCheckItemReadyHandler(
                 item.Id.Value.ToString(), "success", CheckItemAudit.FieldsOf(check, item), now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            // Cocina también: puede haber otras pantallas mirando.
+            await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
+            await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
         }
 
         // La comanda y no la cuenta: la cocina no tiene restaurant.table.read y la cuenta lleva precios.
