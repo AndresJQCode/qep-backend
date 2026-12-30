@@ -222,11 +222,11 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
             new("restaurant.kitchen.operate", "Trabajar en la cocina",
                 "Permite trabajar las comandas en la cocina.", "Pos", "medium"),
             new("restaurant.layout.manage", "Armar el salón",
-                "Permite cambiar las medidas, zonas, mesas y elementos del salón, y qué categorías no pasan por cocina.", "Pos", "medium"),
+                "Permite cambiar las medidas, zonas, mesas y elementos del salón, qué categorías no pasan por cocina y la propina sugerida.", "Pos", "medium"),
             new("restaurant.table.read", "Ver el salón",
                 "Permite ver el salón, sus mesas y las cuentas abiertas.", "Pos", "low"),
             new("restaurant.table.serve", "Atender mesas",
-                "Permite abrir, mover y liberar la cuenta de una mesa, enviar sus comandas y marcar lo entregado.", "Pos", "medium"),
+                "Permite abrir, mover y liberar la cuenta de una mesa, pedirla, enviar sus comandas y marcar lo entregado.", "Pos", "medium"),
         ];
         Assert.Equal(
             expected,

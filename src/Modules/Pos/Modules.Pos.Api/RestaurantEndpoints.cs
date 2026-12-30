@@ -53,6 +53,24 @@ public static class RestaurantEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/checks/{checkId:guid}/request-bill", RequestBillAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Produces<TableCheckDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Cobrar es vender (spec 911): el permiso es el de la caja, y el handler revalida la capacidad restaurant.
+        group.MapPost("/checks/{checkId:guid}/charge", ChargeCheckAsync)
+            .RequireAuthorization(PosPermissions.SaleCreate)
+            .Accepts<ChargeTableCheckRequest>("application/json")
+            .Produces<PosSaleResponse>(StatusCodes.Status201Created)
+            .Produces<PosSaleResponse>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Como /pos/products y /pos/categories, para el mesero, que no vende en caja (spec 907).
         group.MapGet("/products", SearchProductsAsync)
             .RequireAuthorization(RestaurantPermissions.TableServe)
@@ -188,7 +206,9 @@ public static class RestaurantEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new UpdateRestaurantSettingsCommand(tenantId, request.KitchenExcludedCategoryIds), cancellationToken));
+            new UpdateRestaurantSettingsCommand(
+                tenantId, request.KitchenExcludedCategoryIds, request.SuggestedTipPercentage),
+            cancellationToken));
 
     private static async Task<IResult> OpenCheckAsync(
         Guid tenantId, OpenTableCheckRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
@@ -214,6 +234,29 @@ public static class RestaurantEndpoints
     private static async Task<IResult> ReleaseCheckAsync(
         Guid tenantId, Guid checkId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new ReleaseTableCheckCommand(tenantId, checkId), cancellationToken));
+
+    private static async Task<IResult> RequestBillAsync(
+        Guid tenantId, Guid checkId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new RequestTableCheckBillCommand(tenantId, checkId), cancellationToken));
+
+    private static async Task<IResult> ChargeCheckAsync(
+        Guid tenantId,
+        Guid checkId,
+        ChargeTableCheckRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var creation = await dispatcher.SendAsync(
+            new ChargeTableCheckCommand(
+                tenantId, checkId, request.Id, request.CashSessionId, request.ExpectedTotal, request.TipAmount,
+                request.Payments ?? [], request.CustomerId),
+            cancellationToken);
+
+        // Como POST /pos/sales: 201 con el tiquete la primera vez; 200 en la repetición reconocida.
+        return creation.Created
+            ? Results.Created($"/api/v1/tenants/{tenantId}/pos/sales/{creation.Sale.Id}", creation.Sale)
+            : Results.Ok(creation.Sale);
+    }
 
     private static async Task<IResult> GetFloorAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -245,4 +288,14 @@ public sealed record SendKitchenRoundRequest(Guid Id, IReadOnlyList<KitchenRound
 
 public sealed record CancelCheckItemRequest(string? Reason);
 
-public sealed record UpdateRestaurantSettingsRequest(IReadOnlyList<Guid>? KitchenExcludedCategoryIds);
+public sealed record UpdateRestaurantSettingsRequest(
+    IReadOnlyList<Guid>? KitchenExcludedCategoryIds, decimal? SuggestedTipPercentage = null);
+
+/// <summary>El cuerpo de cobrar una mesa (spec 911): el total y la propina son obligatorios, ausente no es 0.</summary>
+public sealed record ChargeTableCheckRequest(
+    Guid Id,
+    Guid CashSessionId,
+    Guid? CustomerId,
+    decimal? ExpectedTotal,
+    decimal? TipAmount,
+    IReadOnlyList<PosPaymentRequest>? Payments);
