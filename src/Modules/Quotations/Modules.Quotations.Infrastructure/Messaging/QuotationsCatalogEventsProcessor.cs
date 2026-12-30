@@ -26,29 +26,14 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
 {
     internal const string Consumer = "quotations.catalog-events";
 
-    /// <summary>Desde qué intento una falla se loguea en Error.</summary>
-    internal const int ErrorAfterAttempts = 3;
-
-    private static readonly IReadOnlyList<TimeSpan> RetryDelays =
-        [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
-
     private readonly QuotationsClaimedOutboxConsumer claims = new(
-        scopeFactory, new ClaimedOutboxOptions(Consumer, [QuotationsSubscribedEvents.CatalogPricingChanged], RetryDelays));
+        scopeFactory, new ClaimedOutboxOptions(Consumer, [QuotationsSubscribedEvents.CatalogPricingChanged], QuotationsRetryPolicy.Delays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) belongs to tenant {TenantId}, which is being deleted; it is marked as processed without effect.")]
     private static partial void LogTenantDeleted(ILogger logger, Guid messageId, string eventName, Guid tenantId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations could not claim outbox message {MessageId}; it is retried on the next tick.")]
-    private static partial void LogClaimFailed(ILogger logger, Exception exception, Guid messageId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations failed to queue the drafts of outbox message {MessageId} ({EventName}) on attempt {Attempt}; it is retried.")]
-    private static partial void LogAttemptFailed(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Quotations keeps failing to queue the drafts of outbox message {MessageId} ({EventName}) on attempt {Attempt}; some drafts do not follow the catalog. It is retried.")]
-    private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
@@ -83,22 +68,7 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.
-    private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts)
-    {
-        if (attempts is not { } attempt)
-        {
-            LogClaimFailed(logger, exception, record.Id);
-            return;
-        }
-
-        if (attempt >= ErrorAfterAttempts)
-        {
-            LogAttemptFailedRepeatedly(logger, exception, record.Id, record.EventName, attempt);
-        }
-        else
-        {
-            LogAttemptFailed(logger, exception, record.Id, record.EventName, attempt);
-        }
-    }
+    private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts) =>
+        QuotationsRetryPolicy.LogOutboxFailure(
+            logger, exception, record, attempts, "some drafts do not follow the catalog");
 }

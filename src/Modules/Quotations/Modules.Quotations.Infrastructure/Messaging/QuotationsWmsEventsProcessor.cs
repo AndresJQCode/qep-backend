@@ -29,29 +29,14 @@ internal sealed partial class QuotationsWmsEventsProcessor(
     internal const string Consumer = "quotations.wms-events";
     internal const string PackedEvent = "wms.outbound.packed.v1";
 
-    /// <summary>Desde qué intento una falla se loguea en Error: el primero que deja la espera de 5 minutos por delante.</summary>
-    internal const int ErrorAfterAttempts = 3;
-
-    private static readonly IReadOnlyList<TimeSpan> RetryDelays =
-        [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
-
     private readonly QuotationsClaimedOutboxConsumer claims = new(
-        scopeFactory, new ClaimedOutboxOptions(Consumer, [PackedEvent], RetryDelays));
+        scopeFactory, new ClaimedOutboxOptions(Consumer, [PackedEvent], QuotationsRetryPolicy.Delays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) belongs to tenant {TenantId}, which is being deleted; it is marked as processed without effect.")]
     private static partial void LogTenantDeleted(ILogger logger, Guid messageId, string eventName, Guid tenantId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations could not claim outbox message {MessageId}; it is retried on the next tick.")]
-    private static partial void LogClaimFailed(ILogger logger, Exception exception, Guid messageId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Quotations failed to apply outbox message {MessageId} ({EventName}) on attempt {Attempt}; it is retried when its claim expires.")]
-    private static partial void LogAttemptFailed(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Quotations keeps failing to apply outbox message {MessageId} ({EventName}) on attempt {Attempt}; the order stays not prepared although the warehouse packed it. It is retried when its claim expires.")]
-    private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbound order {OutboundOrderId} was packed for order {OrderId} of tenant {TenantId}, but the order does not exist; ignored.")]
     private static partial void LogOrderNotFound(ILogger logger, Guid tenantId, Guid orderId, Guid outboundOrderId);
@@ -108,23 +93,15 @@ internal sealed partial class QuotationsWmsEventsProcessor(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.
+    // Con intento, cada falla cuenta; sin él falló el reclamo mismo.
     private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts)
     {
-        if (attempts is not { } attempt)
+        if (attempts is not null)
         {
-            LogClaimFailed(logger, exception, record.Id);
-            return;
+            metrics.RecordWmsPackedFailure();
         }
 
-        metrics.RecordWmsPackedFailure();
-        if (attempt >= ErrorAfterAttempts)
-        {
-            LogAttemptFailedRepeatedly(logger, exception, record.Id, record.EventName, attempt);
-        }
-        else
-        {
-            LogAttemptFailed(logger, exception, record.Id, record.EventName, attempt);
-        }
+        QuotationsRetryPolicy.LogOutboxFailure(
+            logger, exception, record, attempts, "the order stays not prepared although the warehouse packed it");
     }
 }
