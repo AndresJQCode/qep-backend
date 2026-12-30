@@ -154,6 +154,71 @@ public sealed class DraftCatalogRefreshProcessorTests
                 factory, $"UPDATE quotations.quotations SET version = version WHERE id = '{draft.Id}' AND version = {draft.Version}"));
     }
 
+    // Spec 917 (CA-3): el borrador roto va primero en el lote; que falle mover su fila no deja sin hacer al sano.
+    [Fact]
+    public async Task AFailedRescheduleDoesNotStopTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory);
+        var broken = await DraftAsync(fx);
+        var healthy = await DraftAsync(fx);
+        await ChangePriceAsync(fx, 238_000m);
+        await EnqueueAsync(fx);
+        await PutFirstAsync(fx, broken.Id);
+        await BreakAsync(fx, broken.Id);
+        await BreakQueueAsync(fx, "UPDATE", broken.Id);
+
+        var taken = await factory.Services.GetRequiredService<DraftCatalogRefreshProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.True(taken);
+        Assert.Equal(238_000m, (await GetAsync(fx, healthy.Id)).Total);
+        await FixQueueAsync(fx);
+        await SqlAsync(
+            fx,
+            "UPDATE quotations.draft_catalog_refreshes SET attempts = attempts " +
+            $"WHERE quotation_id = '{broken.Id}' AND attempts = 0");
+    }
+
+    [Fact]
+    public async Task AFailedDiscardDoesNotStopTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory, price: 100_000m);
+        var broken = await DraftAsync(fx, quantity: 9_000_000m);
+        var healthy = await DraftAsync(fx);
+        await ChangePriceAsync(fx, 119_000m);
+        await EnqueueAsync(fx);
+        await PutFirstAsync(fx, broken.Id);
+        var fail = new OnError<DraftCatalogRefreshProcessor>(() => BreakQueueAsync(fx, "DELETE", broken.Id));
+        var processor = new DraftCatalogRefreshProcessor(factory.Services.GetRequiredService<IServiceScopeFactory>(), fail);
+
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(119_000m, (await GetAsync(fx, healthy.Id)).Total);
+        await FixQueueAsync(fx);
+        Assert.Equal(1, await QueuedAsync(fx));
+    }
+
+    // Sin fila movida no hay nada que repetir enseguida: el worker espera el timbre o la red de seguridad.
+    [Fact]
+    public async Task ABatchThatMovedNothingDoesNotAskForAnother()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory);
+        var broken = await DraftAsync(fx);
+        await ChangePriceAsync(fx, 238_000m);
+        await EnqueueAsync(fx);
+        await BreakAsync(fx, broken.Id);
+        await BreakQueueAsync(fx, "UPDATE", broken.Id);
+
+        var taken = await factory.Services.GetRequiredService<DraftCatalogRefreshProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.False(taken);
+    }
+
     // Corre la acción una vez, en el primer log de error.
     private sealed class OnError<T>(Func<Task> action) : ILogger<T>
     {
@@ -220,6 +285,27 @@ public sealed class DraftCatalogRefreshProcessorTests
             "CREATE TRIGGER break_draft BEFORE UPDATE ON quotations.quotations FOR EACH ROW " +
             $"WHEN (OLD.id = '{quotationId}') EXECUTE FUNCTION quotations.break_draft()");
     }
+
+    private static Task PutFirstAsync(Fixture fx, Guid quotationId) => SqlAsync(
+        fx,
+        "UPDATE quotations.draft_catalog_refreshes SET next_attempt_at = next_attempt_at - interval '1 minute' " +
+        $"WHERE quotation_id = '{quotationId}'");
+
+    // La base rechaza esa operación sobre la fila de la cola de ese borrador.
+    private static async Task BreakQueueAsync(Fixture fx, string operation, Guid quotationId)
+    {
+        await ExecuteSqlAsync(
+            fx.Factory,
+            "CREATE FUNCTION quotations.break_queue() RETURNS trigger LANGUAGE plpgsql AS " +
+            "$body$ BEGIN RAISE EXCEPTION 'broken queue'; END $body$");
+        await ExecuteSqlAsync(
+            fx.Factory,
+            $"CREATE TRIGGER break_queue BEFORE {operation} ON quotations.draft_catalog_refreshes FOR EACH ROW " +
+            $"WHEN (OLD.quotation_id = '{quotationId}') EXECUTE FUNCTION quotations.break_queue()");
+    }
+
+    private static Task FixQueueAsync(Fixture fx) =>
+        SqlAsync(fx, "DROP TRIGGER break_queue ON quotations.draft_catalog_refreshes", expected: -1);
 
     private static async Task EnqueueAsync(Fixture fx)
     {

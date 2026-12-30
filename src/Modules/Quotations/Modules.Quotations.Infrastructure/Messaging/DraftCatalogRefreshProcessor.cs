@@ -23,6 +23,9 @@ internal sealed partial class DraftCatalogRefreshProcessor(
     private static partial void LogAttemptFailed(
         ILogger logger, LogLevel level, Exception exception, Guid quotationId, Guid tenantId, int attempt);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Quotation {QuotationId} of tenant {TenantId} could not leave the catalog refresh queue or be moved in it; its row stays and is retried.")]
+    private static partial void LogSettleFailed(ILogger logger, Exception exception, Guid quotationId, Guid tenantId);
+
     /// <returns><c>true</c> si tomó alguna fila: el lote lleva un tope por tenant, así que puede haber más.</returns>
     public async Task<bool> ProcessBatchAsync(CancellationToken cancellationToken)
     {
@@ -53,10 +56,8 @@ internal sealed partial class DraftCatalogRefreshProcessor(
             // Un total que no cabe: reintentar daría lo mismo. La fila sale y el borrador queda como estaba, salvo que un
             // cambio posterior la haya vuelto a encolar.
             LogDraftSkipped(logger, exception, refresh.QuotationId, refresh.TenantId);
-            await using var scope = scopeFactory.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IDraftCatalogRefreshQueue>()
-                .DiscardAsync(refresh, cancellationToken);
-            return true;
+            return await SettleAsync(
+                refresh, (queue, _) => queue.DiscardAsync(refresh, cancellationToken), cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -65,12 +66,33 @@ internal sealed partial class DraftCatalogRefreshProcessor(
             LogAttemptFailed(
                 logger, level, exception, refresh.QuotationId, refresh.TenantId, attempt);
 
+            return await SettleAsync(
+                refresh,
+                (queue, now) => queue.RescheduleAsync(
+                    refresh, now + InboxClaims.LeaseFor(QuotationsRetryPolicy.Delays, attempt), cancellationToken),
+                cancellationToken);
+        }
+    }
+
+    // Descartar o reagendar la fila de un borrador que falló. Si eso también falla, la fila se queda como estaba (la transacción del
+    // borrador ya se deshizo) y el lote sigue. false: no se movió nada, así que no hay motivo para otro tick enseguida.
+    private async Task<bool> SettleAsync(
+        DraftCatalogRefresh refresh,
+        Func<IDraftCatalogRefreshQueue, DateTimeOffset, Task> settle,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var nextAttempt = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow
-                + InboxClaims.LeaseFor(QuotationsRetryPolicy.Delays, attempt);
-            await scope.ServiceProvider.GetRequiredService<IDraftCatalogRefreshQueue>()
-                .RescheduleAsync(refresh, nextAttempt, cancellationToken);
+            var services = scope.ServiceProvider;
+            await settle(
+                services.GetRequiredService<IDraftCatalogRefreshQueue>(), services.GetRequiredService<IClock>().UtcNow);
             return true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogSettleFailed(logger, exception, refresh.QuotationId, refresh.TenantId);
+            return false;
         }
     }
 
