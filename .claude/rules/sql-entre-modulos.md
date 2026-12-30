@@ -31,6 +31,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   una de esas columnas, o el valor `'Self'`, compila y deja `link-candidates` en 500 (`42703`) con `wms` prendido, o el stock en 0 sin
   error; lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` (WMS real, ajuste contabilizado) y
   `SupplierProductConfirmationTests.TwoWholesalersWithTheSameCodeEndInTwoVariantsAndSeparateStocks` (recepción real).
+- **`OrderAvailableQuantityLookup` lee `wms.v_stock_summary (tenant_id, variant_id, owner_id, available)` y `wms.owners (id,
+  tenant_id, kind)` por nombre** (tarjeta 939). Es SQL crudo en Bootstrapper sobre la conexión del `QuotationsDbContext`: lo
+  disponible de cada línea de un pedido mayorista por aprobar es la suma entre bodegas del dueño `kind = 'Self'`, y con el módulo
+  `wms` apagado devuelve `null` (no consulta). Renombrar una de esas columnas compila y deja el detalle de un pedido mayorista por
+  aprobar en 500 (`42703`) con `wms` prendido; cambiar el valor `'Self'` lo deja en 0 sin error. Lo amarran
+  `OrderAvailableQuantityLookupTests` (WMS real, ajuste contabilizado y reserva por evento de pedido).
 - **`PurchasesReceiptsReader` lee `wms.stock_movements (tenant_id, variant_id, reason, quantity, document_type, document_id)`,
   `wms.receipts (id, tenant_id, inbound_document_id)`, `wms.inbound_documents (id, tenant_id, source_type, source_id)` y
   `purchases.purchase_orders (id, tenant_id, supplier_id)` por nombre** (tarjeta 615, `receivedQuantity` de «Proveedores del
