@@ -24,6 +24,7 @@ public sealed class AddOrderPaymentProofsValidator
 {
     public AddOrderPaymentProofsValidator()
     {
+        RuleFor(command => command.Notes).IsStorableNote();
         RuleForEach(command => command.PaymentProofs).SetValidator(new OrderPaymentProofRequestValidator());
         RuleForEach(command => command.UpdatedProofs).SetValidator(new OrderPaymentProofUpdateRequestValidator());
 

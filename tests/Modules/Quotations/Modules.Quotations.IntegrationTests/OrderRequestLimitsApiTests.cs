@@ -87,6 +87,20 @@ public sealed class OrderRequestLimitsApiTests(SharedQuotationsHost sharedHost) 
     }
 
     [Theory]
+    [InlineData("put")]
+    [InlineData("preview")]
+    public async Task ANoteWithANullCharacterIs422(string route)
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+
+        var response = await SendAsync(client, tenantId, route, Body([Line()], notes: "a\0b"));
+
+        AssertFailsOn(await ReadAsync(response, HttpStatusCode.UnprocessableEntity), "notes");
+    }
+
+    [Theory]
     [InlineData("{\"toAdd\": null}")]
     [InlineData("{}")]
     public async Task AddingWithoutAListIs422(string json)

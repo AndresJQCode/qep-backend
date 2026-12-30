@@ -19,6 +19,7 @@ public sealed class ConvertQuotationToOrderValidator : AbstractValidator<Convert
     {
         // Las notas del pedido no tienen tope (plan 2026-10-15, P2). `Notes` nulo hereda las de la
         // cotización; ver Order.FromQuotation.
+        RuleFor(command => command.Notes).IsStorableNote();
         RuleForEach(command => command.PaymentProofs).SetValidator(new OrderPaymentProofRequestValidator());
 
         // Revisión final (I2): un archivo, un adjunto (D16). Dos veces el mismo archivo tendría dos copias

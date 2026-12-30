@@ -30,6 +30,8 @@ public interface IOrderDraft
 
     string? PaymentMethod { get; }
 
+    string? Notes { get; }
+
     int? GlobalScaleFloor { get; }
 
     QuotationPartiesRequest? Parties { get; }
@@ -68,6 +70,7 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleFor(draft => draft.PaymentMethod)
             .MaximumLength(Order.PaymentMethodMaxLength)
             .When(draft => draft.PaymentMethod is not null);
+        RuleFor(draft => draft.Notes).IsStorableNote();
         RuleFor(draft => draft.GlobalScaleFloor)
             .GreaterThan(0)
             .When(draft => draft.GlobalScaleFloor is not null);

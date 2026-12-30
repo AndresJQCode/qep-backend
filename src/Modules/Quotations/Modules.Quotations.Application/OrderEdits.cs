@@ -635,6 +635,7 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
             .When(edits => edits.Shipping is not null);
 
         // Las notas no tienen tope (plan 2026-10-15, P2): heredan las de la cotización.
+        RuleFor(edits => edits.Notes).IsStorableNote();
     }
 
     // Las mismas reglas de número y tipo de documento que QuotationPartiesRequestValidator, con la clave que
