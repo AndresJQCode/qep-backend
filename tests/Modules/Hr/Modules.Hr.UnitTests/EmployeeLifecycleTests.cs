@@ -27,6 +27,23 @@ public sealed class EmployeeLifecycleTests
     }
 
     [Fact]
+    public void HiringWithAResumeKeepsItAtVersionOne()
+    {
+        var resume = new DocumentRef(Guid.Parse("01900000-0000-7000-8000-0000000000f1"), "hoja.pdf");
+
+        var employee = Hire(resume: resume);
+
+        Assert.Equal(resume, employee.Resume);
+        Assert.Equal(1, employee.Version);
+        Assert.True(employee.CanDelete);
+
+        var without = Hire();
+
+        Assert.Null(without.Resume);
+        Assert.Equal(1, without.Version);
+    }
+
+    [Fact]
     public void HiringAFixedTermPastTheCapIsRejected()
     {
         var exception = Rejects(() => Hire(Contract(Terms(end: new DateOnly(2030, 1, 15)))));

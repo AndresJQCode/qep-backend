@@ -68,7 +68,7 @@ public sealed class CreateEmployeeHandler(
         var names = await activity.NamesAsync(tenantId, [contract.Terms.CompanyId], cancellationToken);
 
         var employee = HrConflicts.Run(() => Employee.Hire(
-            EmployeeId.New(), tenantId, profile, payment, contract, floor, calendar.UtcNow));
+            EmployeeId.New(), tenantId, profile, payment, null, contract, floor, calendar.UtcNow));
         employees.Add(employee);
 
         var changes = ActivityChanges.EmployeeCreated(profile, payment, employee.ActiveContract!, names);
