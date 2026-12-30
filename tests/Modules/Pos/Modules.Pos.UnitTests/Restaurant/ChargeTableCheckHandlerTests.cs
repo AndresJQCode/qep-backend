@@ -127,6 +127,19 @@ public sealed class ChargeTableCheckHandlerTests
         Assert.All(creation.Sale.Lines, line => Assert.Equal(0, line.TaxPercentage));
     }
 
+    // La sugerencia se calcula antes de que exista la venta: si las dos cuentas se separan, la propina sale de otra base.
+    [Fact]
+    public async Task TheSuggestedTipBaseIsTheSubtotalOfTheSale()
+    {
+        var session = _world.OpenRegister();
+        var check = Served(Item(_burger, "Hamburguesa", 3, 18_333.33m, 8), Item(_lemonade, "Limonada", 1.5m, 6_111.11m, 19));
+
+        var creation = await ChargeAsync(Command(check, session, total: check.Total, tip: 0m));
+
+        Assert.Equal(creation.Sale.Subtotal, check.NetTotal(tax => tax));
+        Assert.NotEqual(creation.Sale.Total, creation.Sale.Subtotal);
+    }
+
     [Fact]
     public async Task RepeatedVariantsAreSeparateLines()
     {

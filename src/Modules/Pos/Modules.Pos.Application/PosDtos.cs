@@ -15,7 +15,7 @@ public sealed record PosCompanyHeader(string Name, string TaxId, string Document
 public sealed record PosPaymentTotalResponse(string Method, decimal Amount);
 
 /// <param name="OpenedBeforeToday">Fecha local de apertura &lt; hoy del tenant: la pantalla avisa de una caja que quedó abierta desde otro día.</param>
-/// <param name="ExpectedCash">Vivo: base + efectivo neto.</param>
+/// <param name="ExpectedCash">Vivo: base + efectivo neto + propina en efectivo.</param>
 /// <param name="Version">La que el cierre manda en If-Match (1 al abrir, +1 por venta o anulación).</param>
 /// <param name="Currency">La moneda congelada al abrir la caja, no la vigente del tenant.</param>
 /// <param name="TipTotals">La propina cobrada por medio, con la forma de PaymentTotals (spec 911). Va aparte: no suma en SalesTotal ni en PaymentTotals, y la de efectivo sí está en ExpectedCash.</param>
