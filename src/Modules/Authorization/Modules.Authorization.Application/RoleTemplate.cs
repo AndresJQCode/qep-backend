@@ -53,4 +53,9 @@ public static class RoleTemplateKeys
 
     /// <summary>RRHH (spec 2026-12-13): se siembra al prender <c>hr</c>.</summary>
     public const string Employee = "employee";
+
+    /// <summary>Restaurante (spec 2026-12-30): se siembran al prender <c>restaurant</c>.</summary>
+    public const string Waiter = "waiter";
+
+    public const string Kitchen = "kitchen";
 }
