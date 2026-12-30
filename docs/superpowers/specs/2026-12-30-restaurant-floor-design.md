@@ -169,7 +169,9 @@ Sin cuerpo. La mesa queda libre. Repetirlo sobre una cuenta ya liberada responde
 | `restaurant.check.id_conflict` | 422 | El `id` ya es de otra apertura (otra mesa u otro mesero) |
 | `restaurant.check.closed` | 422 | Mover una cuenta liberada |
 | `restaurant.check.not_found` | 404 | La cuenta no existe en este tenant |
-| `authorization.denied` | 403 | Otro tenant, sin permiso, sin membresía activa o con la capacidad apagada |
+| `authorization.denied` | 403 | Otro tenant, sin permiso o sin membresía activa |
+
+Con la capacidad apagada el 403 lo corta la política, como en `/pos`, y no necesariamente trae `authorization.denied`.
 
 ## Capacidad, permisos y roles
 
@@ -318,6 +320,7 @@ El contrato aprobado no se desvía. Esto es lo que no definía. Salvo que la fil
 | D-19 | Sin índice único de nombre de mesa | Índice sobre `lower(name)` | Crearlo | Intercambiar dos nombres en un `PUT` chocaría a mitad del guardado; el salón se valida entero bajo candado |
 | D-20 | Topes: local de 2 a 100 m, 30 zonas, 200 mesas y 300 elementos | Sin topes | Cambiar constantes | Acotan el cruce, que es cuadrático |
 | D-21 | Cualquier mesero mueve o libera cualquier cuenta | Sólo quien la abrió | Comparar `WaiterId` en el handler | El contrato pide un solo permiso |
+| D-22 | La cuenta abierta conserva el nombre de mesa de cuando se abrió o movió: renombrar la mesa con un `PUT` no lo cambia. La rebanada 2 debe refrescarlo si imprime comandas | Actualizar las cuentas abiertas al guardar el salón | Refrescar `table_name` en `PUT /layout` | `TableCheck.Open` y `MoveTo` |
 
 **Decisiones pendientes del owner:** ninguna.
 
