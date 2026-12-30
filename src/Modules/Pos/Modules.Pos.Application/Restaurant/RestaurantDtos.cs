@@ -64,7 +64,8 @@ public sealed record TableCheckSummaryDto(
     string WaiterName,
     bool HasItems,
     string? Currency,
-    decimal Total);
+    decimal Total,
+    bool HasReadyItems);
 
 /// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
 public sealed record TableCheckDto(
@@ -114,7 +115,8 @@ public sealed record KitchenRoundDto(
     IReadOnlyList<CheckItemDto> Items);
 
 /// <param name="LineTotal">Un plato cancelado lo conserva para pintarlo tachado, pero no suma en el total de la cuenta.</param>
-/// <param name="Status"><c>Sent</c> o <c>Cancelled</c>.</param>
+/// <param name="Status"><c>Sent</c>, <c>Ready</c>, <c>Served</c> o <c>Cancelled</c>.</param>
+/// <param name="SkipsKitchen">Sin él, la pantalla pintaría «en cocina» una bebida que nadie prepara.</param>
 public sealed record CheckItemDto(
     Guid Id,
     Guid VariantId,
@@ -126,7 +128,8 @@ public sealed record CheckItemDto(
     string Status,
     string? CancelReason,
     DateTimeOffset? CancelledAt,
-    DateTimeOffset? CancelledAtLocal);
+    DateTimeOffset? CancelledAtLocal,
+    bool SkipsKitchen);
 
 /// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
 public sealed record KitchenRoundSending(TableCheckDetailDto Check, bool Created);

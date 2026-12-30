@@ -1,4 +1,3 @@
-using System.Globalization;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Pos.Domain;
@@ -55,12 +54,7 @@ public sealed class CancelCheckItemHandler(
         var item = check.CancelItem(itemId, command.Reason, member, now);
         auditPublisher.Publish(
             command.TenantId, executionContext.SubjectId, "restaurant.item.cancelled", "check_item",
-            item.Id.Value.ToString(), "success",
-            [
-                $"check:{check.Id.Value}",
-                string.Create(CultureInfo.InvariantCulture, $"item:{item.ProductCode}:{item.Quantity:0.##}"),
-            ],
-            now);
+            item.Id.Value.ToString(), "success", CheckItemAudit.FieldsOf(check, item), now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
