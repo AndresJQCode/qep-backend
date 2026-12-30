@@ -81,7 +81,13 @@ public sealed record WholesaleApprovedLineData(
     decimal UnitPrice,
     decimal TaxPercentage,
     Guid LineId,
-    string ProductKind);
+    string ProductKind,
+    // Tarjeta 941: sólo en una línea que es un ajuste.
+    string? ChangeReason = null);
+
+/// <summary>Una línea pedida que el mayorista quitó (tarjeta 941), con motivo o sin él, por la línea de la orden de
+/// compra: ya no está entre las finales.</summary>
+public sealed record WholesaleRemovedLineData(Guid SourcePurchaseOrderLineId, string? ChangeReason);
 
 /// <summary>Las líneas del evento de aprobación, armadas en un solo lugar para el publicador del outbox y las pruebas.</summary>
 public static class WholesaleOrderEvents
@@ -94,6 +100,9 @@ public static class WholesaleOrderEvents
     public static IReadOnlyList<WholesaleApprovedLineData> ApprovedLines(Order order)
     {
         ArgumentNullException.ThrowIfNull(order);
+        var reasons = order.WholesaleAdjustments
+            .Where(adjustment => !adjustment.Removed)
+            .ToDictionary(adjustment => adjustment.VariantId, adjustment => adjustment.ChangeReason);
         return order.Items
             .OrderBy(item => item.Position)
             .Select(item => new WholesaleApprovedLineData(
@@ -105,7 +114,19 @@ public static class WholesaleOrderEvents
                 item.UnitPrice,
                 item.TaxPercentage,
                 item.Id.Value,
-                item.Kind.ToString()))
+                item.Kind.ToString(),
+                reasons.GetValueOrDefault(item.VariantId)))
+            .ToArray();
+    }
+
+    /// <summary>Todas las líneas pedidas que ya no están, con su motivo.</summary>
+    public static IReadOnlyList<WholesaleRemovedLineData> RemovedLines(Order order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        return order.WholesaleAdjustments
+            .Where(adjustment => adjustment.Removed)
+            .Select(adjustment => new WholesaleRemovedLineData(
+                adjustment.SourcePurchaseOrderLineId, adjustment.ChangeReason))
             .ToArray();
     }
 }
