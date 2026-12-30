@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Purchases.Domain;
 
@@ -296,6 +297,63 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
 
         Assert.NotNull((await WmsInboundClosedConsumerTests.InboxRowAsync(Factory, "purchases.wholesale-order-events", repeatedId)).ProcessedAt);
         Assert.Single(await ConfirmationsOfAsync(sent.Id));
+    }
+
+    // Tarjeta 943: el recorrido completo. Este host corre los workers de Notifications, así que la entrada llega sola.
+    [Fact]
+    public async Task TheCreatorReadsInTheBellThatTheOrderWasApprovedWithChanges()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m), (world.VariantB, 1m));
+        var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
+        var orderId = await world.WholesaleOrderIdAsync(sent.Id);
+        await world.EditWholesaleOrderAsync(orderId, (world.VariantA, 2m, null));
+        await world.ApproveAsync(sent.Id);
+
+        await world.ProcessEventsAsync();
+        var confirmed = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+
+        var data = (await WaitForApprovedNoticeAsync(world.Buyer, world.BuyerTenant.TenantId)).GetProperty("data");
+        Assert.Equal(sent.Id, data.GetProperty("purchaseOrderId").GetGuid());
+        Assert.Equal(confirmed.Number, data.GetProperty("purchaseOrderNumber").GetString());
+        Assert.Equal(confirmed.Supplier.Name, data.GetProperty("supplierName").GetString());
+        Assert.True(data.GetProperty("withChanges").GetBoolean());
+        Assert.DoesNotContain(
+            await BellAsync(world.Wholesaler, world.WholesalerTenant.TenantId),
+            entry => entry.GetProperty("kind").GetString() == "WholesaleOrderApproved");
+        // CA-5: sólo la campana reclama el evento; ningún worker de correo.
+        var consumers = await PurchasesApiHarness.RowsAsync<string>(
+            Factory,
+            $"""
+            SELECT i.consumer AS "Value" FROM notifications.inbox_messages i
+            JOIN platform.outbox_messages o ON o.id = i.message_id
+            WHERE o.event_name = 'purchases.order.wholesale-confirmed.v1' AND o.correlation_id = {sent.Id.ToString("D")}
+            """);
+        Assert.Equal("notifications.in-app.purchases", Assert.Single(consumers));
+    }
+
+    private static async Task<IReadOnlyList<JsonElement>> BellAsync(HttpClient client, Guid tenantId)
+    {
+        var page = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/tenants/{tenantId}/notifications", TestContext.Current.CancellationToken);
+        return [.. page.GetProperty("items").EnumerateArray()];
+    }
+
+    private static async Task<JsonElement> WaitForApprovedNoticeAsync(HttpClient client, Guid tenantId)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            var entry = (await BellAsync(client, tenantId))
+                .SingleOrDefault(candidate => candidate.GetProperty("kind").GetString() == "WholesaleOrderApproved");
+            if (entry.ValueKind == JsonValueKind.Object)
+            {
+                return entry;
+            }
+
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The bell did not get the approved order notice in 30 seconds.");
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+        }
     }
 
     private async Task<IReadOnlyList<string>> ConfirmationsOfAsync(Guid purchaseOrderId) =>
