@@ -265,4 +265,44 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
 
         Assert.Equal(1, (await WmsInboundClosedConsumerTests.InboxRowAsync(Factory, "purchases.wholesale-order-events", messageId)).Attempts);
     }
+
+    // Tarjeta 943 (CA-1): el evento sale en la misma transacción que la confirmación y una sola vez, aunque la aprobación se repita.
+    [Fact]
+    public async Task ApprovingAnOrderLeavesOneConfirmationEventEvenIfTheApprovalIsRepeated()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
+        var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
+        var orderId = await world.WholesaleOrderIdAsync(sent.Id);
+        await world.EditWholesaleOrderAsync(orderId, (world.VariantA, 3m, null));
+        await world.ApproveAsync(sent.Id);
+        var approval = await world.ApprovedPayloadAsync(orderId);
+
+        await world.ProcessEventsAsync();
+
+        var payload = Assert.Single(await ConfirmationsOfAsync(sent.Id));
+        using var document = JsonDocument.Parse(payload);
+        Assert.True(document.RootElement.GetProperty("withChanges").GetBoolean());
+        Assert.Equal(world.BuyerTenant.MemberId, document.RootElement.GetProperty("createdByMemberId").GetGuid());
+
+        var repeatedId = Guid.CreateVersion7();
+        await PurchasesApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
+            VALUES ({repeatedId}, 'quotations.order.wholesale-approved.v1', CAST({approval} AS jsonb), {sent.Id.ToString("D")}, now(), 0)
+            """);
+        await world.ProcessEventsAsync();
+
+        Assert.NotNull((await WmsInboundClosedConsumerTests.InboxRowAsync(Factory, "purchases.wholesale-order-events", repeatedId)).ProcessedAt);
+        Assert.Single(await ConfirmationsOfAsync(sent.Id));
+    }
+
+    private async Task<IReadOnlyList<string>> ConfirmationsOfAsync(Guid purchaseOrderId) =>
+        await PurchasesApiHarness.RowsAsync<string>(
+            Factory,
+            $"""
+            SELECT payload::text AS "Value" FROM platform.outbox_messages
+            WHERE event_name = 'purchases.order.wholesale-confirmed.v1' AND correlation_id = {purchaseOrderId.ToString("D")}
+            """);
 }
