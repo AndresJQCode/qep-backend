@@ -21,6 +21,8 @@ public sealed record PurchaseOrderLinkedDto(string OrderNumber);
 /// <summary>
 /// Mayorista fase 3 (adenda): los conteos del banner «2 líneas cambiaron… · 2 productos no estaban en tu catálogo», calculados
 /// acá para que la pantalla no recorra las líneas.
+/// <para>Una orden confirmada antes de la tarjeta 954 puede traer <c>confirmedWithChanges = false</c> con <c>ChangedLines</c> mayor
+/// que 0: la bandera se guarda al confirmar y las líneas se calculan al leer.</para>
 /// </summary>
 public sealed record PurchaseOrderChangesDto(int ChangedLines, int AddedLines, int RejectedLines, int CreatedProducts);
 

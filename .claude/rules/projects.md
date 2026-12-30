@@ -5,6 +5,7 @@ paths:
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectNoticeRecipients.cs"
+  - "src/Bootstrapper/ModuleNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectsPdfGateway.cs"
   - "src/Bootstrapper/ProjectsTenantLogo.cs"
   - "src/Bootstrapper/ProjectsWorkCalendar.cs"
@@ -172,16 +173,16 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `RemovePayment` de un anticipo lo cruza también con `ProjectAdvance.IsInUse` (tarjeta 655): si otro cobro vigente lo descontó, no se ofrece.
 - **El aviso del hito por fecha: los destinatarios salen del permiso, la clave es el cobro y no lleva montos** (spec `2026-12-22-project-milestone-due-notice-641-design.md`, tarjeta 641).
   `ProjectsInAppConsumer` pregunta quién recibe el aviso a `IProjectBillingNoticeRecipients` (adaptador `ProjectBillingNoticeRecipients` de Bootstrapper, con
-  `ActiveMembersWithPermission` y `ProjectsPermissions.BillingManage`): nunca compares el rol `admin` ni leas `tenancy.memberships` desde Notifications, porque dejas
-  por fuera los roles propios que conceden el permiso. Lo pide en un scope propio por mensaje (`TenantRoleCatalog` recuerda los roles durante su scope) y **lanza** si
+  `ModuleNoticeRecipients` y `ProjectsPermissions.BillingManage`): nunca compares el rol `admin` ni leas `tenancy.memberships` desde Notifications, porque dejas
+  por fuera los roles propios que conceden el permiso. Lo pide con `InAppOutboxConsumer.AskAsync`, en un scope propio por mensaje (`TenantRoleCatalog` recuerda los roles durante su scope), que **lanza** si
   falla: un `catch` que devuelva vacío pierde el aviso sin rastro. Sin tope de destinatarios. La clave `project-milestone-due:{chargeId}` es el cobro, no el mensaje ni sólo
   el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
 - **Un aviso de la campana de Proyectos dirigido a una persona pasa por `CanReceiveAsync`, y el módulo se pregunta aparte** (tarjeta 815). El método
-  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` en un scope propio; lo usan el aviso de horas, el del plazo de soporte y los
+  de `ProjectsInAppConsumer` pregunta a `IProjectNoticeRecipients` con `AskAsync`, en un scope propio; lo usan el aviso de horas, el del plazo de soporte y los
   cuatro al líder de una cotización, y un aviso nuevo a una persona también. La excepción es `ProjectTimerRunningLong`, que no pregunta (la tarjeta 815 no lo incluía)
-  y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores preguntan el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
+  y cuyas tres pruebas registran la empresa con `RegisterOwnerAsync`. Los adaptadores (también el de Compras) componen por `ModuleNoticeRecipients`, que pregunta el módulo con `ITenantWorkGuard.IsModuleEnabledAsync`: los permisos
   `projects.*` son de núcleo y `EffectivePermissionsAsync` no los apaga. Una prueba de la campana de Proyectos registra la empresa con
   `RegisterProjectsOwnerAsync` (ninguna nace con `projects`): con `RegisterOwnerAsync`, la que espera «ningún aviso» pasa sin probar nada.
 

@@ -20,7 +20,6 @@ internal sealed partial class PurchasesInAppConsumer(IServiceScopeFactory scopeF
     // The contract of Purchases (PurchaseOrderWholesaleConfirmedEvent.EventName); Notifications does not reference that module.
     private const string WholesaleConfirmedEvent = "purchases.order.wholesale-confirmed.v1";
 
-    private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
     private readonly ILogger<PurchasesInAppConsumer> _logger = logger;
 
     protected override string Consumer => "notifications.in-app.purchases";
@@ -38,7 +37,8 @@ internal sealed partial class PurchasesInAppConsumer(IServiceScopeFactory scopeF
         var root = document.RootElement;
         var tenantId = root.GetProperty("tenantId").GetGuid();
         var createdByMemberId = root.GetProperty("createdByMemberId").GetGuid();
-        if (!await CanReceiveAsync(tenantId, createdByMemberId, cancellationToken))
+        if (!await AskAsync<IPurchaseNoticeRecipients, bool>(
+                recipients => recipients.CanReceiveAsync(tenantId, createdByMemberId, cancellationToken)))
         {
             LogNoRecipient(_logger, record.Id, Consumer);
             return [];
@@ -64,14 +64,5 @@ internal sealed partial class PurchasesInAppConsumer(IServiceScopeFactory scopeF
                 sourceMessageId: record.Id,
                 createdAt: context.Clock.UtcNow),
         ];
-    }
-
-    // Asked in a scope of its own, one per message: TenantRoleCatalog remembers the roles for the life of its scope, and the one of
-    // the tick lasts a whole batch. It throws if the read fails, so the message is retried.
-    private async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
-    {
-        await using var scope = _scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IPurchaseNoticeRecipients>()
-            .CanReceiveAsync(tenantId, memberId, cancellationToken);
     }
 }
