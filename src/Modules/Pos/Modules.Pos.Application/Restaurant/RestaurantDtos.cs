@@ -61,3 +61,18 @@ public sealed record TableCheckSummaryDto(
     DateTimeOffset OpenedAtLocal,
     string WaiterName,
     bool HasItems);
+
+/// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
+public sealed record TableCheckDto(
+    Guid Id,
+    Guid TableId,
+    string TableName,
+    int GuestCount,
+    string Status,
+    DateTimeOffset OpenedAt,
+    DateTimeOffset OpenedAtLocal,
+    string WaiterName,
+    bool HasItems);
+
+/// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
+public sealed record TableCheckOpening(TableCheckDto Check, bool Created);

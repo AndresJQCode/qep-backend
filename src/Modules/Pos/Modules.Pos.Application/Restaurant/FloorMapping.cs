@@ -46,6 +46,18 @@ internal static class FloorMapping
             new FloorSummaryDto(tables.Count, occupied.Count, occupied.Sum(table => table.Check!.GuestCount)));
     }
 
+    public static TableCheckDto ToDto(TableCheck check, TenantCalendar calendar) =>
+        new(
+            check.Id.Value,
+            check.TableId,
+            check.TableName,
+            check.GuestCount,
+            check.Status.ToString(),
+            check.OpenedAt,
+            calendar.ToLocal(check.OpenedAt),
+            check.WaiterName,
+            check.ItemsCount > 0);
+
     private static TableCheckSummaryDto ToSummary(TableCheck check, TenantCalendar calendar) =>
         new(
             check.Id.Value,
