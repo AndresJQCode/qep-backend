@@ -576,7 +576,9 @@ public static class OrderEndpoints
             ToAdditions(request.Items),
             new OrderEditProofs(
                 (request.Proofs?.Add ?? [])
-                    .Select(addition => new OrderEditProofAddition(addition.FileId, addition.Amount, addition.PaidOn))
+                    .Select(addition => addition is null
+                        ? null!
+                        : new OrderEditProofAddition(addition.FileId, addition.Amount, addition.PaidOn))
                     .ToArray(),
                 request.Proofs?.Update ?? [],
                 request.Proofs?.RemoveIds ?? []));

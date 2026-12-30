@@ -1560,6 +1560,7 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | shipping
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons[]
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | withholdingPercentages[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.PreviewOrderEditsValidator | items[] ChildRules | quantity
@@ -1718,6 +1719,7 @@ Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | shipping
 Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons
 Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons[]
+Modules.Quotations.Application.SaveOrderEditsValidator | . | withholdingPercentages[]
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.SaveOrderEditsValidator | items[] ChildRules | quantity

@@ -20,12 +20,16 @@ public sealed class ConvertQuotationToOrderValidator : AbstractValidator<Convert
         // Las notas del pedido no tienen tope (plan 2026-10-15, P2). `Notes` nulo hereda las de la
         // cotización; ver Order.FromQuotation.
         RuleFor(command => command.Notes).IsStorableNote();
-        RuleForEach(command => command.PaymentProofs).SetValidator(new OrderPaymentProofRequestValidator());
+        RuleForEach(command => command.PaymentProofs)
+            .NotNull()
+            .WithMessage(OrderRequestRules.EmptyProofMessage)
+            .SetValidator(new OrderPaymentProofRequestValidator());
 
         // Revisión final (I2): un archivo, un adjunto (D16). Dos veces el mismo archivo tendría dos copias
         // públicas con claves distintas, y Storage sólo registra una.
         RuleFor(command => command.PaymentProofs)
-            .Must(proofs => proofs.Select(proof => proof.FileId).Distinct().Count() == proofs.Count)
+            .Must(proofs => !OrderRequestRules.HasDuplicates(
+                proofs.Where(proof => proof is not null).Select(proof => proof.FileId)))
             .WithMessage("The same file cannot be attached more than once in a request.")
             .When(command => command.PaymentProofs is not null);
     }

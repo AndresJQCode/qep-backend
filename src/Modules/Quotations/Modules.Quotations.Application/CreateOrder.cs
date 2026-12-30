@@ -69,6 +69,8 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleFor(draft => draft.ClientId).NotEmpty();
         RuleFor(draft => draft.PaymentMethod)
             .MaximumLength(Order.PaymentMethodMaxLength)
+            .Must(OrderRequestRules.IsStorableText)
+            .WithMessage("La forma de pago tiene un carácter no permitido.")
             .When(draft => draft.PaymentMethod is not null);
         RuleFor(draft => draft.Notes).IsStorableNote();
         RuleFor(draft => draft.GlobalScaleFloor)
@@ -98,7 +100,7 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
             .WithMessage("La misma variante no puede ir más de una vez como regalo.")
             .When(draft => draft.Gifts is not null);
         RuleFor(draft => draft.PaymentProofs).NotNull();
-        RuleForEach(draft => draft.PaymentProofs).ChildRules(proof =>
+        RuleForEach(draft => draft.PaymentProofs).NotNull().WithMessage(OrderRequestRules.EmptyProofMessage).ChildRules(proof =>
         {
             proof.RuleFor(value => value.FileId).NotEmpty().When(_ => requireFileIds);
             proof.RuleFor(value => value.Amount).IsPaymentProofAmount();
@@ -106,7 +108,8 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         // Un archivo, un adjunto (spec 2026-09-15, D16): dos copias públicas del mismo archivo y Storage
         // sólo registra una.
         RuleFor(draft => draft.PaymentProofs)
-            .Must(proofs => proofs.Select(proof => proof.FileId).Distinct().Count() == proofs.Count)
+            .Must(proofs => !OrderRequestRules.HasDuplicates(
+                proofs.Where(proof => proof is not null).Select(proof => proof.FileId)))
             .WithMessage("The same file cannot be attached more than once in a request.")
             .When(draft => requireFileIds && draft.PaymentProofs is not null);
         RuleFor(draft => draft.Parties!)

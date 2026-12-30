@@ -166,5 +166,4 @@ public sealed class SaveOrderEditsWholesaleReasonTests
 
         Assert.Null(Assert.Single(order.WholesaleAdjustments).ChangeReason);
     }
-
 }

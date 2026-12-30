@@ -39,6 +39,9 @@ public sealed class OrderRequestLimitsApiTests(SharedQuotationsHost sharedHost) 
             "create" => client.PostAsJsonAsync(OrdersUrl(tenantId), body, Ct),
             "create-preview" => client.PostAsJsonAsync($"{OrdersUrl(tenantId)}/preview", body, Ct),
             "add-items" => client.PostAsJsonAsync($"{order}/items", body, Ct),
+            "add-proofs" => client.PostAsJsonAsync($"{order}/proofs", body, Ct),
+            "convert" => client.PostAsJsonAsync(
+                $"/api/v1/tenants/{tenantId}/quotations/{Guid.CreateVersion7()}/order", body, Ct),
             _ => throw new ArgumentOutOfRangeException(nameof(route), route, null),
         };
     }
@@ -167,6 +170,59 @@ public sealed class OrderRequestLimitsApiTests(SharedQuotationsHost sharedHost) 
             "notes");
         AssertFailsOn(
             await ReadAsync(await PutAsync(client, url, longer, current), HttpStatusCode.UnprocessableEntity), "notes");
+    }
+
+    [Theory]
+    [InlineData("put", "proofs.add")]
+    [InlineData("put", "proofs.update")]
+    [InlineData("put", "withholdingPercentages")]
+    [InlineData("preview", "proofs.add")]
+    [InlineData("preview", "proofs.update")]
+    [InlineData("preview", "withholdingPercentages")]
+    [InlineData("create", "paymentProofs")]
+    [InlineData("create-preview", "paymentProofs")]
+    [InlineData("convert", "paymentProofs")]
+    [InlineData("add-proofs", "paymentProofs")]
+    [InlineData("add-proofs", "updatedProofs")]
+    public async Task ANullElementIs422AtItsPosition(string route, string list)
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        object?[] nulls = [null];
+        object body = list switch
+        {
+            "proofs.add" => new { items = new[] { Line() }, proofs = new { add = nulls } },
+            "proofs.update" => new { items = new[] { Line() }, proofs = new { update = nulls } },
+            "withholdingPercentages" => new { items = new[] { Line() }, withholdingPercentages = nulls },
+            "updatedProofs" => new { paymentProofs = Array.Empty<object>(), updatedProofs = nulls },
+            _ => new { clientId = Guid.CreateVersion7(), items = new[] { Line() }, paymentProofs = nulls },
+        };
+
+        var problem = await ReadAsync(await SendAsync(client, tenantId, route, body), HttpStatusCode.UnprocessableEntity);
+
+        AssertFailsOn(problem, $"{list}[0]");
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("create-preview")]
+    public async Task APaymentMethodWithANullCharacterIs422(string route)
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var body = new
+        {
+            clientId = Guid.CreateVersion7(),
+            paymentMethod = "a\0b",
+            items = new[] { Line() },
+            paymentProofs = Array.Empty<object>(),
+        };
+
+        var response = await SendAsync(client, tenantId, route, body);
+
+        AssertFailsOn(await ReadAsync(response, HttpStatusCode.UnprocessableEntity), "paymentMethod");
     }
 
     [Theory]
