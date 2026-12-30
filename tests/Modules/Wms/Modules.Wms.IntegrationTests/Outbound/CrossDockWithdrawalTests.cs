@@ -288,6 +288,31 @@ public sealed class CrossDockWithdrawalTests
             ("d", f.Outbound.Setup.Receiving)));
     }
 
+    // Tarjeta 945 (revisión): Adjust cierra el CrossDock soltando la fila de una línea declarada corta que además sube. Lo que sube abre demanda
+    // y lo que vuelve del muelle se suma a la misma: una sola abierta por línea.
+    [Fact]
+    public async Task AdjustThatRaisesALineReleasedFromTheDockOpensOneDemand()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (_, b) => [b with { Quantity = 2m }]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 1));
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal("2", await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT coalesce(string_agg(trim_scale(quantity)::text, ','), '')
+            FROM wms.reservations WHERE demand_id = @d AND variant_id = @v AND status = 'Open' AND location_id IS NULL
+            """,
+            ("d", order.OrderId),
+            ("v", other)));
+        await AssertInvariantAsync(f, order);
+    }
+
     // Revisión de R-b: la cancelación bloqueaba los Count pendientes tarea por tarea, así que con dos CrossDock tomaba el Count de la primera tarea
     // (id mayor) y esperaba el de la segunda (id menor): un deadlock con el cierre de otro CrossDock que tuviera esos dos Count en orden. Ahora bloquea
     // todas las tareas y después todos los Count en orden ascendente: mientras espera el menor no tiene el mayor.

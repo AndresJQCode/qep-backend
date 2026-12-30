@@ -26,7 +26,8 @@ public interface IDemandReservations
     Task OpenAsync(DemandLine line, Guid warehouseId, CancellationToken ct);
 
     /// <summary>Suma la cantidad a la demanda abierta de la línea: la cierra y abre una por la suma, en la bodega de esa fila. Sin abierta,
-    /// la abre en <paramref name="warehouseId"/>. Guarda antes de volver cuando cierra, como <see cref="ShrinkAsync"/>.</summary>
+    /// la abre en <paramref name="warehouseId"/>. Guarda antes de volver, como <see cref="RestoreAsync"/>: quien busque después la
+    /// abierta de la línea la encuentra.</summary>
     Task RaiseAsync(DemandLine line, Guid warehouseId, CancellationToken ct);
 
     /// <summary>Libera todas las reservas de demanda abiertas del documento y las guarda antes de volver, para que una reserva nueva de
