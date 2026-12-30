@@ -15,10 +15,6 @@ public sealed class ListPosCategoriesHandler(IPosCategoryLookup categories, IExe
     public async Task<PosCategoriesResponse> HandleAsync(ListPosCategoriesQuery query, CancellationToken cancellationToken)
     {
         PosAuthorization.EnsureAuthorized(executionContext, query.TenantId, PosPermissions.SaleCreate);
-        var list = await categories.ListAsync(query.TenantId, cancellationToken);
-        return new PosCategoriesResponse(
-            list.Items.Select(item => new PosCategoryResponse(
-                item.Id, item.Name, item.ParentId, item.ProductCount, item.QuickAccessPosition)).ToArray(),
-            list.Total);
+        return PosCategoryMapping.ToResponse(await categories.ListAsync(query.TenantId, cancellationToken));
     }
 }

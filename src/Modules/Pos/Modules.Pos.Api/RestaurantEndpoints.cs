@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 
 namespace Modules.Pos.Api;
@@ -52,8 +53,87 @@ public static class RestaurantEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Como /pos/products y /pos/categories, para el mesero, que no vende en caja (spec 907).
+        group.MapGet("/products", SearchProductsAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Produces<PosPage<PosCatalogProductResponse>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/categories", ListCategoriesAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Produces<PosCategoriesResponse>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapGet("/checks/{checkId:guid}", GetCheckAsync)
+            .RequireAuthorization(RestaurantPermissions.TableRead)
+            .Produces<TableCheckDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/checks/{checkId:guid}/rounds", SendRoundAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Accepts<SendKitchenRoundRequest>("application/json")
+            .Produces<TableCheckDetailDto>(StatusCodes.Status201Created)
+            .Produces<TableCheckDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/items/{itemId:guid}/cancel", CancelItemAsync)
+            .RequireAuthorization(RestaurantPermissions.ItemCancel)
+            .Accepts<CancelCheckItemRequest>("application/json")
+            .Produces<TableCheckDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
+
+    private static async Task<IResult> SearchProductsAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        string? search = null,
+        int page = 1,
+        int pageSize = 40,
+        Guid? categoryId = null) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new SearchRestaurantProductsQuery(tenantId, search, page, pageSize, categoryId), cancellationToken));
+
+    private static async Task<IResult> ListCategoriesAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListRestaurantCategoriesQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> GetCheckAsync(
+        Guid tenantId, Guid checkId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetTableCheckQuery(tenantId, checkId), cancellationToken));
+
+    private static async Task<IResult> SendRoundAsync(
+        Guid tenantId,
+        Guid checkId,
+        SendKitchenRoundRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var sending = await dispatcher.SendAsync(
+            new SendKitchenRoundCommand(tenantId, checkId, request.Id, request.Items), cancellationToken);
+
+        // 201 con la cuenta donde quedó la comanda; 200 en la repetición reconocida.
+        return sending.Created
+            ? Results.Created($"/api/v1/tenants/{tenantId}/restaurant/checks/{sending.Check.Id}", sending.Check)
+            : Results.Ok(sending.Check);
+    }
+
+    private static async Task<IResult> CancelItemAsync(
+        Guid tenantId,
+        Guid itemId,
+        CancelCheckItemRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CancelCheckItemCommand(tenantId, itemId, request.Reason), cancellationToken));
 
     private static async Task<IResult> OpenCheckAsync(
         Guid tenantId, OpenTableCheckRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
@@ -105,3 +185,7 @@ public static class RestaurantEndpoints
 public sealed record OpenTableCheckRequest(Guid Id, Guid TableId, int GuestCount);
 
 public sealed record MoveTableCheckRequest(Guid TableId);
+
+public sealed record SendKitchenRoundRequest(Guid Id, IReadOnlyList<KitchenRoundItemRequest>? Items);
+
+public sealed record CancelCheckItemRequest(string? Reason);

@@ -17,5 +17,8 @@ public interface IFloorRepository
     /// </summary>
     Task<Floor?> FindAsync(Guid tenantId, FloorLock rowLock, CancellationToken cancellationToken);
 
+    /// <summary>El nombre que la mesa tiene hoy, o <c>null</c> si no está en el salón.</summary>
+    Task<string?> FindTableNameAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken);
+
     void Add(Floor floor);
 }

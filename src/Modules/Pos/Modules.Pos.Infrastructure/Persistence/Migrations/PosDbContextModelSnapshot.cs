@@ -501,6 +501,93 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.ToTable("sale_lines", "pos");
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.CheckItem", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("product_code");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("product_name");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("RoundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("round_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TaxPercentage")
+                        .HasColumnType("integer")
+                        .HasColumnName("tax_percentage");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("PK_check_items");
+
+                    b.HasIndex("TenantId", "RoundId");
+
+                    b.HasIndex("TenantId", "VariantId")
+                        .HasDatabaseName("IX_check_items_variant");
+
+                    b.ToTable("check_items", "pos");
+                });
+
             modelBuilder.Entity("Modules.Pos.Domain.Restaurant.DiningTable", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -700,6 +787,46 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.ToTable("floor_elements", "pos");
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.KitchenRound", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CheckId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("check_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid>("WaiterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("waiter_id");
+
+                    b.Property<string>("WaiterName")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("waiter_name");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("PK_kitchen_rounds");
+
+                    b.HasIndex("TenantId", "CheckId");
+
+                    b.ToTable("kitchen_rounds", "pos");
+                });
+
             modelBuilder.Entity("Modules.Pos.Domain.Restaurant.TableCheck", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -717,6 +844,11 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ClosedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("closed_by");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
 
                     b.Property<int>("GuestCount")
                         .HasColumnType("integer")
@@ -751,6 +883,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("table_name");
+
+                    b.Property<decimal>("Total")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("items_total");
 
                     b.Property<Guid>("WaiterId")
                         .HasColumnType("uuid")
@@ -863,6 +1002,15 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.CheckItem", b =>
+                {
+                    b.HasOne("Modules.Pos.Domain.Restaurant.KitchenRound", null)
+                        .WithMany("Items")
+                        .HasForeignKey("TenantId", "RoundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Pos.Domain.Restaurant.DiningTable", b =>
                 {
                     b.HasOne("Modules.Pos.Domain.Restaurant.Floor", null)
@@ -890,6 +1038,15 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.KitchenRound", b =>
+                {
+                    b.HasOne("Modules.Pos.Domain.Restaurant.TableCheck", null)
+                        .WithMany("Rounds")
+                        .HasForeignKey("TenantId", "CheckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Pos.Domain.PosSale", b =>
                 {
                     b.Navigation("Lines");
@@ -904,6 +1061,16 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.Navigation("Tables");
 
                     b.Navigation("Zones");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.KitchenRound", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.TableCheck", b =>
+                {
+                    b.Navigation("Rounds");
                 });
 #pragma warning restore 612, 618
         }

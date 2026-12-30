@@ -32,6 +32,10 @@ internal static class PosProductMapping
             product.ThumbnailUrl, reason is null, reason);
     }
 
+    public static PosPage<PosCatalogProductResponse> ToPage(
+        IReadOnlyList<PosCatalogProductRef> items, int total, int page, int pageSize, PosSellingContext selling) =>
+        new(items.Select(item => ToResponse(item, selling)).ToArray(), page, pageSize, total);
+
     public static PosCatalogProductResponse ToResponse(PosCatalogProductRef product, PosSellingContext selling) =>
         new(
             product.ProductId,

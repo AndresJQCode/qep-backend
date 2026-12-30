@@ -48,7 +48,6 @@ public sealed class SearchPosProductsHandler(
             sessions, membershipDirectory, tenantDefaultCurrency, executionContext, query.TenantId, cancellationToken);
         var (items, total) = await products.SearchAsync(
             query.TenantId, query.Search?.Trim(), query.CategoryId, query.Page, query.PageSize, cancellationToken);
-        return new PosPage<PosCatalogProductResponse>(
-            items.Select(item => PosProductMapping.ToResponse(item, selling)).ToArray(), query.Page, query.PageSize, total);
+        return PosProductMapping.ToPage(items, total, query.Page, query.PageSize, selling);
     }
 }

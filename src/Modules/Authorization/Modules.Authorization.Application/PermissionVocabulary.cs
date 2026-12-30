@@ -28,6 +28,7 @@ public static class PermissionVocabulary
         ["moderate"] = "Moderar",
         ["mark_paid"] = "Marcar como pagado",
         ["void"] = "Anular",
+        ["cancel"] = "Cancelar",
         ["invoice"] = "Facturar",
         ["purge"] = "Purgar",
         ["create"] = "Crear",

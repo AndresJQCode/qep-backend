@@ -27,4 +27,7 @@ public static class RestaurantLimits
     public const int MaxSeats = 20;
     public const int MinGuests = 1;
     public const int MaxGuests = 99;
+
+    /// <summary>La indicación para cocina de un plato.</summary>
+    public const int ItemNoteMaxLength = 200;
 }

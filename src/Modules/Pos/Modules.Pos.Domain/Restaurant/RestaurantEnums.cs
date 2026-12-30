@@ -31,3 +31,10 @@ public enum TableCheckStatus
     Open,
     Released,
 }
+
+/// <summary>Los estados de listo y entregado llegan con la cocina; se guarda como texto, así que no piden migración.</summary>
+public enum CheckItemStatus
+{
+    Sent,
+    Cancelled,
+}

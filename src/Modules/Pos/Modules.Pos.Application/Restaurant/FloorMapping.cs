@@ -65,5 +65,7 @@ internal static class FloorMapping
             check.OpenedAt,
             calendar.ToLocal(check.OpenedAt),
             check.WaiterName,
-            check.ItemsCount > 0);
+            check.ItemsCount > 0,
+            check.Currency,
+            check.Total);
 }

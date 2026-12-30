@@ -69,6 +69,15 @@ internal static class PosRegistration
         services.AddScoped<ICommandHandler<OpenTableCheckCommand, TableCheckOpening>, OpenTableCheckHandler>();
         services.AddScoped<ICommandHandler<MoveTableCheckCommand, TableCheckDto>, MoveTableCheckHandler>();
         services.AddScoped<ICommandHandler<ReleaseTableCheckCommand, TableCheckDto>, ReleaseTableCheckHandler>();
+        services.AddScoped<ICommandHandler<SendKitchenRoundCommand, KitchenRoundSending>, SendKitchenRoundHandler>();
+        services.AddScoped<ICommandHandler<CancelCheckItemCommand, TableCheckDetailDto>, CancelCheckItemHandler>();
+        services.AddScoped<IQueryHandler<GetTableCheckQuery, TableCheckDetailDto>, GetTableCheckHandler>();
+        services.AddScoped<
+            IQueryHandler<SearchRestaurantProductsQuery, PosPage<PosCatalogProductResponse>>,
+            SearchRestaurantProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<ListRestaurantCategoriesQuery, PosCategoriesResponse>,
+            ListRestaurantCategoriesHandler>();
         services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
         return services;
     }
@@ -174,7 +183,7 @@ internal static class PosRegistration
         services.AddSingleton(new PermissionDefinition(
             RestaurantPermissions.TableServe,
             "Atender mesas",
-            "Permite abrir, mover y liberar la cuenta de una mesa.",
+            "Permite abrir, mover y liberar la cuenta de una mesa, y enviar sus comandas.",
             "Pos",
             "medium",
             RequiredModules: [ModuleKeys.Restaurant])
@@ -200,6 +209,16 @@ internal static class PosRegistration
             RequiredModules: [ModuleKeys.Restaurant])
         {
             Shape = new("restaurant.kitchen", "Cocina del restaurante", "work"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.ItemCancel,
+            "Cancelar platos",
+            "Permite cancelar, con un motivo, un plato ya enviado.",
+            "Pos",
+            "high",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.item", "Platos del restaurante", "cancel"),
         });
         return services;
     }
@@ -239,5 +258,8 @@ internal static class PosRegistration
                 policy => AddPermissionRequirement(policy, RestaurantPermissions.LayoutManage))
             .AddPolicy(
                 RestaurantPermissions.KitchenOperate,
-                policy => AddPermissionRequirement(policy, RestaurantPermissions.KitchenOperate));
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.KitchenOperate))
+            .AddPolicy(
+                RestaurantPermissions.ItemCancel,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.ItemCancel));
 }
