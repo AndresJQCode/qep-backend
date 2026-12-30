@@ -100,6 +100,15 @@ internal sealed class RestaurantWorld
 
     public FakeCashierLookup Waiters { get; } = new();
 
+    public FakeProductLookup Products { get; } = new();
+
+    public FakeCategoryLookup Categories { get; } = new();
+
+    /// <summary>La moneda del tenant; se reemplaza para probar que la cuenta conserva la de su primera comanda.</summary>
+    public FakeTenantDefaultCurrency DefaultCurrency { get; set; } = new();
+
+    public FakeTenantPriceRounding PriceRounding { get; } = new();
+
     public FakeClock Clock { get; } = new(Now);
 
     public FakeTenantClock TenantClock { get; } = new(Now);
