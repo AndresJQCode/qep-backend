@@ -2118,8 +2118,10 @@ Spec 901 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-tax-901-design
 
 ### Los borradores siguen el precio y el impuesto del catálogo
 
-Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-design.md`). No hay contrato HTTP nuevo. La migración
-`AddDraftCatalogRefreshes` sólo crea la tabla `quotations.draft_catalog_refreshes` y su índice.
+Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-design.md`) y spec 917
+(`docs/superpowers/specs/2026-12-30-draft-catalog-debt-917-design.md`). No hay contrato HTTP nuevo. La migración
+`AddDraftCatalogRefreshes` sólo crea la tabla `quotations.draft_catalog_refreshes` y su índice, y
+`AddDraftCatalogRefreshTenantIndex` sólo crea el índice `IX_draft_catalog_refreshes_tenant_due`.
 
 - **Qué sigue al catálogo:** el precio de cada línea (precio base, lista del canal Cotizaciones y precio propio en la lista), la tasa
   de IVA del producto, las escalas y las unidades por empaque, en las cotizaciones **en borrador** que nunca se enviaron, sin
@@ -2130,6 +2132,9 @@ Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-des
   `quotations.draft_catalog_refreshes`, y el mismo worker actualiza cada borrador en su propia transacción, máximo 10 por empresa y
   50 por lote. Deja una entrada `Edited` sin miembro en el historial (con el precio, el IVA y el descuento de antes y de ahora) y la
   auditoría `quotation.quotation.catalog_pricing_synced`. Si nada cambia, el borrador no se toca.
+- **Reparto de los mensajes:** cada pasada del consumidor toma primero el mensaje más viejo de cada empresa, después el segundo de
+  cada una, así que una sincronización grande no demora a las demás. Un mensaje de toda la empresa termina de una vez, en su misma
+  transacción, hasta 500 mensajes pendientes suyos que ningún otro pod haya tomado.
 - **Qué no sigue:** las enviadas, convertidas, anuladas, vencidas, eliminadas, las de proyecto y los pedidos; el flete; y una línea
   cuyo producto quedó inactivo, sin precio en la moneda o ya no existe, que conserva el precio y el impuesto hasta que se reactive.
   Cambiar **sólo** la regla de redondeo o la compra mínima de la empresa no dispara nada.
