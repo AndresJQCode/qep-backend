@@ -2,6 +2,8 @@ using System.Text.Json;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Purchases.Application;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -123,6 +125,40 @@ public sealed class InAppPurchaseApprovedTests
             PurchaseOrderWholesaleConfirmedEvent.EventName,
             (tenantId, owner) => Payload(tenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), owner),
             RegisterPurchasesOwnerAsync);
+
+    // La campana no sale por otro canal. El push va en «log» porque en «off» nadie escribe filas; las dos tablas son el push y el
+    // WhatsApp o correo de un aviso sin leer.
+    [Fact]
+    public async Task TheApprovedOrderNeverLeavesTheBell()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new NotificationsApiFactory(
+            connectionString,
+            settings: new Dictionary<string, string> { ["Notifications:Push:Provider"] = "log" },
+            configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
+        var (tenantId, ownerUserId, _) = await RegisterPurchasesOwnerAsync(factory, connectionString);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        await InsertOutboxAsync(
+            connectionString,
+            PurchaseOrderWholesaleConfirmedEvent.EventName,
+            Payload(tenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), owner));
+
+        await DrainAsync(factory, Consumer);
+
+        Assert.Single(await EntriesAsync(connectionString, tenantId));
+        Assert.Equal(0L, await CountAsync(connectionString, "notifications.push_deliveries", tenantId));
+        Assert.Equal(0L, await CountAsync(connectionString, "notifications.task_notice_escalations", tenantId));
+    }
+
+    private static async Task<long> CountAsync(string connectionString, string table, Guid tenantId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand($"SELECT count(*) FROM {table} WHERE tenant_id = @tenant", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
 
     private static string Payload(Guid tenantId, Guid purchaseOrderId, Guid supplierId, Guid createdByMemberId) =>
         JsonSerializer.Serialize(new PurchaseOrderWholesaleConfirmedEvent(
