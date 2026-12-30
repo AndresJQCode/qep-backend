@@ -146,6 +146,7 @@ public sealed class CustomerNameSearchTests
     [InlineData("zzzz")]
     [InlineData("   ")]
     [InlineData("\u0301")]
+    [InlineData("a\0b")]
     public async Task ATermThatMatchesNobodyIsEmpty(string term)
     {
         await using var lease = await RentAsync();

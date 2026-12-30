@@ -245,6 +245,24 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
         Assert.Equal(1, page.Total);
     }
 
+    // Postgres no puede guardar el carácter NUL, así que ningún nombre lo tiene: no es un error, es «sin coincidencias».
+    [Fact]
+    public async Task ListByAClientNameWithANulCharacterFindsNothing()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        await CreateOrderAsync(client, factory, tenantId);
+
+        var response = await client.GetAsync(
+            $"{OrdersUrl(tenantId)}?clientName=%00", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<OrdersPageResponse>(TestContext.Current.CancellationToken);
+        Assert.Empty(page!.Items);
+        Assert.Equal(0, page.Total);
+    }
+
     private static async Task<OrdersPageResponse> ListAsync(HttpClient client, Guid tenantId, string query)
     {
         var page = await client.GetFromJsonAsync<OrdersPageResponse>(

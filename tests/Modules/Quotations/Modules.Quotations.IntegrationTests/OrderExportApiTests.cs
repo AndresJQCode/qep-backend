@@ -179,6 +179,22 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     }
 
     [Fact]
+    public async Task ExportByAClientNameWithANulCharacterIsUnprocessable()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        await CreateOrderAsync(client, factory, tenantId);
+
+        var response = await client.PostAsync(
+            $"{OrdersUrl(tenantId)}/export?clientName=%00", content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
+        Assert.Equal("order.export.empty", problem?.Code);
+    }
+
+    [Fact]
     public async Task ExportWithNoMatchingOrdersIsUnprocessable()
     {
         var factory = await sharedHost.StartTestAsync();

@@ -509,7 +509,8 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         CancellationToken cancellationToken)
     {
         var trimmed = term.Trim();
-        if (trimmed.Length == 0)
+        // Postgres no puede guardar el carácter NUL: ningún nombre lo tiene y mandarlo como parámetro daría un 500.
+        if (trimmed.Length == 0 || trimmed.Contains('\0'))
         {
             return new HashSet<Guid>();
         }
