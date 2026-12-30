@@ -71,6 +71,14 @@ public static class RestaurantEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Dividir en partes iguales es parte de cobrar (spec 913): mismo permiso y la misma capacidad que charge.
+        group.MapGet("/checks/{checkId:guid}/split", SplitCheckAsync)
+            .RequireAuthorization(PosPermissions.SaleCreate)
+            .Produces<TableCheckSplitDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Como /pos/products y /pos/categories, para el mesero, que no vende en caja (spec 907).
         group.MapGet("/products", SearchProductsAsync)
             .RequireAuthorization(RestaurantPermissions.TableServe)
@@ -249,7 +257,7 @@ public static class RestaurantEndpoints
         var creation = await dispatcher.SendAsync(
             new ChargeTableCheckCommand(
                 tenantId, checkId, request.Id, request.CashSessionId, request.ExpectedTotal, request.TipAmount,
-                request.Payments ?? [], request.CustomerId),
+                request.Payments ?? [], request.CustomerId, request.Items),
             cancellationToken);
 
         // Como POST /pos/sales: 201 con el tiquete la primera vez; 200 en la repetición reconocida.
@@ -257,6 +265,14 @@ public static class RestaurantEndpoints
             ? Results.Created($"/api/v1/tenants/{tenantId}/pos/sales/{creation.Sale.Id}", creation.Sale)
             : Results.Ok(creation.Sale);
     }
+
+    private static async Task<IResult> SplitCheckAsync(
+        Guid tenantId,
+        Guid checkId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        int? parts = null) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetTableCheckSplitQuery(tenantId, checkId, parts), cancellationToken));
 
     private static async Task<IResult> GetFloorAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -291,11 +307,15 @@ public sealed record CancelCheckItemRequest(string? Reason);
 public sealed record UpdateRestaurantSettingsRequest(
     IReadOnlyList<Guid>? KitchenExcludedCategoryIds, decimal? SuggestedTipPercentage = null);
 
-/// <summary>El cuerpo de cobrar una mesa (spec 911): el total y la propina son obligatorios, ausente no es 0.</summary>
+/// <summary>
+/// El cuerpo de cobrar una mesa (spec 911): el total y la propina son obligatorios, ausente no es 0. <c>Items</c> (spec 913) es qué
+/// se cobra; sin él, todo lo que falte.
+/// </summary>
 public sealed record ChargeTableCheckRequest(
     Guid Id,
     Guid CashSessionId,
     Guid? CustomerId,
     decimal? ExpectedTotal,
     decimal? TipAmount,
-    IReadOnlyList<PosPaymentRequest>? Payments);
+    IReadOnlyList<PosPaymentRequest>? Payments,
+    IReadOnlyList<ChargeItemRequest>? Items = null);

@@ -48,14 +48,6 @@ public sealed class RestaurantChargeRaceTests
             },
             Ct);
 
-    /// <summary>Otro cajero del tenant con su caja abierta.</summary>
-    private static async Task<(HttpClient Client, Guid SessionId)> SecondCashierAsync(
-        QepApiFactory factory, PostgreSqlContainer database, RestaurantChargeScene scene)
-    {
-        var invited = await InviteCashierAsync(factory, database, scene.Scene.Restaurant.Tenant, [.. AdminPosPermissions]);
-        return (invited.Client, await OpenRegisterAsync(invited.Client, scene.TenantId));
-    }
-
     [Fact]
     public async Task TheSameChargeTwiceAtOnceChargesOnce()
     {
@@ -89,7 +81,7 @@ public sealed class RestaurantChargeRaceTests
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var scene = await ArrangeChargeAsync(factory, database);
-        var (second, secondSession) = await SecondCashierAsync(factory, database, scene);
+        var (second, secondSession) = await scene.SecondCashierAsync(factory, database);
         var firstId = Guid.CreateVersion7();
         var secondId = Guid.CreateVersion7();
 
@@ -216,7 +208,7 @@ public sealed class RestaurantChargeRaceTests
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var scene = await ArrangeChargeAsync(factory, database);
-        var (second, secondSession) = await SecondCashierAsync(factory, database, scene);
+        var (second, secondSession) = await scene.SecondCashierAsync(factory, database);
         // La fila del consecutivo tiene que existir para poder retenerla.
         await SaleAsync(
             await SellLemonadeAsync(second, scene, Guid.CreateVersion7(), secondSession), HttpStatusCode.Created);

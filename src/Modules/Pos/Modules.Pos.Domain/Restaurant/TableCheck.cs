@@ -53,6 +53,12 @@ public sealed class TableCheck
     /// <summary>La suma de los platos sin cancelar, con los impuestos incluidos.</summary>
     public decimal Total { get; private set; }
 
+    /// <summary>Lo ya cobrado de los platos sin cancelar (spec 913); se calcula con los demás contadores.</summary>
+    public decimal PaidTotal { get; private set; }
+
+    /// <summary>Lo que falta por pagar. Una cuenta que no está abierta no debe nada.</summary>
+    public decimal RemainingTotal => Status == TableCheckStatus.Open ? Total - PaidTotal : 0m;
+
     public IReadOnlyList<KitchenRound> Rounds => [.. _rounds.OrderBy(round => round.Position)];
 
     public DateTimeOffset OpenedAt { get; private set; }
@@ -128,7 +134,10 @@ public sealed class TableCheck
         return round;
     }
 
-    /// <summary>El plato se conserva, ya fuera del total. <paramref name="id"/> tiene que ser de esta cuenta.</summary>
+    /// <summary>
+    /// El plato se conserva, ya fuera del total. <paramref name="id"/> tiene que ser de esta cuenta. Si con eso no queda nada por
+    /// pagar y algo se había pagado, la cuenta se cierra: no habría cómo liberarla ni qué cobrar.
+    /// </summary>
     public CheckItem CancelItem(CheckItemId id, string? reason, MemberId member, DateTimeOffset now)
     {
         EnsureOpen();
@@ -136,8 +145,22 @@ public sealed class TableCheck
         var item = FindItem(id);
         item.Cancel(reason, member, now);
         RecalculateTotals();
+        if (ActiveItems().Any(candidate => candidate.PaidQuantity > 0))
+        {
+            CloseIfPaid(member, now);
+        }
+
         return item;
     }
+
+    public bool HasItem(CheckItemId id) =>
+        _rounds.SelectMany(round => round.Items).Any(candidate => candidate.Id == id);
+
+    public decimal RemainingQuantityOf(CheckItem item) => Owes(item) ? item.UnpaidQuantity : 0m;
+
+    public decimal RemainingAmountOf(CheckItem item) => Owes(item) ? item.UnpaidAmount : 0m;
+
+    private bool Owes(CheckItem item) => Status == TableCheckStatus.Open && item.Status != CheckItemStatus.Cancelled;
 
     /// <summary><paramref name="id"/> tiene que ser de esta cuenta.</summary>
     public CheckItem FindItem(CheckItemId id) =>
@@ -220,20 +243,27 @@ public sealed class TableCheck
     public IReadOnlyList<CheckItem> ActiveItems() =>
         [.. Rounds.SelectMany(round => round.Items).Where(item => item.Status != CheckItemStatus.Cancelled)];
 
-    /// <summary>El valor sin impuestos, el mismo subtotal que tendrá la venta: la base de la propina sugerida.</summary>
-    public decimal NetTotal(Func<int, int> effectiveTaxPercentage) =>
+    /// <summary>
+    /// El valor sin impuestos de lo que falta por pagar, el mismo subtotal que tendrá la venta que lo cobre: la base de la propina
+    /// sugerida.
+    /// </summary>
+    public decimal RemainingNetTotal(Func<int, int> effectiveTaxPercentage) =>
         VatIncludedLine.Round(ActiveItems().Sum(item => VatIncludedLine.Compute(
-            item.Quantity, item.UnitPrice, 0m, effectiveTaxPercentage(item.TaxPercentage), FixedPrices).Subtotal));
+            1m, RemainingAmountOf(item), 0m, effectiveTaxPercentage(item.TaxPercentage), FixedPrices).Subtotal));
 
     /// <summary>
-    /// Lo que se mira antes de cobrar, en este orden: cuenta abierta, platos entregados, moneda de la caja y total que vio el
-    /// cajero. Sin comandas no hay moneda que comparar.
+    /// Lo que se va a cobrar y lo que se mira antes, en este orden: cuenta abierta, platos cancelados, ya pagados, entregados,
+    /// moneda de la caja y total que vio el cajero. Sin selección toma todo lo que falta. No cambia nada. Cada plato elegido tiene
+    /// que ser de esta cuenta y venir una sola vez.
     /// </summary>
-    public void EnsureChargeable(string currency, decimal expectedTotal)
+    /// <returns>En el orden de <see cref="ActiveItems"/>, que es el del tiquete.</returns>
+    public IReadOnlyList<CheckItemCharge> SelectForCharge(
+        IReadOnlyList<CheckItemSelection>? selection, string currency, decimal expectedTotal)
     {
         EnsureOpen();
+        var chosen = selection is null ? Unpaid() : Chosen(selection);
 
-        if (ActiveItems().Any(item => item.Status is CheckItemStatus.Sent or CheckItemStatus.Ready))
+        if (chosen.Any(pair => pair.Item.Status is CheckItemStatus.Sent or CheckItemStatus.Ready))
         {
             throw new PosDomainException("restaurant.check.pending_items", "Some items have not been served yet.");
         }
@@ -244,19 +274,95 @@ public sealed class TableCheck
                 "restaurant.check.currency_mismatch", "The cash session is in another currency than the check.");
         }
 
-        if (Total != expectedTotal)
+        var charges = chosen
+            .Select(pair => new CheckItemCharge(pair.Item, pair.Quantity, pair.Item.AmountOf(pair.Quantity)))
+            .ToList();
+        if (VatIncludedLine.Round(charges.Sum(charge => charge.Amount)) != expectedTotal)
         {
             throw new PosDomainException("restaurant.check.total_changed", "The check total changed.");
         }
+
+        return charges;
     }
 
-    /// <summary>Cierra la cuenta al cobrarla; la mesa queda libre. Quien cobra ya comprobó <see cref="EnsureChargeable"/>.</summary>
-    public void Charge(MemberId member, DateTimeOffset now)
+    private List<(CheckItem Item, decimal Quantity)> Unpaid() =>
+        [.. ActiveItems().Where(item => item.UnpaidQuantity > 0).Select(item => (item, item.UnpaidQuantity))];
+
+    private List<(CheckItem Item, decimal Quantity)> Chosen(IReadOnlyList<CheckItemSelection> selection)
+    {
+        var picked = selection.Select(chosen => (Item: FindItem(chosen.ItemId), chosen.Quantity)).ToList();
+        if (picked.Any(pair => pair.Item.Status == CheckItemStatus.Cancelled))
+        {
+            throw new PosDomainException("restaurant.item.already_cancelled", "The item is already cancelled.");
+        }
+
+        var overPaid = Enumerable.Range(0, picked.Count)
+            .Where(index => picked[index].Quantity > picked[index].Item.UnpaidQuantity)
+            .ToList();
+        if (overPaid.Count > 0)
+        {
+            throw SplitException.ItemAlreadyPaid(overPaid);
+        }
+
+        return [.. ActiveItems().SelectMany(item => picked.Where(pair => pair.Item == item))];
+    }
+
+    /// <summary>
+    /// Paga lo que devolvió <see cref="SelectForCharge"/> y, si no queda cantidad por pagar en ningún plato, cierra la cuenta; la
+    /// mesa queda libre.
+    /// </summary>
+    /// <returns><c>true</c> si la cuenta quedó cerrada.</returns>
+    public bool Charge(IReadOnlyList<CheckItemCharge> charges, MemberId member, DateTimeOffset now)
     {
         EnsureOpen();
+        foreach (var charge in charges)
+        {
+            charge.Item.Pay(charge.Quantity, charge.Amount);
+        }
+
+        RecalculateTotals();
+        return CloseIfPaid(member, now);
+    }
+
+    /// <summary>
+    /// Al anular una venta de esta cuenta (spec 913): con la cuenta abierta, lo que pagó vuelve a faltar, porque los platos se
+    /// consumieron y el dinero se devolvió. Cerrada no se toca: anular no reabre la mesa.
+    /// </summary>
+    /// <returns><c>true</c> si devolvió algo.</returns>
+    public bool ReturnPayment(PosSale sale)
+    {
+        if (Status != TableCheckStatus.Open)
+        {
+            return false;
+        }
+
+        var paid = sale.Lines.Where(line => line.CheckItemId is not null).ToList();
+        foreach (var line in paid)
+        {
+            FindItem(line.CheckItemId!.Value).ReturnPayment(line.Quantity, line.LineTotal);
+        }
+
+        if (paid.Count == 0)
+        {
+            return false;
+        }
+
+        RecalculateTotals();
+        return true;
+    }
+
+    // Por cantidad y no por importe: un plato de precio 0 también falta.
+    private bool CloseIfPaid(MemberId member, DateTimeOffset now)
+    {
+        if (ActiveItems().Any(item => item.UnpaidQuantity > 0))
+        {
+            return false;
+        }
+
         Status = TableCheckStatus.Charged;
         ClosedAt = now;
         ClosedBy = member;
+        return true;
     }
 
     /// <returns><c>false</c> si ya estaba pedida.</returns>
@@ -280,6 +386,7 @@ public sealed class TableCheck
 
         PosSale.EnsureAmountsFit(active.Select(item => item.UnitPrice), total, 0m, 0m, total);
 
+        PaidTotal = VatIncludedLine.Round(active.Sum(item => item.PaidAmount));
         ItemsCount = active.Count;
         ReadyItemsCount = active.Count(item => item.Status == CheckItemStatus.Ready);
         Total = total;

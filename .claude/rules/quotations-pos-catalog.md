@@ -440,3 +440,13 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   respuesta es `PaidAmount`. `expectedCash` incluye la propina en efectivo. `charge` revalida la capacidad `restaurant` en el
   handler: la política `pos.sale.create` sólo exige `pos`. La venta del cobro guarda la regla fija de 2 decimales
   (`TableCheck.FixedPrices`), no la del tenant, o el precio que el cliente vio se movería.
+- **Dividir la cuenta (spec 913): lo pagado vive en el plato** (`check_items.paid_quantity`/`paid_amount`, `table_checks.paid_total`
+  desde `RecalculateTotals`) y cada línea de venta guarda su `check_item_id`. La última cantidad de un plato cobra todo el importe
+  que falta y las anteriores redondean con tope (`CheckItem.AmountOf`); el cobro manda siempre `FixedLineTotal`, o las partes no
+  suman la cuenta. Las cuentas `Charged` anteriores tienen `paid_*` en 0 y están pagadas por su estado: nunca leas
+  `PaidQuantity` directo, sólo `RemainingQuantityOf`/`RemainingAmountOf`.
+- **Anular una venta de mesa lee la venta DESPUÉS del candado de la cuenta** (`FindTableCheckIdAsync`, que no la rastrea): `PosSale`
+  no tiene versión propia y leerla antes deja que dos anulaciones devuelvan dos veces lo pagado. Con la cuenta abierta devuelve los
+  platos a «por pagar»; cerrada no la toca.
+- **La única venta de total 0 sin `pos.sale.discount` es la que cierra una cuenta con pagos donde lo que falta vale 0**
+  (`PosSaleDraft.SettlesPaidCheck`): sin eso la mesa no se puede cobrar ni liberar.

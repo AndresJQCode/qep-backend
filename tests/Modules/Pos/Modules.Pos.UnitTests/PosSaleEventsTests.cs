@@ -23,7 +23,8 @@ public sealed class PosSaleEventsTests
             new CreatePosSaleValidator());
 
     private static VoidPosSaleHandler Voider(PosTestBed bed) =>
-        new(bed.Sales, bed.Sessions, bed.UnitOfWork, bed.Audit, bed.Events, bed.Cashiers, bed.Memberships,
+        new(bed.Sales, bed.Sessions, new Restaurant.InMemoryTableCheckRepository(), bed.UnitOfWork, bed.Audit, bed.Events,
+            new Restaurant.FakeRestaurantRealtime(bed.UnitOfWork), bed.Cashiers, bed.Memberships,
             bed.Context(VoidPermissions), bed.Clock, bed.TenantClock, new VoidPosSaleValidator());
 
     private static CreatePosSaleCommand CommandFor(CashSession session) =>

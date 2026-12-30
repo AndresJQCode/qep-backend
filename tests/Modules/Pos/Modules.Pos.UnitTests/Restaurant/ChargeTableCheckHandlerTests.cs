@@ -134,9 +134,11 @@ public sealed class ChargeTableCheckHandlerTests
         var session = _world.OpenRegister();
         var check = Served(Item(_burger, "Hamburguesa", 3, 18_333.33m, 8), Item(_lemonade, "Limonada", 1.5m, 6_111.11m, 19));
 
+        var net = check.RemainingNetTotal(tax => tax);
+
         var creation = await ChargeAsync(Command(check, session, total: check.Total, tip: 0m));
 
-        Assert.Equal(creation.Sale.Subtotal, check.NetTotal(tax => tax));
+        Assert.Equal(creation.Sale.Subtotal, net);
         Assert.NotEqual(creation.Sale.Total, creation.Sale.Subtotal);
     }
 

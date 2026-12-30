@@ -60,15 +60,34 @@ internal sealed record RestaurantChargeScene(RestaurantScene Scene, HttpClient C
     }
 
     /// <summary>Cobro en efectivo de 43.000 más 4.300 de propina, con un billete de 50.000.</summary>
-    public object Body(Guid id, decimal tip = 4_300m, object[]? payments = null, decimal total = Total) =>
+    public object Body(
+        Guid id, decimal tip = 4_300m, object[]? payments = null, decimal total = Total, object[]? items = null,
+        Guid? sessionId = null) =>
         new
         {
             id,
-            cashSessionId = SessionId == Guid.Empty ? Guid.CreateVersion7() : SessionId,
+            cashSessionId = sessionId ?? (SessionId == Guid.Empty ? Guid.CreateVersion7() : SessionId),
             expectedTotal = total,
             tipAmount = tip,
             payments = payments ?? [new { method = "Cash", tendered = 50_000m }],
+            items,
         };
+
+    /// <summary>Cobro con tarjeta y sin propina de lo elegido (spec 913); sin <paramref name="items"/>, de lo que falta.</summary>
+    public object CardBody(Guid id, decimal total, object[]? items = null, Guid? sessionId = null) =>
+        Body(id, tip: 0m, payments: [new { method = "Card", amount = total }], total: total, items: items, sessionId: sessionId);
+
+    /// <summary>Un plato de la cuenta y cuánto de él; el 0 son las dos hamburguesas y el 1 la limonada.</summary>
+    public async Task<object> ItemAsync(int position, decimal quantity) =>
+        new { itemId = (await CheckAsync()).Rounds[0].Items[position].Id, quantity };
+
+    /// <summary>Otro cajero del tenant con su caja abierta.</summary>
+    public async Task<(HttpClient Client, Guid SessionId)> SecondCashierAsync(
+        QepApiFactory factory, PostgreSqlContainer database)
+    {
+        var invited = await InviteCashierAsync(factory, database, Scene.Restaurant.Tenant, [.. AdminPosPermissions]);
+        return (invited.Client, await OpenRegisterAsync(invited.Client, TenantId));
+    }
 
     public Task<HttpResponseMessage> ChargeAsync(Guid id) => ChargeAsync(Cashier, Body(id));
 

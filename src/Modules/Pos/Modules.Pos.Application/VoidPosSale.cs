@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using FluentValidation;
+using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
 using Modules.Tenancy.Application;
 
@@ -21,14 +22,17 @@ public sealed class VoidPosSaleValidator : AbstractValidator<VoidPosSaleCommand>
 /// <summary>
 /// Anula quien tenga pos.sale.void (hoy sólo admin), no hace falta ser el cajero. La caja de la
 /// venta puede estar abierta o cerrada: qué pasa con su arqueo lo decide CashSession.RegisterVoid
-/// (spec 2026-12-08).
+/// (spec 2026-12-08). Si la venta cobró una cuenta de mesa abierta, lo que pagó vuelve a faltar (spec 913). No pide la capacidad
+/// restaurant: anular tiene que servir aunque se apague.
 /// </summary>
 public sealed class VoidPosSaleHandler(
     IPosSaleRepository sales,
     ICashSessionRepository sessions,
+    ITableCheckRepository checks,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
     IPosSaleEventPublisher saleEvents,
+    IRestaurantRealtime realtime,
     IPosCashierLookup cashiers,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
@@ -49,7 +53,15 @@ public sealed class VoidPosSaleHandler(
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var member = await PosCashierResolver.ResolveAsync(membershipDirectory, executionContext, command.TenantId, cancellationToken);
 
-        var sale = await sales.FindAsync(command.TenantId, new PosSaleId(command.SaleId), cancellationToken)
+        var saleId = new PosSaleId(command.SaleId);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        // La venta se lee DESPUÉS del candado de la cuenta: no tiene versión propia, así que leerla antes dejaría que dos
+        // anulaciones a la vez la vieran sin anular y devolvieran dos veces lo pagado. La proyección no la rastrea.
+        var check = await sales.FindTableCheckIdAsync(command.TenantId, saleId, cancellationToken) is { } checkId
+            ? await checks.FindWithRoundsAsync(command.TenantId, checkId, forUpdate: true, cancellationToken)
+            : null;
+        var sale = await sales.FindAsync(command.TenantId, saleId, cancellationToken)
             ?? throw PosNotFound.Sale(command.SaleId);
         var session = await sessions.FindAsync(command.TenantId, sale.CashSessionId, cancellationToken)
             ?? throw new InvalidOperationException($"Sale '{sale.Id}' points to a missing cash session.");
@@ -57,11 +69,17 @@ public sealed class VoidPosSaleHandler(
         var now = clock.UtcNow;
         sale.Void(command.Reason!, member, now);   // already_voided primero (paso 3)
         session.RegisterVoid(sale, now);           // la caja cerrada no cambia su arqueo
+        var returned = check is not null && check.ReturnPayment(sale);
         saleEvents.PublishVoided(sale, now);
         auditPublisher.Publish(
             command.TenantId, executionContext.SubjectId, "pos.sale.voided", "pos_sale",
-            sale.Id.ToString(), "success", [], now);
+            sale.Id.ToString(), "success", returned ? [$"check:{check!.Id.Value}"] : [], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        if (returned)
+        {
+            await realtime.FloorChangedAsync(command.TenantId, check!.Id.Value);
+        }
 
         return await PosSaleResponses.BuildAsync(sale, sessions, cashiers, tenantClock, cancellationToken);
     }

@@ -14,6 +14,9 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
     private static readonly ValueConverter<TableCheckId, Guid> TableCheckIdConverter =
         new(id => id.Value, value => new TableCheckId(value));
 
+    private static readonly ValueConverter<CheckItemId, Guid> CheckItemIdConverter =
+        new(id => id.Value, value => new CheckItemId(value));
+
     public DbSet<CashSession> CashSessions => Set<CashSession>();
 
     public DbSet<PosSale> Sales => Set<PosSale>();
@@ -154,6 +157,10 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         check.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
         // Con default 0, un pod viejo sigue abriendo cuentas durante el rollout.
         check.Property(value => value.Total).HasColumnName("items_total").HasPrecision(14, 2).HasDefaultValue(0m);
+        // Spec 913: con default 0, un pod viejo sigue insertando cuentas durante el rollout. El salón lista las cuentas sin cargar
+        // sus platos, y por eso lo pagado se guarda también aquí.
+        check.Property(value => value.PaidTotal).HasColumnName("paid_total").HasPrecision(14, 2).HasDefaultValue(0m);
+        check.Ignore(value => value.RemainingTotal);
         check.Property(value => value.OpenedAt).HasColumnName("opened_at");
         check.Property(value => value.ClosedAt).HasColumnName("closed_at");
         check.Property(value => value.ClosedBy).HasColumnName("closed_by").HasConversion(MemberIdConverter);
@@ -205,7 +212,7 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         item.Property(value => value.TenantId).HasColumnName("tenant_id");
         item.Property(value => value.Id)
             .HasColumnName("id")
-            .HasConversion(id => id.Value, value => new CheckItemId(value))
+            .HasConversion(CheckItemIdConverter)
             .ValueGeneratedNever();
         item.Property(value => value.RoundId)
             .HasColumnName("round_id")
@@ -217,6 +224,8 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         item.Property(value => value.ProductName).HasColumnName("product_name").HasMaxLength(PosSaleLine.ProductNameMaxLength);
         item.Property(value => value.Quantity).HasColumnName("quantity").HasPrecision(10, 2);
         item.Property(value => value.UnitPrice).HasColumnName("unit_price").HasPrecision(14, 2);
+        item.Property(value => value.PaidQuantity).HasColumnName("paid_quantity").HasPrecision(10, 2).HasDefaultValue(0m);
+        item.Property(value => value.PaidAmount).HasColumnName("paid_amount").HasPrecision(14, 2).HasDefaultValue(0m);
         item.Property(value => value.TaxPercentage).HasColumnName("tax_percentage");
         item.Property(value => value.Note).HasColumnName("note").HasMaxLength(RestaurantLimits.ItemNoteMaxLength);
         item.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
@@ -465,6 +474,9 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .HasConversion<string>()
             .HasMaxLength(20);
         line.Property(value => value.CostCapturedAt).HasColumnName("cost_captured_at");
+        // Spec 913: el plato que pagó la línea, sin FK (la clave de check_items lleva tenant_id y sale_lines no lo tiene) ni
+        // índice: sólo se lee con la venta.
+        line.Property(value => value.CheckItemId).HasColumnName("check_item_id").HasConversion(CheckItemIdConverter);
         line.Ignore(value => value.LineTotal);
         line.HasIndex(value => new { value.SaleId, value.Position }).IsUnique();
         // La consulta de uso de Catalog (Bootstrapper.CatalogVariantUsageChecker) filtra

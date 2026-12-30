@@ -46,7 +46,9 @@ internal static class PosSaleFingerprint
 
     /// <summary>
     /// La huella de cobrar una mesa (spec 911): ["table-check", checkId, cashSessionId, expectedTotal, tipAmount, pagos], más el
-    /// cliente sólo si viene. El primer elemento la separa de la de mostrador, cuyo primer elemento es un uuid. El total y la propina
+    /// cliente sólo si viene. Con <c>items</c> (spec 913) lleva, después de los pagos y antes del cliente, [[itemId, quantity], …] en
+    /// el orden del cuerpo; sin ellos es byte a byte la de la 911, así la repetición de un cobro guardado se sigue reconociendo. El
+    /// primer elemento la separa de la de mostrador, cuyo primer elemento es un uuid. El total y la propina
     /// van con todos sus decimales: una propina inválida no puede pasar por repetición de una válida.
     /// </summary>
     public static string ComputeCharge(ChargeTableCheckCommand command)
@@ -60,6 +62,11 @@ internal static class PosSaleFingerprint
             Exact(command.TipAmount),
             Payments(command.Payments),
         ];
+
+        if (command.Items is { } items)
+        {
+            canonical.Add(items.Select(item => new object?[] { item.ItemId.ToString("D"), Format(item.Quantity) }).ToArray());
+        }
 
         return Hash(canonical, command.CustomerId);
     }

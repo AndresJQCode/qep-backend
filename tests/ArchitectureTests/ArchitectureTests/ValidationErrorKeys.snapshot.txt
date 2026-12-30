@@ -1134,9 +1134,13 @@ Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | cashSessionId
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | customerId
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | expectedTotal
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | id
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | items
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | items[]
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | payments
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | payments[]
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | tipAmount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | items[] ChildRules | itemId
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | items[] ChildRules | quantity
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | amount
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | amount
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | method

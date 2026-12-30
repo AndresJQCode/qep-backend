@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Restaurante 5: la cuenta de mesa se divide por platos o en partes iguales,** los tiquetes suman exacto el total y la mesa se libera con el último pago.
+  Migración aditiva `AddTableCheckSplit`; anular una venta con la cuenta abierta devuelve sus platos a «por pagar»; rama `feature/restaurant-split-913`, tarjeta https://trello.com/c/zkDrpz9K.
 - 2026-12-30 — **Restaurante 4: el cajero cobra la mesa como una venta del POS, con propina voluntaria aparte, y la mesa queda libre;** la propina no suma a ventas ni a impuestos.
   Migración aditiva `AddRestaurantCharge`; la venta de mostrador no cambia; rama `feature/restaurant-charge-911`, tarjeta https://trello.com/c/uWym6xsk.
 - 2026-12-30 — **Restaurante 3: la cocina ve las comandas y marca lo listo, y el salón se entera sin recargar;** se eligen las categorías que no pasan por cocina.

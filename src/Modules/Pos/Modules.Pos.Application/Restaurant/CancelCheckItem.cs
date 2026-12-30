@@ -51,6 +51,14 @@ public sealed class CancelCheckItemHandler(
         auditPublisher.Publish(
             command.TenantId, executionContext.SubjectId, "restaurant.item.cancelled", "check_item",
             item.Id.Value.ToString(), "success", CheckItemAudit.FieldsOf(check, item), now);
+        // Cancelar lo último que faltaba de una cuenta con pagos la cierra (spec 913).
+        if (check.Status == TableCheckStatus.Charged)
+        {
+            auditPublisher.Publish(
+                command.TenantId, executionContext.SubjectId, "restaurant.check.charged", "table_check",
+                check.Id.Value.ToString(), "success", [$"cancelledItem:{item.Id.Value}"], now);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);

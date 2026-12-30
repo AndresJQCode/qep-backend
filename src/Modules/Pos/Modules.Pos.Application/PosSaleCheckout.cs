@@ -26,6 +26,12 @@ public sealed record PosSaleDraft(IReadOnlyList<PosSaleLineInput> Lines, PriceRo
 
     public TableCheckId? TableCheckId { get; init; }
 
+    /// <summary>
+    /// La venta cierra una cuenta que ya tiene pagos y en la que lo que falta vale 0 (spec 913): su total 0 no es un descuento y no
+    /// pide <c>pos.sale.discount</c>, o la mesa quedaría sin cómo cobrarse ni liberarse.
+    /// </summary>
+    public bool SettlesPaidCheck { get; init; }
+
     /// <summary>Antes de guardar, en la misma transacción que la venta.</summary>
     public Action<PosSale, DateTimeOffset>? OnRegistered { get; init; }
 
@@ -106,7 +112,7 @@ public sealed class PosSaleCheckout(
             sale = PosSale.Create(
                 saleId, request.Fingerprint, session, draft.Lines, request.Payments.Select(ToInput).ToArray(), now, customer,
                 draft.Rounding, draft.TipAmount, draft.TableCheckId);
-            if (sale.Total == 0 && !canDiscount)
+            if (sale.Total == 0 && !canDiscount && !draft.SettlesPaidCheck)
             {
                 throw DiscountNotAllowed();
             }

@@ -54,7 +54,7 @@ public sealed class RestaurantChargePersistenceTests
             Now, rounding: TableCheck.FixedPrices, tipAmount: 600m, tableCheckId: check.Id);
         sale.AssignNumber(1);
         session.RegisterSale(sale, Now);
-        check.Charge(cashier, Now.AddMinutes(2));
+        check.Charge(check.SelectForCharge(null, check.Currency!, check.Total), cashier, Now.AddMinutes(2));
         await SaveAsync(factory, services =>
         {
             services.GetRequiredService<IFloorRepository>().Add(floor);

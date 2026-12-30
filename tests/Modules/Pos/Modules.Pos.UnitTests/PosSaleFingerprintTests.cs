@@ -64,6 +64,35 @@ public sealed class PosSaleFingerprintTests
             Guid.Parse("6f1c2a52-8a3e-4c4e-9d55-3c2b1e0f7a11"), Session, total, tip,
             [new("Card", 47_300m, null, null)]);
 
+    // Spec 913: un cobro sin platos tiene que seguir reconociéndose como repetición después de agregar `items`. Valor calculado
+    // fuera de línea con la forma de la 911, antes de tocar ComputeCharge.
+    [Fact]
+    public void WithoutItemsTheChargeFingerprintIsTheOneOf911() =>
+        Assert.Equal(
+            "17388b8351d0ac1392408e4781d140f759154bd9b4aae376a7fb923de6451e25",
+            PosSaleFingerprint.ComputeCharge(Charge()));
+
+    [Fact]
+    public void TheItemsChangeTheFingerprint()
+    {
+        var burger = Guid.Parse("01950000-0000-7000-8000-0000000000a1");
+        var lemonade = Guid.Parse("01950000-0000-7000-8000-0000000000a2");
+        ChargeTableCheckCommand With(params ChargeItemRequest[] items) => Charge() with { Items = items };
+
+        string[] fingerprints =
+        [
+            PosSaleFingerprint.ComputeCharge(Charge()),
+            PosSaleFingerprint.ComputeCharge(With(new ChargeItemRequest(burger, 1m))),
+            PosSaleFingerprint.ComputeCharge(With(new ChargeItemRequest(burger, 2m))),
+            PosSaleFingerprint.ComputeCharge(With(new ChargeItemRequest(lemonade, 1m))),
+        ];
+
+        Assert.Equal(fingerprints.Length, fingerprints.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(
+            PosSaleFingerprint.ComputeCharge(With(new ChargeItemRequest(burger, 1m))),
+            PosSaleFingerprint.ComputeCharge(With(new ChargeItemRequest(burger, 1.00m))));
+    }
+
     // Spec 911: el primer elemento es «table-check», y en mostrador es el uuid de la caja: nunca coinciden.
     [Fact]
     public void AChargeNeverLooksLikeACounterSale() =>

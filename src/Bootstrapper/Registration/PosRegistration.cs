@@ -69,6 +69,7 @@ internal static class PosRegistration
         services.AddScoped<TableCheckDetails>();
         services.AddScoped<ICommandHandler<ChargeTableCheckCommand, PosSaleCreation>, ChargeTableCheckHandler>();
         services.AddScoped<ICommandHandler<RequestTableCheckBillCommand, TableCheckDto>, RequestTableCheckBillHandler>();
+        services.AddScoped<IQueryHandler<GetTableCheckSplitQuery, TableCheckSplitDto>, GetTableCheckSplitHandler>();
         services.AddScoped<IQueryHandler<GetFloorQuery, FloorDto>, GetFloorHandler>();
         services.AddScoped<ICommandHandler<ReplaceFloorLayoutCommand, FloorDto>, ReplaceFloorLayoutHandler>();
         services.AddScoped<ICommandHandler<OpenTableCheckCommand, TableCheckOpening>, OpenTableCheckHandler>();

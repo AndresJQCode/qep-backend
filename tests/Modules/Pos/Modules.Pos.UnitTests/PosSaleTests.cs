@@ -32,6 +32,22 @@ public sealed class PosSaleTests
         Assert.Equal(Now, uncosted.CostCapturedAt);
     }
 
+    // Spec 913: el importe de un plato partido lo fija la cuenta; cantidad y precio quedan los reales.
+    [Fact]
+    public void AFixedLineTotalKeepsQuantityAndPrice()
+    {
+        var item = Guid.CreateVersion7();
+        var sale = PosSale.Create(
+            PosSaleId.New(), Fingerprint, OpenSession(),
+            [new PosSaleLineInput(item, item, "PLT-1", "Plato", 0.5m, 33.33m, 0m, 19, FixedLineTotal: 16.66m)],
+            [Cash(17m)], Now, rounding: Modules.Pos.Domain.Restaurant.TableCheck.FixedPrices);
+
+        var line = Assert.Single(sale.Lines);
+        Assert.Equal((16.66m, 2.66m, 14.00m), (line.LineTotal, line.TaxAmount, line.Subtotal));
+        Assert.Equal((0.5m, 33.33m), (line.Quantity, line.UnitPrice));
+        Assert.Equal(16.66m, sale.Total);
+    }
+
     private static PosSale SaleWithoutCustomer(CashSession session, decimal unitPrice = 10_000m, decimal payment = 10_000m)
     {
         var item = Guid.CreateVersion7();

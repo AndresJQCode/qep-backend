@@ -477,6 +477,10 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CheckItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("check_item_id");
+
                     b.Property<DateTimeOffset?>("CostCapturedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cost_captured_at");
@@ -591,6 +595,20 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("note");
+
+                    b.Property<decimal>("PaidAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("paid_amount");
+
+                    b.Property<decimal>("PaidQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("paid_quantity");
 
                     b.Property<int>("Position")
                         .HasColumnType("integer")
@@ -990,6 +1008,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("OpenedTableId")
                         .HasColumnType("uuid")
                         .HasColumnName("opened_table_id");
+
+                    b.Property<decimal>("PaidTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("paid_total");
 
                     b.Property<int>("ReadyItemsCount")
                         .ValueGeneratedOnAdd()
