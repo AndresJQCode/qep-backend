@@ -3652,6 +3652,35 @@ whatsAppConnectionId, emailEnabled }` y la misma respuesta. El `PUT` reemplaza t
   `hasPhone` / `hasEmail`.
 - **Auditoría:** `hr.birthday_notices.saved` (recurso `birthday_notices`, id = el tenant), sólo nombres de campo.
 
+### RRHH: hoja de vida del empleado
+
+Spec [`2026-12-30-employee-resume-950-design.md`](docs/superpowers/specs/2026-12-30-employee-resume-950-design.md). Cada empleado
+puede tener un PDF (de 1 byte a 10 MB) con su hoja de vida. Las rutas cuelgan de `/api/v1/tenants/{tenantId}/hr` y sólo piden
+permisos de empleado: las de `/files/*` exigen permisos de contrato.
+
+| Ruta                                    | Permisos                                    | Qué hace                                                                                  |
+| --------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /employees/resume/upload-session` | `hr.employee.read` y `hr.employee.manage`   | Recibe `{ fileName, mimeType, sizeBytes }`; responde `{ fileId, uploadUrl, headers }`      |
+| `PUT /employees/{employeeId}/resume`    | `hr.employee.read` y `hr.employee.manage`   | Recibe `{ fileId }` (`null` la quita); responde la ficha completa (`EmployeeDetailDto`)    |
+| `GET /employees/{employeeId}/resume`    | `hr.employee.read`                          | Responde `{ url }`, el enlace firmado, válido 5 minutos                                    |
+
+- **En la ficha,** `employee.resume` es `{ fileId, fileName }`, o `null` si no tiene. No se enmascara por los permisos de contrato.
+- **El `PUT` no pide `If-Match`** y siempre sube `employee.version`, también si reenvías el mismo archivo. Se puede usar en empleados
+  retirados o desactivados, y tener hoja de vida no impide eliminar un alta recién hecha. Si otra escritura del mismo empleado gana
+  la carrera, responde `412 concurrency.conflict`.
+- **Errores:** `422 hr.file.invalid` (la subida no es un PDF de hasta 10 MB), `422 hr.file.not_found` (no existe, es de otro tenant,
+  no se terminó de subir o ya lo usa otro registro de RRHH) y `422 hr.file.rejected`; en los tres la hoja de vida anterior se
+  conserva. `404 hr.employee.not_found`, `404 hr.file.not_found` al pedir una que no hay y `403` sin permiso o con otro tenant en
+  la ruta.
+- **Historial y auditoría:** acción `ResumeUpdated`, categoría `Personal` (la ve quien sólo tiene `hr.employee.read`), con el nombre
+  del archivo anterior y el nuevo; auditoría `hr.employee.resume_updated`, sólo con nombres de campo. Reenviar el mismo archivo no
+  escribe historial.
+- **Borrado del PDF:** reemplazarla, quitarla o eliminar el empleado avisa a Storage, que borra el archivo sólo si ningún registro de
+  RRHH lo usa (ver [PDF de RRHH liberados](#biblioteca-de-archivos-cloudflare-r2)).
+- **Si hay que volver atrás de versión,** nunca a una anterior al commit `feat(hr): keep the resume of an employee out of the purge
+  (950)`: una versión que no mira `employees.resume_file_id` trata las hojas de vida de más de 24 horas como archivos huérfanos y las
+  borra de R2 sin recuperación.
+
 ### Nómina: saldo de vacaciones
 
 Spec `docs/superpowers/specs/2026-12-13-payroll-vacation-balance-design.md`. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`,
@@ -4462,14 +4491,14 @@ el `FileResource` como `Purged`, auditado como `storage.file.purged` / `product_
 la copia pública reutiliza la despublicación, así que una foto publicada pierde `PublicStorageKey` y
 `PublishedAt`; es a propósito.
 
-**PDF de RRHH liberados.** Eliminar un registro de cargo y lugar con PDF (ver [RRHH: editar y eliminar cargo y lugar de
-trabajo](#rrhh-editar-y-eliminar-cargo-y-lugar-de-trabajo)) escribe `hr.employee.documents-released.v1` (`{ tenantId, fileIds }`)
+**PDF de RRHH liberados.** Soltar un PDF de RRHH (por ejemplo, eliminar un registro de cargo y lugar, ver [RRHH: editar y eliminar
+cargo y lugar de trabajo](#rrhh-editar-y-eliminar-cargo-y-lugar-de-trabajo), o reemplazar una hoja de vida) escribe `hr.employee.documents-released.v1` (`{ tenantId, fileIds }`)
 en el outbox, en la misma transacción. `HrDocumentReleaseWorker` (Storage) lo consume con el consumidor
 `storage.hr-document-release`: reclama cada mensaje en `storage.inbox_messages` sumando `attempts` y fijando `claimed_until`, y
 una falla lo deja sin marcar y vuelve tras la espera de la curva (5 s, 30 s y 5 min, y desde ahí 5 min; nunca se abandona; `Error`
 en el log desde el intento 3). Las referencias no salen de las `IFileReferenceProbe` sino de un puerto obligatorio,
-`IHrDocumentReferences` (adaptador `HrDocumentReferences` en Bootstrapper sobre `IHrDocumentUsage` de Hr, que mira las cinco
-tablas con `document_file_id`): sin él el procesador no se resuelve y no se borra nada. Por cada archivo, sólo `HrDocument` del
+`IHrDocumentReferences` (adaptador `HrDocumentReferences` en Bootstrapper sobre `IHrDocumentUsage` de Hr, que mira las seis
+tablas que nombran un PDF: cinco con `document_file_id` y `employees` con `resume_file_id`): sin él el procesador no se resuelve y no se borra nada. Por cada archivo, sólo `HrDocument` del
 tenant del aviso:
 
 1. Bajo el candado de la fila (`FOR UPDATE`), la primera pregunta: si Hr lo usa, se queda como está.
