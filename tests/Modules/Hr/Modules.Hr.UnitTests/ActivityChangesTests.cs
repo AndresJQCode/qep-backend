@@ -41,6 +41,36 @@ public sealed class ActivityChangesTests
     }
 
     [Fact]
+    public void AResumeChangeIsVisibleAndNamesBothFiles()
+    {
+        var change = Assert.Single(ActivityChanges.ResumeUpdated(
+            new DocumentRef(Guid.NewGuid(), "hoja-1.pdf"), new DocumentRef(Guid.NewGuid(), "hoja-2.pdf")));
+
+        Assert.Equal("resume", change.Field);
+        Assert.Equal("hoja-1.pdf", Text(change.Before));
+        Assert.Equal("hoja-2.pdf", Text(change.After));
+        Assert.False(change.Sensitive);
+    }
+
+    [Fact]
+    public void ReplacingAResumeWithTheSameNameIsStillListed()
+    {
+        var change = Assert.Single(ActivityChanges.ResumeUpdated(
+            new DocumentRef(Guid.NewGuid(), "hoja.pdf"), new DocumentRef(Guid.NewGuid(), "hoja.pdf")));
+
+        Assert.Equal("resume", change.Field);
+    }
+
+    [Fact]
+    public void TheSameResumeListsNothing()
+    {
+        var resume = new DocumentRef(Guid.NewGuid(), "hoja.pdf");
+
+        Assert.Empty(ActivityChanges.ResumeUpdated(resume, resume));
+        Assert.Empty(ActivityChanges.ResumeUpdated(null, null));
+    }
+
+    [Fact]
     public void PaymentChangesAreSensitive()
     {
         var payment = new PaymentDetails(PaymentMethod.BankTransfer, "Bancolombia", BankAccountType.Savings, "12345678901");

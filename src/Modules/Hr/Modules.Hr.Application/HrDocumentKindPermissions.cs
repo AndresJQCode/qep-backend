@@ -11,6 +11,7 @@ internal static class HrDocumentKindPermissions
     {
         HrDocumentKind.Contract => [HrPermissions.ContractRead],
         HrDocumentKind.MedicalExam => [HrPermissions.EmployeeRead, HrPermissions.MedicalRead],
+        HrDocumentKind.Resume => [HrPermissions.EmployeeRead],
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The document kind has no permissions declared."),
     };
 }

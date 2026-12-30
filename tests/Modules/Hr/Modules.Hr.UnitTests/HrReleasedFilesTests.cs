@@ -95,6 +95,24 @@ public sealed class HrReleasedFilesTests
         Assert.Empty(HrReleasedFiles.OfEmployee(HrTestData.Hire(), []));
 
     [Fact]
+    public void DeletingAnEmployeeReleasesItsResume()
+    {
+        var withBoth = HrTestData.Hire();
+        var contractFile = Guid.NewGuid();
+        var resumeFile = Guid.NewGuid();
+        withBoth.SetContractDocument(withBoth.Contracts[0].Id, new DocumentRef(contractFile, "contrato.pdf"), Now);
+        withBoth.SetResume(new DocumentRef(resumeFile, "hoja.pdf"), Now);
+        var onlyResume = HrTestData.Hire();
+        var onlyResumeFile = Guid.NewGuid();
+        onlyResume.SetResume(new DocumentRef(onlyResumeFile, "hoja.pdf"), Now);
+
+        Assert.Equal(
+            new[] { contractFile, resumeFile }.OrderBy(id => id),
+            HrReleasedFiles.OfEmployee(withBoth, []).OrderBy(id => id));
+        Assert.Equal([onlyResumeFile], HrReleasedFiles.OfEmployee(onlyResume, []));
+    }
+
+    [Fact]
     public void ACallThatReleasesNothingPublishesNothing()
     {
         var releases = new RecordingReleases();

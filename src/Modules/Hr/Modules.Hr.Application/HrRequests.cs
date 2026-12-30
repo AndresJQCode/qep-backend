@@ -113,5 +113,5 @@ public sealed record RenewalRequest(DateOnly? NewEndDate, Guid? DocumentFileId);
 
 public sealed record TerminateRequest(string? Reason, DateOnly? Date, string? Notes);
 
-/// <summary>El PDF de un contrato o de un registro; <c>null</c> lo quita.</summary>
+/// <summary>El PDF de un contrato, de un registro o la hoja de vida de un empleado; <c>null</c> lo quita.</summary>
 public sealed record DocumentRequest(Guid? FileId);

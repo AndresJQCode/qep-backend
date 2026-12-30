@@ -171,6 +171,13 @@ internal static class ActivityChanges
         Change("workplace", NameOf(names, before?.WorkplaceId.Value), NameOf(names, after?.WorkplaceId.Value), sensitive: true),
     ];
 
+    /// <summary>
+    /// La hoja de vida, por nombre y visible: no es dato del contrato. El cambio se decide por el id, así que reemplazar un archivo por
+    /// otro con el mismo nombre también se lista.
+    /// </summary>
+    public static IReadOnlyList<ActivityChange> ResumeUpdated(DocumentRef? before, DocumentRef? after) => Collect([
+        Change("resume", before?.FileName, after?.FileName, alwaysList: before?.FileId != after?.FileId)]);
+
     // Un id sin nombre conocido se escribe tal cual: el historial nunca pierde el dato, sólo pierde la legibilidad.
     private static string? NameOf(IReadOnlyDictionary<Guid, string>? names, Guid? id) =>
         id is not { } value ? null : names is not null && names.TryGetValue(value, out var name) ? name : value.ToString();

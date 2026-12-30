@@ -34,6 +34,7 @@ public static class HrEndpoints
         MapEmployees(group);
         MapContracts(group);
         group.MapMedicalExams();
+        group.MapEmployeeResume();
 
         return endpoints;
     }

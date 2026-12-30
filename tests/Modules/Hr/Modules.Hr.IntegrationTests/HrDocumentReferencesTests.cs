@@ -14,7 +14,7 @@ namespace Modules.Hr.IntegrationTests;
 /// <summary>
 /// Spec 2026-11-26 («PDF del registro eliminado», «Referencias» y «Pruebas», composición): Storage pregunta a
 /// <see cref="IHrDocumentReferences"/> qué PDF siguen en uso antes de purgarlos. Resuelve el adaptador del host real y lo corre contra el
-/// esquema migrado con un PDF distinto en cada una de las cinco tablas de Hr que nombran un <c>document_file_id</c>. Si una tabla faltara,
+/// esquema migrado con un PDF distinto en cada una de las seis tablas de Hr que nombran un archivo. Si una tabla faltara,
 /// Storage purgaría un documento laboral vivo: no hay forma de recuperarlo.
 /// </summary>
 public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
@@ -45,7 +45,7 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
     }
 
     [Fact]
-    public async Task EachOfTheFiveTablesKeepsItsFile()
+    public async Task EachOfTheSixTablesKeepsItsFile()
     {
         using var tenant = await NewTenantAsync(_fixture);
         var setup = await SeedSetupAsync(tenant);
@@ -70,8 +70,10 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
             Ct));
         var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
         await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/medical-exams/{examId}/document", new { fileId = examFile }, Ct));
+        var resumeFile = _fixture.Documents.Seed();
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/resume", new { fileId = resumeFile }, Ct));
 
-        Guid[] used = [contractFile, salaryFile, assignmentFile, renewalFile, examFile];
+        Guid[] used = [contractFile, salaryFile, assignmentFile, renewalFile, examFile, resumeFile];
         Guid[] asked = [.. used, Guid.NewGuid()];
         using var scope = _fixture.Factory.Services.CreateScope();
         var references = scope.ServiceProvider.GetRequiredService<IHrDocumentReferences>();
@@ -86,7 +88,7 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
     }
 
     [Fact]
-    public async Task EachOfTheFiveTablesHasItsKind()
+    public async Task EachOfTheSixTablesHasItsKind()
     {
         using var tenant = await NewTenantAsync(_fixture);
         var setup = await SeedSetupAsync(tenant);
@@ -111,6 +113,8 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
             Ct));
         var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
         await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/medical-exams/{examId}/document", new { fileId = examFile }, Ct));
+        var resumeFile = _fixture.Documents.Seed();
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/resume", new { fileId = resumeFile }, Ct));
 
         using var scope = _fixture.Factory.Services.CreateScope();
         var usage = scope.ServiceProvider.GetRequiredService<IHrDocumentUsage>();
@@ -121,19 +125,21 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
         }
 
         Assert.Equal([HrDocumentKind.MedicalExam], await usage.FindKindsAsync(tenant.Id, examFile, Ct));
+        Assert.Equal([HrDocumentKind.Resume], await usage.FindKindsAsync(tenant.Id, resumeFile, Ct));
+        Assert.Empty(await usage.FindKindsAsync(Guid.NewGuid(), resumeFile, Ct));
         Assert.Empty(await usage.FindKindsAsync(tenant.Id, Guid.NewGuid(), Ct));
         Assert.Empty(await usage.FindKindsAsync(Guid.NewGuid(), examFile, Ct));
         Assert.Empty(await usage.FindKindsAsync(Guid.NewGuid(), contractFile, Ct));
     }
 
     [Fact]
-    public async Task TheFiveIndexesExist()
+    public async Task TheSixIndexesExist()
     {
         var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(
-            "SELECT indexname FROM pg_indexes WHERE schemaname = 'hr' AND indexname LIKE 'IX_%_document_file_id' ORDER BY indexname",
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'hr' AND (indexname LIKE 'IX_%_document_file_id' OR indexname = 'IX_employees_resume_file_id') ORDER BY indexname",
             connection);
         var names = new List<string>();
         await using (var reader = await command.ExecuteReaderAsync(Ct))
@@ -148,6 +154,7 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
             [
                 "IX_assignment_records_document_file_id",
                 "IX_contract_renewals_document_file_id",
+                "IX_employees_resume_file_id",
                 "IX_employment_contracts_document_file_id",
                 "IX_medical_exams_document_file_id",
                 "IX_salary_records_document_file_id",

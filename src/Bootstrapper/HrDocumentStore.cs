@@ -6,10 +6,10 @@ using Modules.Storage.Domain;
 namespace Bootstrapper;
 
 /// <summary>
-/// Spec 2026-11-20: el PDF de un contrato o de un registro de RRHH, sobre Storage (calco de <see cref="MessagingTemplateImageStore"/>).
+/// Spec 2026-11-20: los PDF de RRHH (contratos y sus registros, certificados médicos y hojas de vida), sobre Storage (calco de <see cref="MessagingTemplateImageStore"/>).
 /// El archivo es de dueño de sistema <see cref="FileOwnerType.HrDocument"/> con el tenant como dueño: sube por
 /// <see cref="IStorageSystemUploads"/> (staging, magic bytes, antivirus) y no aparece en la consola de Storage. Lo autoriza
-/// <c>hr.contract.manage</c>, no los permisos de Storage. Hr no referencia Storage, así que el dueño y el tope de 10 MB se ponen acá.
+/// cada caso de uso de Hr (contratos, exámenes, hoja de vida) con sus permisos, no con los de Storage. Hr no referencia Storage, así que el dueño y el tope de 10 MB se ponen acá.
 /// </summary>
 internal sealed class HrDocumentStore(IStorageSystemUploads uploads) : IHrDocumentStore
 {
