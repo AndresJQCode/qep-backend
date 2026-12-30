@@ -57,6 +57,52 @@ public sealed class SaveOrderEditsValidatorTests
     public void AcceptsAGiftOfAPaidVariant() =>
         Assert.True(_save.Validate(Command() with { Gifts = [new OrderItemAddition(ProductId, 1m)] }).IsValid);
 
+    // Tarjeta 941: el motivo del ajuste, hasta 200 caracteres ya recortado, marcado en su propia posición.
+    [Fact]
+    public void AReasonOverTwoHundredCharactersPointsAtItsOwnEntry()
+    {
+        var command = Command() with
+        {
+            WholesaleReasons = [new(Guid.CreateVersion7(), "Corto"), new(Guid.CreateVersion7(), new string('x', 201))],
+        };
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("WholesaleReasons[1].Reason", error.PropertyName);
+    }
+
+    [Fact]
+    public void AReasonIsMeasuredAfterTrimming()
+    {
+        var command = Command() with
+        {
+            WholesaleReasons =
+            [
+                new(Guid.CreateVersion7(), "  " + new string('x', 200) + "  "),
+                new(Guid.CreateVersion7(), null),
+                new(Guid.CreateVersion7(), string.Empty),
+            ],
+        };
+
+        Assert.True(_save.Validate(command).IsValid);
+    }
+
+    [Fact]
+    public void ARepeatedVariantInTheReasonsIsRejected()
+    {
+        var variantId = Guid.CreateVersion7();
+        var command = Command() with { WholesaleReasons = [new(variantId, "Uno"), new(variantId, "Dos")] };
+
+        AssertFailsOn(_save.Validate(command), "WholesaleReasons");
+    }
+
+    [Fact]
+    public void ReasonsAreOptional()
+    {
+        Assert.True(_save.Validate(Command() with { WholesaleReasons = null }).IsValid);
+        Assert.True(_save.Validate(Command() with { WholesaleReasons = [] }).IsValid);
+    }
+
     [Fact]
     public void AcceptsACompleteEdit()
     {
