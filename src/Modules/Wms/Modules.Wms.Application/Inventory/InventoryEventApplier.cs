@@ -216,7 +216,8 @@ public sealed class InventoryEventApplier(
         }
 
         // Orden documentado: reservas primero, luego el ledger. Lo que se reserva sale de los movimientos del asiento (que sólo tiene las
-        // líneas que se descontaron: las apartadas nunca están), no de las líneas de ahora.
+        // líneas que se descontaron: las apartadas nunca están), no de las líneas de ahora; las apartadas, que no tienen movimientos, se
+        // reabren desde su última reserva consumida.
         if (reserveAgain)
         {
             foreach (var movement in original)
@@ -233,6 +234,9 @@ public sealed class InventoryEventApplier(
                     warehouseId,
                     ct);
             }
+
+            await reservations.ReopenConsumedAsync(
+                evt.TenantId, evt.DocumentType, evt.DocumentId, state.SkippedLineIds, ct);
         }
 
         if (original.Count > 0)

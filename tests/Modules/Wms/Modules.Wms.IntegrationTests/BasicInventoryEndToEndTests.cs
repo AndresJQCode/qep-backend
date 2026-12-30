@@ -1260,6 +1260,54 @@ public sealed class BasicInventoryEndToEndTests
         }
     }
 
+    private static Task<string> OpenByLineAsync(World world, Guid orderId) =>
+        ScalarAsync<string>(
+            world.Database,
+            """
+            SELECT coalesce(string_agg(demand_line_id::text || ':' || trim_scale(quantity)::text, ',' ORDER BY quantity), '')
+            FROM wms.reservations WHERE tenant_id = @t AND demand_id = @d AND status = 'Open'
+            """,
+            ("t", Tenant),
+            ("d", orderId));
+
+    // Desmarcar o desarchivar vuelve a reservar la línea de lote desde su última reserva consumida: no tiene movimientos de donde leer.
+    [Theory]
+    [InlineData("prepared", "unprepared")]
+    [InlineData("archived", "unarchived")]
+    public async Task UndoingADeliveryReservesTheLotLineAgain(string deliver, string undo)
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var plain = await VariantAsync(world, "DMD6");
+            var tracked = await VariantAsync(world, "DMD7");
+            await SetTrackingAsync(CreateManager(world.Factory), tracked, "Lot");
+            var order = Guid.CreateVersion7();
+            var plainLine = Line(plain, 2);
+            var trackedLine = Line(tracked, 3);
+            var lines = new[] { plainLine, trackedLine };
+            var expected = $"{plainLine.LineId}:2,{trackedLine.LineId}:3";
+            await OrderEventAsync(world, "created", order, 1, lines);
+
+            var version = 1L;
+            for (var round = 1; round <= 2; round++)
+            {
+                var archived = deliver == "archived";
+                await OrderEventAsync(
+                    world, deliver, order, ++version, lines, isPrepared: archived ? false : null, origin: archived ? null : "Manual");
+                await OrderEventAsync(world, undo, order, ++version, isPrepared: archived ? false : null);
+                await DrainAsync(world);
+
+                Assert.Equal(expected, await OpenByLineAsync(world, order));
+                Assert.Equal((long)round, await MovementsAsync(world, "Reversal", "Order"));
+            }
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
     // Un pedido que reservó antes de la tarjeta 945: la línea quedó apartada y sin reserva; la primera edición se la abre.
     [Fact]
     public async Task AnOrderReservedWithoutDemandGetsItWhenEdited()

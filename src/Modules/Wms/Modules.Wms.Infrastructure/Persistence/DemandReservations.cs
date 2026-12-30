@@ -144,10 +144,32 @@ internal sealed class DemandReservations(
         return open;
     }
 
-    public Task ReopenAsync(IReadOnlyList<Reservation> consumed, CancellationToken ct)
+    public async Task ReopenConsumedAsync(
+        Guid tenantId, string demandType, Guid demandId, IReadOnlyCollection<Guid> demandLineIds, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(consumed);
+        ArgumentNullException.ThrowIfNull(demandLineIds);
+        if (demandLineIds.Count == 0)
+        {
+            return;
+        }
 
+        var lineIds = demandLineIds.ToArray();
+        var demand = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && lineIds.Contains(reservation.DemandLineId!.Value)
+                && reservation.LocationId == null)
+            .OrderByDescending(reservation => reservation.CreatedAt)
+            .ThenByDescending(reservation => reservation.Id)
+            .ToListAsync(ct);
+
+        // La primera de cada línea es la última que tuvo: Released quiere decir que una edición la quitó y no vuelve.
+        var consumed = demand
+            .GroupBy(reservation => reservation.DemandLineId!.Value)
+            .Select(line => line.First())
+            .Where(reservation => reservation.Status == ReservationStatus.Consumed)
+            .ToList();
         var now = clock.UtcNow;
         foreach (var reservation in consumed)
         {
@@ -159,12 +181,11 @@ internal sealed class DemandReservations(
                 reservation.Quantity,
                 reservation.DemandType,
                 reservation.DemandId,
-                reservation.DemandLineId ?? throw new InvalidOperationException("A demand reservation always carries its line."),
+                reservation.DemandLineId!.Value,
                 now));
         }
 
         Track(consumed);
-        return Task.CompletedTask;
     }
 
     // Sólo las de demanda (sin ubicación): una asignación de T5 sobre el mismo pedido no se cierra ni se consume acá.

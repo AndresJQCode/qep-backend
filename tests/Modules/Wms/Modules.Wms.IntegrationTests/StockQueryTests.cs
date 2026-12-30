@@ -435,7 +435,7 @@ public sealed class StockQueryTests
 
         await InDemandScopeAsync(factory, async (demands, _) =>
         {
-            await demands.ReopenAsync(consumed, Ct);
+            await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineA, lineB], Ct);
             return true;
         });
         Assert.Equal(5m, await reserved());
@@ -451,6 +451,48 @@ public sealed class StockQueryTests
         Assert.Equal(7m, await reserved());
         Assert.Equal(2L, await ScalarAsync<long>(
             database, "SELECT count(*) FROM wms.reservations WHERE demand_id = @d AND status = 'Released'", ("d", order)));
+    }
+
+    // Tarjeta 945: sólo se reabre la línea cuya ÚLTIMA reserva quedó consumida; una que se consumió, se reabrió y se liberó ya no vuelve.
+    [Fact]
+    public async Task OnlyALineWhoseLastDemandWasConsumedReopens()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        var order = Guid.CreateVersion7();
+        var lineA = Guid.CreateVersion7();
+        var lineB = Guid.CreateVersion7();
+        await OpenDemandAsync(factory, s, 2, order, lineA);
+        await OpenDemandAsync(factory, s, 3, order, lineB);
+        await InDemandScopeAsync(
+            factory, (demands, _) => demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct));
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineB], Ct);
+            return true;
+        });
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.CloseAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct);
+            return true;
+        });
+
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineA, lineB], Ct);
+            return true;
+        });
+
+        Assert.Equal(
+            $"{lineA}:2",
+            await ScalarAsync<string>(
+                database,
+                """
+                SELECT string_agg(demand_line_id::text || ':' || trim_scale(quantity)::text, ',')
+                FROM wms.reservations WHERE demand_id = @d AND status = 'Open'
+                """,
+                ("d", order)));
     }
 
     [Fact]
