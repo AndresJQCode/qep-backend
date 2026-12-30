@@ -15,9 +15,10 @@ public sealed record PosCompanyHeader(string Name, string TaxId, string Document
 public sealed record PosPaymentTotalResponse(string Method, decimal Amount);
 
 /// <param name="OpenedBeforeToday">Fecha local de apertura &lt; hoy del tenant: la pantalla avisa de una caja que quedó abierta desde otro día.</param>
-/// <param name="ExpectedCash">Vivo: base + efectivo neto.</param>
+/// <param name="ExpectedCash">Vivo: base + efectivo neto + propina en efectivo.</param>
 /// <param name="Version">La que el cierre manda en If-Match (1 al abrir, +1 por venta o anulación).</param>
 /// <param name="Currency">La moneda congelada al abrir la caja, no la vigente del tenant.</param>
+/// <param name="TipTotals">La propina cobrada por medio, con la forma de PaymentTotals (spec 911). Va aparte: no suma en SalesTotal ni en PaymentTotals, y la de efectivo sí está en ExpectedCash.</param>
 public sealed record PosOpenSessionResponse(
     Guid Id,
     string Status,
@@ -32,7 +33,8 @@ public sealed record PosOpenSessionResponse(
     decimal ExpectedCash,
     long Version,
     IReadOnlyList<PosPaymentTotalResponse> PaymentTotals,
-    string Currency);
+    string Currency,
+    IReadOnlyList<PosPaymentTotalResponse> TipTotals);
 
 /// <param name="Session">null sin caja abierta: no tener caja es un estado, no un 404.</param>
 /// <param name="Companies">Viaja aquí porque el cajero no tiene companies.company.read y el selector de apertura la necesita.</param>
@@ -50,6 +52,8 @@ public sealed record RegisterContextResponse(
 /// <param name="VoidedAfterCloseCount">Ventas anuladas después del cierre. El arqueo firmado no cambia (spec 2026-12-08), así que la pantalla necesita esto aparte para explicar por qué hay ventas anuladas que siguen sumadas.</param>
 /// <param name="VoidedAfterCloseTotal">Lo que sumaban esas ventas. Viaja calculado: la pantalla no puede sumarlo desde una lista paginada de ventas.</param>
 /// <param name="VoidedAfterClosePaymentTotals">El mismo total por medio, con la forma de PaymentTotals: los tres siempre, en cero si no hubo.</param>
+/// <param name="TipTotals">La propina cobrada por medio (spec 911), aparte de las ventas: los tres siempre, en cero si no hubo.</param>
+/// <param name="VoidedAfterCloseTipTotals">La propina de lo anulado después del cierre: sin ella la plata devuelta de una caja cerrada no se explica, y sumada a VoidedAfterClosePaymentTotals esos dejarían de dar VoidedAfterCloseTotal.</param>
 public sealed record PosSessionSummaryResponse(
     Guid Id,
     string Status,
@@ -69,7 +73,9 @@ public sealed record PosSessionSummaryResponse(
     string? Note,
     int VoidedAfterCloseCount,
     decimal VoidedAfterCloseTotal,
-    IReadOnlyList<PosPaymentTotalResponse> VoidedAfterClosePaymentTotals);
+    IReadOnlyList<PosPaymentTotalResponse> VoidedAfterClosePaymentTotals,
+    IReadOnlyList<PosPaymentTotalResponse> TipTotals,
+    IReadOnlyList<PosPaymentTotalResponse> VoidedAfterCloseTipTotals);
 
 public sealed record PosPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
@@ -233,6 +239,7 @@ public sealed record PosVoidResponse(string Reason, DateTimeOffset VoidedAtLocal
 /// <param name="Voidable">Estado de la venta, no del que pregunta: Completed, con la caja abierta o cerrada. Viaja para que la pantalla no conozca la regla.</param>
 /// <param name="Currency">La de la venta, copiada de su caja: todos los importes están en ella.</param>
 /// <param name="VoidBlockedReason">AlreadyVoided; null con Voidable.</param>
+/// <param name="TipAmount">La propina (spec 911), aparte del total; 0 en mostrador. Cada Payments.Amount ya la incluye: es lo que se cobró con ese medio, así Σ Amount = Total + TipAmount y el tiquete no calcula nada.</param>
 public sealed record PosSaleResponse(
     Guid Id,
     string SaleNumber,
@@ -254,7 +261,8 @@ public sealed record PosSaleResponse(
     decimal ChangeAmount,
     PosVoidResponse? Void,
     bool Voidable,
-    string? VoidBlockedReason);
+    string? VoidBlockedReason,
+    decimal TipAmount);
 
 /// <param name="Currency">La de la venta: una fila de una caja en otra moneda no se rotula con la de hoy.</param>
 public sealed record PosSaleListItemResponse(

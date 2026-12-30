@@ -11,6 +11,9 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
     private static readonly ValueConverter<MemberId, Guid> MemberIdConverter =
         new(id => id.Value, value => new MemberId(value));
 
+    private static readonly ValueConverter<TableCheckId, Guid> TableCheckIdConverter =
+        new(id => id.Value, value => new TableCheckId(value));
+
     public DbSet<CashSession> CashSessions => Set<CashSession>();
 
     public DbSet<PosSale> Sales => Set<PosSale>();
@@ -53,6 +56,13 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .HasColumnType("uuid[]")
             .IsRequired();
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        // Sin el sentinel EF omite el 0 del INSERT y la base guarda 10 (mismo caso que company_charges_vat): quien quita la
+        // sugerencia en su primer guardado la vería volver.
+        settings.Property(value => value.SuggestedTipPercentage)
+            .HasColumnName("suggested_tip_percentage")
+            .HasPrecision(4, 2)
+            .HasDefaultValue(RestaurantLimits.DefaultSuggestedTipPercentage)
+            .HasSentinel(RestaurantLimits.DefaultSuggestedTipPercentage);
     }
 
     // Spec 905, «Persistencia». La clave de piezas y cuentas lleva tenant_id porque el id lo pone el cliente: un id
@@ -129,7 +139,7 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         check.Property(value => value.TenantId).HasColumnName("tenant_id");
         check.Property(value => value.Id)
             .HasColumnName("id")
-            .HasConversion(id => id.Value, value => new TableCheckId(value))
+            .HasConversion(TableCheckIdConverter)
             .ValueGeneratedNever();
         check.Property(value => value.TableId).HasColumnName("table_id");
         check.Property(value => value.OpenedTableId).HasColumnName("opened_table_id");
@@ -147,6 +157,7 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         check.Property(value => value.OpenedAt).HasColumnName("opened_at");
         check.Property(value => value.ClosedAt).HasColumnName("closed_at");
         check.Property(value => value.ClosedBy).HasColumnName("closed_by").HasConversion(MemberIdConverter);
+        check.Property(value => value.BillRequestedAt).HasColumnName("bill_requested_at");
         // Una cuenta abierta por mesa: decide la carrera entre dos meseros. PosUnitOfWork lo traduce a
         // restaurant.table.occupied por este nombre.
         check.HasIndex(value => new { value.TenantId, value.TableId })
@@ -272,6 +283,13 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         session.Property(value => value.CashTotal).HasColumnName("cash_total").HasPrecision(14, 2);
         session.Property(value => value.CardTotal).HasColumnName("card_total").HasPrecision(14, 2);
         session.Property(value => value.TransferTotal).HasColumnName("transfer_total").HasPrecision(14, 2);
+        // Spec 911: la propina por medio, aparte de la venta. Con default 0 un pod viejo sigue insertando cajas en el rollout.
+        session.Property(value => value.CashTipTotal).HasColumnName("cash_tip_total").HasPrecision(14, 2).HasDefaultValue(0m);
+        session.Property(value => value.CardTipTotal).HasColumnName("card_tip_total").HasPrecision(14, 2).HasDefaultValue(0m);
+        session.Property(value => value.TransferTipTotal)
+            .HasColumnName("transfer_tip_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
         session.Property(value => value.ExpectedCash).HasColumnName("expected_cash").HasPrecision(14, 2);
         session.Property(value => value.CountedCash).HasColumnName("counted_cash").HasPrecision(14, 2);
         session.Property(value => value.CashDifference).HasColumnName("cash_difference").HasPrecision(14, 2);
@@ -297,6 +315,18 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .HasDefaultValue(0m);
         session.Property(value => value.VoidedAfterCloseTransferTotal)
             .HasColumnName("voided_after_close_transfer_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
+        session.Property(value => value.VoidedAfterCloseCashTipTotal)
+            .HasColumnName("voided_after_close_cash_tip_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
+        session.Property(value => value.VoidedAfterCloseCardTipTotal)
+            .HasColumnName("voided_after_close_card_tip_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
+        session.Property(value => value.VoidedAfterCloseTransferTipTotal)
+            .HasColumnName("voided_after_close_transfer_tip_total")
             .HasPrecision(14, 2)
             .HasDefaultValue(0m);
         session.Property(value => value.Version).HasColumnName("version").IsConcurrencyToken();
@@ -360,6 +390,15 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         sale.Property(value => value.VoidedAt).HasColumnName("voided_at");
         sale.Property(value => value.VoidedBy).HasColumnName("voided_by").HasConversion(MemberIdConverter);
         sale.Property(value => value.CreatedAt).HasColumnName("created_at");
+        // Spec 911: la propina aparte del total, y de qué cuenta de mesa salió la venta. Con default 0 un pod viejo sigue
+        // vendiendo en mostrador durante el rollout.
+        sale.Property(value => value.TipAmount).HasColumnName("tip_amount").HasPrecision(14, 2).HasDefaultValue(0m);
+        sale.Property(value => value.TableCheckId).HasColumnName("table_check_id").HasConversion(TableCheckIdConverter);
+        // No es único: dividir la cuenta (rebanada 5) deja varias ventas por cuenta.
+        sale.HasOne<TableCheck>()
+            .WithMany()
+            .HasForeignKey(value => new { value.TenantId, value.TableCheckId })
+            .OnDelete(DeleteBehavior.Restrict);
 
         sale.HasOne<CashSession>()
             .WithMany()
@@ -449,6 +488,8 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         payment.Property(value => value.Position).HasColumnName("position");
         payment.Property(value => value.Method).HasColumnName("method").HasConversion<string>().HasMaxLength(10);
         payment.Property(value => value.Amount).HasColumnName("amount").HasPrecision(14, 2);
+        payment.Property(value => value.TipAmount).HasColumnName("tip_amount").HasPrecision(14, 2).HasDefaultValue(0m);
+        payment.Ignore(value => value.PaidAmount);
         payment.Property(value => value.Tendered).HasColumnName("tendered").HasPrecision(14, 2);
         payment.Property(value => value.Reference).HasColumnName("reference").HasMaxLength(PosLimits.ReferenceMaxLength);
         payment.HasIndex(value => new { value.SaleId, value.Position }).IsUnique();

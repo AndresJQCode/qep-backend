@@ -55,18 +55,18 @@ public sealed class RestaurantRealtimeTests
 
     private Task<KitchenRoundSending> SendAsync(Guid checkId, Guid roundId, Guid variantId) =>
         new SendKitchenRoundHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
                 _world.Products, _world.Settings, _world.Categories, _world.DefaultCurrency, _world.PriceRounding,
-                _world.Context(RestaurantPermissions.TableServe), _world.Clock, _world.TenantClock,
-                new SendKitchenRoundValidator())
+                _world.Context(RestaurantPermissions.TableServe), _world.Clock,
+                _world.Details(RestaurantPermissions.TableServe), new SendKitchenRoundValidator())
             .HandleAsync(new SendKitchenRoundCommand(
                 _world.TenantId, checkId, roundId, [new KitchenRoundItemRequest(variantId, 1m, null)]), Ct);
 
     private Task<TableCheckDetailDto> CancelAsync(Guid itemId) =>
         new CancelCheckItemHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
-                _world.Context(RestaurantPermissions.ItemCancel), _world.Clock, _world.TenantClock,
-                new CancelCheckItemValidator())
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(RestaurantPermissions.ItemCancel), _world.Clock,
+                _world.Details(RestaurantPermissions.ItemCancel), new CancelCheckItemValidator())
             .HandleAsync(new CancelCheckItemCommand(_world.TenantId, itemId, "cambió"), Ct);
 
     private Task<KitchenTicketDto> ReadyAsync(Guid itemId) =>
@@ -77,8 +77,9 @@ public sealed class RestaurantRealtimeTests
 
     private Task<TableCheckDetailDto> ServedAsync(Guid itemId) =>
         new MarkCheckItemServedHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
-                _world.Context(RestaurantPermissions.TableServe), _world.Clock, _world.TenantClock)
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(RestaurantPermissions.TableServe), _world.Clock,
+                _world.Details(RestaurantPermissions.TableServe))
             .HandleAsync(new MarkCheckItemServedCommand(_world.TenantId, itemId), Ct);
 
     private Task<TableCheckOpening> OpenAsync(Guid checkId, Guid tableId) =>
@@ -100,6 +101,32 @@ public sealed class RestaurantRealtimeTests
                 _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
                 _world.Context(RestaurantPermissions.TableServe), _world.Clock, _world.TenantClock)
             .HandleAsync(new ReleaseTableCheckCommand(_world.TenantId, checkId), Ct);
+
+    private Task<TableCheckDto> RequestBillAsync(Guid checkId) =>
+        new RequestTableCheckBillHandler(
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(RestaurantPermissions.TableServe), _world.Clock, _world.TenantClock)
+            .HandleAsync(new RequestTableCheckBillCommand(_world.TenantId, checkId), Ct);
+
+    /// <summary>Una cuenta con su plato entregado y la caja abierta: el cobro, ya listo para repetirse.</summary>
+    private (TableCheck Check, ChargeTableCheckCommand Command) Chargeable()
+    {
+        var session = _world.OpenRegister();
+        var check = Empty(0);
+        var item = check.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()), [Input(false)], "COP", PriceRounding.LegacyFor("COP"),
+            new MemberId(_world.WaiterId), "Laura Gómez", RestaurantWorld.Now).Items[0];
+        check.MarkItemServed(item.Id, new MemberId(_world.WaiterId), RestaurantWorld.Now);
+        return (check, new ChargeTableCheckCommand(
+            _world.TenantId, check.Id.Value, Guid.CreateVersion7(), session.Id.Value, 6_000m, 0m,
+            [new("Card", 6_000m, null, null)]));
+    }
+
+    private Task<PosSaleCreation> ChargeAsync(ChargeTableCheckCommand command) =>
+        new ChargeTableCheckHandler(
+                _world.Checkout(PosPermissions.SaleCreate), _world.Checks, _world.Costs, _world.Audit, _world.Realtime,
+                _world.Members, _world.Modules, _world.Context(PosPermissions.SaleCreate), new ChargeTableCheckValidator())
+            .HandleAsync(command, Ct);
 
     private Task<FloorDto> SaveLayoutAsync(string firstTableName)
     {
@@ -151,6 +178,12 @@ public sealed class RestaurantRealtimeTests
             case "release":
                 var released = Empty(0);
                 return (() => ReleaseAsync(released.Id.Value), released.Id.Value);
+            case "charge":
+                var charged = Chargeable();
+                return (() => ChargeAsync(charged.Command), charged.Check.Id.Value);
+            case "requestBill":
+                var requested = Empty(0);
+                return (() => RequestBillAsync(requested.Id.Value), requested.Id.Value);
             case "move":
                 var moved = Sent().Check;
                 return (() => MoveAsync(moved.Id.Value, _world.Floors.Stored[0].Tables[1].Id), moved.Id.Value);
@@ -196,6 +229,8 @@ public sealed class RestaurantRealtimeTests
     [InlineData("moveCancelled", new[] { Floor, Kitchen })]
     [InlineData("moveSkipping", new[] { Floor })]
     [InlineData("layout", new[] { Floor, Kitchen })]
+    [InlineData("charge", new[] { Floor })]
+    [InlineData("requestBill", new[] { Floor })]
     [InlineData("settings", new string[0])]
     public async Task EachActionTellsItsTopics(string action, string[] topics)
     {
@@ -239,7 +274,11 @@ public sealed class RestaurantRealtimeTests
         var openedId = Guid.CreateVersion7();
         var secondTable = _world.Floors.Stored[0].Tables[1].Id;
         var released = Empty(1);
+        var (charged, chargeCommand) = Chargeable();
+        await ChargeAsync(chargeCommand);
         await SendAsync(check.Id.Value, roundId, _burger.VariantId);
+        // Después de enviar: otra comanda quita la marca.
+        await RequestBillAsync(check.Id.Value);
         await ReadyAsync(cooked.Id.Value);
         await ServedAsync(cooked.Id.Value);
         await ReadyAsync(stillReady.Id.Value);
@@ -257,6 +296,8 @@ public sealed class RestaurantRealtimeTests
         await ReadyAsync(stillReady.Id.Value);
         // Reintento de «listo» sobre lo ya entregado que sí pasó por listo.
         await ReadyAsync(cooked.Id.Value);
+        await RequestBillAsync(check.Id.Value);
+        await ChargeAsync(chargeCommand);
         await SaveLayoutAsync("Mesa 1");
         await Assert.ThrowsAsync<PosDomainException>(() => ReleaseAsync(check.Id.Value));
         await Assert.ThrowsAsync<PosDomainException>(() => ReadyAsync(skipping.Id.Value));

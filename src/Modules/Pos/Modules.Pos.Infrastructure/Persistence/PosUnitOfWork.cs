@@ -43,7 +43,7 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, SalesPrimaryKey))
         {
-            // Interno: CreatePosSaleHandler lo consume y relee (paso 8). Nunca sale por HTTP.
+            // Interno: PosSaleCheckout lo consume y relee, para la venta de mostrador y la de una mesa. Nunca sale por HTTP.
             throw new PosDomainException("pos.sale.id_taken", "The sale id is already in use.");
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, OneOpenPerTableIndex))

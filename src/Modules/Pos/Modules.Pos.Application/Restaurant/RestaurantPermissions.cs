@@ -8,7 +8,7 @@ public static class RestaurantPermissions
 {
     public const string TableRead = "restaurant.table.read";
 
-    /// <summary>Abrir, mover y liberar la cuenta de una mesa, enviar sus comandas y marcar lo entregado. No cobra.</summary>
+    /// <summary>Abrir, mover y liberar la cuenta de una mesa, pedirla, enviar sus comandas y marcar lo entregado. No cobra.</summary>
     public const string TableServe = "restaurant.table.serve";
 
     public const string LayoutManage = "restaurant.layout.manage";

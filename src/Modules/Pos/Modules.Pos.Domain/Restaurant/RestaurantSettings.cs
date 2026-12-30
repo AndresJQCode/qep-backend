@@ -17,6 +17,9 @@ public sealed class RestaurantSettings
     /// <summary>Se guarda como <c>uuid[]</c> por el campo: EF mapea listas, no listas de sólo lectura.</summary>
     public IReadOnlyList<Guid> KitchenExcludedCategoryIds => _kitchenExcludedCategoryIds;
 
+    /// <summary>La propina que se sugiere sobre el valor sin impuestos (spec 911); 0 la quita.</summary>
+    public decimal SuggestedTipPercentage { get; private set; } = RestaurantLimits.DefaultSuggestedTipPercentage;
+
     public DateTimeOffset UpdatedAt { get; private set; }
 
     /// <summary>Sin exclusiones. No guarda nada: leer no crea la fila.</summary>
@@ -32,6 +35,20 @@ public sealed class RestaurantSettings
         }
 
         _kitchenExcludedCategoryIds = next;
+        UpdatedAt = now;
+        return true;
+    }
+
+    /// <summary>El rango lo comprueba el validador del caso de uso.</summary>
+    /// <returns><c>false</c> si es el mismo.</returns>
+    public bool ChangeSuggestedTip(decimal percentage, DateTimeOffset now)
+    {
+        if (percentage == SuggestedTipPercentage)
+        {
+            return false;
+        }
+
+        SuggestedTipPercentage = percentage;
         UpdatedAt = now;
         return true;
     }

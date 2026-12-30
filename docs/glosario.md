@@ -215,6 +215,10 @@ _Evitar:_ proforma.
 Vínculo entre un producto propio y el que vende un **Proveedor**, con su código y su costo.
 _Evitar:_ equivalencia, homologación.
 
+**Propina** (`Tip`):
+Valor voluntario que se cobra aparte de la venta: no suma a ventas ni a impuestos.
+_Evitar:_ servicio.
+
 **Proveedor** (`Supplier`):
 A quien se le compra, sea un mayorista en QEP o externo.
 _Evitar:_ vendedor.

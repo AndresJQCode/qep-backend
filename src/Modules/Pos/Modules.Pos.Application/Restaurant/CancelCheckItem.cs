@@ -23,14 +23,13 @@ public sealed class CancelCheckItemValidator : AbstractValidator<CancelCheckItem
 
 public sealed class CancelCheckItemHandler(
     ITableCheckRepository checks,
-    IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
     IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
-    ITenantClock tenantClock,
+    TableCheckDetails details,
     IValidator<CancelCheckItemCommand> validator)
     : ICommandHandler<CancelCheckItemCommand, TableCheckDetailDto>
 {
@@ -60,6 +59,6 @@ public sealed class CancelCheckItemHandler(
             await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
         }
 
-        return await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken);
+        return await details.BuildAsync(check, cancellationToken);
     }
 }

@@ -35,4 +35,8 @@ public static class RestaurantLimits
     public static readonly TimeSpan KitchenCancelledVisibleFor = TimeSpan.FromMinutes(10);
 
     public const int MaxKitchenExcludedCategories = 500;
+
+    /// <summary>La propina sugerida de una cuenta (spec 911): 10 % si nadie la cambia, y nunca más.</summary>
+    public const decimal DefaultSuggestedTipPercentage = 10m;
+    public const decimal MaxSuggestedTipPercentage = 10m;
 }

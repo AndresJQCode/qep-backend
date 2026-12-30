@@ -29,6 +29,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<decimal>("CardTipTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("card_tip_total");
+
                     b.Property<decimal>("CardTotal")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -38,6 +45,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("cash_difference");
+
+                    b.Property<decimal>("CashTipTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("cash_tip_total");
 
                     b.Property<decimal>("CashTotal")
                         .HasPrecision(14, 2)
@@ -154,6 +168,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<decimal>("TransferTipTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("transfer_tip_total");
+
                     b.Property<decimal>("TransferTotal")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -168,12 +189,26 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("version");
 
+                    b.Property<decimal>("VoidedAfterCloseCardTipTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_card_tip_total");
+
                     b.Property<decimal>("VoidedAfterCloseCardTotal")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("voided_after_close_card_total");
+
+                    b.Property<decimal>("VoidedAfterCloseCashTipTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_cash_tip_total");
 
                     b.Property<decimal>("VoidedAfterCloseCashTotal")
                         .ValueGeneratedOnAdd()
@@ -194,6 +229,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("voided_after_close_total");
+
+                    b.Property<decimal>("VoidedAfterCloseTransferTipTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_transfer_tip_total");
 
                     b.Property<decimal>("VoidedAfterCloseTransferTotal")
                         .ValueGeneratedOnAdd()
@@ -262,6 +304,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("tendered");
+
+                    b.Property<decimal>("TipAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("tip_amount");
 
                     b.HasKey("Id");
 
@@ -350,6 +399,10 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("subtotal");
 
+                    b.Property<Guid?>("TableCheckId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("table_check_id");
+
                     b.Property<decimal>("TaxAmount")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -358,6 +411,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("TipAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("tip_amount");
 
                     b.Property<decimal>("Total")
                         .HasPrecision(14, 2)
@@ -402,6 +462,8 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "SaleNumber")
                         .IsUnique()
                         .HasDatabaseName("IX_sales_tenant_number");
+
+                    b.HasIndex("TenantId", "TableCheckId");
 
                     b.ToTable("sales", "pos", t =>
                         {
@@ -862,6 +924,13 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<decimal>("SuggestedTipPercentage")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(4, 2)
+                        .HasColumnType("numeric(4,2)")
+                        .HasDefaultValue(10m)
+                        .HasColumnName("suggested_tip_percentage");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -886,6 +955,10 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("BillRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("bill_requested_at");
 
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1047,6 +1120,11 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CashSessionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Modules.Pos.Domain.Restaurant.TableCheck", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TableCheckId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Pos.Domain.PosSaleLine", b =>

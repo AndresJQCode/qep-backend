@@ -519,9 +519,10 @@ El 2026-12-26 corrió todo sobre `6659b774f`: 39 proyectos de unitarias y arquit
 No fue un solo reporte en verde: cuatro fallas y WMS, cuyo proceso se cayó a la mitad, se repitieron aparte y pasaron
 (dos con la corrección de pruebas `d7d767b12`). Lo que decía aquí de trabajos anteriores queda cubierto. Falta:
 
-- **Restaurante 1 a 3 (905, 907, 909):** salón, mesas, cuentas de mesa, comandas, platos y cocina en vivo (`/restaurant`,
-  capacidad `restaurant` apagada). Sus pruebas de integración corrieron en verde el 2026-12-30; falta la suite completa.
-  La capacidad se prende después del rollout: un pod viejo no sabe leer los estados `Ready` y `Served` de un plato.
+- **Restaurante 1 a 4 (905, 907, 909, 911):** salón, mesas, cuentas de mesa, comandas, platos, cocina en vivo y cobro con
+  propina (`/restaurant`, capacidad `restaurant` apagada). Sus pruebas de integración corrieron en verde el 2026-12-30;
+  falta la suite completa. La capacidad se prende después del rollout: un pod viejo no sabe leer los estados `Ready`,
+  `Served` y `Charged`, y no cuenta la propina al anular una venta o cerrar una caja.
 - **Revisión de código, no pruebas:** código postal en la entrega (`1dfaaf3c4`) y abrir la conversación de un cliente
   (`40b5d800`).
 

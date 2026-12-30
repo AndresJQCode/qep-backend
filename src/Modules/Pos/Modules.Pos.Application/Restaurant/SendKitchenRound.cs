@@ -39,7 +39,6 @@ public sealed class SendKitchenRoundValidator : AbstractValidator<SendKitchenRou
 
 public sealed class SendKitchenRoundHandler(
     ITableCheckRepository checks,
-    IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
     IRestaurantRealtime realtime,
@@ -52,7 +51,7 @@ public sealed class SendKitchenRoundHandler(
     ITenantPriceRounding priceRounding,
     IExecutionContext executionContext,
     IClock clock,
-    ITenantClock tenantClock,
+    TableCheckDetails details,
     IValidator<SendKitchenRoundCommand> validator)
     : ICommandHandler<SendKitchenRoundCommand, KitchenRoundSending>
 {
@@ -84,8 +83,7 @@ public sealed class SendKitchenRoundHandler(
                 throw TableCheckErrors.RoundIdConflict();
             }
 
-            return new KitchenRoundSending(
-                await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken), Created: false);
+            return new KitchenRoundSending(await details.BuildAsync(check, cancellationToken), Created: false);
         }
 
         check.EnsureOpen();
@@ -114,8 +112,7 @@ public sealed class SendKitchenRoundHandler(
             await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
         }
 
-        return new KitchenRoundSending(
-            await TableCheckDetails.BuildAsync(check, floors, tenantClock, cancellationToken), Created: true);
+        return new KitchenRoundSending(await details.BuildAsync(check, cancellationToken), Created: true);
     }
 
     // El precio, el nombre y la tasa salen del catálogo, nunca del cliente.

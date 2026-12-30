@@ -1130,6 +1130,20 @@ Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | discountP
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | quantity
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | variantId
 Modules.Pos.Application.Restaurant.CancelCheckItemValidator | . | reason
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | cashSessionId
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | customerId
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | expectedTotal
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | id
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | payments
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | payments[]
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | tipAmount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | amount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | amount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | method
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | reference
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | reference
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
 Modules.Pos.Application.Restaurant.MoveTableCheckValidator | . | tableId
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | guestCount
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | id
@@ -1171,6 +1185,7 @@ Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRule
 Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | quantity
 Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | variantId
 Modules.Pos.Application.Restaurant.UpdateRestaurantSettingsValidator | . | kitchenExcludedCategoryIds
+Modules.Pos.Application.Restaurant.UpdateRestaurantSettingsValidator | . | suggestedTipPercentage
 Modules.Pos.Application.SearchPosCustomersValidator | . | search
 Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize

@@ -39,6 +39,8 @@ internal static class PosRegistration
         services.AddScoped<
             ICommandHandler<PreviewPosSaleCommand, PosPreviewResponse>,
             PreviewPosSaleHandler>();
+        // El camino común de la venta, del mostrador y del cobro de una mesa (spec 911).
+        services.AddScoped<PosSaleCheckout>();
         services.AddScoped<
             ICommandHandler<CreatePosSaleCommand, PosSaleCreation>,
             CreatePosSaleHandler>();
@@ -64,6 +66,9 @@ internal static class PosRegistration
             ICommandHandler<CreatePosCustomerCommand, PosCustomerOptionResponse>,
             CreatePosCustomerHandler>();
         // Restaurante (spec 2026-12-30): mismo módulo, mismos validadores por ensamblado.
+        services.AddScoped<TableCheckDetails>();
+        services.AddScoped<ICommandHandler<ChargeTableCheckCommand, PosSaleCreation>, ChargeTableCheckHandler>();
+        services.AddScoped<ICommandHandler<RequestTableCheckBillCommand, TableCheckDto>, RequestTableCheckBillHandler>();
         services.AddScoped<IQueryHandler<GetFloorQuery, FloorDto>, GetFloorHandler>();
         services.AddScoped<ICommandHandler<ReplaceFloorLayoutCommand, FloorDto>, ReplaceFloorLayoutHandler>();
         services.AddScoped<ICommandHandler<OpenTableCheckCommand, TableCheckOpening>, OpenTableCheckHandler>();
@@ -192,7 +197,7 @@ internal static class PosRegistration
         services.AddSingleton(new PermissionDefinition(
             RestaurantPermissions.TableServe,
             "Atender mesas",
-            "Permite abrir, mover y liberar la cuenta de una mesa, enviar sus comandas y marcar lo entregado.",
+            "Permite abrir, mover y liberar la cuenta de una mesa, pedirla, enviar sus comandas y marcar lo entregado.",
             "Pos",
             "medium",
             RequiredModules: [ModuleKeys.Restaurant])
@@ -202,7 +207,7 @@ internal static class PosRegistration
         services.AddSingleton(new PermissionDefinition(
             RestaurantPermissions.LayoutManage,
             "Armar el salón",
-            "Permite cambiar las medidas, zonas, mesas y elementos del salón, y qué categorías no pasan por cocina.",
+            "Permite cambiar las medidas, zonas, mesas y elementos del salón, qué categorías no pasan por cocina y la propina sugerida.",
             "Pos",
             "medium",
             RequiredModules: [ModuleKeys.Restaurant])

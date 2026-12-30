@@ -65,9 +65,11 @@ public sealed record TableCheckSummaryDto(
     bool HasItems,
     string? Currency,
     decimal Total,
-    bool HasReadyItems);
+    bool HasReadyItems,
+    bool BillRequested);
 
-/// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
+/// <summary>La cuenta tal como la devuelven abrir, mover, liberar y pedir la cuenta.</summary>
+/// <param name="BillRequested">La pidieron y desde entonces no se envió otra comanda (spec 911): el salón la marca para que la caja la vea.</param>
 public sealed record TableCheckDto(
     Guid Id,
     Guid TableId,
@@ -77,7 +79,8 @@ public sealed record TableCheckDto(
     DateTimeOffset OpenedAt,
     DateTimeOffset OpenedAtLocal,
     string WaiterName,
-    bool HasItems);
+    bool HasItems,
+    bool BillRequested);
 
 /// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
 public sealed record TableCheckOpening(TableCheckDto Check, bool Created);
@@ -92,6 +95,9 @@ public sealed record KitchenRoundItemRequest(Guid VariantId, decimal Quantity, s
 /// <param name="TableName">Con la cuenta abierta, el nombre que la mesa tiene hoy.</param>
 /// <param name="Currency">Nula mientras no se haya enviado ninguna comanda.</param>
 /// <param name="Rounds">En el orden de envío.</param>
+/// <param name="BillRequested">La pidieron y desde entonces no se envió otra comanda (spec 911).</param>
+/// <param name="SuggestedTipPercentage">El porcentaje configurado, para rotular la sugerencia sin leer la configuración.</param>
+/// <param name="SuggestedTipAmount">La propina sugerida, sobre el valor sin impuestos y con el IVA de la caja abierta de quien pregunta: la pantalla no calcula impuestos. 0 sin comandas.</param>
 public sealed record TableCheckDetailDto(
     Guid Id,
     Guid TableId,
@@ -104,7 +110,10 @@ public sealed record TableCheckDetailDto(
     bool HasItems,
     string? Currency,
     decimal Total,
-    IReadOnlyList<KitchenRoundDto> Rounds);
+    IReadOnlyList<KitchenRoundDto> Rounds,
+    bool BillRequested,
+    decimal SuggestedTipPercentage,
+    decimal SuggestedTipAmount);
 
 /// <param name="Items">En el orden en que se pidieron.</param>
 public sealed record KitchenRoundDto(
@@ -154,4 +163,6 @@ public sealed record KitchenTicketDto(
 public sealed record KitchenTicketItemDto(Guid Id, string ProductName, decimal Quantity, string? Note, string Status);
 
 /// <summary>Las categorías marcadas como «no pasan por cocina», tal como se eligieron; sus hijas quedan excluidas solas.</summary>
-public sealed record RestaurantSettingsDto(IReadOnlyList<Guid> KitchenExcludedCategoryIds);
+/// <param name="SuggestedTipPercentage">La propina que se sugiere al cobrar (spec 911), de 0 a 10; 10 si nadie la cambió.</param>
+public sealed record RestaurantSettingsDto(
+    IReadOnlyList<Guid> KitchenExcludedCategoryIds, decimal SuggestedTipPercentage);

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Restaurante 4: el cajero cobra la mesa como una venta del POS, con propina voluntaria aparte, y la mesa queda libre;** la propina no suma a ventas ni a impuestos.
+  Migración aditiva `AddRestaurantCharge`; la venta de mostrador no cambia; rama `feature/restaurant-charge-911`, tarjeta https://trello.com/c/uWym6xsk.
 - 2026-12-30 — **Restaurante 3: la cocina ve las comandas y marca lo listo, y el salón se entera sin recargar;** se eligen las categorías que no pasan por cocina.
   Migración aditiva `AddKitchenBoard`; capacidad apagada; rama `feature/restaurant-kitchen-909`, tarjeta https://trello.com/c/39b6Vm2e.
 - 2026-12-30 — **Cotizaciones: un espacio de trabajo con miles de borradores ya no demora la actualización de precios de los demás,** y una falla en una fila no corta el lote.

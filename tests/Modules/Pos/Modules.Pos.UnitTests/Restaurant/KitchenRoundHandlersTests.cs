@@ -24,17 +24,16 @@ public sealed class KitchenRoundHandlersTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private SendKitchenRoundHandler Sending(params string[] permissions) =>
-        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members,
-            _world.Products,
-            _world.Settings, _world.Categories, _world.DefaultCurrency, _world.PriceRounding, _world.Context(permissions), _world.Clock, _world.TenantClock,
-            new SendKitchenRoundValidator());
+        new(_world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Waiters, _world.Members, _world.Products,
+            _world.Settings, _world.Categories, _world.DefaultCurrency, _world.PriceRounding, _world.Context(permissions),
+            _world.Clock, _world.Details(permissions), new SendKitchenRoundValidator());
 
     private GetTableCheckHandler Reading(params string[] permissions) =>
-        new(_world.Checks, _world.Floors, _world.Context(permissions), _world.TenantClock);
+        new(_world.Checks, _world.Context(permissions), _world.Details(permissions));
 
     private CancelCheckItemHandler Cancelling(params string[] permissions) =>
-        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
-            _world.Context(permissions), _world.Clock, _world.TenantClock, new CancelCheckItemValidator());
+        new(_world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members, _world.Context(permissions),
+            _world.Clock, _world.Details(permissions), new CancelCheckItemValidator());
 
     private Task<TableCheckDetailDto> CancelAsync(Guid itemId, string? reason) =>
         Cancelling(RestaurantPermissions.ItemCancel)
@@ -96,6 +95,40 @@ public sealed class KitchenRoundHandlersTests
         Assert.Null(burger.CancelledAtLocal);
         Assert.Null(round.Items[1].Note);
         Assert.Equal(1, _world.UnitOfWork.Commits);
+    }
+
+    // Dos hamburguesas de 18.500 al 8 % y un agua de 6.000 sin impuesto: 43.000, base 40.259,26.
+    [Theory]
+    [InlineData("no register", 10, 4_025)]
+    [InlineData("register without VAT", 10, 4_300)]
+    [InlineData("no register", 5, 2_012)]
+    [InlineData("no rounds", 10, 0)]
+    public async Task TheCheckCarriesTheSuggestedTip(string scenario, int percentage, int suggested)
+    {
+        var water = _world.Products.Add("AGU-1", "Agua", 6_000m, 0, tenantId: _world.TenantId);
+        var check = Seed();
+        if (percentage != 10)
+        {
+            var settings = RestaurantSettings.CreateDefault(_world.TenantId);
+            settings.ChangeSuggestedTip(percentage, RestaurantWorld.Now);
+            _world.Settings.Stored.Add(settings);
+        }
+
+        if (scenario == "register without VAT")
+        {
+            _world.OpenRegister(chargesVat: false);
+        }
+
+        if (scenario != "no rounds")
+        {
+            await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(), new(water.VariantId, 1m, null));
+        }
+
+        var detail = await ReadAsync(check.Id.Value);
+
+        Assert.Equal(
+            (false, (decimal)percentage, (decimal)suggested),
+            (detail.BillRequested, detail.SuggestedTipPercentage, detail.SuggestedTipAmount));
     }
 
     [Fact]

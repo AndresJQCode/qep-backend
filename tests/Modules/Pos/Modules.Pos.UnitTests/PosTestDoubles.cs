@@ -618,6 +618,10 @@ internal sealed class PosTestBed
     public FakeExecutionContext Context(params string[] permissions) =>
         new(PosFixtures.TenantId, SubjectId, permissions);
 
+    public PosSaleCheckout Checkout(params string[] permissions) =>
+        new(Sessions, Sales, Numbers, UnitOfWork, SaleIdLock, Audit, Events, Cashiers, Customers, TenantDirectory,
+            Context(permissions), Clock, TenantClock);
+
     public CashSession OpenSessionInStore(decimal openingFloat = 100_000m, string currency = "COP", bool chargesVat = true)
     {
         var session = PosFixtures.OpenSession(openingFloat, currency: currency, chargesVat: chargesVat);

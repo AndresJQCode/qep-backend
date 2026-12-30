@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Modules.Pos.Application.Restaurant;
 
 namespace Modules.Pos.Application;
 
@@ -37,25 +38,56 @@ internal static class PosSaleFingerprint
                     line.ExpectedTaxPercentage.ToString(CultureInfo.InvariantCulture),
                 })
                 .ToArray(),
-            command.Payments
-                .Select(payment => new object?[]
-                {
-                    payment.Method,
-                    Format(payment.Amount),
-                    Format(payment.Tendered),
-                    payment.Reference,
-                })
-                .ToArray(),
+            Payments(command.Payments),
         ];
 
-        if (command.CustomerId is { } customerId)
+        return Hash(canonical, command.CustomerId);
+    }
+
+    /// <summary>
+    /// La huella de cobrar una mesa (spec 911): ["table-check", checkId, cashSessionId, expectedTotal, tipAmount, pagos], más el
+    /// cliente sólo si viene. El primer elemento la separa de la de mostrador, cuyo primer elemento es un uuid. El total y la propina
+    /// van con todos sus decimales: una propina inválida no puede pasar por repetición de una válida.
+    /// </summary>
+    public static string ComputeCharge(ChargeTableCheckCommand command)
+    {
+        List<object?> canonical =
+        [
+            "table-check",
+            command.CheckId.ToString("D"),
+            command.CashSessionId.ToString("D"),
+            Exact(command.ExpectedTotal),
+            Exact(command.TipAmount),
+            Payments(command.Payments),
+        ];
+
+        return Hash(canonical, command.CustomerId);
+    }
+
+    private static object?[][] Payments(IReadOnlyList<PosPaymentRequest> payments) =>
+        payments
+            .Select(payment => new object?[]
+            {
+                payment.Method,
+                Format(payment.Amount),
+                Format(payment.Tendered),
+                payment.Reference,
+            })
+            .ToArray();
+
+    private static string Hash(List<object?> canonical, Guid? customerId)
+    {
+        if (customerId is { } id)
         {
-            canonical.Add(customerId.ToString("D"));
+            canonical.Add(id.ToString("D"));
         }
 
         var json = JsonSerializer.Serialize(canonical);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
+
+    private static string? Exact(decimal? value) =>
+        value?.ToString("0.############################", CultureInfo.InvariantCulture);
 
     private static string? Format(decimal? value) =>
         value?.ToString("0.##", CultureInfo.InvariantCulture);

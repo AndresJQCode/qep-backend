@@ -56,7 +56,8 @@ internal static class FloorMapping
             check.OpenedAt,
             calendar.ToLocal(check.OpenedAt),
             check.WaiterName,
-            check.ItemsCount > 0);
+            check.ItemsCount > 0,
+            check.BillRequestedAt is not null);
 
     private static TableCheckSummaryDto ToSummary(TableCheck check, TenantCalendar calendar) =>
         new(
@@ -68,5 +69,6 @@ internal static class FloorMapping
             check.ItemsCount > 0,
             check.Currency,
             check.Total,
-            check.ReadyItemsCount > 0);
+            check.ReadyItemsCount > 0,
+            check.BillRequestedAt is not null);
 }

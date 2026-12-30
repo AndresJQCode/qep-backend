@@ -65,6 +65,44 @@ public sealed class SaleReadAndVoidHandlersTests
         Assert.Equal(foreign.Id.Value, supervisor.Id);
     }
 
+    // Spec 911: una venta de mostrador lleva propina 0 y sus pagos suman el total, como antes.
+    [Fact]
+    public async Task ACounterSaleCarriesNoTip()
+    {
+        var bed = new PosTestBed();
+        var sale = StoreSale(bed, bed.OpenSessionInStore());
+
+        var read = await Get(bed, Reader).HandleAsync(
+            new GetPosSaleQuery(TenantId, sale.Id.Value), TestContext.Current.CancellationToken);
+
+        Assert.Equal((0m, read.Total), (read.TipAmount, read.Payments.Sum(payment => payment.Amount)));
+    }
+
+    [Fact]
+    public async Task ASessionSummaryShowsTheTipsAndTheOnesVoidedAfterClose()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        var sale = PosSale.Create(
+            PosSaleId.New(), Fingerprint, session, WorkedExampleLines(), [Card(20_000m, "1234"), Cash(30_000m)], Now,
+            tipAmount: 4_000m);
+        sale.AssignNumber(1);
+        session.RegisterSale(sale, Now);
+        session.Close(121_890m, null, Now);
+        sale.Void("Se equivocó de mesa", Cashier, Now);
+        session.RegisterVoid(sale, Now);
+
+        var summary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, session.Id.Value), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [new PosPaymentTotalResponse("Cash", 4_000m), new("Card", 0m), new("Transfer", 0m)], summary.TipTotals);
+        Assert.Equal(
+            [new PosPaymentTotalResponse("Cash", 4_000m), new("Card", 0m), new("Transfer", 0m)],
+            summary.VoidedAfterCloseTipTotals);
+        Assert.Equal((37_890m, 121_890m), (summary.SalesTotal, summary.ExpectedCash));
+    }
+
     [Fact]
     public async Task AnUnknownSaleIsNotFoundInsideTheTenant()
     {
