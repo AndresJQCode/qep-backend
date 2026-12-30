@@ -74,6 +74,11 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     // ProjectQuotationCommentsApiTests.TheSameFileCannotBeInTwoComments.
     private const string CommentFileIndex = QuotationsDbContext.CommentFileIndex;
 
+    // Lo pedido de un pedido sin captura (tarjeta 941): dos ediciones a la vez lo leen vacío y lo capturan las dos; la segunda
+    // choca acá. Es el mismo 412 que si la versión hubiera cambiado —ganó otra—. La prueba es
+    // WholesaleReasonApiTests.CapturingTheSameOrderTwiceAtOnceIsAConcurrencyConflict.
+    private const string OrderRequestedLinesKey = "PK_order_requested_lines";
+
     // IOrderNumberGenerator recibe el mismo QuotationsDbContext scoped que esta clase, así que su
     // SQL crudo corre en esta conexión y queda dentro de la transacción. Si alguna vez se
     // registrara con un DbContext propio, el incremento volvería a autocommitearse aparte.
@@ -306,6 +311,16 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The order party was written by another process while this one was being committed.",
+                exception);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+                  string.Equals(postgres.ConstraintName, OrderRequestedLinesKey, StringComparison.Ordinal))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The order was changed by another request while this one was being committed.",
                 exception);
         }
     }

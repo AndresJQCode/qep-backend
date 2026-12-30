@@ -77,7 +77,7 @@ internal sealed class QuotationsTenantDataPurger(
         await DeletePublicPaymentProofsAsync(tenantId, cancellationToken);
         await DeleteSavedPdfsAsync(tenantId, cancellationToken);
 
-        // Cascada a los ítems, las partes, el historial y los comprobantes del pedido.
+        // Cascada a los ítems, las partes, las líneas pedidas, el historial y los comprobantes del pedido.
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.orders WHERE tenant_id = {tenantId}", cancellationToken);
 

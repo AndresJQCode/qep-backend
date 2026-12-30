@@ -64,6 +64,51 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Equal("El mayorista", confirmed.History[^1].ActorName);
     }
 
+    // Tarjeta 941: el distribuidor lee por qué cambió o quitó el mayorista cada línea.
+    [Fact]
+    public async Task TheDistributorReadsWhyEachLineChanged()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m), (world.VariantB, 1m));
+        var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
+        var orderId = await world.WholesaleOrderIdAsync(sent.Id);
+        await world.EditWholesaleOrderAsync(
+            orderId,
+            [(world.VariantA, "Venía en caja de 3"), (world.VariantB, "Descontinuado")],
+            (world.VariantA, 3m, null), (world.VariantC, 4m, null));
+
+        await world.ApproveAsync(sent.Id);
+        await world.ProcessEventsAsync();
+        var confirmed = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+
+        var a = confirmed.Lines.Single(line => line.Code == "ACE-1");
+        var b = confirmed.Lines.Single(line => line.Code == "JAB-2");
+        var c = confirmed.Lines.Single(line => line.Code == "SAL-3");
+        Assert.Equal(("Changed", "Venía en caja de 3"), (a.LineStatus, a.ChangeReason));
+        Assert.Equal(("Rejected", "Descontinuado"), (b.LineStatus, b.ChangeReason));
+        Assert.Equal(("Added", (string?)null), (c.LineStatus, c.ChangeReason));
+    }
+
+    // Tarjeta 941: quitar y volver a agregar la misma línea confirma la original, no una rechazada y otra agregada.
+    [Fact]
+    public async Task ALineRemovedAndAddedBackConfirmsTheOriginalLine()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m), (world.VariantB, 1m));
+        var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
+        var orderId = await world.WholesaleOrderIdAsync(sent.Id);
+        await world.EditWholesaleOrderAsync(orderId, [(world.VariantB, "Descontinuado")], (world.VariantA, 2m, null));
+        await world.EditWholesaleOrderAsync(orderId, (world.VariantA, 2m, null), (world.VariantB, 1m, null));
+
+        await world.ApproveAsync(sent.Id);
+        await world.ProcessEventsAsync();
+        var confirmed = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+
+        var b = confirmed.Lines.Single(line => line.Code == "JAB-2");
+        Assert.Equal(("Unchanged", (string?)null), (b.LineStatus, b.ChangeReason));
+        Assert.DoesNotContain(confirmed.Lines, line => line.LineStatus == "Added");
+    }
+
     [Fact]
     public async Task MissingProductsAreCreatedWithCostAndNoPrice()
     {

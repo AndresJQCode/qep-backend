@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Pedido mayorista por aprobar: el mayorista puede escribir el motivo de cada línea que cambió o quitó,** y el distribuidor lo lee en su orden de compra.
+  Dos migraciones que sólo añaden (`AddOrderRequestedLines`, `AddPurchaseOrderLineChangeReason`); rama `feature/wholesale-adjustment-reason-941`, tarjeta https://trello.com/c/wrXiakh9.
 - 2026-12-30 — **Pedido mayorista por aprobar: cada línea dice cuánto hay disponible (`availableQuantity`),** para ver antes de aprobar qué no se puede despachar.
   Sin migración ni permisos nuevos; un pedido de un producto con lote o serie no se descuenta hasta asignarse; rama `feature/wholesale-available-quantity-939`, tarjeta https://trello.com/c/REGn3YSs.
 - 2026-12-30 — **Pedidos: buscar por CUC o por número con un carácter NUL ya no responde 500;** la lista sale vacía y exportar da `order.export.empty`.

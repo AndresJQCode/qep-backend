@@ -3387,6 +3387,14 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   (manual, ya aprobado o anulado), el módulo `wms` está apagado, el producto no maneja inventario (o es un servicio, o la
   variante ya no existe) o la línea es un regalo. En las cotizaciones siempre es `null`. Un producto sin saldo, o con más
   reservado que existencias, responde `0`. No pide `wms.stock.read` y no bloquea guardar ni aprobar.
+- **Motivo del ajuste** (tarjeta 941): el mayorista puede explicar por qué cambió o quitó una línea. `PUT /orders/{id}` y
+  `POST /orders/{id}/preview` aceptan `wholesaleReasons: [{ variantId, reason }]`: ausente o `null` conserva los motivos; presente
+  (también `[]`) es la lista entera, y la línea ajustada que no venga queda sin motivo. El motivo se recorta, admite hasta 200
+  caracteres (`422 validation.failed` en `wholesaleReasons[i].reason`; una variante repetida, en `wholesaleReasons`) y vacío es sin
+  motivo; el de una línea sin cambio, agregada por ti o ajena al pedido se ignora. En un pedido que no es mayorista es
+  `422 order.wholesale.source_invalid`. El detalle trae en la raíz
+  `wholesaleAdjustments: [{ variantId, name, requestedQuantity, reason }]`, con las líneas quitadas incluidas y `[]` si no hay.
+  Si una línea vuelve a lo pedido, su motivo se borra. Un pedido creado antes del cambio y ya editado no trae ajustes.
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
@@ -3398,6 +3406,9 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   `freightSubtotal`, `freightTax`, `vatSurplus`, `retentionAmount`, `netTotal` y `withholdings[]`; `total` sigue siendo lo
   facturado y `netTotal` lo que se paga después de retenciones. El PDF y el correo imprimen el envío, la nota de excedente, el
   desglose por tasa y el neto. Una orden aprobada antes del cambio queda con envío y retenciones en 0.
+  El evento lleva además el motivo de cada ajuste (tarjeta 941; campos opcionales al final): `lines[].changeReason` y
+  `removedLines: [{ sourcePurchaseOrderLineId, changeReason }]` con las líneas quitadas. `GET /purchases/orders/{id}` trae en cada
+  línea `changeReason` (`null` sin motivo, en una orden externa, sin aprobar o aprobada antes del cambio).
 - **Cancelar** una orden vinculada en `Sent` anula primero el pedido; aprobado o tocado, `409 purchases.order.not_cancellable`.
   Cancelar o borrar un borrador vinculado también anula el pedido que haya dejado un envío que no terminó de guardarse. La
   anulación del mayorista (`quotations.order.wholesale-cancelled.v1`) cancela la orden salvo si ya se recibió.

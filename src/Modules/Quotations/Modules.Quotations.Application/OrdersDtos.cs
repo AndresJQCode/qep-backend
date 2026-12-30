@@ -148,7 +148,10 @@ public sealed record OrderDto(
     /// <summary><see cref="Order.IsAwaitingWholesaleApproval"/> del pedido: le dice al compositor si las líneas llevan
     /// disponible (tarjeta 939). No sirve <see cref="Wholesale"/>, que es null si el distribuidor se eliminó y dice
     /// <c>Pending</c> en uno anulado sin aprobar. Interno: no viaja en <see cref="OrderResponse"/>.</summary>
-    bool AwaitingWholesaleApproval = false);
+    bool AwaitingWholesaleApproval = false,
+    /// <summary>Las líneas pedidas hoy cambiadas o quitadas (tarjeta 941). No viaja en <c>OrderResponse</c>: el compositor del
+    /// detalle la pone en la raíz. Default sólo porque va después de los opcionales: el mapeo la escribe siempre.</summary>
+    IReadOnlyList<OrderWholesaleAdjustmentDto>? WholesaleAdjustments = null);
 
 /// <summary>Los dos valores de la aprobación mayorista (D-1), por nombre en el JSON.</summary>
 public static class WholesaleApprovals
@@ -178,6 +181,17 @@ public sealed record OrderWholesaleState(
     DateTimeOffset? ApprovedAt,
     Guid? ApprovedBy,
     bool CancelledByBuyer);
+
+/// <summary>El motivo de una línea que el mayorista cambió o quitó (tarjeta 941). Por variante, como las líneas del cuerpo;
+/// el largo se mide ya recortado y vacío es sin motivo.</summary>
+public sealed record WholesaleReasonRequest(Guid VariantId, string? Reason);
+
+/// <summary>
+/// Una línea pedida por el distribuidor que hoy está cambiada o quitada (tarjeta 941). BFF: la pantalla necesita lo pedido
+/// para saber si una línea sigue cambiada, las quitadas ya no están en <c>items</c>, y <c>Reason</c> nulo es un ajuste sin
+/// motivo, que igual lleva su campo para escribirlo.
+/// </summary>
+public sealed record OrderWholesaleAdjustmentDto(Guid VariantId, string Name, decimal RequestedQuantity, string? Reason);
 
 /// <summary>Un tenant con su nombre visible (el distribuidor, en el detalle de un pedido mayorista).</summary>
 public sealed record OrderTenantRefDto(Guid Id, string? Name);
@@ -394,6 +408,12 @@ public record SaveOrderEditsRequest(
     /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
     /// </summary>
     public string? PaymentMode { get; init; }
+
+    /// <summary>Los motivos del ajuste de un pedido mayorista (tarjeta 941). <b>Ausente o null conserva</b> los guardados.
+    /// Presente —también <c>[]</c>— es la lista <b>entera</b> deseada: la línea ajustada que no venga queda sin motivo. Se
+    /// ignora el de una línea sin cambio, agregada o ajena; en un pedido no mayorista es
+    /// <c>order.wholesale.source_invalid</c>. Propiedad y no parámetro, como <see cref="Gifts"/>.</summary>
+    public IReadOnlyList<WholesaleReasonRequest>? WholesaleReasons { get; init; }
 }
 
 /// <summary>El bloque de entrega de «Editar pedido». BFF: es el mismo selector de «Nuevo pedido» —recoger en tienda o una
@@ -676,7 +696,12 @@ public sealed record OrderDetailResponse(
     // Buyers. Sólo en el detalle: el listado no hace la búsqueda cruzada. Null sin cuenta o con la cuenta ya borrada.
     BuyerAccountResponse? BuyerAccount,
     // Mayorista fase 3 (D-7): el distribuidor, la orden y la aprobación. Null fuera de un pedido mayorista.
-    OrderWholesaleDto? Wholesale = null);
+    OrderWholesaleDto? Wholesale = null)
+{
+    /// <summary>Tarjeta 941: en la raíz, junto a <c>Wholesale</c>. Vacía y nunca null fuera de un pedido mayorista o sin
+    /// ajustes.</summary>
+    public IReadOnlyList<OrderWholesaleAdjustmentDto> WholesaleAdjustments { get; init; } = [];
+}
 
 /// <summary>La cuenta de comprador de un pedido, como la muestra el detalle (spec 2026-11-15 §4).</summary>
 public sealed record BuyerAccountResponse(Guid Id, string Email);

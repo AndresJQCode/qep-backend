@@ -595,4 +595,22 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.Equal(0m, order.RetentionAmount);
         Assert.Empty(order.Withholdings);
     }
+
+    [Fact]
+    public async Task TheReasonsOfTheApprovalAreSaved()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "A"), PurchaseOrderTestData.LinkedLine(code: "B")]));
+        var kept = order.Lines[0];
+        var dropped = order.Lines[1];
+        var approval = Approval(order, Final(kept, 1m) with { ChangeReason = "Sin existencias" }) with
+        {
+            RemovedReasons = new Dictionary<Guid, string> { [dropped.Id] = "Descontinuado" },
+        };
+
+        await Applier().ApplyApprovedAsync(approval, Later, Ct);
+
+        Assert.Equal(("Sin existencias", "Descontinuado"), (kept.ChangeReason, dropped.ChangeReason));
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
 }

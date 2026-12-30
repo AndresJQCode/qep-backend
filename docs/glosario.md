@@ -179,6 +179,10 @@ Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Rec
 **Método de pago**:
 Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferencia** o **Pago en tienda**.
 
+**Motivo del ajuste** (`changeReason`):
+Explicación del mayorista sobre una línea que cambió o quitó.
+_Evitar:_ nota, observación.
+
 **Orden de compra del cliente** (`ClientPurchaseOrder`):
 Documento con que el cliente autoriza uno o varios **Cobros**.
 _Evitar:_ orden de compra, a secas (es de Compras).

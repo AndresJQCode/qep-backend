@@ -1554,6 +1554,8 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.add[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.update
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | shipping
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.PreviewOrderEditsValidator | items[] ChildRules | quantity
@@ -1565,6 +1567,8 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | proofs.update[] Orde
 Modules.Quotations.Application.PreviewOrderEditsValidator | proofs.update[] OrderPaymentProofUpdateRequestValidator | proofId
 Modules.Quotations.Application.PreviewOrderEditsValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewOrderEditsValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.PreviewOrderEditsValidator | wholesaleReasons[] ChildRules | reason
+Modules.Quotations.Application.PreviewOrderEditsValidator | wholesaleReasons[] ChildRules | variantId
 Modules.Quotations.Application.PreviewOrderValidator | . | billingAccount
 Modules.Quotations.Application.PreviewOrderValidator | . | clientId
 Modules.Quotations.Application.PreviewOrderValidator | . | gifts
@@ -1706,6 +1710,8 @@ Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.add[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.update
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | shipping
+Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons
+Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons[]
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.SaveOrderEditsValidator | items[] ChildRules | quantity
@@ -1718,6 +1724,8 @@ Modules.Quotations.Application.SaveOrderEditsValidator | proofs.update[] OrderPa
 Modules.Quotations.Application.SaveOrderEditsValidator | proofs.update[] OrderPaymentProofUpdateRequestValidator | proofId
 Modules.Quotations.Application.SaveOrderEditsValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.SaveOrderEditsValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.SaveOrderEditsValidator | wholesaleReasons[] ChildRules | reason
+Modules.Quotations.Application.SaveOrderEditsValidator | wholesaleReasons[] ChildRules | variantId
 Modules.Quotations.Application.SaveQuotationValidator | . | items
 Modules.Quotations.Application.SaveQuotationValidator | . | items[]
 Modules.Quotations.Application.SaveQuotationValidator | . | parties

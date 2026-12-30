@@ -69,6 +69,10 @@ public sealed class AddOrderItemsHandler(
                 "Products can only be added while the order is editable.");
         }
 
+        // Tarjeta 941: un pedido sin captura se captura antes de tocar sus líneas.
+        await WholesaleReasonEdits.PrepareAsync(
+            order, reasons: null, orderRepository, command.TenantId, cancellationToken);
+
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
         var format = await HistoryFormat.ReadAsync(tenantDirectory, command.TenantId, cancellationToken);
@@ -115,6 +119,8 @@ public sealed class AddOrderItemsHandler(
         // compra: el recálculo va antes de mirar el total.
         await OrderPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, order, now, cancellationToken);
+        // Con las líneas como quedaron, una que volvió a lo pedido pierde su motivo (tarjeta 941).
+        order.DropSettledChangeReasons();
         // Con el total ya recalculado y antes de persistir: consumidor final de una empresa de España tiene tope.
         order.EnsureFinalConsumerWithinLimit();
         // El total cambió: lo cargado en comprobantes no, pero el estado del pago sí puede.

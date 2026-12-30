@@ -37,7 +37,8 @@ internal static class WholesaleOrderEventPayloads
                     line.GetProperty("name").GetString() ?? string.Empty,
                     line.GetProperty("quantity").GetDecimal(),
                     line.GetProperty("unitPrice").GetDecimal(),
-                    line.GetProperty("taxPercentage").GetDecimal()));
+                    line.GetProperty("taxPercentage").GetDecimal(),
+                    OptionalString(line, "changeReason")));
             }
 
             approval = new WholesaleApproval(
@@ -47,7 +48,8 @@ internal static class WholesaleOrderEventPayloads
                 root.GetProperty("purchaseOrderId").GetGuid(),
                 lines,
                 currency,
-                ReadTotalsPhoto(root));
+                ReadTotalsPhoto(root),
+                ReadRemovedReasons(root));
             return true;
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
@@ -78,6 +80,34 @@ internal static class WholesaleOrderEventPayloads
 
     private static Guid? OptionalGuid(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetGuid() : null;
+
+    private static string? OptionalString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    // Tarjeta 941: los motivos de las quitadas. Un evento publicado antes del cambio no los trae, y lo de tipo equivocado se
+    // lee como ausente: nunca deja la orden sin confirmar.
+    private static Dictionary<Guid, string> ReadRemovedReasons(JsonElement root)
+    {
+        var reasons = new Dictionary<Guid, string>();
+        if (!root.TryGetProperty("removedLines", out var list) || list.ValueKind != JsonValueKind.Array)
+        {
+            return reasons;
+        }
+
+        foreach (var item in list.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Object
+                && item.TryGetProperty("sourcePurchaseOrderLineId", out var id)
+                && id.ValueKind == JsonValueKind.String
+                && id.TryGetGuid(out var lineId)
+                && OptionalString(item, "changeReason") is { } reason)
+            {
+                reasons[lineId] = reason;
+            }
+        }
+
+        return reasons;
+    }
 
     // Spec 2026-12-17 rama 1 (R1/R6): la foto de los totales (envío, excedente de IVA, retenciones y desglose). Un evento
     // publicado antes del cambio no trae esos campos: la foto queda en cero. Un campo con tipo equivocado se lee como
