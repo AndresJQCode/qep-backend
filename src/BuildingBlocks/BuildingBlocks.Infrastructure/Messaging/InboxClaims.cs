@@ -154,6 +154,40 @@ public static class InboxClaims
         return await dbContext.Database.ExecuteSqlAsync(sql, cancellationToken) == 1;
     }
 
+    /// <summary>
+    /// El lote repartido entre los <c>correlation_id</c>: los mensajes de <paramref name="eventNames"/> que este consumidor puede
+    /// reclamar (sin fila en el inbox, o sin terminar y con el reclamo vencido), primero el más viejo de cada uno, después el segundo de
+    /// cada uno. No hay tope por <c>correlation_id</c>: uno solo llena el lote. Devuelve filas del outbox, para
+    /// <c>FromSql</c> sin componer nada encima.
+    /// </summary>
+    public static FormattableString FairBatch<TInbox>(
+        DbContext dbContext, string consumer, IReadOnlyList<string> eventNames, DateTimeOffset now, int take)
+        where TInbox : class, IInboxEntry
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(eventNames);
+        return Sql(
+            InboxTable.Resolve<TInbox>(dbContext),
+            """
+            SELECT ranked.*
+            FROM (
+                SELECT o.*, row_number() OVER (PARTITION BY o.correlation_id ORDER BY o.occurred_at, o.id) AS place
+                FROM platform.outbox_messages o
+                WHERE o.event_name = ANY({0})
+                  AND NOT EXISTS (
+                      SELECT 1 FROM {table} i
+                      WHERE i.consumer = {1} AND i.message_id = o.id
+                        AND (i.processed_at IS NOT NULL OR i.claimed_until >= {2}))
+            ) ranked
+            ORDER BY ranked.place, ranked.occurred_at, ranked.id
+            LIMIT {3}
+            """,
+            eventNames.ToArray(),
+            consumer,
+            now,
+            take);
+    }
+
     // Sólo el identificador delimitado, que sale del modelo de EF, se escribe en el texto; todo lo demás son los argumentos del
     // FormattableString, que EF convierte en parámetros. Las llaves del identificador se escapan para que no se lean como un argumento.
     private static FormattableString Sql(string table, string template, params object[] arguments) =>

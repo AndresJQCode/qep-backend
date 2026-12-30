@@ -12,7 +12,8 @@ namespace BuildingBlocks.Infrastructure.Messaging;
 /// </summary>
 /// <remarks>
 /// <para><b>Lote.</b> Los mensajes de sus eventos sin fila en el inbox, o reclamados y sin terminar con el reclamo vencido, en orden de
-/// llegada. Uno que espera su reintento no entra, así que no le quita lugar a otro. Son <see cref="BatchSize"/> por pasada;
+/// llegada; con <see cref="ClaimedOutboxOptions.FairByCorrelation"/>, repartidos entre los <c>correlation_id</c>
+/// (<see cref="InboxClaims.FairBatch{TInbox}"/>). Uno que espera su reintento no entra, así que no le quita lugar a otro. Son <see cref="BatchSize"/> por pasada;
 /// <see cref="ProcessBatchAsync"/> devuelve <c>true</c> si el lote vino lleno (puede haber más).</para>
 /// <para><b>Reclamo.</b> <see cref="InboxClaims.TryClaimAsync{TInbox}"/> antes de procesar: una sentencia que se commitea sola y suma el
 /// intento. Dura <see cref="ClaimedOutboxOptions.ClaimLease"/> y tras una falla el mensaje se reprograma con la curva. Nunca se
@@ -52,16 +53,21 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
             var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-            pending = await dbContext.Set<TRecord>()
-                .AsNoTracking()
-                .Where(record => eventNames.Contains(record.EventName))
-                .Where(record => !dbContext.Set<TInbox>().Any(entry =>
-                    entry.Consumer == consumer
-                    && entry.MessageId == record.Id
-                    && (entry.ProcessedAt != null || entry.ClaimedUntil >= now)))
-                .OrderBy(record => record.OccurredAt)
-                .Take(BatchSize)
-                .ToListAsync(cancellationToken);
+            var batch = options.FairByCorrelation
+                // Sin componer nada encima: el orden del reparto es el de la consulta.
+                ? dbContext.Set<TRecord>()
+                    .FromSql(InboxClaims.FairBatch<TInbox>(dbContext, consumer, eventNames, now, BatchSize))
+                    .AsNoTracking()
+                : dbContext.Set<TRecord>()
+                    .AsNoTracking()
+                    .Where(record => eventNames.Contains(record.EventName))
+                    .Where(record => !dbContext.Set<TInbox>().Any(entry =>
+                        entry.Consumer == consumer
+                        && entry.MessageId == record.Id
+                        && (entry.ProcessedAt != null || entry.ClaimedUntil >= now)))
+                    .OrderBy(record => record.OccurredAt)
+                    .Take(BatchSize);
+            pending = await batch.ToListAsync(cancellationToken);
         }
 
         foreach (var record in pending)
