@@ -8,6 +8,7 @@ paths:
   - "tests/Modules/Suppliers/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/PurchasesInAppConsumer.cs"
   - "src/Bootstrapper/PurchaseNoticeRecipients.cs"
+  - "src/Bootstrapper/ModuleNoticeRecipients.cs"
 ---
 
 # Mayorista, Compras y Proveedores
@@ -24,7 +25,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El aviso de «te aprobaron la orden» sale de `purchases.order.wholesale-confirmed.v1`** (tarjeta 943), publicado sólo cuando
   `ApplyWholesalerApproval` devolvió `true` y en la transacción de la orden; nunca de `quotations.order.wholesale-approved.v1`, que
   puede ignorarse o reintentarse. El destinatario pasa por `IPurchaseNoticeRecipients` (módulo, membresía activa y
-  `purchases.order.read`) y el nombre del proveedor se lee al servir la campana: la entrada guarda sólo `supplierId`.
+  `purchases.order.read`; el adaptador compone por `ModuleNoticeRecipients`, el mismo de Proyectos, y el consumidor
+  pregunta con `InAppOutboxConsumer.AskAsync`) y el nombre del proveedor se lee al servir la campana: la entrada guarda sólo `supplierId`.
 - **«Sin cambios» compara el costo sin IVA y el precio con IVA** (tarjeta 954, `PurchaseOrderLine.Status`). El costo va redondeado:
   con 19 %, 100,00 y 99,99 dan 84,03, así que comparar sólo el costo esconde un centavo que el pedido del mayorista sí marca. La
   condición del precio se suma a la del costo y sólo aplica donde se conocen los dos (`ListUnitPrice` y `ConfirmedListUnitPrice`).
