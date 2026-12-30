@@ -17,6 +17,6 @@ internal sealed class PurchaseNoticeRecipients(
 {
     public async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         (await ModuleNoticeRecipients.ListAsync(
-            tenancy, permissions, workGuard, tenantId, TenantModuleKeys.Purchases.Value, PurchasesPermissions.OrderRead, cancellationToken))
+            tenancy, permissions, workGuard, tenantId, TenantModuleKeys.Purchases, PurchasesPermissions.OrderRead, cancellationToken))
         .Contains(memberId);
 }

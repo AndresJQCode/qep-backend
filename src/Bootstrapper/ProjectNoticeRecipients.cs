@@ -20,6 +20,6 @@ internal sealed class ProjectNoticeRecipients(
 {
     public async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         (await ModuleNoticeRecipients.ListAsync(
-            tenancy, permissions, workGuard, tenantId, TenantModuleKeys.Projects.Value, ProjectsPermissions.Read, cancellationToken))
+            tenancy, permissions, workGuard, tenantId, TenantModuleKeys.Projects, ProjectsPermissions.Read, cancellationToken))
         .Contains(memberId);
 }

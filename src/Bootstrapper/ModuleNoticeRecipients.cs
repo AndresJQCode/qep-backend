@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 
 namespace Bootstrapper;
@@ -17,10 +18,10 @@ internal static class ModuleNoticeRecipients
         IRolePermissionChecker permissions,
         ITenantWorkGuard workGuard,
         Guid tenantId,
-        string moduleKey,
+        TenantModuleKey module,
         string permission,
         CancellationToken cancellationToken) =>
-        await workGuard.IsModuleEnabledAsync(tenantId, moduleKey, cancellationToken)
+        await workGuard.IsModuleEnabledAsync(tenantId, module.Value, cancellationToken)
             ? await ActiveMembersWithPermission.ListAsync(tenancy, permissions, tenantId, permission, cancellationToken)
             : [];
 }

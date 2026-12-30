@@ -28,7 +28,6 @@ internal sealed partial class ConversationsPushConsumer : InAppOutboxConsumer
     /// members does not turn one inbound message into thousands of rows.</summary>
     internal const int MaxRecipients = 200;
 
-    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ConversationsPushConsumer> _logger;
     private readonly IOptions<NotificationsOptions> _options;
 
@@ -36,7 +35,6 @@ internal sealed partial class ConversationsPushConsumer : InAppOutboxConsumer
         IServiceScopeFactory scopeFactory, ILogger<ConversationsPushConsumer> logger, IOptions<NotificationsOptions> options)
         : base(scopeFactory, logger)
     {
-        _scopeFactory = scopeFactory;
         _logger = logger;
         _options = options;
     }
@@ -113,9 +111,8 @@ internal sealed partial class ConversationsPushConsumer : InAppOutboxConsumer
     // Listed by the tenant of the event (the one the ingestion routed the connection to), never another one.
     private async Task<IReadOnlyList<Guid>> ReadersAsync(Guid tenantId, Guid messageId, CancellationToken cancellationToken)
     {
-        await using var scope = _scopeFactory.CreateAsyncScope();
-        var readers = await scope.ServiceProvider.GetRequiredService<IPushRecipientGate>()
-            .ListConversationReadersAsync(tenantId, cancellationToken);
+        var readers = await AskAsync<IPushRecipientGate, IReadOnlyList<Guid>>(
+            gate => gate.ListConversationReadersAsync(tenantId, cancellationToken));
         if (readers.Count <= MaxRecipients)
         {
             return readers;

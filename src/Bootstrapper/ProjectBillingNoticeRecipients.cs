@@ -19,6 +19,6 @@ internal sealed class ProjectBillingNoticeRecipients(
 {
     public Task<IReadOnlyList<Guid>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
         ModuleNoticeRecipients.ListAsync(
-            tenancy, permissions, workGuard, tenantId, TenantModuleKeys.Projects.Value, ProjectsPermissions.BillingManage,
+            tenancy, permissions, workGuard, tenantId, TenantModuleKeys.Projects, ProjectsPermissions.BillingManage,
             cancellationToken);
 }
