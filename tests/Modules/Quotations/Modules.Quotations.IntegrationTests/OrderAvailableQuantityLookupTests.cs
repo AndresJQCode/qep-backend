@@ -97,6 +97,29 @@ public sealed class OrderAvailableQuantityLookupTests(SharedQuotationsHost share
     }
 
     [Fact]
+    public async Task AnOrderOfALotTrackedVariantIsNotDiscountedUntilTheWarehouseAllocatesIt()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Wms);
+        using var wms = CreateWmsClient(factory, tenantId, userId);
+        await SetLotTrackingAsync(wms, tenantId, variantId);
+        var bogota = await CreateWarehouseWithBinAsync(wms, tenantId, "BOG");
+        await PostStockAsync(wms, tenantId, bogota.WarehouseId, bogota.BinId, variantId, 10m, lotCode: "L-1");
+        await CreateManualOrderAsync(client, tenantId, variantId, 8m);
+        await ApplyOrderCreatedEventsAsync(factory);
+
+        var found = await FindAsync(factory, tenantId, variantId);
+
+        // Es un límite del WMS, no de la consulta: no abre reserva de demanda para una línea con lote o serie, así que las 8 del
+        // pedido no restan hasta que se asignen en una salida.
+        Assert.NotNull(found);
+        Assert.Equal(10m, found[variantId]);
+    }
+
+    [Fact]
     public async Task AVariantWithoutBalanceIsAbsent()
     {
         var factory = await sharedHost.StartTestAsync();

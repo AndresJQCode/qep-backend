@@ -21,7 +21,7 @@ internal static class WmsStockSeeding
     public static HttpClient CreateWmsClient(QepApiFactory factory, Guid tenantId, Guid userId) =>
         CreateClient(
             factory, userId.ToString(), tenantId.ToString(), WmsPermissions.WarehouseManage, WmsPermissions.OwnerManage,
-            WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose, WmsPermissions.AdjustmentApprove);
+            WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose, WmsPermissions.AdjustmentApprove, WmsPermissions.ProfileManage);
 
     public static async Task<(Guid WarehouseId, Guid BinId)> CreateWarehouseWithBinAsync(HttpClient wms, Guid tenantId, string code)
     {
@@ -44,9 +44,37 @@ internal static class WmsStockSeeding
         return owner.GetProperty("id").GetGuid();
     }
 
-    /// <summary>Un ajuste contabilizado. Sin <paramref name="ownerId"/> es mercancía del dueño propio.</summary>
+    /// <summary>Deja la variante llevada por lotes, por el <c>PUT</c> de su perfil logístico (versión 0: todavía sin guardar).</summary>
+    public static async Task SetLotTrackingAsync(HttpClient wms, Guid tenantId, Guid variantId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{Root(tenantId)}/variant-profiles/{variantId}")
+        {
+            Content = JsonContent.Create(new
+            {
+                baseUom = "UND",
+                baseUomPrecision = 0,
+                tracking = "Lot",
+                tracksExpiry = false,
+                weightKg = 1.5m,
+                volumeM3 = (decimal?)null,
+                lengthCm = (decimal?)null,
+                widthCm = (decimal?)null,
+                heightCm = (decimal?)null,
+                storageClass = (string?)null,
+                displayUom = (string?)null,
+                conversions = Array.Empty<object>(),
+                version = 0L,
+            }),
+        };
+        request.Headers.Add("X-Qep-Client", "web");
+        await ReadAsync(await wms.SendAsync(request, Ct));
+    }
+
+    /// <summary>Un ajuste contabilizado. Sin <paramref name="ownerId"/> es mercancía del dueño propio; <paramref name="lotCode"/>
+    /// sólo lo pide una variante llevada por lotes.</summary>
     public static async Task PostStockAsync(
-        HttpClient wms, Guid tenantId, Guid warehouseId, Guid binId, Guid variantId, decimal quantity, Guid? ownerId = null)
+        HttpClient wms, Guid tenantId, Guid warehouseId, Guid binId, Guid variantId, decimal quantity, Guid? ownerId = null,
+        string? lotCode = null)
     {
         using var propose = new HttpRequestMessage(HttpMethod.Post, $"{Root(tenantId)}/adjustments")
         {
@@ -63,7 +91,7 @@ internal static class WmsStockSeeding
                     {
                         locationId = binId,
                         variantId,
-                        lotCode = (string?)null,
+                        lotCode,
                         expirationDate = (DateOnly?)null,
                         status = "Available",
                         quantityDelta = quantity,

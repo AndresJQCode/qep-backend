@@ -110,11 +110,17 @@ public sealed class OrderAvailableQuantityApiTests(SharedQuotationsHost sharedHo
         await SaveAsync(
             client, tenantId, orderId,
             new OrderEditItemRequest(variantId, 1m), new OrderEditItemRequest(second, 1m), new OrderEditItemRequest(third, 1m));
+        await StockAsync(factory, tenantId, userId, (variantId, 4m), (second, 5m), (third, 6m));
 
         using var request = new HttpRequestMessage(HttpMethod.Get, OrderUrl(tenantId, orderId));
         var statements = await StatementsOfAsync(client, request);
 
+        var detail = await GetAsync(client, tenantId, orderId);
+
         Assert.Single(statements, statement => statement.Contains("wms.v_stock_summary", StringComparison.Ordinal));
+        Assert.Equal(4m, AvailableOf(LineOf(detail, variantId)));
+        Assert.Equal(5m, AvailableOf(LineOf(detail, second)));
+        Assert.Equal(6m, AvailableOf(LineOf(detail, third)));
     }
 
     [Fact]
