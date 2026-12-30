@@ -1390,6 +1390,9 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
 
     public IReadOnlyCollection<Guid>? LastClientIds { get; private set; }
 
+    /// <summary>Los clientes con que se pidió el conteo de pedidos mayoristas sin aprobar.</summary>
+    public IReadOnlyCollection<Guid>? LastAwaitingClientIds { get; private set; }
+
     /// <summary>El rango, ya en instantes, con que se pidió la última página del listado.</summary>
     public (DateOnly? From, DateOnly? To) LastSearchRange { get; private set; }
 
@@ -1526,8 +1529,11 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
+        CancellationToken cancellationToken)
+    {
+        LastAwaitingClientIds = clientIds;
+        return Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
+    }
 
     public (Guid TenantId, Guid BuyerAccountId, int Page, int PageSize)? LastBuyerSearch { get; private set; }
 

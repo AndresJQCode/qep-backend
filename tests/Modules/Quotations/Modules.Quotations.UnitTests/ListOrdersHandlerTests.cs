@@ -136,6 +136,83 @@ public sealed class ListOrdersHandlerTests
         Assert.Null(repository.LastClientIds);
     }
 
+    [Fact]
+    public async Task ListResolvesTheNameFilterToClientIdsBeforeSearching()
+    {
+        var customers = NewCustomerLookup();
+        customers.IdsByNameOrBusinessName.Add(ClientId);
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001", ClientId));
+        var handler = NewHandler(customers, repository);
+
+        await handler.HandleAsync(
+            NewQuery() with { ClientName = "perez" }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("perez", customers.LastNameOrBusinessNameTerm);
+        Assert.Equal([ClientId], repository.LastClientIds);
+    }
+
+    [Fact]
+    public async Task ListWithCucAndNameKeepsOnlyTheClientsThatMeetBoth()
+    {
+        var cucOnly = Guid.CreateVersion7();
+        var nameOnly = Guid.CreateVersion7();
+        var customers = NewCustomerLookup();
+        customers.IdsByCuc.UnionWith([cucOnly, ClientId]);
+        customers.IdsByNameOrBusinessName.UnionWith([ClientId, nameOnly]);
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001", ClientId));
+        var handler = NewHandler(customers, repository);
+
+        await handler.HandleAsync(
+            NewQuery() with { ClientCuc = "CUC-001", ClientName = "perez" }, TestContext.Current.CancellationToken);
+
+        Assert.Equal([ClientId], repository.LastClientIds);
+    }
+
+    // Vacío no es «sin filtro»: si llegara null, un nombre que no existe traería todos los pedidos.
+    [Fact]
+    public async Task ListWithANameThatMatchesNoCustomerSearchesForNoClient()
+    {
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001", ClientId));
+        var handler = NewHandler(NewCustomerLookup(), repository);
+
+        await handler.HandleAsync(
+            NewQuery() with { ClientName = "nadie" }, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(repository.LastClientIds);
+        Assert.Empty(repository.LastClientIds);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ABlankNameDoesNotFilterNorTouchCustomers(string? clientName)
+    {
+        var customers = NewCustomerLookup();
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001", ClientId));
+        var handler = NewHandler(customers, repository);
+
+        await handler.HandleAsync(
+            NewQuery() with { ClientName = clientName }, TestContext.Current.CancellationToken);
+
+        Assert.Null(customers.LastNameOrBusinessNameTerm);
+        Assert.Null(repository.LastClientIds);
+    }
+
+    [Fact]
+    public async Task PendingWholesaleApprovalsUseTheSameClients()
+    {
+        var customers = NewCustomerLookup();
+        customers.IdsByNameOrBusinessName.Add(ClientId);
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001", ClientId));
+        var handler = NewHandler(customers, repository);
+
+        await handler.HandleAsync(
+            NewQuery() with { ClientName = "perez" }, TestContext.Current.CancellationToken);
+
+        Assert.Equal([ClientId], repository.LastAwaitingClientIds);
+    }
+
     // Texto libre por query string: un estado que no existe es un 422 con código de dominio, no
     // un filtro que en silencio no devuelve nada.
     [Theory]
