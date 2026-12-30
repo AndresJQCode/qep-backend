@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
@@ -137,6 +138,68 @@ public sealed class WholesaleReasonApiTests(SharedQuotationsHost sharedHost) : I
 
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
         Assert.True(problem.GetProperty("errors").TryGetProperty("wholesaleReasons[0].reason", out var _), problem.ToString());
+    }
+
+    [Theory]
+    [InlineData("put")]
+    [InlineData("preview")]
+    public async Task ANullReasonEntryIs422(string route)
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, variantId) = await CreateWholesaleOrderAsync(client, factory, tenantId, userId);
+        var body = Edits([new OrderEditItemRequest(variantId, 3m)]) with { WholesaleReasons = [null!] };
+
+        var response = route == "put"
+            ? await PutAsync(client, tenantId, orderId, body)
+            : await client.PostAsJsonAsync($"{OrderUrl(tenantId, orderId)}/preview", body, Ct);
+        var problem = await ReadAsync(response, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.True(problem.GetProperty("errors").TryGetProperty("wholesaleReasons[0]", out var _), problem.ToString());
+    }
+
+    [Fact]
+    public async Task AReasonWithANullCharacterIs422OnItsField()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, variantId) = await CreateWholesaleOrderAsync(client, factory, tenantId, userId);
+
+        var problem = await ReadAsync(
+            await PutAsync(client, tenantId, orderId, Edits([new OrderEditItemRequest(variantId, 3m)], (variantId, "a\0b"))),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.True(problem.GetProperty("errors").TryGetProperty("wholesaleReasons[0].reason", out var _), problem.ToString());
+    }
+
+    // Dos guardados a la vez de un pedido sin captura lo capturan los dos; el segundo choca con PK_order_requested_lines y sale
+    // como la concurrencia que es, no como un 500 con el nombre de la constraint.
+    [Fact]
+    public async Task CapturingTheSameOrderTwiceAtOnceIsAConcurrencyConflict()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, _) = await CreateWholesaleOrderAsync(client, factory, tenantId, userId);
+        await DropTheCaptureAsync(factory, orderId);
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstOrder = await first.ServiceProvider.GetRequiredService<IOrderRepository>()
+            .FindByIdAsync(tenantId, new OrderId(orderId), Ct);
+        var secondOrder = await second.ServiceProvider.GetRequiredService<IOrderRepository>()
+            .FindByIdAsync(tenantId, new OrderId(orderId), Ct);
+        firstOrder!.CaptureRequestedLines();
+        secondOrder!.CaptureRequestedLines();
+        await first.ServiceProvider.GetRequiredService<IQuotationsUnitOfWork>().SaveChangesAsync(Ct);
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            second.ServiceProvider.GetRequiredService<IQuotationsUnitOfWork>().SaveChangesAsync(Ct));
+
+        Assert.Equal("concurrency.conflict", error.Code);
     }
 
     [Fact]
