@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **RRHH: la hoja de vida se puede adjuntar al crear el empleado (`resumeFileId`),** y su error sale en su propio campo, distinto del PDF del contrato.
+  Sin migración; rama `feature/employee-create-resume-952`, tarjeta https://trello.com/c/wHWmF4WG.
 - 2026-12-30 — **RRHH: la ficha del empleado guarda su hoja de vida en PDF,** y la adjunta o quita quien gestiona empleados, sin permisos de contrato.
   Migración `AddEmployeeResume` (sólo añade; el rollback tiene un límite, ver `estado.md`); rama `feature/employee-resume-950`, tarjeta https://trello.com/c/cacNxfNR.
 - 2026-12-30 — **Orden de compra vinculada: una línea cuyo precio cambió un centavo ya sale como cambiada,** y el aviso de orden aprobada lo dice.
