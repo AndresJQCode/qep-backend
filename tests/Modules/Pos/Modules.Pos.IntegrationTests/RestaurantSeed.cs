@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Pricing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
@@ -56,6 +57,20 @@ internal static class RestaurantSeed
             new KitchenRoundId(Guid.CreateVersion7()), [Item("Limonada", 1m, 6_000m)], "COP", PriceRounding.LegacyFor("COP"),
             check.WaiterId, check.WaiterName, Now);
         db.TableChecks.Add(check);
+        // Spec 911: una venta atada a una cuenta, para que el purgador pruebe el orden que pide la FK (ventas antes que cuentas).
+        var session = await db.CashSessions.FirstOrDefaultAsync(value => value.TenantId == tenantId, TestContext.Current.CancellationToken);
+        if (session is not null)
+        {
+            var item = Guid.CreateVersion7();
+            var sale = PosSale.Create(
+                PosSaleId.New(), new string('d', 64), session,
+                [new PosSaleLineInput(item, item, "LIM-1", "Limonada", 1m, 6_000m, 0m, 8)],
+                [new PosPaymentInput(PosPaymentMethod.Card, 6_600m, null, null)], Now,
+                tipAmount: 600m, tableCheckId: check.Id);
+            sale.AssignNumber(900_000);
+            db.Sales.Add(sale);
+        }
+
         var settings = RestaurantSettings.CreateDefault(tenantId);
         settings.Replace([Guid.CreateVersion7()], Now);
         db.RestaurantSettings.Add(settings);
