@@ -32,9 +32,11 @@ public enum TableCheckStatus
     Released,
 }
 
-/// <summary>Los estados de listo y entregado llegan con la cocina; se guarda como texto, así que no piden migración.</summary>
+/// <summary>Listo y entregado llegaron con la cocina (spec 909); se guarda como texto, así que no piden migración.</summary>
 public enum CheckItemStatus
 {
     Sent,
     Cancelled,
+    Ready,
+    Served,
 }

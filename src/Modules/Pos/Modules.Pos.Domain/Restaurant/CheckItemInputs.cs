@@ -9,7 +9,8 @@ public sealed record CheckItemInput(
     decimal Quantity,
     decimal UnitPrice,
     int TaxPercentage,
-    string? Note);
+    string? Note,
+    bool SkipsKitchen = false);
 
 /// <summary>Lo que pidió el cliente por un plato; con esto se reconoce el reenvío de una comanda.</summary>
 public sealed record RequestedCheckItem(Guid VariantId, decimal Quantity, string? Note);
