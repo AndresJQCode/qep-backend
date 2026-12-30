@@ -18,6 +18,12 @@ internal sealed class InMemoryFloorRepository : IFloorRepository
         return Task.FromResult(Stored.SingleOrDefault(floor => floor.TenantId == tenantId));
     }
 
+    public Task<string?> FindTableNameAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult(Stored.SingleOrDefault(floor => floor.TenantId == tenantId)?.FindTable(tableId)?.Name);
+    }
+
     public void Add(Floor floor) => Added.Add(floor);
 }
 
@@ -34,6 +40,18 @@ internal sealed class InMemoryTableCheckRepository : ITableCheckRepository
     {
         Reads++;
         return Task.FromResult(Stored.SingleOrDefault(check => check.TenantId == tenantId && check.Id == id));
+    }
+
+    public Task<TableCheck?> FindWithRoundsAsync(
+        Guid tenantId, TableCheckId id, bool forUpdate, CancellationToken cancellationToken) =>
+        FindAsync(tenantId, id, forUpdate, cancellationToken);
+
+    public Task<TableCheckId?> FindIdByItemAsync(Guid tenantId, CheckItemId itemId, CancellationToken cancellationToken)
+    {
+        Reads++;
+        var found = Stored.SingleOrDefault(check =>
+            check.TenantId == tenantId && check.Rounds.Any(round => round.Items.Any(item => item.Id == itemId)));
+        return Task.FromResult(found?.Id);
     }
 
     public Task<IReadOnlyList<TableCheck>> ListOpenAsync(Guid tenantId, CancellationToken cancellationToken)

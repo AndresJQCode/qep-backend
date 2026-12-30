@@ -19,6 +19,7 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
     private const string OneOpenPerTableIndex = "IX_table_checks_one_open_per_table";
     private const string TableChecksPrimaryKey = "PK_table_checks";
     private const string RestaurantFloorsPrimaryKey = "PK_restaurant_floors";
+    private const string KitchenRoundsPrimaryKey = "PK_kitchen_rounds";
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -52,6 +53,10 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
         {
             // Interno: la apertura lo consume y relee. Nunca sale por HTTP.
             throw new PosDomainException("restaurant.check.id_taken", "The check id is already in use.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, KitchenRoundsPrimaryKey))
+        {
+            throw new PosDomainException("restaurant.check.id_conflict", "The round id belongs to another round.");
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, RestaurantFloorsPrimaryKey))
         {

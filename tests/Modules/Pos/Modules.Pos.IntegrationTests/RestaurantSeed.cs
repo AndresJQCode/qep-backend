@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Pricing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
@@ -40,14 +41,21 @@ internal static class RestaurantSeed
         TableCheck.Open(
             id ?? new TableCheckId(Guid.CreateVersion7()), floor.TenantId, floor.Tables[0], 3, waiter, "Laura Gómez", Now);
 
-    /// <summary>Un salón con una cuenta abierta: deja una fila en cada una de las cinco tablas del restaurante.</summary>
+    public static CheckItemInput Item(string name, decimal quantity, decimal unitPrice, string? note = null) =>
+        new(Guid.CreateVersion7(), Guid.CreateVersion7(), "PLT-1", name, quantity, unitPrice, 8, note);
+
+    /// <summary>Un salón con una cuenta abierta y una comanda: deja una fila en cada una de las siete tablas del restaurante.</summary>
     public static async Task SeedAsync(QepApiFactory factory, Guid tenantId)
     {
         var floor = NewFloor(tenantId, Layout());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PosDbContext>();
         db.Floors.Add(floor);
-        db.TableChecks.Add(NewCheck(floor, new MemberId(Guid.CreateVersion7())));
+        var check = NewCheck(floor, new MemberId(Guid.CreateVersion7()));
+        check.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()), [Item("Limonada", 1m, 6_000m)], "COP", PriceRounding.LegacyFor("COP"),
+            check.WaiterId, check.WaiterName, Now);
+        db.TableChecks.Add(check);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 }
