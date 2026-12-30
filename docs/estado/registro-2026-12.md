@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Proyectos: el correo de la prefactura lleva el enlace público en producción** (`Projects__PreInvoices__PublicLinks: "true"`); rige desde el próximo despliegue.
+  Falta que el owner confirme `NOTIFICATIONS_APP_BASE_URL` y pruebe un envío; rama `chore/pre-invoice-links-923`, tarjeta https://trello.com/c/pbmgcoH1.
 - 2026-12-30 — **Restaurante 1: salón, mesas y cuentas de mesa en `/restaurant`,** capacidad `restaurant` apagada y roles Mesero y Cocina; dos migraciones que no borran datos.
   Pruebas escritas y sin correr por decisión del owner; rama `feature/restaurant-floor-905`, tarjeta https://trello.com/c/FOLkOZ6l.
 - 2026-12-29 — **Un borrador creado, guardado o cambiado de cliente mientras se edita la ficha ya no queda con los datos tributarios viejos;** guardar mientras se fusiona al cliente responde `412`.
