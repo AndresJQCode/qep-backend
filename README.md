@@ -3380,6 +3380,13 @@ enviarla, crea el pedido en el tenant mayorista (`source: "Wholesale"`, `externa
 - **Enviar** es idempotente por la clave `purchase-order:{comprador}:{orden}`: un reintento adopta el pedido que ya existe con sus
   líneas, sin revalidar. Si el motor de pedidos del mayorista lo rechaza, o su moneda ya no es la de la orden, `409
 purchases.order.wholesaler_rejected` (el código interno queda en el log).
+- **Disponible por línea** (tarjeta 939): `GET /orders/{id}` y `POST /orders/{id}/preview` traen en cada línea
+  `availableQuantity`, las existencias propias del producto (todas las bodegas, sin la consignación de un cliente) que no están
+  reservadas por otros pedidos, para que veas antes de aprobar qué no puedes despachar. Las demás respuestas con el detalle del
+  pedido (como la de `PUT /orders/{id}`) traen el mismo valor. Es `null` cuando no aplica: el pedido no es mayorista por aprobar
+  (manual, ya aprobado o anulado), el módulo `wms` está apagado, el producto no maneja inventario (o es un servicio, o la
+  variante ya no existe) o la línea es un regalo. En las cotizaciones siempre es `null`. Un producto sin saldo, o con más
+  reservado que existencias, responde `0`. No pide `wms.stock.read` y no bloquea guardar ni aprobar.
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
