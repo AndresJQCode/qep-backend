@@ -66,9 +66,10 @@ public sealed class StockSummaryPlanTests
     [Fact]
     public async Task TheRewrittenViewKeepsColumnsAndRows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        // Base vacía, como toda prueba de migración: la migra el arranque del host y no la plantilla.
+        await using var database = await StartEmptyDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedTenantAsync(factory);
         await SeedLedgerAsync(database, factory);
         await using var scope = factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
