@@ -4,10 +4,11 @@ using Modules.Hr.Application;
 namespace Modules.Hr.Infrastructure.Persistence;
 
 /// <summary>
-/// Spec 2026-11-26 («Referencias»): las cinco tablas de Hr con <c>document_file_id</c>. LINQ sobre el mapeo, no SQL crudo: renombrar una
+/// Spec 2026-11-26 («Referencias»): las seis tablas de Hr que nombran un PDF (cinco con <c>document_file_id</c> y
+/// <c>employees.resume_file_id</c>, la hoja de vida). LINQ sobre el mapeo, no SQL crudo: renombrar una
 /// columna rompe el mapeo, no la pregunta en silencio. Contratos, salarios, cargo y lugar y prórrogas no llevan tenant: se acotan por
-/// <c>employees.tenant_id</c> (contrato → empleado; registro → contrato → empleado). Los exámenes médicos, por su propio <c>tenant_id</c>.
-/// Los índices parciales <c>IX_&lt;tabla&gt;_document_file_id</c> hacen que cada pregunta no recorra la tabla entera.
+/// <c>employees.tenant_id</c> (contrato → empleado; registro → contrato → empleado). Los exámenes médicos y los empleados, por su propio <c>tenant_id</c>.
+/// Los índices parciales <c>IX_&lt;tabla&gt;_document_file_id</c> e <c>IX_employees_resume_file_id</c> hacen que cada pregunta no recorra la tabla entera.
 /// </summary>
 internal sealed class HrDocumentUsage(HrDbContext dbContext) : IHrDocumentUsage
 {
@@ -32,6 +33,7 @@ internal sealed class HrDocumentUsage(HrDbContext dbContext) : IHrDocumentUsage
                 .AnyAsync(cancellationToken);
         var inExams = await dbContext.MedicalExams.AsNoTracking()
             .AnyAsync(exam => exam.TenantId == tenantId && exam.DocumentFileId == fileId, cancellationToken);
+        var inResumes = await employees.AnyAsync(employee => employee.ResumeFileId == fileId, cancellationToken);
 
         var kinds = new HashSet<HrDocumentKind>();
         if (inContracts)
@@ -42,6 +44,11 @@ internal sealed class HrDocumentUsage(HrDbContext dbContext) : IHrDocumentUsage
         if (inExams)
         {
             kinds.Add(HrDocumentKind.MedicalExam);
+        }
+
+        if (inResumes)
+        {
+            kinds.Add(HrDocumentKind.Resume);
         }
 
         return kinds;
@@ -75,12 +82,16 @@ internal sealed class HrDocumentUsage(HrDbContext dbContext) : IHrDocumentUsage
         var fromExams = dbContext.MedicalExams.AsNoTracking()
             .Where(exam => exam.TenantId == tenantId && exam.DocumentFileId != null && ids.Contains(exam.DocumentFileId.Value))
             .Select(exam => exam.DocumentFileId!.Value);
+        var fromResumes = employees
+            .Where(employee => employee.ResumeFileId != null && ids.Contains(employee.ResumeFileId.Value))
+            .Select(employee => employee.ResumeFileId!.Value);
 
         var used = await fromContracts
             .Union(fromSalaries)
             .Union(fromAssignments)
             .Union(fromRenewals)
             .Union(fromExams)
+            .Union(fromResumes)
             .ToListAsync(cancellationToken);
         return used.ToHashSet();
     }
