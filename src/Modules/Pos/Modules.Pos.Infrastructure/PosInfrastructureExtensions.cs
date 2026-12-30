@@ -35,6 +35,7 @@ public static class PosInfrastructureExtensions
         services.AddScoped<IPosSaleEventPublisher, PosSaleEventPublisher>();
         services.AddScoped<IFloorRepository, FloorRepository>();
         services.AddScoped<ITableCheckRepository, TableCheckRepository>();
+        services.AddScoped<IRestaurantSettingsRepository, RestaurantSettingsRepository>();
         services.AddScoped<IUserReferenceProbe, PosUserReferenceProbe>();
         // Spec 2026-12-09: eliminar una empresa.
         services.AddScoped<ITenantDataPurger, PosTenantDataPurger>();

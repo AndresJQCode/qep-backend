@@ -23,6 +23,8 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
 
     public DbSet<TableCheck> TableChecks => Set<TableCheck>();
 
+    public DbSet<RestaurantSettings> RestaurantSettings => Set<RestaurantSettings>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureCashSession(modelBuilder);
@@ -33,6 +35,24 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         ConfigureOutboxProjection(modelBuilder);
         ConfigureRestaurant(modelBuilder);
         ConfigureKitchenRounds(modelBuilder);
+        ConfigureRestaurantSettings(modelBuilder);
+    }
+
+    // Spec 909: una fila por tenant.
+    private static void ConfigureRestaurantSettings(ModelBuilder modelBuilder)
+    {
+        var settings = modelBuilder.Entity<RestaurantSettings>();
+        settings.ToTable("restaurant_settings", "pos");
+        // PosUnitOfWork traduce su 23505 a restaurant.settings.already_created: dos primeros guardados a la vez.
+        settings.HasKey(value => value.TenantId).HasName("PK_restaurant_settings");
+        settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        settings.Ignore(value => value.KitchenExcludedCategoryIds);
+        // catalog.product_categories(id), sin FK: otro módulo.
+        settings.Property<List<Guid>>("_kitchenExcludedCategoryIds")
+            .HasColumnName("kitchen_excluded_category_ids")
+            .HasColumnType("uuid[]")
+            .IsRequired();
+        settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
     }
 
     // Spec 905, «Persistencia». La clave de piezas y cuentas lleva tenant_id porque el id lo pone el cliente: un id
@@ -120,6 +140,7 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         check.Property(value => value.WaiterName).HasColumnName("waiter_name").HasMaxLength(PosLimits.CashierNameMaxLength);
         check.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(10);
         check.Property(value => value.ItemsCount).HasColumnName("items_count").HasDefaultValue(0);
+        check.Property(value => value.ReadyItemsCount).HasColumnName("ready_items_count").HasDefaultValue(0);
         check.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
         // Con default 0, un pod viejo sigue abriendo cuentas durante el rollout.
         check.Property(value => value.Total).HasColumnName("items_total").HasPrecision(14, 2).HasDefaultValue(0m);
@@ -164,6 +185,8 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .HasForeignKey(item => new { item.TenantId, item.RoundId })
             .OnDelete(DeleteBehavior.Cascade);
         round.Navigation(value => value.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        // Un filtro de Items: sin esto EF lo toma por otra relación.
+        round.Ignore(value => value.KitchenItems);
 
         var item = modelBuilder.Entity<CheckItem>();
         item.ToTable("check_items", "pos");
@@ -189,7 +212,20 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         item.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(PosLimits.VoidReasonMaxLength);
         item.Property(value => value.CancelledAt).HasColumnName("cancelled_at");
         item.Property(value => value.CancelledBy).HasColumnName("cancelled_by").HasConversion(MemberIdConverter);
+        // Con default false, un pod viejo que inserte durante el rollout no manda el plato fuera de cocina. Al revés
+        // (goes_to_kitchen con default true) EF omitiría el false del INSERT.
+        item.Property(value => value.SkipsKitchen).HasColumnName("skips_kitchen").HasDefaultValue(false);
+        item.Property(value => value.ReadyAt).HasColumnName("ready_at");
+        item.Property(value => value.ReadyBy).HasColumnName("ready_by").HasConversion(MemberIdConverter);
+        item.Property(value => value.ServedAt).HasColumnName("served_at");
+        item.Property(value => value.ServedBy).HasColumnName("served_by").HasConversion(MemberIdConverter);
         item.Ignore(value => value.LineTotal);
+        // Las dos consultas de la cocina (spec 909). Ningún índice sobre (TenantId, RoundId): son las columnas de la FK y EF
+        // quitaría o volvería parcial IX_check_items_tenant_id_round_id.
+        item.HasIndex(value => value.TenantId, "IX_check_items_kitchen_pending")
+            .HasFilter("status = 'Sent' AND NOT skips_kitchen");
+        item.HasIndex(value => new { value.TenantId, value.CancelledAt }, "IX_check_items_cancelled")
+            .HasFilter("status = 'Cancelled'");
         // Bootstrapper.CatalogVariantUsageChecker filtra por tenant y variante en cada GET y PUT de producto.
         item.HasIndex(value => new { value.TenantId, value.VariantId }).HasDatabaseName("IX_check_items_variant");
     }
