@@ -72,7 +72,7 @@ public sealed class OpenTableCheckHandler(
                 checks.Add(check);
                 auditPublisher.Publish(
                     command.TenantId, executionContext.SubjectId, "restaurant.check.opened", "table_check",
-                    check.Id.Value.ToString(), "success", [], now);
+                    check.Id.Value.ToString(), "success", [$"tableId:{table.Id}"], now);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }

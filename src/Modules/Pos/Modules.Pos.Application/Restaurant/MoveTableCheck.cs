@@ -47,12 +47,14 @@ public sealed class MoveTableCheckHandler(
             throw TableCheckErrors.TableOccupied();
         }
 
+        // Se guarda antes de mover: la cuenta ya no la recuerda después.
+        var previousTableId = check.TableId;
         if (check.MoveTo(table))
         {
             var now = clock.UtcNow;
             auditPublisher.Publish(
                 command.TenantId, executionContext.SubjectId, "restaurant.check.moved", "table_check",
-                check.Id.Value.ToString(), "success", [], now);
+                check.Id.Value.ToString(), "success", [$"tableId:{previousTableId}->{table.Id}"], now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
