@@ -69,6 +69,15 @@ internal static class PosRegistration
         services.AddScoped<ICommandHandler<OpenTableCheckCommand, TableCheckOpening>, OpenTableCheckHandler>();
         services.AddScoped<ICommandHandler<MoveTableCheckCommand, TableCheckDto>, MoveTableCheckHandler>();
         services.AddScoped<ICommandHandler<ReleaseTableCheckCommand, TableCheckDto>, ReleaseTableCheckHandler>();
+        services.AddScoped<ICommandHandler<SendKitchenRoundCommand, KitchenRoundSending>, SendKitchenRoundHandler>();
+        services.AddScoped<ICommandHandler<CancelCheckItemCommand, TableCheckDetailDto>, CancelCheckItemHandler>();
+        services.AddScoped<IQueryHandler<GetTableCheckQuery, TableCheckDetailDto>, GetTableCheckHandler>();
+        services.AddScoped<
+            IQueryHandler<SearchRestaurantProductsQuery, PosPage<PosCatalogProductResponse>>,
+            SearchRestaurantProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<ListRestaurantCategoriesQuery, PosCategoriesResponse>,
+            ListRestaurantCategoriesHandler>();
         services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
         return services;
     }

@@ -1129,6 +1129,7 @@ Modules.Pos.Application.PreviewPosSaleValidator | . | lines[]
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | discountPercentage
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | quantity
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | variantId
+Modules.Pos.Application.Restaurant.CancelCheckItemValidator | . | reason
 Modules.Pos.Application.Restaurant.MoveTableCheckValidator | . | tableId
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | guestCount
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | id
@@ -1163,6 +1164,12 @@ Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRu
 Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | id
 Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | name
 Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | widthM
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | . | id
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | . | items
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | . | items[]
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | note
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | quantity
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | variantId
 Modules.Pos.Application.SearchPosCustomersValidator | . | search
 Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize
