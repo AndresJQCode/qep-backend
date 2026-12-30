@@ -30,6 +30,9 @@ public enum TableCheckStatus
 {
     Open,
     Released,
+
+    /// <summary>Cobrada (spec 911): la mesa queda libre y la venta guarda el dinero.</summary>
+    Charged,
 }
 
 /// <summary>Listo y entregado llegaron con la cocina (spec 909); se guarda como texto, así que no piden migración.</summary>

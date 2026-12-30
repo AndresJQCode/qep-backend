@@ -4,12 +4,18 @@ using BuildingBlocks.Domain.Pricing;
 namespace Modules.Pos.Domain.Restaurant;
 
 /// <summary>
-/// Cuenta de mesa (specs 905 y 907). Se abre, se mueve, se libera y recibe comandas; todavía no cobra. Es la raíz: las
+/// Cuenta de mesa (specs 905, 907 y 911). Se abre, se mueve, se libera, recibe comandas y se cobra. Es la raíz: las
 /// comandas y los platos sólo cambian a través de ella.
 /// </summary>
 public sealed class TableCheck
 {
     private readonly List<KitchenRound> _rounds = [];
+
+    /// <summary>
+    /// La regla con que se cobra una cuenta: el precio de cada plato ya se redondeó al enviarlo, así que sobre 2 decimales esto es
+    /// la identidad. Con la regla vigente del tenant, cambiarla después movería el precio que el cliente vio.
+    /// </summary>
+    public static readonly PriceRounding FixedPrices = new(2, PriceRoundingMode.Nearest);
 
     private TableCheck()
     {
@@ -54,6 +60,9 @@ public sealed class TableCheck
     public DateTimeOffset? ClosedAt { get; private set; }
 
     public MemberId? ClosedBy { get; private set; }
+
+    /// <summary>Cuándo pidieron la cuenta; nula si no la han pedido o si desde entonces se envió otra comanda.</summary>
+    public DateTimeOffset? BillRequestedAt { get; private set; }
 
     public static TableCheck Open(
         TableCheckId id,
@@ -113,6 +122,8 @@ public sealed class TableCheck
         }
 
         _rounds.Add(round);
+        // La mesa siguió consumiendo: la cuenta que se llevó ya no sirve.
+        BillRequestedAt = null;
         RecalculateTotals();
         return round;
     }
@@ -188,6 +199,9 @@ public sealed class TableCheck
             return false;
         }
 
+        // Una cuenta cobrada ya no está abierta, aunque conserve sus platos.
+        EnsureOpen();
+
         if (ItemsCount > 0)
         {
             throw new PosDomainException("restaurant.check.has_items", "A check with items cannot be released.");
@@ -199,11 +213,69 @@ public sealed class TableCheck
         return true;
     }
 
+    /// <summary>
+    /// Los platos sin cancelar, por comanda y, en ella, por posición. Es un método y no una propiedad para que EF no lo tome por
+    /// otra relación.
+    /// </summary>
+    public IReadOnlyList<CheckItem> ActiveItems() =>
+        [.. Rounds.SelectMany(round => round.Items).Where(item => item.Status != CheckItemStatus.Cancelled)];
+
+    /// <summary>El valor sin impuestos, el mismo subtotal que tendrá la venta: la base de la propina sugerida.</summary>
+    public decimal NetTotal(Func<int, int> effectiveTaxPercentage) =>
+        VatIncludedLine.Round(ActiveItems().Sum(item => VatIncludedLine.Compute(
+            item.Quantity, item.UnitPrice, 0m, effectiveTaxPercentage(item.TaxPercentage), FixedPrices).Subtotal));
+
+    /// <summary>
+    /// Lo que se mira antes de cobrar, en este orden: cuenta abierta, platos entregados, moneda de la caja y total que vio el
+    /// cajero. Sin comandas no hay moneda que comparar.
+    /// </summary>
+    public void EnsureChargeable(string currency, decimal expectedTotal)
+    {
+        EnsureOpen();
+
+        if (ActiveItems().Any(item => item.Status is CheckItemStatus.Sent or CheckItemStatus.Ready))
+        {
+            throw new PosDomainException("restaurant.check.pending_items", "Some items have not been served yet.");
+        }
+
+        if (Currency is not null && !string.Equals(Currency, currency, StringComparison.Ordinal))
+        {
+            throw new PosDomainException(
+                "restaurant.check.currency_mismatch", "The cash session is in another currency than the check.");
+        }
+
+        if (Total != expectedTotal)
+        {
+            throw new PosDomainException("restaurant.check.total_changed", "The check total changed.");
+        }
+    }
+
+    /// <summary>Cierra la cuenta al cobrarla; la mesa queda libre. Quien cobra ya comprobó <see cref="EnsureChargeable"/>.</summary>
+    public void Charge(MemberId member, DateTimeOffset now)
+    {
+        EnsureOpen();
+        Status = TableCheckStatus.Charged;
+        ClosedAt = now;
+        ClosedBy = member;
+    }
+
+    /// <returns><c>false</c> si ya estaba pedida.</returns>
+    public bool RequestBill(DateTimeOffset now)
+    {
+        EnsureOpen();
+
+        if (BillRequestedAt is not null)
+        {
+            return false;
+        }
+
+        BillRequestedAt = now;
+        return true;
+    }
+
     private void RecalculateTotals()
     {
-        var active = _rounds.SelectMany(round => round.Items)
-            .Where(item => item.Status != CheckItemStatus.Cancelled)
-            .ToList();
+        var active = ActiveItems();
         var total = VatIncludedLine.Round(active.Sum(item => item.LineTotal));
 
         PosSale.EnsureAmountsFit(active.Select(item => item.UnitPrice), total, 0m, 0m, total);
