@@ -103,7 +103,7 @@ public sealed class CreateEmployeeHandler(
     {
         if (resumeFileId is { } id && id == contractFileId)
         {
-            throw new HrDomainException(HrErrorCodes.FileNotFound, $"File '{id}' was not found or was not uploaded.");
+            throw HrDocumentAttachment.NotFound(id);
         }
 
         return await HrDocumentAttachment.ResolveUnusedAsync(
