@@ -45,6 +45,8 @@ public sealed class SendKitchenRoundHandler(
     IPosCashierLookup waiters,
     IMembershipDirectory membershipDirectory,
     IPosProductLookup products,
+    IRestaurantSettingsRepository settings,
+    IPosCategoryLookup categories,
     ITenantDefaultCurrency tenantDefaultCurrency,
     ITenantPriceRounding priceRounding,
     IExecutionContext executionContext,
@@ -116,6 +118,7 @@ public sealed class SendKitchenRoundHandler(
     {
         var found = await products.FindManyAsync(
             tenantId, items.Select(item => item.VariantId).Distinct().ToArray(), cancellationToken);
+        var excluded = await ExcludedCategoriesAsync(tenantId, cancellationToken);
         var inputs = new List<CheckItemInput>(items.Count);
         var unavailable = new List<int>();
         for (var index = 0; index < items.Count; index++)
@@ -130,9 +133,24 @@ public sealed class SendKitchenRoundHandler(
 
             inputs.Add(new CheckItemInput(
                 product.VariantId, product.ProductId, product.Code, product.Name, item.Quantity,
-                product.PriceIn(currency)!.Value, product.TaxPercentage, item.Note));
+                product.PriceIn(currency)!.Value, product.TaxPercentage, item.Note,
+                product.CategoryId is { } categoryId && excluded.Contains(categoryId)));
         }
 
         return unavailable.Count == 0 ? inputs : throw CheckItemException.ProductUnavailable(unavailable);
+    }
+
+    // La configuración se lee sin candado: la comanda usa la de antes o la de después, y las dos valen. El árbol sólo se pide
+    // si hay exclusiones: a lo sumo dos consultas por envío.
+    private async Task<IReadOnlySet<Guid>> ExcludedCategoriesAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var stored = await settings.FindAsync(tenantId, forUpdate: false, cancellationToken);
+        if (stored is null || stored.KitchenExcludedCategoryIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        return KitchenExclusions.Expand(
+            stored.KitchenExcludedCategoryIds, await categories.ListNodesAsync(tenantId, cancellationToken));
     }
 }

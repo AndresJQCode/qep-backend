@@ -151,7 +151,9 @@ internal sealed class PosProductLookup(
                 // un archivo en cuarentena o pendiente no debe llegar a la pantalla.
                 CatalogVariantReads.ImageUrlOf(fileId, found, tenantId),
                 // La miniatura es del mismo archivo y con la misma regla; sin ella, null (spec 2026-12-03 miniaturas-pos-mayorista).
-                CatalogVariantReads.ThumbnailUrlOf(fileId, found, tenantId));
+                CatalogVariantReads.ThumbnailUrlOf(fileId, found, tenantId),
+                // La cocina decide con ella si el plato pasa por allí (spec 909).
+                pair.Product.CategoryId?.Value);
         }).ToList();
         return (refs, found);
     }

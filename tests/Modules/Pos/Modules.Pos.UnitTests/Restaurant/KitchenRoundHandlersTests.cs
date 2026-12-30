@@ -25,7 +25,7 @@ public sealed class KitchenRoundHandlersTests
 
     private SendKitchenRoundHandler Sending(params string[] permissions) =>
         new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Waiters, _world.Members, _world.Products,
-            _world.DefaultCurrency, _world.PriceRounding, _world.Context(permissions), _world.Clock, _world.TenantClock,
+            _world.Settings, _world.Categories, _world.DefaultCurrency, _world.PriceRounding, _world.Context(permissions), _world.Clock, _world.TenantClock,
             new SendKitchenRoundValidator());
 
     private GetTableCheckHandler Reading(params string[] permissions) =>
@@ -383,6 +383,60 @@ public sealed class KitchenRoundHandlersTests
             ("restaurant.item.cancelled", "check_item", itemId.ToString()),
             (entry.Action, entry.ResourceType, entry.ResourceId));
         Assert.Equal([$"check:{check.Id.Value}", "item:HAM-1:1.5"], entry.ChangedFields);
+    }
+
+    /// <summary>La Limonada pasa a ser de «Gaseosas», hija de «Bebidas», que queda excluida de cocina.</summary>
+    private (Guid Drinks, Guid Sodas, PosProductRef Lemonade, RestaurantSettings Settings) ExcludeDrinks()
+    {
+        var drinks = Guid.CreateVersion7();
+        var sodas = Guid.CreateVersion7();
+        _world.Categories.Categories.Add((_world.TenantId, new PosCategoryRef(drinks, "Bebidas", null, 0, null)));
+        _world.Categories.Categories.Add((_world.TenantId, new PosCategoryRef(sodas, "Gaseosas", drinks, 0, null)));
+        var lemonade = _lemonade with { CategoryId = sodas };
+        _world.Products.Replace(lemonade);
+        var settings = RestaurantSettings.CreateDefault(_world.TenantId);
+        settings.Replace([drinks], RestaurantWorld.Now);
+        _world.Settings.Stored.Add(settings);
+        return (drinks, sodas, lemonade, settings);
+    }
+
+    private static IEnumerable<bool> SkippedBy(TableCheck check) =>
+        check.Rounds.SelectMany(round => round.Items).Select(item => item.SkipsKitchen);
+
+    [Fact]
+    public async Task AnItemOfAnExcludedCategorySkipsTheKitchen()
+    {
+        var check = Seed();
+        ExcludeDrinks();
+
+        // La hamburguesa no tiene categoría: siempre va a cocina.
+        await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(), Lemonade());
+
+        Assert.Equal([false, true], SkippedBy(check));
+    }
+
+    [Fact]
+    public async Task ChangingTheSettingsDoesNotTouchWhatWasSent()
+    {
+        var check = Seed();
+        var (_, _, _, settings) = ExcludeDrinks();
+        await SendAsync(check.Id.Value, Guid.CreateVersion7(), Lemonade());
+
+        settings.Replace([], RestaurantWorld.Now);
+        await SendAsync(check.Id.Value, Guid.CreateVersion7(), Lemonade());
+
+        Assert.Equal([true, false], SkippedBy(check));
+    }
+
+    [Fact]
+    public async Task WithoutExclusionsTheCategoriesAreNotRead()
+    {
+        var check = Seed();
+
+        await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(), Lemonade());
+
+        Assert.Equal(0, _world.Categories.NodeReads);
+        Assert.Equal([false, false], SkippedBy(check));
     }
 
     [Fact]

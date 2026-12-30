@@ -56,7 +56,8 @@ public sealed record PosProductRef(
     IReadOnlyDictionary<string, decimal> Prices,
     int TaxPercentage,
     string? ImageUrl,
-    string? ThumbnailUrl = null);
+    string? ThumbnailUrl = null,
+    Guid? CategoryId = null);
 
 /// <summary>Un producto de la cuadrícula del POS con sus variantes vendibles.</summary>
 /// <param name="Name">El nombre del producto, sin opciones.</param>

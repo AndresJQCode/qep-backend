@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Application;
 using Testcontainers.PostgreSql;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
@@ -113,6 +114,32 @@ public sealed class PosCategoryApiTests
         Assert.Empty(foreignPage.Items);
         Assert.Equal(0, foreignPage.Total);
         Assert.DoesNotContain(list!.Items, item => item.Id == foreign);
+    }
+
+    // Spec 909: la cocina expande las categorías excluidas con el árbol y con la categoría de cada variante.
+    [Fact]
+    public async Task TheLookupsGiveTheTreeAndTheCategoryOfEachVariant()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var arranged = await ArrangeAsync(factory, database);
+        var tenantId = arranged.World.Tenant.TenantId;
+        var grid = await GridAsync(arranged.World.Admin, $"{arranged.World.Url}/products");
+        var variants = grid.Items.ToDictionary(item => item.Name, item => item.Variants[0].VariantId);
+        using var scope = factory.Services.CreateScope();
+        var categories = scope.ServiceProvider.GetRequiredService<IPosCategoryLookup>();
+        var products = scope.ServiceProvider.GetRequiredService<IPosProductLookup>();
+
+        var nodes = await categories.ListNodesAsync(tenantId, TestContext.Current.CancellationToken);
+        var found = await products.FindManyAsync(
+            tenantId, [variants["Cola"], variants["Agua"], variants["Jabón"]], TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [(arranged.Bebidas, (Guid?)null), (arranged.Gaseosas, arranged.Bebidas)],
+            nodes.Select(node => (node.Id, node.ParentId)).OrderBy(node => node.ParentId is not null));
+        Assert.Equal(arranged.Gaseosas, found[variants["Cola"]].CategoryId);
+        Assert.Equal(arranged.Bebidas, found[variants["Agua"]].CategoryId);
+        Assert.Null(found[variants["Jabón"]].CategoryId);
     }
 
     // Spec 2026-10-26-categorias-pos-acceso-rapido: the tenant pins through Catalog and the cashier reads
