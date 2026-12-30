@@ -2175,6 +2175,19 @@ del cliente o crea uno ganado (`pipeline.deal_orders`). La lista (`GET /orders?s
 detalle, el Excel y el reporte de pedidos leen del pedido. Los pedidos que existían antes los copió
 la migración `AddOrderOwnData` desde su cotización.
 
+**Cuerpos inválidos y topes (tarjeta 947).** Todos responden 422 `validation.failed` con el campo en `errors`:
+
+- Un elemento nulo en `items` o `gifts` (crear, guardar y sus vistas previas) o en `toAdd`
+  (`POST /orders/{id}/items`) se marca en su posición: `items[0]`, `gifts[0]`, `toAdd[0]`. `toAdd` ausente
+  o `null` responde en `toAdd`.
+- Una nota con el carácter NUL responde en `notes`, en las rutas que la reciben: crear, guardar y sus vistas
+  previas, convertir y sumar comprobantes.
+- Sólo en `PUT /orders/{id}` y `POST /orders/{id}/preview`: `items`, `gifts` y `wholesaleReasons` admiten
+  500 elementos cada una, o los que el pedido ya tiene de esa lista si son más; una lista que pasa da un solo
+  error, el suyo.
+- Sólo en esas dos rutas: la nota admite 4.000 caracteres, medidos recortados, o el largo de la nota guardada
+  si es mayor. Una nota larga guardada se puede reenviar y acortar, pero no crecer.
+
 #### Empresa sin cuenta e IVA por empresa
 
 Spec `docs/superpowers/specs/2026-11-17-reglas-de-empresa-design.md`. Una empresa puede no tener cuentas
@@ -2886,8 +2899,8 @@ teléfono del catálogo —`phone`, `customer_phone`, `billing_phone` y `shippin
 El número se parte con `libphonenumber` (`IPhoneNumberSplitter` de Customers, detrás del puerto `IQuotationPhoneNumbers`); lo que
 no es un número válido no se puede partir.
 
-`Observaciones` (`notes`) sale de las notas del pedido (`Order.Notes`, spec 2026-10-15), sin tope de
-largo. Al convertir, las notas del pedido son un solo campo, nunca una concatenación: el `notes` del
+`Observaciones` (`notes`) sale de las notas del pedido (`Order.Notes`, spec 2026-10-15), que no tienen tope de
+largo al crear ni al convertir: el tope sólo rige al editar el pedido (tarjeta 947). Al convertir, las notas del pedido son un solo campo, nunca una concatenación: el `notes` del
 cuerpo la reemplaza tal cual, `null` (o ausente) hereda las de la cotización y `""` la deja sin notas.
 
 Un layout guardado se aplica en la siguiente exportación de pedidos; el de cotizaciones no cambia.
