@@ -185,3 +185,20 @@ public sealed record KitchenTicketItemDto(Guid Id, string ProductName, decimal Q
 /// <param name="SuggestedTipPercentage">La propina que se sugiere al cobrar (spec 911), de 0 a 10; 10 si nadie la cambió.</param>
 public sealed record RestaurantSettingsDto(
     IReadOnlyList<Guid> KitchenExcludedCategoryIds, decimal SuggestedTipPercentage);
+
+/// <summary>
+/// Cómo queda lo que falta por pagar en partes iguales (spec 913): no guarda nada. Las partes vienen calculadas porque el navegador
+/// no divide.
+/// </summary>
+/// <param name="Total">Lo que falta por pagar, sin propina.</param>
+/// <param name="SuggestedTipAmount">La propina sugerida de lo que falta.</param>
+public sealed record TableCheckSplitDto(
+    Guid CheckId,
+    string Currency,
+    decimal Total,
+    decimal SuggestedTipAmount,
+    IReadOnlyList<TableCheckSplitPartDto> Parts);
+
+/// <param name="Amount">Lo que paga esta persona, sin propina: es voluntaria y se suma por persona.</param>
+/// <param name="SuggestedTipAmount">Su parte de la sugerida; puede ser 0.</param>
+public sealed record TableCheckSplitPartDto(decimal Amount, decimal SuggestedTipAmount);
