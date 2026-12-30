@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Restaurante 2: el mesero envía comandas con el precio fijo y un encargado cancela platos con motivo;** permiso nuevo `restaurant.item.cancel`, sólo en `admin`.
+  Migración aditiva `AddKitchenRounds`; capacidad apagada; rama `feature/restaurant-rounds-907`, tarjeta https://trello.com/c/BSttIP2Z.
 - 2026-12-30 — **Restaurante: la auditoría de abrir, mover y liberar una cuenta dice qué mesa,** y un salón con más piezas que el tope sólo reporta el tope.
   Deuda de la 905, sin migración; las carreras de mover y liberar quedan probadas; rama `chore/restaurant-debt-927`, tarjeta https://trello.com/c/5oKmg5NS.
 - 2026-12-30 — **Proyectos: el cronograma dice cuántos criterios lleva cada historia (`criteriaDone`, `criteriaTotal`) y cuándo terminan las historias (`storiesEndOn`),** para el gráfico nuevo.
