@@ -506,7 +506,7 @@ public sealed class CompositionRootTests
         // - los tres de Siigo (siigo.settings.manage, siigo.invoice.issue, siigo.calls.read, tarjeta 511): se retiran. El único permiso de
         //   SiigoPermissions repite invoicing.settings.manage y .Distinct no lo cuenta dos veces.
         // + los cuatro del restaurante (restaurant.*, spec 2026-12-30, contrato aprobado por el owner).
-        Assert.Equal(156, PermissionConstants().Length);
+        Assert.Equal(157, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1398,6 +1398,7 @@ public sealed class CompositionRootTests
             (RestaurantPermissions.TableServe, "Atender mesas", "medium", "restaurant.table", "Mesas del restaurante", "serve"),
             (RestaurantPermissions.LayoutManage, "Armar el salón", "medium", "restaurant.layout", "Salón del restaurante", "manage"),
             (RestaurantPermissions.KitchenOperate, "Trabajar en la cocina", "medium", "restaurant.kitchen", "Cocina del restaurante", "work"),
+            (RestaurantPermissions.ItemCancel, "Cancelar platos", "high", "restaurant.item", "Platos del restaurante", "cancel"),
         ];
         Assert.Equal(
             typeof(RestaurantPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -1423,7 +1424,7 @@ public sealed class CompositionRootTests
         foreach (var permission in new[]
         {
             RestaurantPermissions.TableRead, RestaurantPermissions.TableServe, RestaurantPermissions.LayoutManage,
-            RestaurantPermissions.KitchenOperate,
+            RestaurantPermissions.KitchenOperate, RestaurantPermissions.ItemCancel,
         })
         {
             Assert.NotNull(await policies.GetPolicyAsync(permission));
@@ -1452,6 +1453,9 @@ public sealed class CompositionRootTests
         Assert.DoesNotContain(RestaurantPermissions.TableServe, cashier.Permissions);
         Assert.DoesNotContain(RestaurantPermissions.LayoutManage, cashier.Permissions);
         Assert.DoesNotContain(RestaurantPermissions.KitchenOperate, cashier.Permissions);
+        // Spec 907: cancelar un plato ya enviado es de un encargado; ninguna plantilla sembrada lo es.
+        Assert.DoesNotContain(RestaurantPermissions.ItemCancel, cashier.Permissions);
+        Assert.DoesNotContain(RestaurantPermissions.ItemCancel, waiter.Permissions);
     }
 
     /// <summary>Spec 2026-12-13: la plantilla «Empleado» sólo pide lo propio y se siembra al prender <c>hr</c>.</summary>

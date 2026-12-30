@@ -1,7 +1,7 @@
 namespace Modules.Pos.Application.Restaurant;
 
 /// <summary>
-/// Spec 2026-12-30 (restaurante, salón y mesas), «Permisos». Los cuatro exigen la capacidad <c>restaurant</c> (RequiredModules) y
+/// Spec 2026-12-30 (restaurante, salón y mesas), «Permisos», y spec 907 (cancelar platos). Los cinco exigen la capacidad <c>restaurant</c> (RequiredModules) y
 /// cada uno necesita su política en AddAuthorization: sin ella, RequireAuthorization no resuelve y el síntoma es 500, no 403.
 /// </summary>
 public static class RestaurantPermissions
@@ -18,4 +18,7 @@ public static class RestaurantPermissions
     /// el principio. Las comandas llegan en la rebanada 3.
     /// </summary>
     public const string KitchenOperate = "restaurant.kitchen.operate";
+
+    /// <summary>Cancelar, con motivo, un plato ya enviado (spec 907). Es de un encargado: ninguna plantilla sembrada lo lleva.</summary>
+    public const string ItemCancel = "restaurant.item.cancel";
 }
