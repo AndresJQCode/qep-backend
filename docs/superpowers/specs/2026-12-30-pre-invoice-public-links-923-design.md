@@ -63,7 +63,7 @@ comprobarlo. Las prefacturas ya enviadas no ganan enlace solas: se reenvían.
 ## Código a imitar
 
 - `Quotations__PaymentProofs__PublicLinks: "true"` en `k8s/prod-configMap.yaml:174-180`: opción booleana literal con su comentario.
-- La fila `Storage:PaymentProofOrphanCleanup:DryRun` de `README.md:145`: dice el valor de `appsettings.json` y el de producción.
+- La fila `Storage:PaymentProofOrphanCleanup:DryRun` de `README.md:143`: dice el valor de `appsettings.json` y el de producción.
 
 ## Reglas del repo que aplican
 
@@ -87,7 +87,7 @@ Pruebas: ningún archivo nuevo ni modificado (motivo en `Diseño`).
    el papel del RED, porque no hay prueba que escribir.
 2. **Cambio (CA-1).** Agrega el bloque de `Diseño` al final de `k8s/prod-configMap.yaml` con la herramienta de edición. El archivo es UTF-8 con BOM y CRLF:
    conserva los dos.
-3. **Comprobación en verde (CA-1).** Repite la búsqueda del paso 1: una sola coincidencia. `git diff` muestra sólo las cuatro líneas nuevas, sin
+3. **Comprobación en verde (CA-1).** Repite la búsqueda del paso 1: una sola coincidencia. `git diff` muestra sólo el bloque nuevo (comentario y clave), sin
    caracteres rotos en las tildes. Después corre
    `dotnet test tests/ArchitectureTests/ArchitectureTests --filter "FullyQualifiedName~MultiReplicaInventoryTests"`, que lee el archivo real, y
    `dotnet test tests/Bootstrapper/Bootstrapper.UnitTests --filter "FullyQualifiedName~ProjectPreInvoiceUrlsTests"`, que fija el enlace con la opción
