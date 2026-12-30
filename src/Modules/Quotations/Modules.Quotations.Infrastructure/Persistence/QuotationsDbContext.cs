@@ -120,6 +120,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         refresh.Property(value => value.NextAttemptAt).HasColumnName("next_attempt_at");
         refresh.Property(value => value.Attempts).HasColumnName("attempts");
         refresh.HasIndex(value => value.NextAttemptAt).HasDatabaseName("IX_draft_catalog_refreshes_next_attempt_at");
+        // Spec 917: por él DueSql salta de tenant en tenant y toma los primeros de cada uno.
+        refresh.HasIndex(value => new { value.TenantId, value.NextAttemptAt, value.QuotationId })
+            .HasDatabaseName("IX_draft_catalog_refreshes_tenant_due");
     }
 
     // Spec WMS T7 §5.6 (D-25): el inbox del primer consumidor de Quotations, con la forma del de Compras.

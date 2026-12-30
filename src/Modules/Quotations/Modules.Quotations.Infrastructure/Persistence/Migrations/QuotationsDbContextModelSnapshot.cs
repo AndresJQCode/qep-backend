@@ -1844,6 +1844,9 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.HasIndex("NextAttemptAt")
                         .HasDatabaseName("IX_draft_catalog_refreshes_next_attempt_at");
 
+                    b.HasIndex("TenantId", "NextAttemptAt", "QuotationId")
+                        .HasDatabaseName("IX_draft_catalog_refreshes_tenant_due");
+
                     b.ToTable("draft_catalog_refreshes", "quotations");
                 });
 

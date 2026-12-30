@@ -204,6 +204,29 @@ public sealed class GenericInboxClaimsTests
         Assert.Equal(Now.AddSeconds(1), (await FindAsync(database.GetConnectionString(), messageId))?.ProcessedAt);
     }
 
+    // Spec 917 (CA-1b): sólo quedan terminados los mensajes que ningún consumidor tiene en el inbox.
+    [Fact]
+    public async Task FinishingUnclaimedMessagesLeavesTheClaimedOnesAlone()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var free = Guid.CreateVersion7();
+        var claimed = Guid.CreateVersion7();
+        await ClaimAsync(factory, claimed, Now, Curve);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+            Assert.Equal(1, await InboxClaims.FinishUnclaimedAsync<StorageInboxMessage>(
+                dbContext, Consumer, [free, claimed], Now.AddSeconds(1), Ct));
+        }
+
+        Assert.Equal(
+            new InboxRow(Now.AddSeconds(1), Now.AddSeconds(1), 0), await FindAsync(database.GetConnectionString(), free));
+        Assert.Null(await ClaimAsync(factory, free, Now.AddDays(1), Curve));
+        Assert.Equal(new InboxRow(null, Now.AddSeconds(5), 1), await FindAsync(database.GetConnectionString(), claimed));
+    }
+
     private static async Task<int?> ClaimAsync(
         StorageApiFactory factory, Guid messageId, DateTimeOffset now, IReadOnlyList<TimeSpan> leases)
     {

@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
+using Modules.Quotations.Infrastructure.Persistence;
+using Npgsql;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -96,6 +99,84 @@ public sealed class DraftCatalogRefreshQueueTests
 
         Assert.Single(due, row => row.TenantId == quiet);
         Assert.Equal(10, due.Count(row => row.TenantId == busy));
+    }
+
+    // Spec 917 (CA-4): con una cola larga el lote lee unas pocas filas por tenant, no toda la tabla. Base propia: la cola se llena
+    // y se le calculan estadísticas.
+    [Fact]
+    public async Task TheBatchReadsOnlyWhatItCanTake()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await RunAsync(connection, Seed(Guid.CreateVersion7(), 5_000));
+        await RunAsync(connection, Seed(Guid.CreateVersion7(), 1));
+        await RunAsync(connection, "ANALYZE quotations.draft_catalog_refreshes");
+
+        var sql = DraftCatalogRefreshQueue.DueSql(At);
+        var parameters = Enumerable.Range(0, sql.ArgumentCount).Select(index => (object)$"@p{index}").ToArray();
+        await using var explain = new NpgsqlCommand(
+            "EXPLAIN (ANALYZE, FORMAT JSON) " + string.Format(CultureInfo.InvariantCulture, sql.Format, parameters), connection);
+        for (var index = 0; index < sql.ArgumentCount; index++)
+        {
+            explain.Parameters.AddWithValue($"p{index}", sql.GetArgument(index)!);
+        }
+
+        using var plan = JsonDocument.Parse((string)(await explain.ExecuteScalarAsync(Ct))!);
+
+        var read = RowsRead(plan.RootElement[0].GetProperty("Plan"));
+        Assert.InRange(read, 1, 99);
+    }
+
+    // Protege el resultado: seis tenants con cola larga no dejan por fuera al que tiene una sola fila, que vence de última.
+    [Fact]
+    public async Task TheOldestOfEachTenantComesFirst()
+    {
+        await using var lease = await RentAsync();
+        var fx = await SetUpAsync(lease.Factory);
+        var busy = Enumerable.Range(0, 6).Select(_ => Guid.CreateVersion7()).ToArray();
+        foreach (var tenant in busy)
+        {
+            for (var index = 0; index < 12; index++)
+            {
+                await InsertRowAsync(fx, tenant, At.AddSeconds(index - 120));
+            }
+        }
+
+        var quiet = Guid.CreateVersion7();
+        await InsertRowAsync(fx, quiet, At);
+        var future = await InsertRowAsync(fx, Guid.CreateVersion7(), At.AddSeconds(1));
+
+        var due = await DueAsync(fx, At);
+
+        Assert.Equal(50, due.Count);
+        Assert.Single(due, row => row.TenantId == quiet);
+        Assert.All(due.GroupBy(row => row.TenantId), group => Assert.InRange(group.Count(), 1, 10));
+        Assert.DoesNotContain(due, row => row.QuotationId == future);
+    }
+
+    // Las filas vencidas de un tenant, una por segundo hacia atrás desde At.
+    private static string Seed(Guid tenantId, int rows) =>
+        "INSERT INTO quotations.draft_catalog_refreshes (quotation_id, tenant_id, requested_at, next_attempt_at, attempts) " +
+        $"SELECT gen_random_uuid(), '{tenantId}', at, at, 0 FROM (" +
+        $"SELECT timestamptz '{At.ToString("O", CultureInfo.InvariantCulture)}' - n * interval '1 second' AS at " +
+        $"FROM generate_series(1, {rows}) AS n) AS due";
+
+    private static async Task RunAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    // Filas × vueltas de cada nodo del plan que lee la tabla de la cola.
+    private static double RowsRead(JsonElement node)
+    {
+        var own = node.TryGetProperty("Relation Name", out var relation) && relation.GetString() == "draft_catalog_refreshes"
+            ? node.GetProperty("Actual Rows").GetDouble() * node.GetProperty("Actual Loops").GetDouble()
+            : 0;
+        return node.TryGetProperty("Plans", out var children)
+            ? own + children.EnumerateArray().Sum(RowsRead)
+            : own;
     }
 
     [Fact]
