@@ -1438,11 +1438,11 @@ public sealed class Order
     /// Guarda lo pedido con las líneas de hoy. Sólo en un pedido mayorista por aprobar que todavía no lo tiene; quien llama
     /// comprueba que nadie le haya cambiado las líneas. No es una edición: no sube <see cref="Version"/>.
     /// </summary>
-    public bool CaptureRequestedLines()
+    public void CaptureRequestedLines()
     {
         if (!IsAwaitingWholesaleApproval || _requestedLines.Count > 0)
         {
-            return false;
+            return;
         }
 
         var position = 0;
@@ -1453,8 +1453,6 @@ public sealed class Order
                 _requestedLines.Add(OrderRequestedLine.Capture(item, sourceLineId, ++position));
             }
         }
-
-        return _requestedLines.Count > 0;
     }
 
     /// <summary>Sólo un pedido mayorista lleva motivos del ajuste.</summary>
