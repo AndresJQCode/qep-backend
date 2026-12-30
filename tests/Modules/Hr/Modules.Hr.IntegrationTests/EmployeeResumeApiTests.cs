@@ -73,4 +73,270 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, asOnlyManage.StatusCode);
     }
+
+    private static string ResumeUrl(HrTenant tenant, JsonElement detail) => $"{EmployeeUrl(tenant, detail)}/resume";
+
+    private static Task<HttpResponseMessage> SetResumeAsync(HttpClient client, HrTenant tenant, JsonElement detail, Guid? fileId) =>
+        client.PutAsJsonAsync(ResumeUrl(tenant, detail), new { fileId }, Ct);
+
+    private static async Task<JsonElement> OkAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode} {response.StatusCode}: {await BodyAsync(response)}");
+        return await JsonOfAsync(response);
+    }
+
+    private static JsonElement ResumeOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("resume");
+
+    private static long VersionOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("version").GetInt64();
+
+    private static void AssertResume(Guid fileId, string fileName, JsonElement detail)
+    {
+        Assert.Equal(fileId, ResumeOf(detail).GetProperty("fileId").GetGuid());
+        Assert.Equal(fileName, ResumeOf(detail).GetProperty("fileName").GetString());
+    }
+
+    private static async Task<List<JsonElement>> ActivityAsync(HttpClient client, HrTenant tenant, JsonElement detail)
+    {
+        var page = await OkAsync(await client.GetAsync($"{EmployeeUrl(tenant, detail)}/activity?pageSize=100", Ct));
+        return [.. page.GetProperty("items").EnumerateArray()];
+    }
+
+    private async Task<(HrTenant Tenant, SeededSetup Setup, JsonElement Detail)> HiredAsync()
+    {
+        var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        return (tenant, setup, await HireAsync(tenant, setup));
+    }
+
+    [Fact]
+    public async Task AttachingAnswersTheWholeRecordAndBumpsTheVersion()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var manager = ManagerOf(tenant);
+        using var reader = ReaderOf(tenant);
+        var fileId = _fixture.Documents.Seed(fileName: "hoja.pdf");
+
+        var saved = await OkAsync(await SetResumeAsync(manager, tenant, detail, fileId));
+
+        AssertResume(fileId, "hoja.pdf", saved);
+        Assert.Equal(2, VersionOf(saved));
+        AssertResume(fileId, "hoja.pdf", await GetEmployeeAsync(tenant, detail));
+        AssertResume(fileId, "hoja.pdf", await GetEmployeeAsync(tenant, detail, reader));
+    }
+
+    [Fact]
+    public async Task AnEmployeeWithoutAResumeAnswersNull()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+
+        var read = await GetEmployeeAsync(tenant, detail);
+
+        Assert.Equal(JsonValueKind.Null, ResumeOf(detail).ValueKind);
+        Assert.Equal(JsonValueKind.Null, ResumeOf(read).ValueKind);
+    }
+
+    [Fact]
+    public async Task RemovingLeavesItNull()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed()));
+
+        var removed = await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, null));
+
+        Assert.Equal(JsonValueKind.Null, ResumeOf(removed).ValueKind);
+        Assert.Equal(JsonValueKind.Null, ResumeOf(await GetEmployeeAsync(tenant, detail)).ValueKind);
+    }
+
+    [Theory]
+    [InlineData(HrDocumentState.NotFound, "hr.file.not_found")]
+    [InlineData(HrDocumentState.NotUploaded, "hr.file.not_found")]
+    [InlineData(HrDocumentState.Rejected, "hr.file.rejected")]
+    public async Task AnInvalidFileIs422AndKeepsThePreviousOne(HrDocumentState state, string code)
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        var previous = _fixture.Documents.Seed(fileName: "hoja.pdf");
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, previous));
+        var activityBefore = await ActivityAsync(tenant.Hr, tenant, detail);
+
+        var response = await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed(state));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(code, CodeOf(await JsonOfAsync(response)));
+        var read = await GetEmployeeAsync(tenant, detail);
+        AssertResume(previous, "hoja.pdf", read);
+        Assert.Equal(2, VersionOf(read));
+        Assert.Equal(activityBefore.Count, (await ActivityAsync(tenant.Hr, tenant, detail)).Count);
+    }
+
+    [Theory]
+    [InlineData("contract")]
+    [InlineData("exam")]
+    [InlineData("resume")]
+    public async Task AFileOfAnotherRecordIs422(string record)
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var file = _fixture.Documents.Seed();
+        var detail = await HireAsync(tenant, HireBody(setup, documentFileId: record == "contract" ? file : null));
+        if (record == "exam")
+        {
+            var url = $"{EmployeeUrl(tenant, detail)}/medical-exams";
+            var exams = await OkAsync(await tenant.Hr.PostAsJsonAsync(
+                url,
+                new { type = "Periodic", examDate = "2026-11-10", provider = (string?)null, restrictions = (string?)null, recommendations = (string?)null, restrictionsUntil = (string?)null },
+                Ct));
+            var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
+            await OkAsync(await tenant.Hr.PutAsJsonAsync($"{url}/{examId}/document", new { fileId = file }, Ct));
+        }
+        else if (record == "resume")
+        {
+            var other = await HireAsync(tenant, setup, "99887766");
+            await OkAsync(await SetResumeAsync(tenant.Hr, tenant, other, file));
+        }
+
+        using var manager = ManagerOf(tenant);
+        var response = await SetResumeAsync(manager, tenant, detail, file);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("hr.file.not_found", CodeOf(await JsonOfAsync(response)));
+        Assert.Equal(JsonValueKind.Null, ResumeOf(await GetEmployeeAsync(tenant, detail)).ValueKind);
+    }
+
+    [Fact]
+    public async Task ResendingTheSameFileChangesNothingElse()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        var fileId = _fixture.Documents.Seed(fileName: "hoja.pdf");
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, fileId));
+        var activityBefore = await ActivityAsync(tenant.Hr, tenant, detail);
+
+        var again = await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, fileId));
+
+        AssertResume(fileId, "hoja.pdf", again);
+        Assert.Equal(3, VersionOf(again));
+        Assert.Equal(activityBefore.Count, (await ActivityAsync(tenant.Hr, tenant, detail)).Count);
+    }
+
+    [Theory]
+    [InlineData("Retired")]
+    [InlineData("Deactivated")]
+    public async Task ARetiredOrDeactivatedEmployeeAcceptsIt(string status)
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var manager = ManagerOf(tenant);
+        var contractId = detail.GetProperty("contract").GetProperty("id").GetGuid();
+        var left = status == "Retired"
+            ? await OkAsync(await tenant.Hr.PostAsJsonAsync(
+                $"{EmployeeUrl(tenant, detail)}/contracts/{contractId}/terminate",
+                new { reason = "Resignation", date = "2026-11-30", notes = (string?)null }, Ct))
+            : await OkAsync(await tenant.Hr.PostAsJsonAsync($"{EmployeeUrl(tenant, detail)}/deactivate", new { date = "2026-11-30" }, Ct));
+        Assert.Equal(status, left.GetProperty("employee").GetProperty("status").GetString());
+        var fileId = _fixture.Documents.Seed(fileName: "hoja.pdf");
+
+        var attached = await OkAsync(await SetResumeAsync(manager, tenant, detail, fileId));
+        var removed = await OkAsync(await SetResumeAsync(manager, tenant, detail, null));
+
+        AssertResume(fileId, "hoja.pdf", attached);
+        Assert.Equal(JsonValueKind.Null, ResumeOf(removed).ValueKind);
+        Assert.Equal(status, removed.GetProperty("employee").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task WritingNeedsReadAndManage()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var reader = ReaderOf(tenant);
+        using var onlyManage = tenant.Client(HrPermissions.EmployeeManage);
+        var previous = _fixture.Documents.Seed(fileName: "hoja.pdf");
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, previous));
+
+        foreach (var client in new[] { reader, onlyManage })
+        {
+            var attach = await SetResumeAsync(client, tenant, detail, _fixture.Documents.Seed());
+            var remove = await SetResumeAsync(client, tenant, detail, null);
+
+            Assert.Equal(HttpStatusCode.Forbidden, attach.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, remove.StatusCode);
+        }
+
+        AssertResume(previous, "hoja.pdf", await GetEmployeeAsync(tenant, detail));
+    }
+
+    [Fact]
+    public async Task AnotherTenantInTheRouteIs403()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var other = await NewTenantAsync(_fixture);
+        var employeeId = detail.GetProperty("employee").GetProperty("id").GetGuid();
+
+        var foreign = await other.Hr.PutAsJsonAsync(ResumeUrl(tenant, detail), new { fileId = (Guid?)null }, Ct);
+        var missing = await tenant.Hr.PutAsJsonAsync($"{tenant.Url}/employees/{Guid.NewGuid()}/resume", new { fileId = (Guid?)null }, Ct);
+        var elsewhere = await other.Hr.PutAsJsonAsync($"{other.Url}/employees/{employeeId}/resume", new { fileId = (Guid?)null }, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Equal("authorization.denied", CodeOf(await JsonOfAsync(foreign)));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("hr.employee.not_found", CodeOf(await JsonOfAsync(missing)));
+        Assert.Equal(HttpStatusCode.NotFound, elsewhere.StatusCode);
+    }
+
+    [Fact]
+    public async Task TheManagerGetsAMaskedAnswer()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var payment = new { paymentMethod = "Other", bankName = (string?)null, bankAccountType = (string?)null, bankAccountNumber = (string?)null };
+        var detail = await HireAsync(tenant, HireBody(setup, payment: payment));
+        using var manager = ManagerOf(tenant);
+
+        var saved = await OkAsync(await SetResumeAsync(manager, tenant, detail, _fixture.Documents.Seed()));
+
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("contract").ValueKind);
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("employee").GetProperty("payment").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, ResumeOf(saved).ValueKind);
+    }
+
+    [Fact]
+    public async Task TheActivityShowsItWithoutContractPermissions()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+        using var reader = ReaderOf(tenant);
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed(fileName: "hoja-1.pdf")));
+        _fixture.Clock.UtcNow = HrApiFixture.DefaultNow.AddMinutes(1);
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed(fileName: "hoja-2.pdf")));
+
+        var entries = (await ActivityAsync(reader, tenant, detail))
+            .Where(item => item.GetProperty("action").GetString() == "ResumeUpdated")
+            .ToList();
+
+        Assert.Equal(2, entries.Count);
+        var latest = entries[0];
+        Assert.Equal("Personal", latest.GetProperty("category").GetString());
+        var change = Assert.Single(latest.GetProperty("changes").EnumerateArray());
+        Assert.Equal("resume", change.GetProperty("field").GetString());
+        Assert.Equal("hoja-1.pdf", change.GetProperty("before").GetString());
+        Assert.Equal("hoja-2.pdf", change.GetProperty("after").GetString());
+    }
+
+    [Fact]
+    public async Task TheWriteIsAudited()
+    {
+        var (tenant, _, detail) = await HiredAsync();
+        using var owned = tenant;
+
+        await OkAsync(await SetResumeAsync(tenant.Hr, tenant, detail, _fixture.Documents.Seed()));
+
+        var employeeId = detail.GetProperty("employee").GetProperty("id").GetGuid().ToString();
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "hr.employee.resume_updated", employeeId));
+    }
 }
+

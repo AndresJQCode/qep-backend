@@ -176,6 +176,7 @@ public sealed class EmployeeDetailComposer(
                 payment.BankAccountNumber,
                 payment.BankCode)
             : null,
+        FileOf(employee.ResumeFileId, employee.ResumeFileName),
         employee.Status.ToString(),
         employee.Version,
         employee.CreatedAt,

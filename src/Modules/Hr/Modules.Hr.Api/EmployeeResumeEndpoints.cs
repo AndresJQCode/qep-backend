@@ -13,6 +13,8 @@ namespace Modules.Hr.Api;
 /// </summary>
 internal static class EmployeeResumeEndpoints
 {
+    private const string Resume = "/employees/{employeeId:guid}/resume";
+
     public static void MapEmployeeResume(this RouteGroupBuilder group)
     {
         group.MapPost("/employees/resume/upload-session", OpenUploadSessionAsync)
@@ -21,7 +23,21 @@ internal static class EmployeeResumeEndpoints
             .Produces<HrUploadSessionDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Sin If-Match: el 412 sólo aparece si otra escritura del mismo empleado gana la carrera (Employee.Version).
+        group.MapPut(Resume, SetAsync)
+            .RequireAuthorization(HrPermissions.EmployeeRead, HrPermissions.EmployeeManage)
+            .Accepts<DocumentRequest>("application/json")
+            .Produces<EmployeeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> SetAsync(
+        Guid tenantId, Guid employeeId, DocumentRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new SetEmployeeResumeCommand(tenantId, employeeId, request.FileId), cancellationToken));
 
     // Un campo ausente es un archivo inválido: el handler lo rechaza con hr.file.invalid, nunca un 400 de binding.
     private static async Task<IResult> OpenUploadSessionAsync(
