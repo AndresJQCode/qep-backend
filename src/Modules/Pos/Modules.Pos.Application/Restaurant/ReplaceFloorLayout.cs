@@ -18,15 +18,15 @@ public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloor
     {
         // Con una lista pasada del tope sólo se reporta el tope: no se valida pieza por pieza lo que igual se rechaza.
         RuleFor(command => command.Layout.Zones)
-            .Must(zones => zones is null || zones.Count <= RestaurantLimits.MaxZones)
+            .Must(zones => Fits(zones, RestaurantLimits.MaxZones))
             .WithMessage($"A floor accepts at most {RestaurantLimits.MaxZones} zones.")
             .OverridePropertyName("zones");
         RuleFor(command => command.Layout.Tables)
-            .Must(tables => tables is null || tables.Count <= RestaurantLimits.MaxTables)
+            .Must(tables => Fits(tables, RestaurantLimits.MaxTables))
             .WithMessage($"A floor accepts at most {RestaurantLimits.MaxTables} tables.")
             .OverridePropertyName("tables");
         RuleFor(command => command.Layout.Elements)
-            .Must(elements => elements is null || elements.Count <= RestaurantLimits.MaxElements)
+            .Must(elements => Fits(elements, RestaurantLimits.MaxElements))
             .WithMessage($"A floor accepts at most {RestaurantLimits.MaxElements} elements.")
             .OverridePropertyName("elements");
 
