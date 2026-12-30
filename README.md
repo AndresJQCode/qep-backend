@@ -8332,7 +8332,7 @@ demás; `Projects:Workers:Enabled` lo apaga junto con los otros procesos de Proy
 apagado o que no esté activa: al volver, avisa si el plazo sigue activo.
 
 El evento es `projects.support.ending.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn, occurredAt }`).
-`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` (el último valor del enum) con `resourceId` = el proyecto,
+`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` con `resourceId` = el proyecto,
 `data { projectId, projectName, endsOn }` y la clave `project-support-ending:{closingId}`. Sólo lo crea si, en ese momento, Proyectos está
 encendido, la membresía del responsable está activa y alguno de sus roles concede `projects.read`; si no, no se le avisa a nadie más. Reabrir no
 retira el aviso ya entregado.
@@ -8524,7 +8524,7 @@ cruce hacia arriba escribe `projects.hours.threshold-reached.v1` (`{ tenantId, p
 estimatedMinutes, notice, occurredAt }`). Saltar los dos umbrales de una vez manda sólo `Over`; bajar no avisa y volver a cruzar avisa otra vez. Pasar el
 estimado no rechaza ningún registro.
 
-**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
+**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver`
 con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
 Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
 roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. Desde la tarjeta

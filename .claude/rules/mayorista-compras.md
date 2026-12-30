@@ -6,6 +6,8 @@ paths:
   - "tests/Modules/Purchases/**"
   - "src/Modules/Suppliers/**"
   - "tests/Modules/Suppliers/**"
+  - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/PurchasesInAppConsumer.cs"
+  - "src/Bootstrapper/PurchaseNoticeRecipients.cs"
 ---
 
 # Mayorista, Compras y Proveedores
