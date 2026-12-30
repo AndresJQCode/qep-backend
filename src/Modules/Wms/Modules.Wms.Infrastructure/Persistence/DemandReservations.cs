@@ -40,6 +40,29 @@ internal sealed class DemandReservations(
         return Task.CompletedTask;
     }
 
+    public async Task RaiseAsync(DemandLine line, Guid warehouseId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+
+        var open = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == line.TenantId
+                && reservation.DemandType == line.DemandType
+                && reservation.DemandId == line.DemandId
+                && reservation.DemandLineId == line.DemandLineId
+                && reservation.Status == ReservationStatus.Open
+                && reservation.LocationId == null)
+            .SingleOrDefaultAsync(ct);
+        if (open is null)
+        {
+            await OpenAsync(line, warehouseId, ct);
+            return;
+        }
+
+        open.Close();
+        await unitOfWork.FlushAsync(ct);
+        await OpenAsync(line with { Quantity = open.Quantity + line.Quantity }, open.WarehouseId, ct);
+    }
+
     // Anota en la cola de la unidad de trabajo, que la encola junto con la del ledger al guardar: un solo INSERT ordenado y último.
     public Task EnqueueChangesAsync(CancellationToken ct)
     {

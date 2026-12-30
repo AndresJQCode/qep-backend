@@ -495,6 +495,40 @@ public sealed class StockQueryTests
                 ("d", order)));
     }
 
+    // Tarjeta 945: lo que sube una línea se suma a lo que ya le faltaba; abrir otra chocaría con IX_reservations_open_demand.
+    [Fact]
+    public async Task RaisingAnOpenDemandAddsToIt()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        var order = Guid.CreateVersion7();
+        var lineA = Guid.CreateVersion7();
+        var lineB = Guid.CreateVersion7();
+        await OpenDemandAsync(factory, s, 3, order, lineA);
+
+        foreach (var line in new[] { lineA, lineB })
+        {
+            await InDemandScopeAsync(factory, async (demands, _) =>
+            {
+                await demands.RaiseAsync(
+                    new DemandLine(s.TenantId, s.OwnerId, s.VariantId, 2, InventoryDocumentTypes.Order, order, line), s.WarehouseId, Ct);
+                return true;
+            });
+        }
+
+        Func<Guid, Task<string>> rows = line => ScalarAsync<string>(
+            database,
+            """
+            SELECT string_agg(status || ':' || trim_scale(quantity)::text, ',' ORDER BY created_at, id)
+            FROM wms.reservations WHERE demand_id = @d AND demand_line_id = @l
+            """,
+            ("d", order),
+            ("l", line));
+        Assert.Equal("Released:3,Open:5", await rows(lineA));
+        Assert.Equal("Open:2", await rows(lineB));
+    }
+
     [Fact]
     public async Task AReaderWithoutStockReadGetsForbidden()
     {
