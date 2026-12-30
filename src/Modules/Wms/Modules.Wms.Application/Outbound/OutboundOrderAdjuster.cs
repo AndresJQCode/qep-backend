@@ -115,7 +115,8 @@ public sealed class OutboundOrderAdjuster(
         foreach (var (orderLineId, quantity) in added)
         {
             var line = order.Lines.Single(candidate => candidate.OrderLineId == orderLineId);
-            await demandReservations.OpenAsync(
+            // Puede que la línea todavía tenga demanda abierta (un faltante sin reponer): se suma a ésa.
+            await demandReservations.RaiseAsync(
                 new DemandLine(order.TenantId, order.OwnerId, line.VariantId, quantity, InventoryDocumentTypes.Order, order.OrderId, orderLineId),
                 order.WarehouseId,
                 cancellationToken);

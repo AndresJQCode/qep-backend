@@ -40,6 +40,24 @@ internal sealed class DemandReservations(
         return Task.CompletedTask;
     }
 
+    public async Task RaiseAsync(DemandLine line, Guid warehouseId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+
+        var open = await FindOpenLineAsync(line.TenantId, line.DemandType, line.DemandId, line.DemandLineId, ct);
+        if (open is not null)
+        {
+            await CloseAndFlushAsync(open, ct);
+            line = line with { Quantity = open.Quantity + line.Quantity };
+            warehouseId = open.WarehouseId;
+        }
+
+        await OpenAsync(line, warehouseId, ct);
+        // RestoreAsync puede venir detrás en la misma transacción (Adjust) y busca la abierta con una consulta: sin enviarla abriría
+        // otra y chocaría con IX_reservations_open_demand.
+        await unitOfWork.FlushAsync(ct);
+    }
+
     // Anota en la cola de la unidad de trabajo, que la encola junto con la del ledger al guardar: un solo INSERT ordenado y último.
     public Task EnqueueChangesAsync(CancellationToken ct)
     {
@@ -69,29 +87,19 @@ internal sealed class DemandReservations(
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(covered, 0m);
 
-        var open = await dbContext.Set<Reservation>()
-            .Where(reservation => reservation.TenantId == tenantId
-                && reservation.DemandType == demandType
-                && reservation.DemandId == demandId
-                && reservation.DemandLineId == demandLineId
-                && reservation.Status == ReservationStatus.Open
-                && reservation.LocationId == null)
-            .SingleOrDefaultAsync(ct);
+        var open = await FindOpenLineAsync(tenantId, demandType, demandId, demandLineId, ct);
         if (open is null)
         {
             return;
         }
 
         var rest = open.Quantity - covered;
-        open.Close();
-        await unitOfWork.FlushAsync(ct);
+        await CloseAndFlushAsync(open, ct);
         if (rest > 0m)
         {
             dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
                 open.TenantId, open.OwnerId, open.WarehouseId, open.VariantId, rest, open.DemandType, open.DemandId, demandLineId, clock.UtcNow));
         }
-
-        Track([open]);
     }
 
     public async Task RestoreAsync(
@@ -118,8 +126,7 @@ internal sealed class DemandReservations(
         var quantity = released + (open?.Quantity ?? 0m);
         if (open is not null)
         {
-            open.Close();
-            await unitOfWork.FlushAsync(ct);
+            await CloseAndFlushAsync(open, ct);
         }
 
         dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
@@ -131,7 +138,7 @@ internal sealed class DemandReservations(
         Track([template]);
     }
 
-    public async Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
+    public async Task ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
     {
         var open = await LoadOpenAsync(tenantId, demandType, demandId, ct);
         foreach (var reservation in open)
@@ -141,13 +148,34 @@ internal sealed class DemandReservations(
 
         await unitOfWork.FlushAsync(ct);
         Track(open);
-        return open;
     }
 
-    public Task ReopenAsync(IReadOnlyList<Reservation> consumed, CancellationToken ct)
+    public async Task ReopenConsumedAsync(
+        Guid tenantId, string demandType, Guid demandId, IReadOnlyCollection<Guid> demandLineIds, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(consumed);
+        ArgumentNullException.ThrowIfNull(demandLineIds);
+        if (demandLineIds.Count == 0)
+        {
+            return;
+        }
 
+        var lineIds = demandLineIds.ToArray();
+        var demand = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && lineIds.Contains(reservation.DemandLineId!.Value)
+                && reservation.LocationId == null)
+            .OrderByDescending(reservation => reservation.CreatedAt)
+            .ThenByDescending(reservation => reservation.Id)
+            .ToListAsync(ct);
+
+        // La primera de cada línea es la última que tuvo: Released quiere decir que una edición la quitó y no vuelve.
+        var consumed = demand
+            .GroupBy(reservation => reservation.DemandLineId!.Value)
+            .Select(line => line.First())
+            .Where(reservation => reservation.Status == ReservationStatus.Consumed)
+            .ToList();
         var now = clock.UtcNow;
         foreach (var reservation in consumed)
         {
@@ -159,12 +187,11 @@ internal sealed class DemandReservations(
                 reservation.Quantity,
                 reservation.DemandType,
                 reservation.DemandId,
-                reservation.DemandLineId ?? throw new InvalidOperationException("A demand reservation always carries its line."),
+                reservation.DemandLineId!.Value,
                 now));
         }
 
         Track(consumed);
-        return Task.CompletedTask;
     }
 
     // Sólo las de demanda (sin ubicación): una asignación de T5 sobre el mismo pedido no se cierra ni se consume acá.
@@ -176,6 +203,25 @@ internal sealed class DemandReservations(
                 && reservation.Status == ReservationStatus.Open
                 && reservation.LocationId == null)
             .ToListAsync(ct);
+
+    private Task<Reservation?> FindOpenLineAsync(
+        Guid tenantId, string demandType, Guid demandId, Guid demandLineId, CancellationToken ct) =>
+        dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && reservation.DemandLineId == demandLineId
+                && reservation.Status == ReservationStatus.Open
+                && reservation.LocationId == null)
+            .SingleOrDefaultAsync(ct);
+
+    // El índice único de las abiertas no es diferible: el cierre se envía antes de abrir la que la reemplaza.
+    private async Task CloseAndFlushAsync(Reservation open, CancellationToken ct)
+    {
+        open.Close();
+        await unitOfWork.FlushAsync(ct);
+        Track([open]);
+    }
 
     private void Track(IEnumerable<Reservation> reservations)
     {

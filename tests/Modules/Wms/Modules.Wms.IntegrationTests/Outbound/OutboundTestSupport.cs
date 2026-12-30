@@ -153,7 +153,7 @@ internal sealed class OutboundFixture : IAsyncDisposable
         (Guid.CreateVersion7(), variant ?? Variant, quantity, physical);
 
     /// <summary>Un pedido abierto y sin preparar con esas líneas, ya <c>Reserved</c> en el inventario básico (con su reserva de demanda por línea
-    /// física, salvo las de <paramref name="skipDemandFor"/>, que el inventario básico habría apartado por lote o serie).</summary>
+    /// física, salvo las de <paramref name="skipDemandFor"/>: lote o serie de un pedido reservado antes de la tarjeta 945).</summary>
     public async Task<WmsSourceOrder> ReservedOrderAsync(
         IReadOnlyList<(Guid LineId, Guid VariantId, decimal Quantity, bool Physical)> lines,
         string source = "Shopify",
