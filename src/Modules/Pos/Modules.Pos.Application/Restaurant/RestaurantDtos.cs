@@ -65,9 +65,11 @@ public sealed record TableCheckSummaryDto(
     bool HasItems,
     string? Currency,
     decimal Total,
-    bool HasReadyItems);
+    bool HasReadyItems,
+    bool BillRequested);
 
-/// <summary>La cuenta tal como la devuelven abrir, mover y liberar.</summary>
+/// <summary>La cuenta tal como la devuelven abrir, mover, liberar y pedir la cuenta.</summary>
+/// <param name="BillRequested">La pidieron y desde entonces no se envió otra comanda (spec 911): el salón la marca para que la caja la vea.</param>
 public sealed record TableCheckDto(
     Guid Id,
     Guid TableId,
@@ -77,7 +79,8 @@ public sealed record TableCheckDto(
     DateTimeOffset OpenedAt,
     DateTimeOffset OpenedAtLocal,
     string WaiterName,
-    bool HasItems);
+    bool HasItems,
+    bool BillRequested);
 
 /// <param name="Created">false en una repetición reconocida: el endpoint responde 200 en vez de 201.</param>
 public sealed record TableCheckOpening(TableCheckDto Check, bool Created);
