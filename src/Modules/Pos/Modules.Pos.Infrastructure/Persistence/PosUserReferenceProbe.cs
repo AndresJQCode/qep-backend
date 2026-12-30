@@ -24,7 +24,10 @@ internal sealed class PosUserReferenceProbe(
             var member = new MemberId(membershipId);
             if (await dbContext.CashSessions.AnyAsync(session => session.CashierId == member, cancellationToken)
                 || await dbContext.Sales.IgnoreAutoIncludes().AnyAsync(
-                    sale => sale.CashierId == member || sale.VoidedBy == member, cancellationToken))
+                    sale => sale.CashierId == member || sale.VoidedBy == member, cancellationToken)
+                // Spec 905: la cuenta de mesa también es historia de quien la atendió o la liberó.
+                || await dbContext.TableChecks.AnyAsync(
+                    check => check.WaiterId == member || check.ClosedBy == member, cancellationToken))
             {
                 return true;
             }

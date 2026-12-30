@@ -1,0 +1,53 @@
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
+using Modules.Pos.Infrastructure.Persistence;
+using static Modules.Pos.IntegrationTests.PosApiHarness;
+
+namespace Modules.Pos.IntegrationTests;
+
+/// <summary>Salón y cuentas de mesa sembrados directo en la base, para lo que no pasa por la API.</summary>
+internal static class RestaurantSeed
+{
+    public static readonly DateTimeOffset Now = new(2026, 12, 30, 18, 5, 0, TimeSpan.Zero);
+
+    /// <summary>Dos zonas, dos mesas y dos elementos, con giro y medidas de tres decimales.</summary>
+    public static FloorLayoutInput Layout() =>
+        new(
+            18.5m,
+            12.25m,
+            [
+                new(Guid.CreateVersion7(), "Terraza", 3.001m, 3.002m, 4.003m, 4.004m, FloorStyle.Terrace),
+                new(Guid.CreateVersion7(), "Barra", 10m, 3m, 4m, 4m, FloorStyle.Oak),
+            ],
+            [
+                new(Guid.CreateVersion7(), "Mesa 2", 4, TableShape.Round, 2.125m, 2.25m, 1.025m, 1.025m, 33.33m),
+                new(Guid.CreateVersion7(), "Mesa 1", 2, TableShape.Rectangular, 6m, 2m, 1.5m, 0.75m, 0m),
+            ],
+            [
+                new(Guid.CreateVersion7(), FloorElementKind.Wall, null, 9m, 0m, 18m, 0.14m, 0m),
+                new(Guid.CreateVersion7(), FloorElementKind.Plant, "Palma", 16.5m, 10.125m, 0.5m, 0.5m, 90m),
+            ]);
+
+    public static Floor NewFloor(Guid tenantId, FloorLayoutInput layout)
+    {
+        var floor = Floor.CreateDefault(tenantId);
+        floor.Replace(layout, new HashSet<Guid>(), Now);
+        return floor;
+    }
+
+    public static TableCheck NewCheck(Floor floor, MemberId waiter, TableCheckId? id = null) =>
+        TableCheck.Open(
+            id ?? new TableCheckId(Guid.CreateVersion7()), floor.TenantId, floor.Tables[0], 3, waiter, "Laura Gómez", Now);
+
+    /// <summary>Un salón con una cuenta abierta: deja una fila en cada una de las cinco tablas del restaurante.</summary>
+    public static async Task SeedAsync(QepApiFactory factory, Guid tenantId)
+    {
+        var floor = NewFloor(tenantId, Layout());
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PosDbContext>();
+        db.Floors.Add(floor);
+        db.TableChecks.Add(NewCheck(floor, new MemberId(Guid.CreateVersion7())));
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+}

@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Infrastructure.Persistence;
+using Modules.Pos.Infrastructure.Persistence.Restaurant;
 
 namespace Modules.Pos.Infrastructure;
 
@@ -31,6 +33,8 @@ public static class PosInfrastructureExtensions
         services.AddScoped<IPosSaleIdLock, PosSaleIdLock>();
         services.AddScoped<IPosAuditPublisher, PosAuditPublisher>();
         services.AddScoped<IPosSaleEventPublisher, PosSaleEventPublisher>();
+        services.AddScoped<IFloorRepository, FloorRepository>();
+        services.AddScoped<ITableCheckRepository, TableCheckRepository>();
         services.AddScoped<IUserReferenceProbe, PosUserReferenceProbe>();
         // Spec 2026-12-09: eliminar una empresa.
         services.AddScoped<ITenantDataPurger, PosTenantDataPurger>();

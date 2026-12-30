@@ -16,6 +16,9 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
 {
     private const string OneOpenPerCashierIndex = "IX_cash_sessions_one_open_per_cashier";
     private const string SalesPrimaryKey = "PK_sales";
+    private const string OneOpenPerTableIndex = "IX_table_checks_one_open_per_table";
+    private const string TableChecksPrimaryKey = "PK_table_checks";
+    private const string RestaurantFloorsPrimaryKey = "PK_restaurant_floors";
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -40,6 +43,23 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
         {
             // Interno: CreatePosSaleHandler lo consume y relee (paso 8). Nunca sale por HTTP.
             throw new PosDomainException("pos.sale.id_taken", "The sale id is already in use.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, OneOpenPerTableIndex))
+        {
+            throw new PosDomainException("restaurant.table.occupied", "The table already has an open check.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, TableChecksPrimaryKey))
+        {
+            // Interno: la apertura lo consume y relee. Nunca sale por HTTP.
+            throw new PosDomainException("restaurant.check.id_taken", "The check id is already in use.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, RestaurantFloorsPrimaryKey))
+        {
+            // Dos primeros guardados a la vez: todavía no había fila que bloquear.
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The floor changed while the operation was being committed.",
+                exception);
         }
     }
 
