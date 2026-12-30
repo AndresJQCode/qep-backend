@@ -1308,6 +1308,37 @@ public sealed class BasicInventoryEndToEndTests
         }
     }
 
+    // Quotations no limita los decimales: una cantidad que la columna (numeric(18,6)) guardaría como 0 no abre demanda ni traba el evento.
+    [Fact]
+    public async Task AQuantityThatRoundsToZeroOpensNoDemandAndTheRestReserves()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var tiny = await VariantAsync(world, "DMD8");
+            var plain = await VariantAsync(world, "DMD9");
+            var order = Guid.CreateVersion7();
+            var tinyLine = Line(tiny, 0.0000001m);
+            await OrderEventAsync(world, "created", order, 1, [tinyLine, Line(plain, 2)]);
+
+            await DrainAsync(world);
+
+            Assert.Equal("Open:2", await ReservationsAsync(world, order));
+            Assert.Equal("Reserved", await StateAsync(world, "Order", order));
+            Assert.Equal(
+                1L,
+                await ScalarAsync<long>(
+                    world.Database,
+                    "SELECT count(*) FROM wms.document_stock_states WHERE document_id = @d AND skipped_line_ids @> @ids::jsonb",
+                    ("d", order),
+                    ("ids", JsonSerializer.Serialize(new[] { tinyLine.LineId }))));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
     // Un pedido que reservó antes de la tarjeta 945: la línea quedó apartada y sin reserva; la primera edición se la abre.
     [Fact]
     public async Task AnOrderReservedWithoutDemandGetsItWhenEdited()

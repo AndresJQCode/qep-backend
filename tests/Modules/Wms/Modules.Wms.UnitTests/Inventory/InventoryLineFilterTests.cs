@@ -209,4 +209,22 @@ public sealed class InventoryLineFilterTests
     [InlineData(SkipReason.UntrackedProduct, false)]
     public void OnlyLotSerialAndPrecisionSkipsReserveDemand(SkipReason reason, bool reserves) =>
         Assert.Equal(reserves, InventoryLineFilter.ReservesDemand(reason));
+
+    // La reserva guarda 6 decimales (numeric(18,6)): lo que ahí queda en 0 no puede abrir demanda.
+    [Fact]
+    public void ReservingLinesCarryTheStoredQuantityAndDropWhatRoundsToZero()
+    {
+        var half = Line(Guid.CreateVersion7(), 0.0000005m);
+        var whole = Line(Guid.CreateVersion7(), 1.5m);
+
+        var reserving = InventoryLineFilter.ReservingLines(
+        [
+            new SkippedLine(Line(Guid.CreateVersion7(), 0.0000001m), SkipReason.Precision),
+            new SkippedLine(half, SkipReason.Precision),
+            new SkippedLine(whole, SkipReason.LotOrSerial),
+            new SkippedLine(Line(Guid.CreateVersion7(), 2m), SkipReason.Service),
+        ]);
+
+        Assert.Equal([half with { Quantity = 0.000001m }, whole], reserving);
+    }
 }

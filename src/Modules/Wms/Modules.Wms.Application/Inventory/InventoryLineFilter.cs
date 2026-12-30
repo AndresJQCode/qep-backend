@@ -66,6 +66,24 @@ public static class InventoryLineFilter
     /// <summary>Lote, serie y decimales de más: el ledger no puede moverla, pero el pedido sí la pide, y la demanda es sólo cantidad.</summary>
     public static bool ReservesDemand(SkipReason reason) => reason is SkipReason.LotOrSerial or SkipReason.Precision;
 
+    // Los decimales de reservations.quantity, numeric(18,6).
+    private const int DemandDecimals = 6;
+
+    /// <summary>Las apartadas que abren demanda, con la cantidad como la guarda la reserva. Quotations no limita los decimales: lo que
+    /// ahí queda en 0 no abre nada (rompería <c>CK_reservations_quantity</c> y trabaría el evento).</summary>
+    public static IReadOnlyList<InventoryEventLine> ReservingLines(IReadOnlyList<SkippedLine> skipped)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+
+        return
+        [
+            .. skipped
+                .Where(line => ReservesDemand(line.Reason))
+                .Select(line => line.Line with { Quantity = Math.Round(line.Line.Quantity, DemandDecimals, MidpointRounding.AwayFromZero) })
+                .Where(line => line.Quantity > 0m),
+        ];
+    }
+
     private static SkipReason? Reason(
         InventoryEventLine line,
         IReadOnlyDictionary<Guid, WmsVariantSnapshot> snapshots,

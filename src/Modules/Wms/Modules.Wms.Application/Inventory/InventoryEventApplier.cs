@@ -307,7 +307,7 @@ public sealed class InventoryEventApplier(
             evt,
             ownerId,
             warehouseId,
-            [.. movable, .. skipped.Where(line => InventoryLineFilter.ReservesDemand(line.Reason)).Select(line => line.Line)],
+            [.. movable, .. InventoryLineFilter.ReservingLines(skipped)],
             ct);
 
     private async Task OpenAsync(
