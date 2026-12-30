@@ -52,6 +52,22 @@ public sealed class RestaurantSettingsTests
     }
 
     [Fact]
+    public void TheSuggestedTipStartsAtTen() =>
+        Assert.Equal(10m, RestaurantSettings.CreateDefault(_world.TenantId).SuggestedTipPercentage);
+
+    [Fact]
+    public void ChangingTheSuggestedTipKeepsTheExclusions()
+    {
+        var settings = Store(_food);
+
+        Assert.True(settings.ChangeSuggestedTip(5m, RestaurantWorld.Now.AddHours(1)));
+        Assert.False(settings.ChangeSuggestedTip(5.0m, RestaurantWorld.Now.AddHours(2)));
+
+        Assert.Equal((5m, RestaurantWorld.Now.AddHours(1)), (settings.SuggestedTipPercentage, settings.UpdatedAt));
+        Assert.Equal([_food], settings.KitchenExcludedCategoryIds);
+    }
+
+    [Fact]
     public async Task WithoutARowThereAreNoExclusions()
     {
         var settings = await ReadAsync();
