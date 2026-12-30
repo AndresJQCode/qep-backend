@@ -12,8 +12,8 @@ public sealed record SetMedicalExamDocumentCommand(Guid TenantId, Guid EmployeeI
 
 /// <summary>
 /// Attaches (or removes) the certificate PDF of an exam. A file that does not exist, is not of this tenant, was rejected or is
-/// already used by another Hr record is 422 and writes nothing: an exam is read with fewer permissions than a contract. There is no <c>If-Match</c> on this route (spec §7), but the exam's version
-/// still goes up.
+/// already used by another Hr record is 422 and writes nothing: an exam is read with other permissions than a contract.
+/// There is no <c>If-Match</c> on this route (spec §7), but the exam's version still goes up.
 /// </summary>
 public sealed class SetMedicalExamDocumentHandler(
     MedicalExamWrites writes, IHrDocumentStore documents, IHrDocumentUsage documentUsage, IHrDocumentReleases documentReleases)

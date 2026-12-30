@@ -39,9 +39,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ResolveAsync`; la hoja de vida además tiene el índice único `IX_employees_resume_file_id`, que `HrUnitOfWork` traduce al mismo
   422. El certificado de un examen (`PUT …/medical-exams/{id}/document`, 957) también la usa, con el archivo actual del examen
   como excepción para que reenviarlo siga funcionando. Ahí **no** hay índice único: dos escrituras a la vez con el mismo archivo
-  pueden pasar las dos consultas, y es una ventana aceptada (exige conocer el `fileId`, y dos exámenes piden los mismos permisos
-  médicos); crear el índice fallaría al arrancar si ya hay dos exámenes con el mismo archivo. Los PDF de contrato no la usan:
-  pueden compartir archivo entre sí. El «ya usado» no ve lo que la petición todavía no guardó: el alta, que recibe el PDF del
+  pueden pasar las dos consultas, y es una ventana aceptada (exige conocer el `fileId` antes de que el otro registro se confirme).
+  Entre dos exámenes los permisos son los mismos, pero la ventana también cruza tipos (un examen con un contrato o una hoja de
+  vida), donde sí difieren; crear el índice fallaría al arrancar si ya hay dos exámenes con el mismo archivo.
+  Los PDF de contrato no la usan: pueden compartir archivo entre sí. El «ya usado» no ve lo que la petición todavía no guardó: el alta, que recibe el PDF del
   contrato y la hoja de vida a la vez, además los compara entre sí (`CreateEmployeeHandler`).
 - **Si la referencia aparece después de la marca y el objeto ya no está en R2, el archivo queda `Purged` con un `Error` en el
   log** (decisión del owner): devolverlo a `Available` dejaría una fila sin objeto. Es la ventana residual del spec; ese `Error`

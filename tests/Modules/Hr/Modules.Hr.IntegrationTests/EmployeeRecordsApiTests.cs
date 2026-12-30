@@ -55,8 +55,7 @@ public sealed class EmployeeRecordsApiTests : IClassFixture<HrApiFixture>
             new { amount, teleworker = false, acknowledgeBelowMinimum = false, confirmRewrite = confirm },
             ifMatch);
 
-    private static Guid FirstSalaryId(JsonElement detail) =>
-        detail.GetProperty("contract").GetProperty("salaries")[0].GetProperty("id").GetGuid();
+    private static Guid FirstSalaryId(JsonElement detail) => FirstRecordId(detail, "salaries");
 
     private static long VersionOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("version").GetInt64();
 

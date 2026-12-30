@@ -26,13 +26,7 @@ public sealed class MedicalExamDocumentApiTests : IClassFixture<HrApiFixture>
         var tenant = await NewTenantAsync(_fixture);
         var setup = await SeedSetupAsync(tenant);
         var detail = await HireAsync(tenant, setup);
-        var response = await tenant.Hr.PostAsJsonAsync(
-            $"{EmployeeUrl(tenant, detail)}/medical-exams",
-            new { type = "Periodic", examDate = "2026-11-10", provider = (string?)null, restrictions = (string?)null, recommendations = (string?)null, restrictionsUntil = (string?)null },
-            Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var dto = await JsonOfAsync(response);
-        return (tenant, $"{EmployeeUrl(tenant, detail)}/medical-exams/{dto.GetProperty("exams")[0].GetProperty("id").GetGuid()}");
+        return (tenant, await RecordExamAsync(tenant, $"{EmployeeUrl(tenant, detail)}/medical-exams", "2026-11-10"));
     }
 
     private static Task<HttpResponseMessage> SetDocumentAsync(HttpClient client, string examUrl, Guid? fileId) =>
@@ -108,7 +102,7 @@ public sealed class MedicalExamDocumentApiTests : IClassFixture<HrApiFixture>
             .GetProperty("exams")[0].GetProperty("hasDocument").GetBoolean());
     }
 
-    // 957: un examen se lee con menos permisos que un contrato, así que no puede adjuntar un PDF que otro registro ya usa.
+    // 957: un examen se lee con otros permisos que un contrato, así que no puede adjuntar un PDF que otro registro ya usa.
     [Theory]
     [InlineData("contract")]
     [InlineData("exam")]
