@@ -71,6 +71,78 @@ public sealed class SplitChargeHandlerTests
         _ => error.GetType().Name,
     };
 
+    private Task<TableCheckDetailDto> CancelAsync(Guid itemId) =>
+        new CancelCheckItemHandler(
+                _world.Checks, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Context(RestaurantPermissions.ItemCancel), _world.Clock,
+                _world.Details(RestaurantPermissions.ItemCancel), new CancelCheckItemValidator())
+            .HandleAsync(new CancelCheckItemCommand(_world.TenantId, itemId, "se cayó"), Ct);
+
+    private Task<PosSaleResponse> VoidAsync(Guid saleId) =>
+        new VoidPosSaleHandler(
+                _world.Sales, _world.Sessions, _world.Checks, _world.UnitOfWork, _world.Audit, _world.SaleEvents,
+                _world.Realtime, _world.Waiters, _world.Members, _world.Context(PosPermissions.SaleVoid), _world.Clock,
+                _world.TenantClock, new VoidPosSaleValidator())
+            .HandleAsync(new VoidPosSaleCommand(_world.TenantId, saleId, "Se cobró mal"), Ct);
+
+    [Fact]
+    public async Task CancellingTheLastUnpaidItemIsAuditedAsCharged()
+    {
+        var session = _world.OpenRegister();
+        var check = Served();
+        await ChargeAsync(Command(check, session, 37_000m, [Of(check, 0, 2m)]));
+        var lemonade = check.ActiveItems()[1].Id.Value;
+        _world.Audit.Entries.Clear();
+
+        var detail = await CancelAsync(lemonade);
+
+        Assert.Equal("Charged", detail.Status);
+        Assert.Equal(
+            [("restaurant.item.cancelled", "check_item"), ("restaurant.check.charged", "table_check")],
+            _world.Audit.Entries.Select(entry => (entry.Action, entry.ResourceType)));
+        Assert.Equal([$"cancelledItem:{lemonade}"], _world.Audit.Entries[1].ChangedFields);
+    }
+
+    [Fact]
+    public async Task VoidingAPartialSaleOwesItsItemsAgain()
+    {
+        var session = _world.OpenRegister();
+        var check = Served();
+        var sale = await ChargeAsync(Command(check, session, 18_500m, [Of(check, 0, 1m)]));
+        _world.Audit.Entries.Clear();
+        _world.Realtime.Notices.Clear();
+        var commits = _world.UnitOfWork.Commits;
+
+        await VoidAsync(sale.Sale.Id);
+
+        Assert.Equal((0m, 43_000m), (check.PaidTotal, check.RemainingTotal));
+        var voided = Assert.Single(_world.Audit.Entries);
+        Assert.Equal(("pos.sale.voided", $"check:{check.Id.Value}"), (voided.Action, Assert.Single(voided.ChangedFields)));
+        var notice = Assert.Single(_world.Realtime.Notices);
+        Assert.Equal(("floor", (Guid?)check.Id.Value, commits + 1, false), (notice.Topic, notice.CheckId, notice.Commits, notice.InTransaction));
+
+        var again = await ChargeAsync(Command(check, session, 43_000m));
+
+        Assert.NotEqual(sale.Sale.Id, again.Sale.Id);
+        Assert.Equal(TableCheckStatus.Charged, check.Status);
+    }
+
+    [Fact]
+    public async Task VoidingAfterTheTableClosedKeepsItClosed()
+    {
+        var session = _world.OpenRegister();
+        var check = Served();
+        var sale = await ChargeAsync(Command(check, session, 43_000m));
+        _world.Audit.Entries.Clear();
+        _world.Realtime.Notices.Clear();
+
+        await VoidAsync(sale.Sale.Id);
+
+        Assert.Equal((TableCheckStatus.Charged, 43_000m), (check.Status, check.PaidTotal));
+        Assert.Empty(Assert.Single(_world.Audit.Entries).ChangedFields);
+        Assert.Empty(_world.Realtime.Notices);
+    }
+
     [Fact]
     public async Task EachPersonGetsTheirOwnSale()
     {

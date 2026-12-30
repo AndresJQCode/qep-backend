@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Pricing;
 using Modules.Pos.Application;
 using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -118,6 +119,9 @@ internal sealed class InMemoryPosSaleRepository(InMemoryCashSessionRepository se
         calls?.Add($"find:{id}");
         return Task.FromResult(Stored.SingleOrDefault(sale => sale.TenantId == tenantId && sale.Id == id));
     }
+
+    public Task<TableCheckId?> FindTableCheckIdAsync(Guid tenantId, PosSaleId id, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.SingleOrDefault(sale => sale.TenantId == tenantId && sale.Id == id)?.TableCheckId);
 
     public void Add(PosSale sale) => Added.Add(sale);
 
