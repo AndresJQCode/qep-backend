@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Pos.Application.Restaurant;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 
@@ -15,6 +16,7 @@ internal sealed record RestaurantTenant(PosTenant Tenant, HttpClient Manager)
         RestaurantPermissions.TableRead,
         RestaurantPermissions.TableServe,
         RestaurantPermissions.LayoutManage,
+        RestaurantPermissions.ItemCancel,
     ];
 
     public static readonly string[] WaiterPermissions =
@@ -69,6 +71,31 @@ internal sealed record RestaurantTenant(PosTenant Tenant, HttpClient Manager)
         Assert.NotNull(floor);
         return floor;
     }
+
+    /// <summary>Abre una transacción que toma un candado y lo retiene hasta que se deshaga.</summary>
+    public static async Task<NpgsqlTransaction> HoldAsync(
+        NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
+    {
+        await connection.OpenAsync(Ct);
+        var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        await command.ExecuteNonQueryAsync(Ct);
+        return transaction;
+    }
+
+    /// <summary>Cuántas peticiones están haciendo fila por un candado de las cuentas.</summary>
+    public static Task<long> WaitingOnTableChecksAsync(PostgreSqlContainer database) =>
+        CountAsync(
+            database,
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%table_checks%'
+            """);
 
     /// <summary>El cuerpo de un problema, ya comprobado su estado y su código.</summary>
     public static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
