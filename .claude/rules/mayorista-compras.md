@@ -193,7 +193,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   subtotal = total − IVA (`PurchaseOrderMath.VatIncluded`, calca `VatIncludedLine.Compute` con descuento 0). El precio es
   `list_unit_price` en lo pedido y `confirmed_list_unit_price` (el `UnitPrice` del evento de aprobación) en lo confirmado; una
   línea confirmada antes del spec, sin ese campo, usa `list_unit_price` si el costo no cambió y la cuenta del neto si cambió.
-  `UnitCost` sin IVA sigue guardándose (estado de la línea y costo del producto que crea la confirmación), pero **no** se usa
+  `UnitCost` sin IVA sigue guardándose (estado de la línea, junto con el precio con IVA, y costo del producto que crea la confirmación), pero **no** se usa
   para los importes: no vuelvas a calcular la línea vinculada con `NetOfVat` × cantidad + IVA encima, que da 69.999,99 donde el
   pedido dice 70.000. La orden externa sí sigue con el costo sin IVA y el IVA encima (D-19). La vista previa usa la misma
   `PurchaseOrderMath.Line`. **El envío, el excedente de IVA y las retenciones llegan hechos con la aprobación** (spec 2026-12-17,

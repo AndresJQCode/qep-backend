@@ -8993,8 +8993,8 @@ registrar la entrega de una fase (tarjeta 802), con `dueOn` igual a la fecha de 
 **El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
 `ProjectMilestoneDue` (sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
 `projects.billing.manage`**, sin tope. Los destinatarios salen del puerto `IProjectBillingNoticeRecipients`, que adapta Bootstrapper
-(`ProjectBillingNoticeRecipients`) con el algoritmo compartido `ActiveMembersWithPermission` (membresías `Active` del tenant del evento más
-`IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
+(`ProjectBillingNoticeRecipients`) con `ModuleNoticeRecipients` (módulo prendido y `ActiveMembersWithPermission`: membresías `Active` del
+tenant del evento más `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
 consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
 módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
 `chargeId` y `dueOn` (`yyyy-MM-dd`: la fecha del hito o, al entregar una fase, la de aceptación; no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale

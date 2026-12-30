@@ -142,6 +142,14 @@ El módulo se sigue preguntando antes de leer membresías, y una lectura que fal
 `ConversationsPushConsumer.ReadersAsync` también abre un scope propio para preguntar a su puerto. Es de Mensajería, tiene su tope de destinatarios y la
 tarjeta no lo nombra. Puede usar `AskAsync` el día que se toque.
 
+## Ajustes de la revisión
+
+Sin cambio de comportamiento. Reemplazan lo que diga distinto «Lo que queda fuera» y el paso 5.
+
+- `ConversationsPushConsumer.ReadersAsync` pregunta con `AskAsync` y ya no abre su propio scope. Conserva el tope de destinatarios, y una
+  lectura que falla sigue lanzando.
+- `ModuleNoticeRecipients.ListAsync` recibe `TenantModuleKey` en vez de `string moduleKey`; el `.Value` se usa dentro.
+
 ## Código a imitar
 
 | Pieza | Modelo |
