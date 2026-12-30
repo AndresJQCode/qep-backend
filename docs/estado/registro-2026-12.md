@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Proyectos: el cronograma dice cuántos criterios lleva cada historia (`criteriaDone`, `criteriaTotal`) y cuándo terminan las historias (`storiesEndOn`),** para el gráfico nuevo.
+  Sin migración ni errores nuevos; rama `feature/schedule-criteria-924`, tarjeta https://trello.com/c/ew25CQmn.
 - 2026-12-30 — **Proyectos: el correo de la prefactura lleva el enlace público en producción** (`Projects__PreInvoices__PublicLinks: "true"`); rige desde el próximo despliegue.
   Falta que el owner confirme `NOTIFICATIONS_APP_BASE_URL` y pruebe un envío; rama `chore/pre-invoice-links-923`, tarjeta https://trello.com/c/pbmgcoH1.
 - 2026-12-30 — **Restaurante 1: salón, mesas y cuentas de mesa en `/restaurant`,** capacidad `restaurant` apagada y roles Mesero y Cocina; dos migraciones que no borran datos.
