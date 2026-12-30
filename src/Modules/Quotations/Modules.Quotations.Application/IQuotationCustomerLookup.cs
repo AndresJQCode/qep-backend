@@ -42,6 +42,14 @@ public interface IQuotationCustomerLookup
     Task<IReadOnlySet<Guid>> SearchIdsByNameAsync(Guid tenantId, string term, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Los ids de los clientes del tenant cuyo nombre o razón social contiene <paramref name="term"/>, sin distinguir mayúsculas ni
+    /// tildes y sin comodines, para el filtro por nombre del listado y el Excel de pedidos (spec 934). Sin tope: uno dejaría fuera
+    /// pedidos sin avisar. Vacío si el término queda en blanco. No suma el cliente que quedó de una fusión: la fila muestra el nombre
+    /// del que quedó, así que buscar el nombre viejo no debe traerla.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(Guid tenantId, string term, CancellationToken cancellationToken);
+
+    /// <summary>
     /// El nombre de cada uno de estos clientes, en una sola consulta batch — lo usa el listado
     /// (ListQuotations.cs) para que cada fila viaje con el nombre del cliente ya resuelto. Sin
     /// esto, quien pinta la tabla tiene que pedir un cliente por fila: N+1 contra Customers por

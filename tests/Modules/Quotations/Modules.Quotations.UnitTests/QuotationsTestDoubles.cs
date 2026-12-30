@@ -382,6 +382,20 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
         return Task.FromResult<IReadOnlySet<Guid>>(IdsByCuc);
     }
 
+    /// <summary>Los ids que la búsqueda por nombre o razón social debe resolver. Vacío por defecto: la prueba que la ejerce los
+    /// siembra.</summary>
+    public HashSet<Guid> IdsByNameOrBusinessName { get; } = [];
+
+    /// <summary>El término de la última búsqueda por nombre o razón social; null si no se consultó.</summary>
+    public string? LastNameOrBusinessNameTerm { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        LastNameOrBusinessNameTerm = term;
+        return Task.FromResult<IReadOnlySet<Guid>>(IdsByNameOrBusinessName);
+    }
+
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> clientIds, CancellationToken cancellationToken)
     {
