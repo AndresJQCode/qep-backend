@@ -16,91 +16,104 @@ public sealed class ReplaceFloorLayoutValidator : AbstractValidator<ReplaceFloor
 
     public ReplaceFloorLayoutValidator()
     {
-        RuleFor(command => command.Layout.WidthM)
-            .InclusiveBetween(RestaurantLimits.MinRoomSideM, RestaurantLimits.MaxRoomSideM)
-            .OverridePropertyName("widthM");
-        RuleFor(command => command.Layout.LengthM)
-            .InclusiveBetween(RestaurantLimits.MinRoomSideM, RestaurantLimits.MaxRoomSideM)
-            .OverridePropertyName("lengthM");
-
+        // Con una lista pasada del tope sólo se reporta el tope: no se valida pieza por pieza lo que igual se rechaza.
         RuleFor(command => command.Layout.Zones)
-            .NotNull()
             .Must(zones => zones is null || zones.Count <= RestaurantLimits.MaxZones)
             .WithMessage($"A floor accepts at most {RestaurantLimits.MaxZones} zones.")
             .OverridePropertyName("zones");
         RuleFor(command => command.Layout.Tables)
-            .NotNull()
             .Must(tables => tables is null || tables.Count <= RestaurantLimits.MaxTables)
             .WithMessage($"A floor accepts at most {RestaurantLimits.MaxTables} tables.")
             .OverridePropertyName("tables");
         RuleFor(command => command.Layout.Elements)
-            .NotNull()
             .Must(elements => elements is null || elements.Count <= RestaurantLimits.MaxElements)
             .WithMessage($"A floor accepts at most {RestaurantLimits.MaxElements} elements.")
             .OverridePropertyName("elements");
 
-        RuleForEach(command => command.Layout.Zones).NotNull().OverridePropertyName("zones").ChildRules(zone =>
+        When(command => WithinLimits(command.Layout), () =>
         {
-            zone.RuleFor(value => value.Id).NotEmpty();
-            zone.RuleFor(value => value.Name).NotEmpty()
-                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
-                .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
-            zone.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
-            zone.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
-            zone.RuleFor(value => value.FloorStyle).Must(IsNameOf<FloorStyle>).WithMessage("Unknown floor style.");
-        });
+            RuleFor(command => command.Layout.WidthM)
+                .InclusiveBetween(RestaurantLimits.MinRoomSideM, RestaurantLimits.MaxRoomSideM)
+                .OverridePropertyName("widthM");
+            RuleFor(command => command.Layout.LengthM)
+                .InclusiveBetween(RestaurantLimits.MinRoomSideM, RestaurantLimits.MaxRoomSideM)
+                .OverridePropertyName("lengthM");
 
-        RuleForEach(command => command.Layout.Tables).NotNull().OverridePropertyName("tables").ChildRules(table =>
-        {
-            table.RuleFor(value => value.Id).NotEmpty();
-            table.RuleFor(value => value.Name).NotEmpty()
-                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
-                .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
-            table.RuleFor(value => value.Seats).InclusiveBetween(RestaurantLimits.MinSeats, RestaurantLimits.MaxSeats);
-            table.RuleFor(value => value.Shape).Must(IsNameOf<TableShape>).WithMessage("Unknown table shape.");
-            table.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
-            table.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
-            table.RuleFor(value => value.RotationDeg)
-                .InclusiveBetween(-RestaurantLimits.MaxRotationDeg, RestaurantLimits.MaxRotationDeg);
-        });
+            RuleFor(command => command.Layout.Zones).NotNull().OverridePropertyName("zones");
+            RuleFor(command => command.Layout.Tables).NotNull().OverridePropertyName("tables");
+            RuleFor(command => command.Layout.Elements).NotNull().OverridePropertyName("elements");
 
-        RuleForEach(command => command.Layout.Elements).NotNull().OverridePropertyName("elements").ChildRules(element =>
-        {
-            element.RuleFor(value => value.Id).NotEmpty();
-            element.RuleFor(value => value.Name)
-                .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
-                .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
-            element.RuleFor(value => value.Kind).Must(IsNameOf<FloorElementKind>).WithMessage("Unknown element kind.");
-            element.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
-            element.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
-            element.RuleFor(value => value.RotationDeg)
-                .InclusiveBetween(-RestaurantLimits.MaxRotationDeg, RestaurantLimits.MaxRotationDeg);
-        });
-
-        // El id de cada pieza lo pone el cliente y es único en todo el cuerpo (D-4).
-        RuleFor(command => command.Layout).Custom((layout, context) =>
-        {
-            var seen = new HashSet<Guid>();
-
-            void Check(IEnumerable<Guid?>? ids, string list)
+            RuleForEach(command => command.Layout.Zones).NotNull().OverridePropertyName("zones").ChildRules(zone =>
             {
-                var index = 0;
-                foreach (var id in ids ?? [])
+                zone.RuleFor(value => value.Id).NotEmpty();
+                zone.RuleFor(value => value.Name).NotEmpty()
+                    .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
+                    .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
+                zone.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
+                zone.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
+                zone.RuleFor(value => value.FloorStyle).Must(IsNameOf<FloorStyle>).WithMessage("Unknown floor style.");
+            });
+
+            RuleForEach(command => command.Layout.Tables).NotNull().OverridePropertyName("tables").ChildRules(table =>
+            {
+                table.RuleFor(value => value.Id).NotEmpty();
+                table.RuleFor(value => value.Name).NotEmpty()
+                    .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
+                    .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
+                table.RuleFor(value => value.Seats).InclusiveBetween(RestaurantLimits.MinSeats, RestaurantLimits.MaxSeats);
+                table.RuleFor(value => value.Shape).Must(IsNameOf<TableShape>).WithMessage("Unknown table shape.");
+                table.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
+                table.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
+                table.RuleFor(value => value.RotationDeg)
+                    .InclusiveBetween(-RestaurantLimits.MaxRotationDeg, RestaurantLimits.MaxRotationDeg);
+            });
+
+            RuleForEach(command => command.Layout.Elements).NotNull().OverridePropertyName("elements").ChildRules(element =>
+            {
+                element.RuleFor(value => value.Id).NotEmpty();
+                element.RuleFor(value => value.Name)
+                    .Must(FitsInName).WithMessage($"The name accepts at most {RestaurantLimits.NameMaxLength} characters.")
+                    .Must(HasNoNullCharacter).WithMessage(NullCharacterMessage);
+                element.RuleFor(value => value.Kind).Must(IsNameOf<FloorElementKind>).WithMessage("Unknown element kind.");
+                element.RuleFor(value => value.WidthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
+                element.RuleFor(value => value.DepthM).InclusiveBetween(RestaurantLimits.MinPieceSideM, RestaurantLimits.MaxPieceSideM);
+                element.RuleFor(value => value.RotationDeg)
+                    .InclusiveBetween(-RestaurantLimits.MaxRotationDeg, RestaurantLimits.MaxRotationDeg);
+            });
+
+            // El id de cada pieza lo pone el cliente y es único en todo el cuerpo (D-4).
+            RuleFor(command => command.Layout).Custom((layout, context) =>
+            {
+                var seen = new HashSet<Guid>();
+
+                void Check(IEnumerable<Guid?>? ids, string list)
                 {
-                    if (id is { } value && value != Guid.Empty && !seen.Add(value))
+                    var index = 0;
+                    foreach (var id in ids ?? [])
                     {
-                        context.AddFailure($"{list}[{index}].id", "Another piece already uses this id.");
+                        if (id is { } value && value != Guid.Empty && !seen.Add(value))
+                        {
+                            context.AddFailure($"{list}[{index}].id", "Another piece already uses this id.");
+                        }
+
+                        index++;
                     }
-
-                    index++;
                 }
-            }
 
-            Check(layout.Zones?.Select(zone => zone?.Id), "zones");
-            Check(layout.Tables?.Select(table => table?.Id), "tables");
-            Check(layout.Elements?.Select(element => element?.Id), "elements");
+                Check(layout.Zones?.Select(zone => zone?.Id), "zones");
+                Check(layout.Tables?.Select(table => table?.Id), "tables");
+                Check(layout.Elements?.Select(element => element?.Id), "elements");
+            });
         });
     }
+
+    private static bool WithinLimits(FloorLayoutRequest layout) =>
+        Fits(layout.Zones, RestaurantLimits.MaxZones)
+        && Fits(layout.Tables, RestaurantLimits.MaxTables)
+        && Fits(layout.Elements, RestaurantLimits.MaxElements);
+
+    // Una lista ausente la reporta NotNull, no el tope.
+    private static bool Fits<TPiece>(IReadOnlyCollection<TPiece>? pieces, int max) => pieces is null || pieces.Count <= max;
 
     // PostgreSQL no guarda el carácter NUL en un texto: sin esta regla el guardado responde 500.
     private static bool HasNoNullCharacter(string? name) => name is null || !name.Contains('\0', StringComparison.Ordinal);
