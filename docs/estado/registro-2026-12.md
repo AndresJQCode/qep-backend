@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Orden de compra vinculada: una línea cuyo precio cambió un centavo ya sale como cambiada,** y el aviso de orden aprobada lo dice.
+  Deuda de la 943, sin migración ni datos reescritos; rama `feature/approved-notice-debt-954`, tarjeta https://trello.com/c/Teb0s6Pl.
 - 2026-12-30 — **Pedidos: un elemento nulo en sus listas o un carácter NUL en la nota responde 422 en su campo y no 500,** y editar un pedido tiene topes que respetan lo ya guardado.
   500 elementos por lista y 4.000 caracteres de nota, sin migración; rama `feature/order-save-debt-947`, tarjeta https://trello.com/c/EuzraohU.
 - 2026-12-30 — **Pedido mayorista aprobado: quien creó la orden de compra recibe un aviso en la campana (`WholesaleOrderApproved`),** que dice si hubo cambios.
