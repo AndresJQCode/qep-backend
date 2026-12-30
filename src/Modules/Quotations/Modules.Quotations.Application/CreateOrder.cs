@@ -76,22 +76,22 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
             .NotNull()
             .Must(items => items.Count > 0)
             .WithMessage("At least one product is required.");
-        RuleForEach(draft => draft.Items).ChildRules(item =>
+        RuleForEach(draft => draft.Items).NotNull().WithMessage(OrderRequestRules.EmptyLineMessage).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
             item.RuleFor(line => line.Quantity).IsLineQuantity();
         });
         RuleFor(draft => draft.Items)
-            .Must(items => items.Select(line => line.VariantId).Distinct().Count() == items.Count)
+            .Must(items => !OrderRequestRules.HasRepeatedVariant(items))
             .WithMessage("La misma variante no puede aparecer más de una vez.")
             .When(draft => draft.Items is not null);
-        RuleForEach(draft => draft.Gifts).ChildRules(gift =>
+        RuleForEach(draft => draft.Gifts).NotNull().WithMessage(OrderRequestRules.EmptyGiftMessage).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
             gift.RuleFor(line => line.Quantity).IsLineQuantity();
         }).When(draft => draft.Gifts is not null);
         RuleFor(draft => draft.Gifts)
-            .Must(gifts => gifts!.Select(line => line.VariantId).Distinct().Count() == gifts!.Count)
+            .Must(gifts => !OrderRequestRules.HasRepeatedVariant(gifts!))
             .WithMessage("La misma variante no puede ir más de una vez como regalo.")
             .When(draft => draft.Gifts is not null);
         RuleFor(draft => draft.PaymentProofs).NotNull();

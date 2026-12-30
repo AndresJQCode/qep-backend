@@ -37,6 +37,35 @@ public sealed class SaveOrderEditsValidatorTests
         Assert.Contains(result.Errors, error => error.PropertyName == propertyName);
     }
 
+    // Tarjeta 947: un elemento nulo se marca en su posición; antes reventaba la regla de duplicados (500).
+    [Fact]
+    public void ANullLineIsRejectedAtItsPosition()
+    {
+        var command = Command(items: [new OrderItemAddition(ProductId, 1m), null!]);
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("Items[1]", error.PropertyName);
+    }
+
+    [Fact]
+    public void ANullGiftIsRejectedAtItsPosition()
+    {
+        var command = Command() with { Gifts = [new OrderItemAddition(ProductId, 1m), null!] };
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("Gifts[1]", error.PropertyName);
+    }
+
+    [Fact]
+    public void TwoNullLinesAreNotARepeatedVariant()
+    {
+        var result = _save.Validate(Command(items: [null!, null!]));
+
+        Assert.Equal(["Items[0]", "Items[1]"], result.Errors.Select(error => error.PropertyName));
+    }
+
     // Spec 2026-11-23: Gifts null conserva los guardados, vacía los quita; una variante una sola vez.
     [Fact]
     public void RejectsTheSameVariantTwiceAsAGift()

@@ -561,7 +561,8 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
         RuleFor(edits => edits.Items)
             .Must(items => items.Count > 0)
             .WithMessage("At least one product is required.");
-        RuleForEach(edits => edits.Items).ChildRules(item =>
+        // NotNull en cada línea (tarjeta 947): un elemento nulo se saltaba ChildRules y reventaba después (500).
+        RuleForEach(edits => edits.Items).NotNull().WithMessage(OrderRequestRules.EmptyLineMessage).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
             item.RuleFor(line => line.Quantity).IsLineQuantity();
@@ -572,19 +573,19 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
                 .When(line => line.UnitPrice is not null);
         });
         RuleFor(edits => edits.Items)
-            .Must(items => !HasDuplicates(items.Select(line => line.VariantId)))
+            .Must(items => !OrderRequestRules.HasRepeatedVariant(items))
             .WithMessage("La misma variante no puede aparecer más de una vez.");
 
         RuleFor(edits => edits.PaymentMode)
             .Must(PaymentModeChoice.IsValid)
             .WithMessage(PaymentModeChoice.InvalidMessage);
-        RuleForEach(edits => edits.Gifts).ChildRules(gift =>
+        RuleForEach(edits => edits.Gifts).NotNull().WithMessage(OrderRequestRules.EmptyGiftMessage).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
             gift.RuleFor(line => line.Quantity).IsLineQuantity();
         }).When(edits => edits.Gifts is not null);
         RuleFor(edits => edits.Gifts)
-            .Must(gifts => !HasDuplicates(gifts!.Select(line => line.VariantId)))
+            .Must(gifts => !OrderRequestRules.HasRepeatedVariant(gifts!))
             .WithMessage("La misma variante no puede ir más de una vez como regalo.")
             .When(edits => edits.Gifts is not null);
         // Tarjeta 941: el tope se mide ya recortado, como lo guarda el pedido. Que el pedido sea mayorista lo decide el dominio.

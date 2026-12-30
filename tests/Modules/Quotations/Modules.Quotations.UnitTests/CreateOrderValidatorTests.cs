@@ -30,6 +30,25 @@ public sealed class CreateOrderValidatorTests
         Assert.Contains(result.Errors, error => error.PropertyName == "Items");
     }
 
+    // Tarjeta 947: un elemento nulo se marca en su posición; antes reventaba la regla de duplicados (500).
+    [Fact]
+    public void ANullLineIsRejectedAtItsPosition()
+    {
+        var result = new CreateOrderValidator().Validate(
+            Valid() with { Items = [new OrderItemAddition(Guid.CreateVersion7(), 1m), null!] });
+
+        Assert.Equal("Items[1]", Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Fact]
+    public void ANullGiftIsRejectedAtItsPosition()
+    {
+        var result = new CreateOrderValidator().Validate(
+            Valid() with { Gifts = [new OrderItemAddition(Guid.CreateVersion7(), 1m), null!] });
+
+        Assert.Equal("Gifts[1]", Assert.Single(result.Errors).PropertyName);
+    }
+
     // Spec 2026-11-23: los regalos viajan en su propia lista; la misma variante puede ir pagada y de regalo.
     [Fact]
     public void RejectsTheSameVariantTwiceAsAGift()
