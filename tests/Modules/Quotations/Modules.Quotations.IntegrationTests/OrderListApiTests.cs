@@ -671,8 +671,6 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
         return order;
     }
 
-    /// <summary>Convierte sin comprobantes: el pago queda pendiente, que es el unico caso en el
-    /// que la conversion no los exige. Estas pruebas miran el listado, no el asistente.</summary>
     private static async Task<string> ReadCucAsync(
         HttpClient client, Guid tenantId, Guid customerId)
     {

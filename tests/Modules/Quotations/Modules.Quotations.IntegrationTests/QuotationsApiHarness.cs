@@ -586,8 +586,7 @@ internal static class QuotationsApiHarness
     public static string Iso(DateOnly date) =>
         date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), mismo camino que
-    /// OrderListApiTests.ConvertToOrderAsync. Con <paramref name="isStorePickup"/> la cotización
+    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), con <see cref="ConvertToOrderAsync"/>. Con <paramref name="isStorePickup"/> la cotización
     /// nace de recogida en tienda (spec 2026-10-05). Con <paramref name="withRetention"/> el cliente tiene una
     /// Retefuente del 2,5 % asignada (spec impuestos por tipo §7.4), que la cotización congela y el pedido hereda.</summary>
     public static async Task<OrderResponse> CreateOrderAsync(
@@ -606,7 +605,8 @@ internal static class QuotationsApiHarness
         return await ConvertToOrderAsync(client, tenantId, quotation.Id);
     }
 
-    /// <summary>Convierte una cotización enviada en pedido, sin comprobantes.</summary>
+    /// <summary>Convierte una cotización enviada en pedido, sin comprobantes: el pago queda pendiente, que es el único caso en el
+    /// que la conversión no los exige.</summary>
     public static async Task<OrderResponse> ConvertToOrderAsync(HttpClient client, Guid tenantId, Guid quotationId)
     {
         var response = await client.PostAsJsonAsync(
