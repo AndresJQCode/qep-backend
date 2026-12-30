@@ -1,0 +1,63 @@
+using BuildingBlocks.Application;
+using FluentValidation;
+using Modules.Pos.Domain.Restaurant;
+using Modules.Tenancy.Application;
+
+namespace Modules.Pos.Application.Restaurant;
+
+public sealed record MoveTableCheckCommand(Guid TenantId, Guid CheckId, Guid TableId) : ICommand<TableCheckDto>;
+
+public sealed class MoveTableCheckValidator : AbstractValidator<MoveTableCheckCommand>
+{
+    public MoveTableCheckValidator() => RuleFor(command => command.TableId).NotEmpty();
+}
+
+public sealed class MoveTableCheckHandler(
+    IFloorRepository floors,
+    ITableCheckRepository checks,
+    IPosUnitOfWork unitOfWork,
+    IPosAuditPublisher auditPublisher,
+    IMembershipDirectory membershipDirectory,
+    IExecutionContext executionContext,
+    IClock clock,
+    ITenantClock tenantClock,
+    IValidator<MoveTableCheckCommand> validator)
+    : ICommandHandler<MoveTableCheckCommand, TableCheckDto>
+{
+    public async Task<TableCheckDto> HandleAsync(MoveTableCheckCommand command, CancellationToken cancellationToken)
+    {
+        PosAuthorization.EnsureAuthorized(executionContext, command.TenantId, RestaurantPermissions.TableServe);
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+        // Sin membresía activa no se atiende. Cualquier mesero mueve cualquier cuenta (D-21).
+        await PosCashierResolver.ResolveAsync(membershipDirectory, executionContext, command.TenantId, cancellationToken);
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        // El orden de candados es siempre salón y después cuenta.
+        var floor = await floors.FindAsync(command.TenantId, FloorLock.Share, cancellationToken);
+        var check = await checks.FindAsync(
+                command.TenantId, new TableCheckId(command.CheckId), forUpdate: true, cancellationToken)
+            ?? throw TableCheckErrors.NotFound(command.CheckId);
+        var table = floor?.FindTable(command.TableId) ?? throw TableCheckErrors.TableNotFound();
+
+        // Una cuenta liberada responde closed (lo dice MoveTo), no occupied.
+        if (check.Status == TableCheckStatus.Open && check.TableId != table.Id
+            && await checks.HasOpenAsync(command.TenantId, table.Id, cancellationToken))
+        {
+            throw TableCheckErrors.TableOccupied();
+        }
+
+        var now = clock.UtcNow;
+        if (check.MoveTo(table, now))
+        {
+            auditPublisher.Publish(
+                command.TenantId, executionContext.SubjectId, "restaurant.check.moved", "table_check",
+                check.Id.Value.ToString(), "success", [], now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+        return FloorMapping.ToDto(check, calendar);
+    }
+}

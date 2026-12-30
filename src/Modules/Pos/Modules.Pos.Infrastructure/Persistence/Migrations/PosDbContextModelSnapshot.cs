@@ -501,6 +501,278 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.ToTable("sale_lines", "pos");
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.DiningTable", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("DepthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("depth_m");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<decimal>("RotationDeg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("rotation_deg");
+
+                    b.Property<int>("Seats")
+                        .HasColumnType("integer")
+                        .HasColumnName("seats");
+
+                    b.Property<string>("Shape")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("shape");
+
+                    b.Property<decimal>("WidthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("width_m");
+
+                    b.Property<decimal>("X")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("x");
+
+                    b.Property<decimal>("Z")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("z");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("PK_dining_tables");
+
+                    b.ToTable("dining_tables", "pos");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.DiningZone", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("DepthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("depth_m");
+
+                    b.Property<string>("FloorStyle")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("floor_style");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<decimal>("WidthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("width_m");
+
+                    b.Property<decimal>("X")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("x");
+
+                    b.Property<decimal>("Z")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("z");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("PK_dining_zones");
+
+                    b.ToTable("dining_zones", "pos");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.Floor", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("LengthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("length_m");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<decimal>("WidthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("width_m");
+
+                    b.HasKey("TenantId")
+                        .HasName("PK_restaurant_floors");
+
+                    b.ToTable("restaurant_floors", "pos");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.FloorElement", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("DepthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("depth_m");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<decimal>("RotationDeg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("rotation_deg");
+
+                    b.Property<decimal>("WidthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("width_m");
+
+                    b.Property<decimal>("X")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("x");
+
+                    b.Property<decimal>("Z")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("z");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("PK_floor_elements");
+
+                    b.ToTable("floor_elements", "pos");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.TableCheck", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<int>("GuestCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("guest_count");
+
+                    b.Property<int>("ItemsCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("items_count");
+
+                    b.Property<DateTimeOffset>("OpenedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("opened_at");
+
+                    b.Property<Guid>("OpenedTableId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("opened_table_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TableId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("table_id");
+
+                    b.Property<string>("TableName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("table_name");
+
+                    b.Property<Guid>("WaiterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("waiter_id");
+
+                    b.Property<string>("WaiterName")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("waiter_name");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("PK_table_checks");
+
+                    b.HasIndex("TenantId", "TableId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_table_checks_one_open_per_table")
+                        .HasFilter("status = 'Open'");
+
+                    b.ToTable("table_checks", "pos");
+                });
+
             modelBuilder.Entity("Modules.Pos.Infrastructure.Persistence.PosOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -591,11 +863,47 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.DiningTable", b =>
+                {
+                    b.HasOne("Modules.Pos.Domain.Restaurant.Floor", null)
+                        .WithMany("Tables")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.DiningZone", b =>
+                {
+                    b.HasOne("Modules.Pos.Domain.Restaurant.Floor", null)
+                        .WithMany("Zones")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.FloorElement", b =>
+                {
+                    b.HasOne("Modules.Pos.Domain.Restaurant.Floor", null)
+                        .WithMany("Elements")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Pos.Domain.PosSale", b =>
                 {
                     b.Navigation("Lines");
 
                     b.Navigation("Payments");
+                });
+
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.Floor", b =>
+                {
+                    b.Navigation("Elements");
+
+                    b.Navigation("Tables");
+
+                    b.Navigation("Zones");
                 });
 #pragma warning restore 612, 618
         }

@@ -412,3 +412,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   fuera del catálogo. Lo que se acepta al guardar sale de `QuotationBillingAccountVerifier`, que no mira `IsActive` a
   propósito. Si cambia una, revisa la otra
   (spec `docs/superpowers/specs/2026-12-27-project-quotation-billing-options-880-design.md`).
+- **En el restaurante los candados van siempre salón → cuenta** (spec 2026-12-30): `PUT /layout` toma `FOR UPDATE` de
+  `restaurant_floors`, abrir y mover toman `FOR SHARE`, y sólo después se bloquea la cuenta. Al abrir, la repetición por `id` se
+  mira **antes** que la mesa ocupada, o un reintento de red recibe `restaurant.table.occupied` por su propia cuenta.
+- **`table_checks.items_count` no lo mueve nadie todavía:** lo suma la rebanada 2 (comandas), bajo el `FOR UPDATE` de la cuenta, o
+  liberar contra consumir deja una mesa libre con platos.
+- **Una plantilla de rol con `RequiredModule` («Mesero», «Cocina») se siembra una sola vez:** un permiso nuevo para ella no llega
+  solo a los tenants que ya tienen el rol.

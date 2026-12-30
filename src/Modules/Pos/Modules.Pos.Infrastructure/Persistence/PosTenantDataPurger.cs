@@ -6,7 +6,8 @@ namespace Modules.Pos.Infrastructure.Persistence;
 /// <summary>
 /// Spec 2026-12-09 §2.3: las ventas de caja de la empresa, sus cajas y el consecutivo. Las ventas van antes que las cajas
 /// (<c>sales.cash_session_id</c> es RESTRICT). Las cajas referencian <c>companies.companies</c>, por eso el purgador de Companies
-/// corre en una etapa posterior (<see cref="TenantDataPurgeStage.AfterReferrers"/>).
+/// corre en una etapa posterior (<see cref="TenantDataPurgeStage.AfterReferrers"/>). El restaurante (spec 905) suma las
+/// cuentas y el salón, con sus piezas antes que la fila raíz.
 /// </summary>
 internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataPurger
 {
@@ -19,6 +20,11 @@ internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataP
         new("pos", "cash_sessions"),
         new("pos", "sale_number_counters"),
         new("pos", "sales"),
+        new("pos", "table_checks"),
+        new("pos", "floor_elements"),
+        new("pos", "dining_tables"),
+        new("pos", "dining_zones"),
+        new("pos", "restaurant_floors"),
     ];
 
     /// <summary>Los pagos de las ventas de caja. La vista previa los suma a los comprobantes de pago de los pedidos.</summary>
@@ -44,6 +50,16 @@ internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataP
             $"DELETE FROM pos.cash_sessions WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM pos.sale_number_counters WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.table_checks WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.floor_elements WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.dining_tables WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.dining_zones WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.restaurant_floors WHERE tenant_id = {tenantId}", cancellationToken);
 
         return rows;
     }

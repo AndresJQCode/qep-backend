@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Application;
+using Modules.Pos.Domain;
+using Modules.Pos.Infrastructure.Persistence;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 
 namespace Modules.Pos.IntegrationTests;
@@ -67,6 +69,37 @@ public sealed class PosIsolationApiTests
 
         Assert.True(await probe.HasReferencesAsync(cashier.UserId, TestContext.Current.CancellationToken));
         Assert.False(await probe.HasReferencesAsync(Guid.CreateVersion7(), TestContext.Current.CancellationToken));
+    }
+
+    // Spec 905: quien atendió o liberó una cuenta de mesa tampoco se borra.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheUserProbeKeepsWhoServedOrReleasedATableCheck(bool onlyReleased)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var member = await InviteCashierAsync(factory, database, world.Tenant, CashierPermissions);
+        var invited = new MemberId(member.MembershipId);
+        var floor = RestaurantSeed.NewFloor(world.Tenant.TenantId, RestaurantSeed.Layout());
+        var check = RestaurantSeed.NewCheck(floor, onlyReleased ? new MemberId(Guid.CreateVersion7()) : invited);
+        if (onlyReleased)
+        {
+            check.Release(invited, RestaurantSeed.Now);
+        }
+
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<PosDbContext>();
+            db.TableChecks.Add(check);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var probe = scope.ServiceProvider.GetServices<IUserReferenceProbe>().Single(item => item.Source == "pos");
+
+        Assert.True(await probe.HasReferencesAsync(member.UserId, TestContext.Current.CancellationToken));
     }
 
     [Fact]

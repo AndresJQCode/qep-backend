@@ -1,0 +1,107 @@
+using Modules.Pos.Application.Restaurant;
+using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
+
+namespace Modules.Pos.UnitTests.Restaurant;
+
+internal sealed class InMemoryFloorRepository : IFloorRepository
+{
+    public List<Floor> Stored { get; } = [];
+
+    public List<Floor> Added { get; } = [];
+
+    public int Reads { get; private set; }
+
+    public Task<Floor?> FindAsync(Guid tenantId, FloorLock rowLock, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult(Stored.SingleOrDefault(floor => floor.TenantId == tenantId));
+    }
+
+    public void Add(Floor floor) => Added.Add(floor);
+}
+
+/// <summary>Lo agregado queda en <see cref="Added"/> y no se ve al leer: la prueba decide qué ganó la carrera.</summary>
+internal sealed class InMemoryTableCheckRepository : ITableCheckRepository
+{
+    public List<TableCheck> Stored { get; } = [];
+
+    public List<TableCheck> Added { get; } = [];
+
+    public int Reads { get; private set; }
+
+    public Task<TableCheck?> FindAsync(Guid tenantId, TableCheckId id, bool forUpdate, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult(Stored.SingleOrDefault(check => check.TenantId == tenantId && check.Id == id));
+    }
+
+    public Task<IReadOnlyList<TableCheck>> ListOpenAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return Task.FromResult<IReadOnlyList<TableCheck>>(Stored
+            .Where(check => check.TenantId == tenantId && check.Status == TableCheckStatus.Open)
+            .ToList());
+    }
+
+    public Task<bool> HasOpenAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.Any(check =>
+            check.TenantId == tenantId && check.TableId == tableId && check.Status == TableCheckStatus.Open));
+
+    public void Add(TableCheck check) => Added.Add(check);
+}
+
+/// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
+internal sealed class RestaurantWorld
+{
+    public static readonly DateTimeOffset Now = new(2026, 12, 30, 18, 5, 0, TimeSpan.Zero);
+
+    public RestaurantWorld()
+    {
+        Members.Active[(SubjectId, TenantId)] = WaiterId;
+        Waiters.Names[WaiterId] = "Laura Gómez";
+        // La unidad de trabajo es la de la caja; sus ventas no intervienen en el restaurante.
+        UnitOfWork = new FakeUnitOfWork(new InMemoryPosSaleRepository(new InMemoryCashSessionRepository()));
+    }
+
+    public Guid TenantId { get; } = Guid.CreateVersion7();
+
+    public Guid SubjectId { get; } = Guid.CreateVersion7();
+
+    public Guid WaiterId { get; } = Guid.CreateVersion7();
+
+    public InMemoryFloorRepository Floors { get; } = new();
+
+    public InMemoryTableCheckRepository Checks { get; } = new();
+
+    public FakeUnitOfWork UnitOfWork { get; }
+
+    public RecordingAuditPublisher Audit { get; } = new();
+
+    public FakeMembershipDirectory Members { get; } = new();
+
+    public FakeCashierLookup Waiters { get; } = new();
+
+    public FakeClock Clock { get; } = new(Now);
+
+    public FakeTenantClock TenantClock { get; } = new(Now);
+
+    public FakeExecutionContext Context(params string[] permissions) => new(TenantId, SubjectId, permissions);
+
+    /// <summary>Un salón guardado (versión 1) con dos mesas.</summary>
+    public Floor SeedFloor()
+    {
+        var floor = Floor.CreateDefault(TenantId);
+        floor.Replace(
+            RestaurantLayouts.Layout([RestaurantLayouts.Table("Mesa 1", 3m, 3m), RestaurantLayouts.Table("Mesa 2", 6m, 3m)]),
+            RestaurantLayouts.NoneOccupied,
+            Now);
+        Floors.Stored.Add(floor);
+        return floor;
+    }
+
+    public TableCheck NewCheck(DiningTable table, Guid? id = null, Guid? waiter = null) =>
+        TableCheck.Open(
+            new TableCheckId(id ?? Guid.CreateVersion7()), TenantId, table, 3, new MemberId(waiter ?? WaiterId),
+            "Laura Gómez", Now);
+}

@@ -1,0 +1,30 @@
+namespace Modules.Pos.Domain.Restaurant;
+
+/// <summary>Topes y márgenes del salón (spec 905, D-8 y D-20). Acotan el cruce de piezas, que es cuadrático.</summary>
+public static class RestaurantLimits
+{
+    public const decimal DefaultWidthM = 18m;
+    public const decimal DefaultLengthM = 12m;
+
+    /// <summary>Lo que una pared, una puerta o una ventana pueden asomarse por fuera: su centro va sobre el borde.</summary>
+    public const decimal EdgeToleranceM = 0.20m;
+
+    /// <summary>Tocarse no es cruzarse ni salirse.</summary>
+    public const decimal ContactToleranceM = 0.001m;
+
+    public const decimal MinRoomSideM = 2m;
+    public const decimal MaxRoomSideM = 100m;
+    public const decimal MinPieceSideM = 0.05m;
+    public const decimal MaxPieceSideM = 100m;
+    public const decimal MaxRotationDeg = 360m;
+
+    public const int MaxZones = 30;
+    public const int MaxTables = 200;
+    public const int MaxElements = 300;
+
+    public const int NameMaxLength = 40;
+    public const int MinSeats = 1;
+    public const int MaxSeats = 20;
+    public const int MinGuests = 1;
+    public const int MaxGuests = 99;
+}

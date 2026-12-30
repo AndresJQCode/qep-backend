@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
@@ -62,6 +63,12 @@ internal static class PosRegistration
         services.AddScoped<
             ICommandHandler<CreatePosCustomerCommand, PosCustomerOptionResponse>,
             CreatePosCustomerHandler>();
+        // Restaurante (spec 2026-12-30): mismo módulo, mismos validadores por ensamblado.
+        services.AddScoped<IQueryHandler<GetFloorQuery, FloorDto>, GetFloorHandler>();
+        services.AddScoped<ICommandHandler<ReplaceFloorLayoutCommand, FloorDto>, ReplaceFloorLayoutHandler>();
+        services.AddScoped<ICommandHandler<OpenTableCheckCommand, TableCheckOpening>, OpenTableCheckHandler>();
+        services.AddScoped<ICommandHandler<MoveTableCheckCommand, TableCheckDto>, MoveTableCheckHandler>();
+        services.AddScoped<ICommandHandler<ReleaseTableCheckCommand, TableCheckDto>, ReleaseTableCheckHandler>();
         services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
         return services;
     }
@@ -153,6 +160,47 @@ internal static class PosRegistration
         {
             Shape = new("pos.register", "Cajas", "read"),
         });
+        // Restaurante (spec 2026-12-30): el código vive en Pos, así que la categoría es la misma (D-17).
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.TableRead,
+            "Ver el salón",
+            "Permite ver el salón, sus mesas y las cuentas abiertas.",
+            "Pos",
+            "low",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.table", "Mesas del restaurante", "read"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.TableServe,
+            "Atender mesas",
+            "Permite abrir, mover y liberar la cuenta de una mesa.",
+            "Pos",
+            "medium",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.table", "Mesas del restaurante", "serve"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.LayoutManage,
+            "Armar el salón",
+            "Permite cambiar las medidas, zonas, mesas y elementos del salón.",
+            "Pos",
+            "medium",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.layout", "Salón del restaurante", "manage"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.KitchenOperate,
+            "Trabajar en la cocina",
+            "Permite trabajar las comandas en la cocina.",
+            "Pos",
+            "medium",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.kitchen", "Cocina del restaurante", "work"),
+        });
         return services;
     }
 
@@ -179,5 +227,17 @@ internal static class PosRegistration
                 policy => AddPermissionRequirement(policy, PosPermissions.RegisterOperate))
             .AddPolicy(
                 PosPermissions.RegisterRead,
-                policy => AddPermissionRequirement(policy, PosPermissions.RegisterRead));
+                policy => AddPermissionRequirement(policy, PosPermissions.RegisterRead))
+            .AddPolicy(
+                RestaurantPermissions.TableRead,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.TableRead))
+            .AddPolicy(
+                RestaurantPermissions.TableServe,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.TableServe))
+            .AddPolicy(
+                RestaurantPermissions.LayoutManage,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.LayoutManage))
+            .AddPolicy(
+                RestaurantPermissions.KitchenOperate,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.KitchenOperate));
 }

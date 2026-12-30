@@ -10,7 +10,7 @@ public sealed class TenantModuleKeysTests
     public void AllKeepsTheContractOrder()
     {
         Assert.Equal(
-            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora", "invoicing"],
+            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora", "invoicing", "restaurant"],
             TenantModuleKeys.All.Select(key => key.Value));
     }
 
@@ -190,10 +190,10 @@ public sealed class TenantModuleKeysTests
 
     // Spec 2026-11-21 (integración Coordinadora): la guía se genera para un pedido, así que depende de orders; se prende por tenant.
     [Fact]
-    public void CoordinadoraIsTheSecondToLastKnownKeyOutsideTheDefaults()
+    public void CoordinadoraIsTheThirdToLastKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Coordinadora, TenantModuleKey.Parse("coordinadora"));
-        Assert.Equal("coordinadora", TenantModuleKeys.All[^2].Value);
+        Assert.Equal("coordinadora", TenantModuleKeys.All[^3].Value);
         Assert.DoesNotContain(TenantModuleKeys.Coordinadora, TenantModuleKeys.DefaultForNewTenants);
         Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Coordinadora));
     }
@@ -201,13 +201,34 @@ public sealed class TenantModuleKeysTests
     // Spec 2026-12-15 (facturación electrónica): el proveedor de facturación de cada empresa; se factura un pedido, así que depende
     // de orders; se prende por tenant (los que ya tenían siigo la reciben en la migración).
     [Fact]
-    public void InvoicingIsTheLastKnownKeyOutsideTheDefaults()
+    public void InvoicingIsTheSecondToLastKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Invoicing, TenantModuleKey.Parse("invoicing"));
-        Assert.Equal("invoicing", TenantModuleKeys.All[^1].Value);
-        Assert.Equal(28, TenantModuleKeys.All.Count);
+        Assert.Equal("invoicing", TenantModuleKeys.All[^2].Value);
+        Assert.Equal(29, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Invoicing, TenantModuleKeys.DefaultForNewTenants);
         Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Invoicing));
+    }
+
+    // Spec 2026-12-30 (restaurante, salón y mesas): el salón vive dentro del POS; nadie la recibe hasta que el operador la prenda.
+    [Fact]
+    public void RestaurantIsTheLastKnownKeyOutsideTheDefaults()
+    {
+        Assert.Same(TenantModuleKeys.Restaurant, TenantModuleKey.Parse("restaurant"));
+        Assert.Equal("restaurant", TenantModuleKeys.All[^1].Value);
+        Assert.Equal(29, TenantModuleKeys.All.Count);
+        Assert.DoesNotContain(TenantModuleKeys.Restaurant, TenantModuleKeys.DefaultForNewTenants);
+        Assert.Equal([TenantModuleKeys.Pos], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Restaurant));
+    }
+
+    [Fact]
+    public void RestaurantWithoutPosCountsAsOff()
+    {
+        var set = TenantModuleSet.FromStored([TenantModuleKeys.Catalog, TenantModuleKeys.Companies, TenantModuleKeys.Restaurant]);
+
+        Assert.True(set.IsContracted(TenantModuleKeys.Restaurant));
+        Assert.False(set.IsEnabled(TenantModuleKeys.Restaurant));
+        Assert.Equal([TenantModuleKeys.Pos], set.MissingDependencies(TenantModuleKeys.Restaurant));
     }
 
     [Fact]
@@ -219,7 +240,7 @@ public sealed class TenantModuleKeysTests
     public void PayrollIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Payroll, TenantModuleKey.Parse("payroll"));
-        Assert.Equal(28, TenantModuleKeys.All.Count);
+        Assert.Equal(29, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Payroll, TenantModuleKeys.DefaultForNewTenants);
     }
 
@@ -232,7 +253,7 @@ public sealed class TenantModuleKeysTests
     public void SchedulingIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Scheduling, TenantModuleKey.Parse("scheduling"));
-        Assert.Equal(28, TenantModuleKeys.All.Count);
+        Assert.Equal(29, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Scheduling, TenantModuleKeys.DefaultForNewTenants);
     }
 

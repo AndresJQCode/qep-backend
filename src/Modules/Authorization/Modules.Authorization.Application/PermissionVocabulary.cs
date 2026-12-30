@@ -46,6 +46,8 @@ public static class PermissionVocabulary
         ["resolve"] = "Resolver",
         // Spec 2026-12-19 (proyectos): trabajar el tablero no es «Registrar» ni «Gestionar»; no es columna de la matriz.
         ["work"] = "Trabajar",
+        // Spec 2026-12-30 (restaurante): atender una mesa no es «Gestionar»; no es columna de la matriz.
+        ["serve"] = "Atender",
     };
 
     /// <summary>

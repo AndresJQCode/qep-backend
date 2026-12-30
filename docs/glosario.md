@@ -42,6 +42,10 @@ Color de marca y Color de acción que un usuario elige para sí en un **Espacio 
 **Columna** (`StoryColumn`):
 Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el tablero.
 
+**Comensales** (`guestCount`):
+Personas sentadas en una **Mesa**.
+_Evitar:_ cubiertos.
+
 **Complemento de incapacidad**:
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
 _Evitar:_ bono de incapacidad.
@@ -73,11 +77,18 @@ _Evitar:_ Gantt en la interfaz
 **Cronómetro** (`Timer`; en código `StoryTimer`):
 Medición en curso del tiempo de una persona en una historia; uno por persona.
 
+**Cuenta de mesa** (`TableCheck`):
+Consumo abierto de una **Mesa** hasta que se cobra.
+_Evitar:_ pedido, factura.
+
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Empresa** de la que sale el dinero.
 
 **Dependencia** (`StoryDependency`):
 Una **Historia** que no empieza hasta que otra termina.
+
+**Elemento del salón** (`FloorElement`):
+Pared, puerta, ventana, barra, columna o planta del **Salón**; no se le abre cuenta.
 
 **Eliminación de empresa** (`TenantDeletion`):
 Borrado irreversible de un **Espacio de trabajo**, distinto de inactivarlo.
@@ -146,6 +157,13 @@ Copia de las fechas acordadas contra la que se mide el atraso.
 
 **Maneja inventario** (`TracksInventory`):
 Si las compras, los pedidos y el POS mueven el stock de un producto. Un servicio nunca maneja inventario.
+
+**Mesa** (`DiningTable`):
+Lugar del **Salón** donde se sientan los comensales. No es la mesa de trabajo de WMS.
+
+**Mesero** (`Waiter`):
+Miembro que atiende mesas y no cobra.
+_Evitar:_ camarero.
 
 **Método de envío**:
 Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Recoger en tienda**.
@@ -233,6 +251,9 @@ _Evitar:_ cargo, rol de permisos.
 **Saldo de vacaciones** (`VacationBalance`):
 Días hábiles que un **Empleado** tiene disponibles.
 
+**Salón** (`Floor`):
+Conjunto de zonas y mesas del restaurante.
+
 **Secuencia de lote** (`BatchSequence`):
 Carácter que distingue los envíos de un mismo día.
 
@@ -256,3 +277,6 @@ Nombre con que se cobra un ítem, apoyado en una variante de servicio del catál
 
 **Transferencia** (`Transfer`):
 Método de pago en que el comprador paga a la cuenta de la moneda del pedido (`StoreCurrency.BillingAccount`).
+
+**Zona del salón** (`DiningZone`):
+Parte del **Salón**, como terraza. No es una zona de bodega.

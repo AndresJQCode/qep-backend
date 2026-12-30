@@ -5,4 +5,7 @@ namespace Modules.Pos.Application;
 public interface IPosCashierLookup
 {
     Task<string?> FindNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken);
+
+    /// <summary>El mismo nombre para la cuenta de mesa: sin nombre en la membresía la etiqueta es la del mesero.</summary>
+    Task<string?> FindWaiterNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken);
 }

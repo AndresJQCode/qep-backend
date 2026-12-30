@@ -2,6 +2,7 @@ using BuildingBlocks.Domain.Pricing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
 
 namespace Modules.Pos.Infrastructure.Persistence;
 
@@ -18,6 +19,10 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
 
     internal DbSet<PosOutboxMessage> Outbox => Set<PosOutboxMessage>();
 
+    public DbSet<Floor> Floors => Set<Floor>();
+
+    public DbSet<TableCheck> TableChecks => Set<TableCheck>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureCashSession(modelBuilder);
@@ -26,6 +31,103 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         ConfigurePayment(modelBuilder);
         ConfigureCounter(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
+        ConfigureRestaurant(modelBuilder);
+    }
+
+    // Spec 905, «Persistencia». La clave de piezas y cuentas lleva tenant_id porque el id lo pone el cliente: un id
+    // igual en otro tenant ni choca ni delata que existe.
+    private static void ConfigureRestaurant(ModelBuilder modelBuilder)
+    {
+        var floor = modelBuilder.Entity<Floor>();
+        floor.ToTable("restaurant_floors", "pos");
+        // PosUnitOfWork traduce su 23505 a concurrency.conflict: dos primeros guardados a la vez.
+        floor.HasKey(value => value.TenantId).HasName("PK_restaurant_floors");
+        floor.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        floor.Property(value => value.WidthM).HasColumnName("width_m").HasPrecision(9, 3);
+        floor.Property(value => value.LengthM).HasColumnName("length_m").HasPrecision(9, 3);
+        floor.Property(value => value.Version).HasColumnName("version");
+        floor.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        floor.HasMany(value => value.Zones).WithOne()
+            .HasForeignKey(zone => zone.TenantId).OnDelete(DeleteBehavior.Cascade);
+        floor.HasMany(value => value.Tables).WithOne()
+            .HasForeignKey(table => table.TenantId).OnDelete(DeleteBehavior.Cascade);
+        floor.HasMany(value => value.Elements).WithOne()
+            .HasForeignKey(element => element.TenantId).OnDelete(DeleteBehavior.Cascade);
+        floor.Navigation(value => value.Zones).UsePropertyAccessMode(PropertyAccessMode.Field);
+        floor.Navigation(value => value.Tables).UsePropertyAccessMode(PropertyAccessMode.Field);
+        floor.Navigation(value => value.Elements).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var zone = modelBuilder.Entity<DiningZone>();
+        zone.ToTable("dining_zones", "pos");
+        zone.HasKey(value => new { value.TenantId, value.Id }).HasName("PK_dining_zones");
+        zone.Property(value => value.TenantId).HasColumnName("tenant_id");
+        zone.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        zone.Property(value => value.Position).HasColumnName("position");
+        zone.Property(value => value.Name).HasColumnName("name").HasMaxLength(RestaurantLimits.NameMaxLength);
+        zone.Property(value => value.X).HasColumnName("x").HasPrecision(9, 3);
+        zone.Property(value => value.Z).HasColumnName("z").HasPrecision(9, 3);
+        zone.Property(value => value.WidthM).HasColumnName("width_m").HasPrecision(9, 3);
+        zone.Property(value => value.DepthM).HasColumnName("depth_m").HasPrecision(9, 3);
+        zone.Property(value => value.FloorStyle).HasColumnName("floor_style").HasConversion<string>().HasMaxLength(16);
+
+        // Sin índice único de nombre (D-19): intercambiar dos nombres en un guardado chocaría a mitad de camino.
+        var diningTable = modelBuilder.Entity<DiningTable>();
+        diningTable.ToTable("dining_tables", "pos");
+        diningTable.HasKey(value => new { value.TenantId, value.Id }).HasName("PK_dining_tables");
+        diningTable.Property(value => value.TenantId).HasColumnName("tenant_id");
+        diningTable.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        diningTable.Property(value => value.Position).HasColumnName("position");
+        diningTable.Property(value => value.Name).HasColumnName("name").HasMaxLength(RestaurantLimits.NameMaxLength);
+        diningTable.Property(value => value.Seats).HasColumnName("seats");
+        diningTable.Property(value => value.Shape).HasColumnName("shape").HasConversion<string>().HasMaxLength(16);
+        diningTable.Property(value => value.X).HasColumnName("x").HasPrecision(9, 3);
+        diningTable.Property(value => value.Z).HasColumnName("z").HasPrecision(9, 3);
+        diningTable.Property(value => value.WidthM).HasColumnName("width_m").HasPrecision(9, 3);
+        diningTable.Property(value => value.DepthM).HasColumnName("depth_m").HasPrecision(9, 3);
+        diningTable.Property(value => value.RotationDeg).HasColumnName("rotation_deg").HasPrecision(6, 2);
+
+        var element = modelBuilder.Entity<FloorElement>();
+        element.ToTable("floor_elements", "pos");
+        element.HasKey(value => new { value.TenantId, value.Id }).HasName("PK_floor_elements");
+        element.Property(value => value.TenantId).HasColumnName("tenant_id");
+        element.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        element.Property(value => value.Position).HasColumnName("position");
+        element.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+        element.Property(value => value.Name).HasColumnName("name").HasMaxLength(RestaurantLimits.NameMaxLength);
+        element.Property(value => value.X).HasColumnName("x").HasPrecision(9, 3);
+        element.Property(value => value.Z).HasColumnName("z").HasPrecision(9, 3);
+        element.Property(value => value.WidthM).HasColumnName("width_m").HasPrecision(9, 3);
+        element.Property(value => value.DepthM).HasColumnName("depth_m").HasPrecision(9, 3);
+        element.Property(value => value.RotationDeg).HasColumnName("rotation_deg").HasPrecision(6, 2);
+
+        // table_id sin FK: una mesa libre se puede quitar y su cuenta vieja conserva table_name.
+        var check = modelBuilder.Entity<TableCheck>();
+        check.ToTable("table_checks", "pos");
+        // PosUnitOfWork traduce su 23505 a restaurant.check.id_taken.
+        check.HasKey(value => new { value.TenantId, value.Id }).HasName("PK_table_checks");
+        check.Property(value => value.TenantId).HasColumnName("tenant_id");
+        check.Property(value => value.Id)
+            .HasColumnName("id")
+            .HasConversion(id => id.Value, value => new TableCheckId(value))
+            .ValueGeneratedNever();
+        check.Property(value => value.TableId).HasColumnName("table_id");
+        check.Property(value => value.OpenedTableId).HasColumnName("opened_table_id");
+        check.Property(value => value.TableName).HasColumnName("table_name").HasMaxLength(RestaurantLimits.NameMaxLength);
+        check.Property(value => value.GuestCount).HasColumnName("guest_count");
+        // tenancy.memberships(id), sin FK: otro módulo.
+        check.Property(value => value.WaiterId).HasColumnName("waiter_id").HasConversion(MemberIdConverter);
+        check.Property(value => value.WaiterName).HasColumnName("waiter_name").HasMaxLength(PosLimits.CashierNameMaxLength);
+        check.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(10);
+        check.Property(value => value.ItemsCount).HasColumnName("items_count").HasDefaultValue(0);
+        check.Property(value => value.OpenedAt).HasColumnName("opened_at");
+        check.Property(value => value.ClosedAt).HasColumnName("closed_at");
+        check.Property(value => value.ClosedBy).HasColumnName("closed_by").HasConversion(MemberIdConverter);
+        // Una cuenta abierta por mesa: decide la carrera entre dos meseros. PosUnitOfWork lo traduce a
+        // restaurant.table.occupied por este nombre.
+        check.HasIndex(value => new { value.TenantId, value.TableId })
+            .IsUnique()
+            .HasFilter("status = 'Open'")
+            .HasDatabaseName("IX_table_checks_one_open_per_table");
     }
 
     private static void ConfigureCashSession(ModelBuilder modelBuilder)
