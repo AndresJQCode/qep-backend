@@ -3386,7 +3386,9 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   pedido (como la de `PUT /orders/{id}`) traen el mismo valor. Es `null` cuando no aplica: el pedido no es mayorista por aprobar
   (manual, ya aprobado o anulado), el módulo `wms` está apagado, el producto no maneja inventario (o es un servicio, o la
   variante ya no existe) o la línea es un regalo. En las cotizaciones siempre es `null`. Un producto sin saldo, o con más
-  reservado que existencias, responde `0`. No pide `wms.stock.read` y no bloquea guardar ni aprobar.
+  reservado que existencias, responde `0`. No pide `wms.stock.read` y no bloquea guardar ni aprobar. Excepción: el WMS no
+  reserva las líneas de una variante con lote o serie, ni las que traen más decimales que su perfil, así que esos pedidos no se
+  restan hasta que se asignen en una salida.
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
