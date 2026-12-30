@@ -1409,6 +1409,7 @@ Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd[]
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | quantity
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | variantId
+Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | notes
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | paymentProofs
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | paymentProofs[]
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | updatedProofs
@@ -1432,6 +1433,7 @@ Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | toAdd[] Chil
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | toAdd[] ChildRules | variantId
 Modules.Quotations.Application.ChangeQuotationClientValidator | . | clientId
 Modules.Quotations.Application.ChooseWhatsAppChannelValidator | . | connectionId
+Modules.Quotations.Application.ConvertQuotationToOrderValidator | . | notes
 Modules.Quotations.Application.ConvertQuotationToOrderValidator | . | paymentProofs
 Modules.Quotations.Application.ConvertQuotationToOrderValidator | . | paymentProofs[]
 Modules.Quotations.Application.ConvertQuotationToOrderValidator | paymentProofs[] OrderPaymentProofRequestValidator | amount
@@ -1447,6 +1449,7 @@ Modules.Quotations.Application.CreateOrderValidator | . | globalScaleFloor
 Modules.Quotations.Application.CreateOrderValidator | . | items
 Modules.Quotations.Application.CreateOrderValidator | . | items
 Modules.Quotations.Application.CreateOrderValidator | . | items[]
+Modules.Quotations.Application.CreateOrderValidator | . | notes
 Modules.Quotations.Application.CreateOrderValidator | . | parties
 Modules.Quotations.Application.CreateOrderValidator | . | paymentMethod
 Modules.Quotations.Application.CreateOrderValidator | . | paymentMode
@@ -1547,6 +1550,7 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | . | gifts[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | items
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | items
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | items[]
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | notes
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | paymentMode
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs
@@ -1556,6 +1560,7 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | shipping
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons[]
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | withholdingPercentages[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.PreviewOrderEditsValidator | items[] ChildRules | quantity
@@ -1577,6 +1582,7 @@ Modules.Quotations.Application.PreviewOrderValidator | . | globalScaleFloor
 Modules.Quotations.Application.PreviewOrderValidator | . | items
 Modules.Quotations.Application.PreviewOrderValidator | . | items
 Modules.Quotations.Application.PreviewOrderValidator | . | items[]
+Modules.Quotations.Application.PreviewOrderValidator | . | notes
 Modules.Quotations.Application.PreviewOrderValidator | . | parties
 Modules.Quotations.Application.PreviewOrderValidator | . | paymentMethod
 Modules.Quotations.Application.PreviewOrderValidator | . | paymentMode
@@ -1703,6 +1709,7 @@ Modules.Quotations.Application.SaveOrderEditsValidator | . | gifts[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | items
 Modules.Quotations.Application.SaveOrderEditsValidator | . | items
 Modules.Quotations.Application.SaveOrderEditsValidator | . | items[]
+Modules.Quotations.Application.SaveOrderEditsValidator | . | notes
 Modules.Quotations.Application.SaveOrderEditsValidator | . | paymentMode
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs
@@ -1712,6 +1719,7 @@ Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | shipping
 Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons
 Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons[]
+Modules.Quotations.Application.SaveOrderEditsValidator | . | withholdingPercentages[]
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.SaveOrderEditsValidator | items[] ChildRules | quantity

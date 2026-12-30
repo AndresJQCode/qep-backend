@@ -450,3 +450,11 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   platos a «por pagar»; cerrada no la toca.
 - **La única venta de total 0 sin `pos.sale.discount` es la que cierra una cuenta con pagos donde lo que falta vale 0**
   (`PosSaleDraft.SettlesPaidCheck`): sin eso la mesa no se puede cobrar ni liberar.
+- **Los topes de «Editar pedido» son relativos a lo guardado y viven en `OrderEditLimits`, no en el validador** (tarjeta 947):
+  500 elementos por lista (`items`, `gifts`, `wholesaleReasons`) y 4.000 caracteres de nota, o lo que el pedido ya tiene si es
+  más (los motivos, también las líneas pagadas: un mayorista sin captura las captura después). Un pedido puede nacer más grande por otra ruta (crear, convertir, sumar líneas, Shopify, comprobantes): un tope fijo lo
+  dejaría sin editar, porque la pantalla reenvía todo, también en la vista previa. El tope de las listas corre antes del
+  validador (una lista enorme da un solo error; si hubo que leer el pedido, la versión vieja gana con 412) y el de la nota
+  después del `If-Match`. Una lista nueva en el cuerpo de la
+  edición entra en `EnsureListSizesAsync`. Los elementos nulos de cualquier lista del cuerpo se conservan en el mapeo
+  del endpoint y los rechaza `NotNull()`; una regla que recorra la lista entera los salta (`OrderRequestRules`).

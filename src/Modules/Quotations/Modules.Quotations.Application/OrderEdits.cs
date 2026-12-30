@@ -561,7 +561,8 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
         RuleFor(edits => edits.Items)
             .Must(items => items.Count > 0)
             .WithMessage("At least one product is required.");
-        RuleForEach(edits => edits.Items).ChildRules(item =>
+        // NotNull en cada línea (tarjeta 947): un elemento nulo se saltaba ChildRules y reventaba después (500).
+        RuleForEach(edits => edits.Items).NotNull().WithMessage(OrderRequestRules.EmptyLineMessage).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
             item.RuleFor(line => line.Quantity).IsLineQuantity();
@@ -572,19 +573,19 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
                 .When(line => line.UnitPrice is not null);
         });
         RuleFor(edits => edits.Items)
-            .Must(items => !HasDuplicates(items.Select(line => line.VariantId)))
+            .Must(items => !OrderRequestRules.HasRepeatedVariant(items))
             .WithMessage("La misma variante no puede aparecer más de una vez.");
 
         RuleFor(edits => edits.PaymentMode)
             .Must(PaymentModeChoice.IsValid)
             .WithMessage(PaymentModeChoice.InvalidMessage);
-        RuleForEach(edits => edits.Gifts).ChildRules(gift =>
+        RuleForEach(edits => edits.Gifts).NotNull().WithMessage(OrderRequestRules.EmptyGiftMessage).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
             gift.RuleFor(line => line.Quantity).IsLineQuantity();
         }).When(edits => edits.Gifts is not null);
         RuleFor(edits => edits.Gifts)
-            .Must(gifts => !HasDuplicates(gifts!.Select(line => line.VariantId)))
+            .Must(gifts => !OrderRequestRules.HasRepeatedVariant(gifts!))
             .WithMessage("La misma variante no puede ir más de una vez como regalo.")
             .When(edits => edits.Gifts is not null);
         // Tarjeta 941: el tope se mide ya recortado, como lo guarda el pedido. Que el pedido sea mayorista lo decide el dominio.
@@ -596,15 +597,16 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
                 .Must(reason => reason is null || reason.Trim().Length <= OrderRequestedLine.ChangeReasonMaxLength)
                 .WithMessage($"El motivo admite hasta {OrderRequestedLine.ChangeReasonMaxLength} caracteres.")
                 // PostgreSQL no guarda el NUL en un texto: sin esto el guardado sale 500.
-                .Must(reason => reason is null || !reason.Contains('\0', StringComparison.Ordinal))
+                .Must(OrderRequestRules.IsStorableText)
                 .WithMessage("El motivo tiene un carácter no permitido.");
         }).When(edits => edits.WholesaleReasons is not null);
         RuleFor(edits => edits.WholesaleReasons)
-            .Must(reasons => !HasDuplicates(reasons!.Where(entry => entry is not null).Select(entry => entry.VariantId)))
+            .Must(reasons => !OrderRequestRules.HasDuplicates(
+                reasons!.Where(entry => entry is not null).Select(entry => entry.VariantId)))
             .WithMessage("La misma variante no puede llevar dos motivos.")
             .When(edits => edits.WholesaleReasons is not null);
 
-        RuleForEach(edits => edits.Proofs.Add).ChildRules(addition =>
+        RuleForEach(edits => edits.Proofs.Add).NotNull().WithMessage(OrderRequestRules.EmptyProofMessage).ChildRules(addition =>
         {
             addition.RuleFor(value => value.Amount).IsPaymentProofAmount();
             if (requireFileIds)
@@ -612,20 +614,32 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
                 addition.RuleFor(value => value.FileId).NotNull().NotEqual(Guid.Empty);
             }
         });
-        RuleForEach(edits => edits.Proofs.Update).SetValidator(new OrderPaymentProofUpdateRequestValidator());
+        RuleForEach(edits => edits.Proofs.Update)
+            .NotNull()
+            .WithMessage(OrderRequestRules.EmptyProofMessage)
+            .SetValidator(new OrderPaymentProofUpdateRequestValidator());
+        RuleForEach(edits => edits.WithholdingPercentages)
+            .NotNull()
+            .WithMessage(OrderRequestRules.EmptyWithholdingPercentageMessage)
+            .When(edits => edits.WithholdingPercentages is not null);
         RuleFor(edits => edits.Proofs.Update)
-            .Must(updates => !HasDuplicates(updates.Select(update => update.ProofId)))
+            .Must(updates => !OrderRequestRules.HasDuplicates(
+                updates.Where(update => update is not null).Select(update => update.ProofId)))
             .WithMessage("The same payment proof cannot be updated more than once in a request.");
         RuleFor(edits => edits.Proofs)
-            .Must(proofs => !proofs.Update.Select(update => update.ProofId).Intersect(proofs.RemoveIds).Any())
+            .Must(proofs => !proofs.Update
+                .Where(update => update is not null)
+                .Select(update => update.ProofId)
+                .Intersect(proofs.RemoveIds)
+                .Any())
             .WithMessage("A payment proof cannot be updated and removed in the same request.");
         // Mismo motivo que AddOrderPaymentProofsValidator (revisión final, I2): un archivo, un adjunto.
         RuleFor(edits => edits.Proofs)
-            .Must(proofs => !HasDuplicates(proofs.Add
-                .Where(addition => addition.FileId is not null)
+            .Must(proofs => !OrderRequestRules.HasDuplicates(proofs.Add
+                .Where(addition => addition?.FileId is not null)
                 .Select(addition => addition.FileId!.Value)
                 .Concat(proofs.Update
-                    .Where(update => update.NewFileId is not null)
+                    .Where(update => update?.NewFileId is not null)
                     .Select(update => update.NewFileId!.Value))))
             .WithMessage("The same file cannot be attached more than once in a request.");
 
@@ -633,7 +647,9 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
             .SetValidator(new ShippingRequestValidator())
             .When(edits => edits.Shipping is not null);
 
-        // Las notas no tienen tope (plan 2026-10-15, P2): heredan las de la cotización.
+        // La columna de la nota no tiene tope (plan 2026-10-15, P2): hereda las de la cotización. La edición sí, relativo a
+        // lo guardado, así que no va acá sino en OrderEditLimits, que conoce el pedido (tarjeta 947).
+        RuleFor(edits => edits.Notes).IsStorableNote();
     }
 
     // Las mismas reglas de número y tipo de documento que QuotationPartiesRequestValidator, con la clave que
@@ -696,10 +712,4 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
     private static bool HasNamedOwnParty(TEdits edits) =>
         edits.Billing is { BillsToFinalConsumer: false, Party: { } party }
         && !string.IsNullOrWhiteSpace(party.Name);
-
-    private static bool HasDuplicates<TValue>(IEnumerable<TValue> values)
-    {
-        var seen = new HashSet<TValue>();
-        return values.Any(value => !seen.Add(value));
-    }
 }

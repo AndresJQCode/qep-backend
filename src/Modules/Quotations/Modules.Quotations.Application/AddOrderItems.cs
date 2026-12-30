@@ -21,7 +21,7 @@ public sealed class AddOrderItemsValidator : AbstractValidator<AddOrderItemsComm
 {
     public AddOrderItemsValidator()
     {
-        RuleForEach(command => command.ToAdd).ChildRules(item =>
+        RuleForEach(command => command.ToAdd).NotNull().WithMessage(OrderRequestRules.EmptyLineMessage).ChildRules(item =>
         {
             item.RuleFor(addition => addition.VariantId).NotEmpty();
             item.RuleFor(addition => addition.Quantity).IsLineQuantity();

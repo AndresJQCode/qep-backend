@@ -65,6 +65,8 @@ public sealed class PreviewOrderEditsHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, OrdersPermissions.OrderManage);
+        await OrderEditLimits.EnsureListSizesAsync(
+            query, orderRepository, query.TenantId, query.OrderId, expectedVersion: null, cancellationToken);
         // Sin tracking: el preview muta el agregado en memoria y nada de eso puede llegar a un
         // SaveChangesAsync del mismo scope.
         await validator.ValidateAndThrowAsync(query, cancellationToken);
@@ -84,6 +86,8 @@ public sealed class PreviewOrderEditsHandler(
                 ExternalOrderErrors.NotEditable,
                 "An order can only be edited while it is open, not prepared and not invoiced.");
         }
+
+        OrderEditLimits.EnsureNotesLength(order, query.Notes);
 
         var storedVersion = order.Version;
         var previousNetTotal = order.NetTotal;
