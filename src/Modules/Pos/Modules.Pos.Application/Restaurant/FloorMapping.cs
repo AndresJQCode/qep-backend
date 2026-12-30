@@ -70,5 +70,7 @@ internal static class FloorMapping
             check.Currency,
             check.Total,
             check.ReadyItemsCount > 0,
-            check.BillRequestedAt is not null);
+            check.BillRequestedAt is not null,
+            check.Total - check.RemainingTotal,
+            check.RemainingTotal);
 }

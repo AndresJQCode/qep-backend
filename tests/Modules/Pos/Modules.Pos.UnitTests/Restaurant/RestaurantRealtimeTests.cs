@@ -181,6 +181,18 @@ public sealed class RestaurantRealtimeTests
             case "charge":
                 var charged = Chargeable();
                 return (() => ChargeAsync(charged.Command), charged.Check.Id.Value);
+            case "chargePart":
+                var session = _world.OpenRegister();
+                var partly = Empty(0);
+                var halved = partly.SendRound(
+                    new KitchenRoundId(Guid.CreateVersion7()), [Input(false) with { Quantity = 2m }], "COP",
+                    PriceRounding.LegacyFor("COP"), new MemberId(_world.WaiterId), "Laura Gómez", RestaurantWorld.Now).Items[0];
+                partly.MarkItemServed(halved.Id, new MemberId(_world.WaiterId), RestaurantWorld.Now);
+                return (
+                    () => ChargeAsync(new ChargeTableCheckCommand(
+                        _world.TenantId, partly.Id.Value, Guid.CreateVersion7(), session.Id.Value, 6_000m, 0m,
+                        [new("Card", 6_000m, null, null)], Items: [new ChargeItemRequest(halved.Id.Value, 1m)])),
+                    partly.Id.Value);
             case "requestBill":
                 var requested = Empty(0);
                 return (() => RequestBillAsync(requested.Id.Value), requested.Id.Value);
@@ -230,6 +242,7 @@ public sealed class RestaurantRealtimeTests
     [InlineData("moveSkipping", new[] { Floor })]
     [InlineData("layout", new[] { Floor, Kitchen })]
     [InlineData("charge", new[] { Floor })]
+    [InlineData("chargePart", new[] { Floor })]
     [InlineData("requestBill", new[] { Floor })]
     [InlineData("settings", new string[0])]
     public async Task EachActionTellsItsTopics(string action, string[] topics)
@@ -243,6 +256,27 @@ public sealed class RestaurantRealtimeTests
         Assert.All(
             _world.Realtime.Notices,
             notice => Assert.Equal((commits + 1, false), (notice.Commits, notice.InTransaction)));
+    }
+
+    // Spec 913: anular una venta de una cuenta abierta cambia lo que el salón muestra por pagar.
+    [Fact]
+    public async Task VoidingASaleOfAnOpenCheckTellsTheFloor()
+    {
+        var (check, command) = Chargeable();
+        var item = check.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()), [Input(false)], "COP", PriceRounding.LegacyFor("COP"),
+            new MemberId(_world.WaiterId), "Laura Gómez", RestaurantWorld.Now).Items[0];
+        check.MarkItemServed(item.Id, new MemberId(_world.WaiterId), RestaurantWorld.Now);
+        var sale = await ChargeAsync(command with { Items = [new(check.ActiveItems()[0].Id.Value, 1m)] });
+        _world.Realtime.Notices.Clear();
+
+        await new VoidPosSaleHandler(
+                _world.Sales, _world.Sessions, _world.Checks, _world.UnitOfWork, _world.Audit, _world.SaleEvents,
+                _world.Realtime, _world.Waiters, _world.Members, _world.Context(PosPermissions.SaleVoid), _world.Clock,
+                _world.TenantClock, new VoidPosSaleValidator())
+            .HandleAsync(new VoidPosSaleCommand(_world.TenantId, sale.Sale.Id, "Se cobró mal"), Ct);
+
+        Assert.Equal([(Floor, check.Id.Value)], Notices().Select(notice => (notice.Topic, notice.CheckId!.Value)));
     }
 
     [Fact]

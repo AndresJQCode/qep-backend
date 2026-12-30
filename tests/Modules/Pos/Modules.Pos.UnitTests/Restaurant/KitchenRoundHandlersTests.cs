@@ -97,6 +97,54 @@ public sealed class KitchenRoundHandlersTests
         Assert.Equal(1, _world.UnitOfWork.Commits);
     }
 
+    // Spec 913: con una hamburguesa pagada faltan 24.500, y la sugerida sale sólo de lo que falta.
+    [Theory]
+    [InlineData(true, 1_712.96, 2_312)]
+    [InlineData(false, 1_850, 2_450)]
+    public async Task TheCheckShowsWhatIsPaidAndWhatIsLeft(bool chargesVat, double perUnit, int suggested)
+    {
+        var water = _world.Products.Add("AGU-1", "Agua", 6_000m, 0, tenantId: _world.TenantId);
+        _world.OpenRegister(chargesVat: chargesVat);
+        var check = Seed();
+        await SendAsync(
+            check.Id.Value, Guid.CreateVersion7(), Burger(), new KitchenRoundItemRequest(water.VariantId, 1m, null));
+        var items = check.ActiveItems();
+        foreach (var item in items)
+        {
+            check.MarkItemServed(item.Id, new MemberId(_world.WaiterId), RestaurantWorld.Now);
+        }
+
+        check.Charge(
+            check.SelectForCharge([new CheckItemSelection(items[0].Id, 1m)], "COP", 18_500m),
+            new MemberId(_world.WaiterId), RestaurantWorld.Now);
+
+        var detail = await ReadAsync(check.Id.Value);
+
+        Assert.Equal((18_500m, 24_500m, (decimal)suggested), (detail.PaidTotal, detail.RemainingTotal, detail.SuggestedTipAmount));
+        var burger = detail.Rounds[0].Items[0];
+        Assert.Equal(
+            (1m, 1m, 18_500m, (decimal)perUnit),
+            (burger.PaidQuantity, burger.RemainingQuantity, burger.RemainingTotal, burger.SuggestedTipPerUnit));
+        var drink = detail.Rounds[0].Items[1];
+        Assert.Equal((0m, 1m, 6_000m), (drink.PaidQuantity, drink.RemainingQuantity, drink.RemainingTotal));
+    }
+
+    // Una cuenta cobrada antes de dividir la cuenta no guardó lo pagado: se lee pagada por su estado.
+    [Fact]
+    public async Task AChargedCheckWithoutPaymentsShowsAsPaid()
+    {
+        var check = Seed();
+        await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger());
+        // Como la deja la base: sólo el estado cambió.
+        typeof(TableCheck).GetProperty(nameof(TableCheck.Status))!.SetValue(check, TableCheckStatus.Charged);
+
+        var detail = await ReadAsync(check.Id.Value);
+
+        Assert.Equal((37_000m, 0m, 0m), (detail.PaidTotal, detail.RemainingTotal, detail.SuggestedTipAmount));
+        var burger = detail.Rounds[0].Items[0];
+        Assert.Equal((2m, 0m, 0m), (burger.PaidQuantity, burger.RemainingQuantity, burger.RemainingTotal));
+    }
+
     // Dos hamburguesas de 18.500 al 8 % y un agua de 6.000 sin impuesto: 43.000, base 40.259,26.
     [Theory]
     [InlineData("no register", 10, 4_025)]
