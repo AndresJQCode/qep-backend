@@ -181,6 +181,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Theory]
     [InlineData("clientName")]
     [InlineData("clientCuc")]
+    [InlineData("orderNumber")]
     public async Task ExportByATextFilterWithANulCharacterIsUnprocessable(string filter)
     {
         var factory = await sharedHost.StartTestAsync();

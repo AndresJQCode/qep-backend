@@ -249,6 +249,7 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Theory]
     [InlineData("clientName")]
     [InlineData("clientCuc")]
+    [InlineData("orderNumber")]
     public async Task ListByATextFilterWithANulCharacterFindsNothing(string filter)
     {
         var factory = await sharedHost.StartTestAsync();

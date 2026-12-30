@@ -422,8 +422,12 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         var orderNumberPattern = LikePattern(orderNumber);
         if (orderNumberPattern is not null)
         {
-            orders = orders.Where(order =>
-                EF.Functions.ILike(order.OrderNumber, orderNumberPattern, LikeEscapeCharacter));
+            // Postgres no puede guardar el carácter NUL: ningún número lo tiene y mandarlo como parámetro daría un 500.
+            // No se omite el filtro: traería todos los pedidos.
+            orders = orderNumberPattern.Contains('\0')
+                ? orders.Where(_ => false)
+                : orders.Where(order =>
+                    EF.Functions.ILike(order.OrderNumber, orderNumberPattern, LikeEscapeCharacter));
         }
 
         // Spec 2026-11-16 §4: el filtro de fechas corta por la fecha del pedido, inclusive en las dos puntas y sin huso.
