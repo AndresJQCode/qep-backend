@@ -11,7 +11,8 @@ namespace Modules.Hr.IntegrationTests;
 
 /// <summary>
 /// Los PDF de Hr por HTTP (spec 2026-11-20, «Archivos (PDF)»): la sesión de subida y la URL firmada de descarga, con el puerto de
-/// Storage reemplazado por <see cref="FakeHrDocumentStore"/>.
+/// Storage reemplazado por <see cref="FakeHrDocumentStore"/>. Las reglas del nombre son del adaptador real y corren contra
+/// <see cref="World.RealStoreFactory"/>.
 /// </summary>
 public sealed class HrFilesApiTests : IClassFixture<HrFilesApiTests.World>
 {
@@ -29,6 +30,9 @@ public sealed class HrFilesApiTests : IClassFixture<HrFilesApiTests.World>
 
         internal QepApiFactory Factory { get; private set; } = null!;
 
+        /// <summary>El mismo contenedor, con el <c>HrDocumentStore</c> real: rechaza una declaración antes de tocar R2.</summary>
+        internal QepApiFactory RealStoreFactory { get; private set; } = null!;
+
         public async ValueTask InitializeAsync()
         {
             _database = await StartDatabaseAsync();
@@ -38,12 +42,14 @@ public sealed class HrFilesApiTests : IClassFixture<HrFilesApiTests.World>
                 services.RemoveAll<IHrDocumentStore>();
                 services.AddSingleton<IHrDocumentStore>(store);
             });
+            RealStoreFactory = new QepApiFactory(_database.GetConnectionString());
             await SeedTenantAsync(Factory);
         }
 
         public async ValueTask DisposeAsync()
         {
             Factory?.Dispose();
+            RealStoreFactory?.Dispose();
             if (_database is not null)
             {
                 await _database.DisposeAsync();
@@ -95,6 +101,41 @@ public sealed class HrFilesApiTests : IClassFixture<HrFilesApiTests.World>
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("hr.file.invalid", (await JsonOfAsync(response)).GetProperty("code").GetString());
         Assert.Equal(before, _world.Store.Opens.Count);
+    }
+
+    public static TheoryData<string, string> InvalidNamesPerUpload
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var route in (string[])["files", "medical-exams", "employees/resume"])
+            {
+                data.Add(route, "carpeta/contrato.pdf");
+                data.Add(route, new string('c', 257) + ".pdf");
+            }
+
+            return data;
+        }
+    }
+
+    // 957: las tres subidas responden el código de Hr, no el de Storage que la pantalla no conoce.
+    [Theory]
+    [MemberData(nameof(InvalidNamesPerUpload))]
+    public async Task AnInvalidNameIsFileInvalidInTheThreeUploads(string route, string fileName)
+    {
+        string[] permissions = route switch
+        {
+            "files" => [HrPermissions.ContractRead, HrPermissions.ContractManage],
+            "medical-exams" => [HrPermissions.EmployeeRead, HrPermissions.MedicalRead, HrPermissions.MedicalManage],
+            _ => [HrPermissions.EmployeeRead, HrPermissions.EmployeeManage],
+        };
+        using var client = CreateClient(_world.RealStoreFactory, SubjectId, TenantId, permissions);
+
+        var response = await client.PostAsJsonAsync(
+            $"{HrUrl()}/{route}/upload-session", new { fileName, mimeType = "application/pdf", sizeBytes = 2048 }, Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("hr.file.invalid", (await JsonOfAsync(response)).GetProperty("code").GetString());
     }
 
     [Fact]
