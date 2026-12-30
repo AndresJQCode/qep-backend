@@ -1,3 +1,6 @@
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
+
 namespace Modules.Pos.Application.Restaurant;
 
 /// <summary>Spec 909, «Tiempo real»: los tópicos del restaurante en el hub global. El prefijo es lo anterior al primer <c>:</c>.</summary>
@@ -17,6 +20,38 @@ public static class RestaurantRealtimeEvents
     public const string FloorChanged = "restaurantFloorChanged";
 
     public const string KitchenChanged = "restaurantKitchenChanged";
+}
+
+/// <summary>
+/// Quién puede escuchar el salón y la cocina (spec 909). Vive en Application para no agregar referencias a <c>Pos.Api</c>; el
+/// autorizador del hub sólo la llama. Exige el tópico exacto, el módulo <c>restaurant</c> prendido (la regla de
+/// <c>TenantModuleGuard</c>: un tenant sin fila, el stub de desarrollo, no se niega) y el permiso que el miembro tiene ahora.
+/// </summary>
+public sealed class RestaurantRealtimeAccess(ITenantModules tenantModules, IPosMemberPermissions members)
+{
+    public const string ForbiddenCode = "restaurant.realtime.topic_forbidden";
+
+    public async Task<bool> CanSubscribeAsync(Guid tenantId, Guid memberId, string topic, CancellationToken cancellationToken)
+    {
+        var permission = topic switch
+        {
+            RestaurantRealtimeTopics.Floor => RestaurantPermissions.TableRead,
+            RestaurantRealtimeTopics.Kitchen => RestaurantPermissions.KitchenOperate,
+            _ => null,
+        };
+        if (permission is null)
+        {
+            return false;
+        }
+
+        var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
+        if (modules is not null && !modules.IsEnabled(TenantModuleKeys.Restaurant))
+        {
+            return false;
+        }
+
+        return await members.HasAsync(tenantId, memberId, permission, cancellationToken);
+    }
 }
 
 /// <summary>

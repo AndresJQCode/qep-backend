@@ -100,6 +100,8 @@ internal static class PosRegistration
         services.AddScoped<IPosCompanyLookup, PosCompanyLookup>();
         services.AddScoped<IPosCashierLookup, PosCashierLookup>();
         services.AddScoped<IPosCustomerLookup, PosCustomerLookup>();
+        // Spec 909: el hub pregunta el permiso actual del miembro.
+        services.AddScoped<IPosMemberPermissions, PosMemberPermissions>();
         return services;
     }
 

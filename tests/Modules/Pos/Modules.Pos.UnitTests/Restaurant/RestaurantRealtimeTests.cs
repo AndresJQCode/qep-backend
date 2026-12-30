@@ -7,6 +7,8 @@ using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
 using Modules.Pos.Infrastructure.Realtime;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Pos.UnitTests.Restaurant;
 
@@ -284,4 +286,54 @@ public sealed class RestaurantRealtimeTests
         await notifier.FloorChangedAsync(Guid.CreateVersion7(), null);
         await notifier.KitchenChangedAsync(Guid.CreateVersion7(), null);
     }
+
+    private sealed class FakeModules(IReadOnlyCollection<TenantModuleKey>? stored) : ITenantModules
+    {
+        public Task<TenantModuleSet?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(stored is null ? null : TenantModuleSet.FromStored(stored));
+    }
+
+    private sealed class FakeMemberPermissions(Guid tenantId, Guid memberId, string permission) : IPosMemberPermissions
+    {
+        public Task<bool> HasAsync(Guid tenant, Guid member, string wanted, CancellationToken cancellationToken) =>
+            Task.FromResult(tenant == tenantId && member == memberId && wanted == permission);
+    }
+
+    private Task<bool> CanSubscribeAsync(string topic, string permission, IReadOnlyCollection<TenantModuleKey>? modules) =>
+        new RestaurantRealtimeAccess(
+                new FakeModules(modules), new FakeMemberPermissions(_world.TenantId, _world.WaiterId, permission))
+            .CanSubscribeAsync(_world.TenantId, _world.WaiterId, topic, Ct);
+
+    private static IReadOnlyCollection<TenantModuleKey> AllModules => TenantModuleKeys.All;
+
+    [Theory]
+    [InlineData("restaurant:floor", RestaurantPermissions.TableRead, true)]
+    [InlineData("restaurant:floor", RestaurantPermissions.KitchenOperate, false)]
+    [InlineData("restaurant:kitchen", RestaurantPermissions.KitchenOperate, true)]
+    [InlineData("restaurant:kitchen", RestaurantPermissions.TableRead, false)]
+    public async Task EachTopicNeedsItsPermission(string topic, string permission, bool allowed) =>
+        Assert.Equal(allowed, await CanSubscribeAsync(topic, permission, AllModules));
+
+    [Fact]
+    public async Task WithTheCapabilityOffItIsForbidden()
+    {
+        var withoutRestaurant = AllModules.Where(key => key != TenantModuleKeys.Restaurant).ToArray();
+        var withoutPos = AllModules.Where(key => key != TenantModuleKeys.Pos).ToArray();
+
+        Assert.False(await CanSubscribeAsync("restaurant:floor", RestaurantPermissions.TableRead, withoutRestaurant));
+        Assert.False(await CanSubscribeAsync("restaurant:floor", RestaurantPermissions.TableRead, withoutPos));
+    }
+
+    [Fact]
+    public async Task ATenantWithoutARowIsNotDeniedByModule() =>
+        Assert.True(await CanSubscribeAsync("restaurant:floor", RestaurantPermissions.TableRead, modules: null));
+
+    [Theory]
+    [InlineData("restaurant")]
+    [InlineData("restaurant:")]
+    [InlineData("restaurant:Floor")]
+    [InlineData("restaurant:floor:x")]
+    [InlineData("wms:floor")]
+    public async Task AnotherTopicIsForbidden(string topic) =>
+        Assert.False(await CanSubscribeAsync(topic, RestaurantPermissions.TableRead, AllModules));
 }
