@@ -28,6 +28,9 @@ public static class RestaurantLimits
     public const int MinGuests = 1;
     public const int MaxGuests = 99;
 
+    /// <summary>En cuántas partes iguales se puede dividir una cuenta (spec 913): hasta <see cref="MaxGuests"/>.</summary>
+    public const int MinSplitParts = 2;
+
     /// <summary>La indicación para cocina de un plato.</summary>
     public const int ItemNoteMaxLength = 200;
 
