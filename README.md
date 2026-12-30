@@ -3417,7 +3417,12 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
   `Added`), creando en el catálogo propio, en la misma transacción, **sólo** el producto de un vínculo pendiente (tarjeta 613: nunca se empareja
-  por código). El evento trae
+  por código). Una línea es `Changed` si cambió la cantidad, el costo sin IVA o, cuando se conocen los dos, el precio con IVA
+  (tarjeta 954): con 19 %, 100,00 y 99,99 dan el mismo costo 84,03 y la línea igual cambió. En una orden enviada sin precio
+  sólo se compara la cantidad; en una externa, o aprobada antes de que se guardara el precio confirmado, la cantidad y el costo.
+  El estado se calcula al leer, así que una orden confirmada antes del cambio con ese caso muestra la línea `Changed`, pero su
+  `confirmedWithChanges` sigue en `false`: es lo que se guardó y lo que dijo el aviso (lo mismo si la aprobación la aplica un
+  pod viejo durante el rollout). Nada se reescribe. El evento trae
   también la foto de los totales del pedido (spec 2026-12-17, rama 1; campos opcionales): `freightSubtotal`, `freightTaxAmount`,
   `vatSurplus`, `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`).
   La orden los guarda (migración aditiva `AddWholesalerFreightAndWithholdings`) y su `totals` suma, como campos opcionales,

@@ -25,6 +25,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ApplyWholesalerApproval` devolvió `true` y en la transacción de la orden; nunca de `quotations.order.wholesale-approved.v1`, que
   puede ignorarse o reintentarse. El destinatario pasa por `IPurchaseNoticeRecipients` (módulo, membresía activa y
   `purchases.order.read`) y el nombre del proveedor se lee al servir la campana: la entrada guarda sólo `supplierId`.
+- **«Sin cambios» compara el costo sin IVA y el precio con IVA** (tarjeta 954, `PurchaseOrderLine.Status`). El costo va redondeado:
+  con 19 %, 100,00 y 99,99 dan 84,03, así que comparar sólo el costo esconde un centavo que el pedido del mayorista sí marca. La
+  condición del precio se suma a la del costo y sólo aplica donde se conocen los dos (`ListUnitPrice` y `ConfirmedListUnitPrice`).
+  `confirmed_with_changes` es lo que se dijo al confirmar: no se recalcula al leer ni se rellena en órdenes viejas.
 - **El motivo del ajuste vive con lo pedido, no en la línea** (tarjeta 941). `quotations.order_requested_lines` guarda, una fila por
   variante pedida, la línea de la orden de compra, el nombre, la cantidad y el precio con IVA con que nació, y el motivo; la fila
   sobrevive aunque la línea se quite. **«Ajustada» no se guarda**: `Order.WholesaleAdjustments` compara lo pedido con las líneas de

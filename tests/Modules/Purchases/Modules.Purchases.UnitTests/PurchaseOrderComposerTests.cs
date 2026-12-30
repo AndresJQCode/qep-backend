@@ -288,6 +288,31 @@ public sealed class PurchaseOrderComposerTests
         Assert.Equal(("Added", (decimal?)null, (PurchaseOrderListPriceDto?)null), (added.LineStatus, added.Quantity, added.ListPrice));
     }
 
+    // Tarjeta 954 (CA-1): la línea que sólo movió un centavo llega a la pantalla como cambiada, con el mismo costo redondeado.
+    [Fact]
+    public async Task AOneCentPriceChangeIsShownInTheDetail()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: PurchaseOrderTestData.SupplierTenantId);
+        var order = PurchaseOrderTestData.SentLinkedOrder(
+        [
+            PurchaseOrderTestData.LinkedLine(unitCost: 84.03m, code: "A", unitPrice: 100m),
+            PurchaseOrderTestData.LinkedLine(unitCost: 84.03m, code: "B", unitPrice: 100m),
+        ]);
+        order.ApplyWholesalerApproval(
+            [
+                PurchaseOrderTestData.FinalOf(order.Lines[0]) with { UnitPrice = 99.99m },
+                PurchaseOrderTestData.FinalOf(order.Lines[1]) with { UnitPrice = 100m },
+            ],
+            PurchaseOrderTestData.Now);
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        Assert.True(detail.ConfirmedWithChanges);
+        Assert.Equal(new PurchaseOrderChangesDto(1, 0, 0, 0), detail.Changes);
+        Assert.Equal(["Changed", "Unchanged"], detail.Lines.Select(line => line.LineStatus));
+        Assert.Equal([84.03m, 84.03m], detail.Lines.Select(line => line.ConfirmedUnitCost));
+    }
+
     [Fact]
     public async Task AnExternalDetailHasNoLinkedBlock()
     {
