@@ -9,8 +9,13 @@ namespace Modules.Quotations.Application;
 /// </summary>
 internal static class WholesaleReasonEdits
 {
-    /// <summary>Rechaza el bloque en un pedido que no es mayorista, antes de tocar nada.</summary>
-    public static Task PrepareAsync(
+    /// <summary>
+    /// Rechaza el bloque en un pedido que no es mayorista, antes de tocar nada, y captura lo pedido en uno por aprobar que no
+    /// lo tiene (creado antes de guardarlo, o por un pod viejo), sólo si nadie le ha cambiado las líneas: su historial no tiene
+    /// un <c>ItemsChanged</c>. Ya editado, lo pedido no se conoce y el pedido sigue sin ajustes ni motivos. Va antes de tocar
+    /// las líneas.
+    /// </summary>
+    public static async Task PrepareAsync(
         Order order,
         IReadOnlyList<WholesaleReasonRequest>? reasons,
         IOrderRepository orders,
@@ -22,7 +27,17 @@ internal static class WholesaleReasonEdits
             order.EnsureAcceptsChangeReasons();
         }
 
-        return Task.CompletedTask;
+        // La lectura del historial sólo ocurre en un pedido sin captura.
+        if (!order.IsAwaitingWholesaleApproval || order.RequestedLines.Count > 0)
+        {
+            return;
+        }
+
+        var history = await orders.ListHistoryAsync(tenantId, order.Id, cancellationToken);
+        if (history.All(entry => entry.EventType != OrderHistoryEventType.ItemsChanged))
+        {
+            order.CaptureRequestedLines();
+        }
     }
 
     /// <summary>Limpia los motivos de las líneas que volvieron a lo pedido y, si el cuerpo trae la lista, la aplica. Devuelve

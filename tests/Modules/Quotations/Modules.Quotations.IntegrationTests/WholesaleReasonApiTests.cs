@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
+using Modules.Quotations.Infrastructure.Persistence;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -58,6 +60,14 @@ public sealed class WholesaleReasonApiTests(SharedQuotationsHost sharedHost) : I
                 value.GetProperty("requestedQuantity").GetDecimal(),
                 value.GetProperty("reason").GetString()))
             .ToArray();
+
+    // Como lo deja un pod viejo: sin la captura de lo pedido. La base es la del contenedor de la prueba.
+    private static async Task DropTheCaptureAsync(QepApiFactory factory, Guid orderId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Database
+            .ExecuteSqlAsync($"DELETE FROM quotations.order_requested_lines WHERE order_id = {orderId}", Ct);
+    }
 
     [Fact]
     public async Task ACreatedOrderStoresWhatWasRequested()
@@ -181,5 +191,67 @@ public sealed class WholesaleReasonApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal(
             before.GetProperty("order").GetProperty("version").GetInt64(),
             after.GetProperty("order").GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task AnOrderFromBeforeTheChangeIsCapturedOnItsFirstEdit()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, variantId) = await CreateWholesaleOrderAsync(client, factory, tenantId, userId);
+        await DropTheCaptureAsync(factory, orderId);
+        var before = await GetAsync(client, tenantId, orderId);
+
+        await ReadAsync(await PutAsync(
+            client, tenantId, orderId, Edits([new OrderEditItemRequest(variantId, 3m)], (variantId, "Venía en caja de 3"))));
+        var after = await GetAsync(client, tenantId, orderId);
+
+        Assert.Empty(AdjustmentsOf(before));
+        var adjustment = Assert.Single(AdjustmentsOf(after));
+        Assert.Equal((variantId, 1m, "Venía en caja de 3"), (adjustment.VariantId, adjustment.Requested, adjustment.Reason));
+    }
+
+    [Fact]
+    public async Task AnOrderEditedBeforeTheChangeKeepsWorkingWithoutReasons()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, variantId) = await CreateWholesaleOrderAsync(client, factory, tenantId, userId);
+        await ReadAsync(await PutAsync(client, tenantId, orderId, Edits([new OrderEditItemRequest(variantId, 3m)])));
+        await DropTheCaptureAsync(factory, orderId);
+
+        var saved = await ReadAsync(await PutAsync(
+            client, tenantId, orderId, Edits([new OrderEditItemRequest(variantId, 5m)], (variantId, "Motivo"))));
+        var approval = await client.PostAsync($"{OrderUrl(tenantId, orderId)}/approve", null, Ct);
+
+        Assert.Empty(AdjustmentsOf(saved));
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+    }
+
+    [Fact]
+    public async Task AddingARemovedLineBackThroughTheItemsRouteRestoresIt()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (orderId, variantId) = await CreateWholesaleOrderAsync(client, factory, tenantId, userId);
+        var added = await CreateProductWithScalesAsync(client, tenantId);
+        await ReadAsync(await PutAsync(
+            client, tenantId, orderId, Edits([new OrderEditItemRequest(added, 1m)], (variantId, "Descontinuado"))));
+
+        await ReadAsync(await client.PostAsJsonAsync(
+            $"{OrderUrl(tenantId, orderId)}/items",
+            new AddOrderItemsRequest([new OrderItemAdditionRequest(variantId, 1m)]),
+            Ct));
+        var saved = await ReadAsync(await PutAsync(
+            client, tenantId, orderId,
+            Edits([new OrderEditItemRequest(added, 1m), new OrderEditItemRequest(variantId, 1m, 90_000m)])));
+
+        Assert.Empty(AdjustmentsOf(saved));
+        var line = Assert.Single(
+            saved.GetProperty("items").EnumerateArray(), item => item.GetProperty("variantId").GetGuid() == variantId);
+        Assert.True(line.GetProperty("fromPurchaseOrder").GetBoolean());
     }
 }
