@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Restaurante 1: salón, mesas y cuentas de mesa en `/restaurant`,** capacidad `restaurant` apagada y roles Mesero y Cocina; dos migraciones que no borran datos.
+  Pruebas escritas y sin correr por decisión del owner; rama `feature/restaurant-floor-905`, tarjeta https://trello.com/c/FOLkOZ6l.
 - 2026-12-29 — **Un borrador creado, guardado o cambiado de cliente mientras se edita la ficha ya no queda con los datos tributarios viejos;** guardar mientras se fusiona al cliente responde `412`.
   Deuda de la 901, sin migración; sus pruebas nuevas quedan sin correr por decisión del owner; rama `fix/draft-customer-tax-debt-902`, tarjeta https://trello.com/c/KuyzCtvm.
 - 2026-12-29 — **Pruebas: si el motor de contenedores no responde, el script detiene también lo que ese proceso haya lanzado** (en el Mac quedaba vivo un hijo).

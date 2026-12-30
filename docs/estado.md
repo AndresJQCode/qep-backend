@@ -519,6 +519,9 @@ El 2026-12-26 corrió todo sobre `6659b774f`: 39 proyectos de unitarias y arquit
 No fue un solo reporte en verde: cuatro fallas y WMS, cuyo proceso se cayó a la mitad, se repitieron aparte y pasaron
 (dos con la corrección de pruebas `d7d767b12`). Lo que decía aquí de trabajos anteriores queda cubierto. Falta:
 
+- **Restaurante 1 (905):** salón, mesas y cuentas de mesa (`/restaurant`, capacidad `restaurant` apagada). Las pruebas
+  nuevas se escribieron y no se han ejecutado nunca (decisión del owner, 2026-12-30). La capacidad se prende después
+  del rollout.
 - **Revisión de código, no pruebas:** código postal en la entrega (`1dfaaf3c4`) y abrir la conversación de un cliente
   (`40b5d800`).
 
