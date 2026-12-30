@@ -1808,6 +1808,19 @@ internal sealed class StubQuotationProductLookup(
     }
 }
 
+/// <summary>El disponible sembrado a mano, por variante: devuelve sólo lo pedido. <c>null</c> es el tenant que no lleva
+/// inventario.</summary>
+internal sealed class StubOrderAvailableQuantityLookup(
+    IReadOnlyDictionary<Guid, decimal>? available) : IOrderAvailableQuantityLookup
+{
+    public Task<IReadOnlyDictionary<Guid, decimal>?> FindAvailableAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, decimal>?>(
+            available is null
+                ? null
+                : variantIds.Where(available.ContainsKey).Distinct().ToDictionary(id => id, id => available[id]));
+}
+
 internal sealed class StubQuotationCompanyLookup(
     IReadOnlyDictionary<Guid, QuotationCompanyRef> companies) : IQuotationCompanyLookup
 {

@@ -67,7 +67,8 @@ public sealed class CompanyWithoutBankAccountComposerTests
             new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
             new StubQuotationBuyerAccountLookup(),
             new FixedTenantClock(Now),
-            new StubTenantDirectory());
+            new StubTenantDirectory(),
+            new StubOrderAvailableQuantityLookup(null));
         var order = Order.CreateManual(
             OrderId.New(), TenantId, "PED-2026-0001",
             new OrderHeader(ClientId, AdvisorId, "COP", null, IsRetail: false, null, CustomerVatSurplus: false, []),

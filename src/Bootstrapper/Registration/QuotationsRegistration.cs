@@ -424,6 +424,7 @@ internal static class QuotationsRegistration
         // (Quotations no referencia Storage). El dueño del archivo es la cotización.
         services.AddScoped<IProjectCommentAttachmentStorage, ProjectCommentAttachmentStorage>();
         services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
+        services.AddScoped<IOrderAvailableQuantityLookup, OrderAvailableQuantityLookup>();
         services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
         // Lo que ofrece «Precio y pagos» de la cotización de proyecto (tarjeta 880): la regla compartida de cuentas de cobro.
         services.AddScoped<IProjectQuotationBillingOptions, ProjectQuotationBillingOptions>();

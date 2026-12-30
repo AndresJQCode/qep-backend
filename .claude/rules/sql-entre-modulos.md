@@ -25,12 +25,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `CatalogDbContext`: lo usan `OwnCodeSuggester` (código sugerido y reintento al confirmar) y el alta del vínculo (409
   `catalog.product.code_taken`). Renombrar una de esas columnas compila y deja `link-candidates` y `POST /supplier-products` en 500
   (`42703`); lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` y `ACodeInUseIs409OnNewProductCode`.
-- **`PurchasesStockReader` lee `wms.v_stock_summary (tenant_id, variant_id, owner_id, on_hand)` y `wms.owners (id, tenant_id, kind)` por
-  nombre** (tarjeta 611). Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext`: el existente de cada variante
-  propia es la suma entre bodegas del dueño `kind = 'Self'`, y con el módulo `wms` apagado devuelve `null` (no consulta). Renombrar
-  una de esas columnas, o el valor `'Self'`, compila y deja `link-candidates` en 500 (`42703`) con `wms` prendido, o el stock en 0 sin
-  error; lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` (WMS real, ajuste contabilizado) y
-  `SupplierProductConfirmationTests.TwoWholesalersWithTheSameCodeEndInTwoVariantsAndSeparateStocks` (recepción real).
+- **`OwnStockReader` lee `wms.v_stock_summary (tenant_id, variant_id, owner_id, on_hand, available)` y `wms.owners (id, tenant_id,
+  kind)` por nombre** (tarjetas 611 y 939). Es SQL crudo en Bootstrapper, una sola consulta que usan **dos** adaptadores sobre la
+  conexión de su propio contexto: `PurchasesStockReader` (`PurchasesDbContext`, el existente de `link-candidates`, columna `on_hand`)
+  y `OrderAvailableQuantityLookup` (`QuotationsDbContext`, lo disponible de cada línea de un pedido mayorista por aprobar, columna
+  `available`). Los dos suman entre bodegas el dueño `kind = 'Self'`, y con el módulo `wms` apagado devuelven `null` (no
+  consultan). Renombrar una de esas columnas compila y deja `link-candidates` y el detalle de un pedido mayorista por aprobar en
+  500 (`42703`) con `wms` prendido; cambiar el valor `'Self'` deja los dos en 0 sin error. Lo amarran, para Compras,
+  `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` (WMS real, ajuste contabilizado) y
+  `SupplierProductConfirmationTests.TwoWholesalersWithTheSameCodeEndInTwoVariantsAndSeparateStocks` (recepción real), y para los
+  pedidos `OrderAvailableQuantityLookupTests` (WMS real, ajuste contabilizado y reserva por evento de pedido).
 - **`PurchasesReceiptsReader` lee `wms.stock_movements (tenant_id, variant_id, reason, quantity, document_type, document_id)`,
   `wms.receipts (id, tenant_id, inbound_document_id)`, `wms.inbound_documents (id, tenant_id, source_type, source_id)` y
   `purchases.purchase_orders (id, tenant_id, supplier_id)` por nombre** (tarjeta 615, `receivedQuantity` de «Proveedores del

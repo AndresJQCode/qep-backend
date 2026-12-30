@@ -85,7 +85,8 @@ public sealed class ItemizesTaxResponseTests
         new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
         new StubQuotationBuyerAccountLookup(),
         new FixedTenantClock(Now),
-        new StubTenantDirectory());
+        new StubTenantDirectory(),
+        new StubOrderAvailableQuantityLookup(null));
 
     // Sin empresa sólo existe el cálculo previo: un pedido guardado siempre la tiene.
     private static Order NewOrder(string currency, string? country)

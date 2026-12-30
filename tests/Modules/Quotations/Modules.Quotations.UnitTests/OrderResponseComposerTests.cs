@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Catalog;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
@@ -477,6 +478,131 @@ public sealed class OrderResponseComposerTests
         Assert.Equal(1, geography.FindRegionsCalls);
     }
 
+    // Tarjeta 939: lo disponible por línea de un pedido mayorista por aprobar.
+    [Fact]
+    public async Task AnOrderAwaitingApprovalCarriesTheAvailableQuantityOfEachLine()
+    {
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var order = WholesaleOrderFixtures.Wholesale(
+            WholesaleOrderFixtures.Line(first, 1m, 8_500m), WholesaleOrderFixtures.Line(second, 1m, 5_000m));
+
+        var available = await AvailableOfAsync(
+            order.ToDto(), new Dictionary<Guid, decimal> { [first] = 7m, [second] = 2.5m }, Tracked(first), Tracked(second));
+
+        Assert.Equal([7m, 2.5m], available);
+    }
+
+    [Fact]
+    public async Task ATrackedProductWithoutBalanceHasZeroAvailable()
+    {
+        var variantId = Guid.CreateVersion7();
+        var order = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(variantId, 1m, 8_500m));
+
+        var available = await AvailableOfAsync(order.ToDto(), new Dictionary<Guid, decimal>(), Tracked(variantId));
+
+        Assert.Equal(0m, Assert.Single(available));
+    }
+
+    [Fact]
+    public async Task ANegativeAvailabilityTravelsAsZero()
+    {
+        var variantId = Guid.CreateVersion7();
+        var order = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(variantId, 1m, 8_500m));
+
+        var available = await AvailableOfAsync(
+            order.ToDto(), new Dictionary<Guid, decimal> { [variantId] = -3m }, Tracked(variantId));
+
+        Assert.Equal(0m, Assert.Single(available));
+    }
+
+    [Theory]
+    [InlineData("manual order")]
+    [InlineData("approved")]
+    [InlineData("cancelled without approval")]
+    [InlineData("wms module off")]
+    [InlineData("product without inventory")]
+    [InlineData("service line")]
+    [InlineData("variant gone from the catalog")]
+    public async Task AvailableQuantityDoesNotApply(string reason)
+    {
+        var variantId = Guid.CreateVersion7();
+        var line = WholesaleOrderFixtures.Line(variantId, 1m, 8_500m);
+        var order = reason switch
+        {
+            "manual order" => WholesaleOrderFixtures.Manual(line with { SourcePurchaseOrderLineId = null }),
+            "service line" => WholesaleOrderFixtures.Wholesale(line with { Kind = ProductKind.Service }),
+            _ => WholesaleOrderFixtures.Wholesale(line),
+        };
+        if (reason == "approved")
+        {
+            order.ApproveWholesale(WholesaleOrderFixtures.Advisor, Now);
+        }
+
+        if (reason == "cancelled without approval")
+        {
+            order.CancelByWholesaleBuyer(
+                WholesaleOrderFixtures.BuyerTenantId, WholesaleOrderFixtures.PurchaseOrderId, "Ya no la necesitamos", Now);
+        }
+
+        var stock = reason == "wms module off" ? null : new Dictionary<Guid, decimal> { [variantId] = 7m };
+        QuotationVariantRef[] catalog = reason switch
+        {
+            "variant gone from the catalog" => [],
+            "product without inventory" => [Tracked(variantId) with { TracksInventory = false }],
+            _ => [Tracked(variantId)],
+        };
+
+        var available = await AvailableOfAsync(order.ToDto(), stock, catalog);
+
+        Assert.Null(Assert.Single(available));
+    }
+
+    // El dominio no admite regalos en un pedido mayorista, así que la línea de regalo se arma sobre el DTO.
+    [Fact]
+    public async Task AGiftHasNoAvailableQuantityAndThePaidLineOfTheSameVariantDoes()
+    {
+        var variantId = Guid.CreateVersion7();
+        var dto = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(variantId, 1m, 8_500m)).ToDto();
+        var paid = Assert.Single(dto.Items);
+        var withGift = dto with { Items = [paid with { Id = Guid.CreateVersion7(), IsGift = true }, paid] };
+
+        var available = await AvailableOfAsync(
+            withGift, new Dictionary<Guid, decimal> { [variantId] = 7m }, Tracked(variantId));
+
+        Assert.Equal([null, 7m], available);
+    }
+
+    // El pedido que perdió a su distribuidor sigue por aprobar aunque ya no tenga bloque mayorista.
+    [Fact]
+    public async Task AnOrderWhoseDistributorWasRemovedStillCarriesTheAvailableQuantity()
+    {
+        var variantId = Guid.CreateVersion7();
+        var order = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(variantId, 1m, 8_500m));
+        order.ReleaseWholesaleBuyer(Now);
+        var products = new Dictionary<Guid, QuotationVariantRef> { [variantId] = Tracked(variantId) };
+
+        var response = await Composer(
+                products: products, available: new(new Dictionary<Guid, decimal> { [variantId] = 7m }))
+            .ComposeAsync(TenantId, new OrderDetailDto(order.ToDto(), null, []), TestContext.Current.CancellationToken);
+
+        Assert.Equal(7m, Assert.Single(response.Items).AvailableQuantity);
+        Assert.Null(response.Wholesale);
+    }
+
+    private static QuotationVariantRef Tracked(Guid variantId) =>
+        new(variantId, variantId, "Aceite", "ACE-1", null, []);
+
+    private static async Task<decimal?[]> AvailableOfAsync(
+        OrderDto order, IReadOnlyDictionary<Guid, decimal>? stock, params QuotationVariantRef[] catalog)
+    {
+        var composer = Composer(
+            products: catalog.ToDictionary(variant => variant.VariantId), available: new(stock));
+        var response = await composer.ComposeAsync(
+            TenantId, new OrderDetailDto(order, null, []), TestContext.Current.CancellationToken);
+        return [.. response.Items.Select(item => item.AvailableQuantity)];
+    }
+
     private static OrderResponseComposer Composer(
         StubQuotationCustomerLookup? customers = null,
         StubQuotationBuyerAccountLookup? buyers = null,
@@ -484,7 +610,8 @@ public sealed class OrderResponseComposerTests
         StubQuotationWithholdingLookup? withholdings = null,
         StubTenantDirectory? tenants = null,
         StubQuotationGeographyLookup? geography = null,
-        IReadOnlyDictionary<Guid, QuotationVariantRef>? products = null) =>
+        IReadOnlyDictionary<Guid, QuotationVariantRef>? products = null,
+        StubOrderAvailableQuantityLookup? available = null) =>
         new(
             customers ?? new StubQuotationCustomerLookup(Customer),
             new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
@@ -494,5 +621,6 @@ public sealed class OrderResponseComposerTests
             geography ?? new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
             buyers ?? new StubQuotationBuyerAccountLookup(),
             clock ?? new FixedTenantClock(Now),
-            tenants ?? new StubTenantDirectory());
+            tenants ?? new StubTenantDirectory(),
+            available ?? new StubOrderAvailableQuantityLookup(null));
 }

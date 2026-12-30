@@ -91,6 +91,10 @@ Cuenta de la **Empresa** de la que sale el dinero.
 **Dependencia** (`StoryDependency`):
 Una **Historia** que no empieza hasta que otra termina.
 
+**Disponible** (`availableQuantity`):
+Existencias propias de un producto que no están reservadas por otros pedidos.
+_Evitar:_ stock, saldo.
+
 **Elemento del salón** (`FloorElement`):
 Pared, puerta, ventana, barra, columna o planta del **Salón**; no se le abre cuenta.
 

@@ -1245,7 +1245,14 @@ public sealed record QuotationItemResponse(
     /// tiene, si no hay foto o si la variante ya no existe (el cliente cae a la original). BFF: las listas pintan la foto a 40-64 px
     /// y no deben bajar la original; el backend no rellena el null con la original para que el cliente sepa qué fotos no la tienen
     /// (spec 2026-12-03 miniaturas-producto). Último y con default por la misma razón que los anteriores.</summary>
-    string? ProductThumbnailUrl = null);
+    string? ProductThumbnailUrl = null,
+    /// <summary>Lo disponible de la línea (tarjeta 939): existencias propias que no están reservadas por otros pedidos, sumadas
+    /// entre bodegas; nunca negativo. BFF: la pantalla marca lo que no se puede despachar y no puede sumar bodegas ni reservas.
+    /// Null = no aplica: el pedido no es mayorista por aprobar, el módulo <c>wms</c> está apagado, el producto no maneja
+    /// inventario o la línea es un regalo. Sólo lo llena el detalle del pedido; en las cotizaciones va siempre en null. Excepción
+    /// del WMS: los pedidos de una variante con lote o serie, o con más decimales que su perfil, no restan hasta asignarse en una
+    /// salida.</summary>
+    decimal? AvailableQuantity = null);
 
 /// <summary>
 /// El 202 de las exportaciones por correo (spec 2026-09-12, D5), de cotizaciones y de pedidos. No

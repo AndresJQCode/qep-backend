@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Pedido mayorista por aprobar: cada línea dice cuánto hay disponible (`availableQuantity`),** para ver antes de aprobar qué no se puede despachar.
+  Sin migración ni permisos nuevos; un pedido de un producto con lote o serie no se descuenta hasta asignarse; rama `feature/wholesale-available-quantity-939`, tarjeta https://trello.com/c/REGn3YSs.
 - 2026-12-30 — **Pedidos: buscar por CUC o por número con un carácter NUL ya no responde 500;** la lista sale vacía y exportar da `order.export.empty`.
   Deuda de la 934, sin migración ni códigos nuevos; rama `fix/orders-nul-filters-936`, tarjeta https://trello.com/c/vFnhxDW6.
 - 2026-12-30 — **Pedidos: la lista y el Excel se filtran por nombre o razón social del cliente, sin distinguir tildes;** con el nombre, exportar no exige fechas.
