@@ -430,3 +430,13 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   el índice de la FK y la migración trae un `DropIndex` en su `Up`.
 - **Una plantilla de rol con `RequiredModule` («Mesero», «Cocina») se siembra una sola vez:** un permiso nuevo para ella no llega
   solo a los tenants que ya tienen el rol.
+- **Cobrar una mesa (spec 911) usa el mismo camino que el mostrador, `PosSaleCheckout`;** lo propio de cada cobro (las líneas, la
+  regla de redondeo, la propina y lo que corre antes del commit y después) va en el `prepare`. No copies el camino ni llames a
+  `CreatePosSaleHandler` desde el cobro. El orden de candados es `id` de la venta → salón → cuenta → consecutivo → caja; cobrar toma
+  `id`, cuenta, consecutivo y caja (no el salón), y la caja no se bloquea: si cambió mientras se esperaba la cuenta, lo dice su
+  `Version` (412).
+- **La propina no es una línea ni entra en `Total`, `CashTotal` ni `SalesTotal`.** Los pagos cubren primero la venta (electrónicos
+  en su orden y efectivo de último) y el excedente es propina, repartido en `sale_payments.tip_amount`; `payments[].amount` de la
+  respuesta es `PaidAmount`. `expectedCash` incluye la propina en efectivo. `charge` revalida la capacidad `restaurant` en el
+  handler: la política `pos.sale.create` sólo exige `pos`. La venta del cobro guarda la regla fija de 2 decimales
+  (`TableCheck.FixedPrices`), no la del tenant, o el precio que el cliente vio se movería.
