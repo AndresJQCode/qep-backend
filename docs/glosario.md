@@ -42,6 +42,10 @@ Color de marca y Color de acción que un usuario elige para sí en un **Espacio 
 **Columna** (`StoryColumn`):
 Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el tablero.
 
+**Comanda** (`KitchenRound`):
+**Platos** de una **Cuenta de mesa** enviados juntos.
+_Evitar:_ orden, ronda.
+
 **Comensales** (`guestCount`):
 Personas sentadas en una **Mesa**.
 _Evitar:_ cubiertos.
@@ -186,6 +190,9 @@ Cobros acordados de un proyecto y cada uno de ellos.
 
 **Plantilla de alcance** (`ScopeTemplate`):
 Fases, ítems y horas reutilizables, sin precios.
+
+**Plato** (`CheckItem`):
+Producto pedido en una **Cuenta de mesa**, también una bebida.
 
 **Plazo de soporte** (`SupportTerm`):
 Días cotizados de soporte, contados desde el cierre.
