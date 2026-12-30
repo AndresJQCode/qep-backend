@@ -138,7 +138,7 @@ internal sealed class DemandReservations(
         Track([template]);
     }
 
-    public async Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
+    public async Task ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
     {
         var open = await LoadOpenAsync(tenantId, demandType, demandId, ct);
         foreach (var reservation in open)
@@ -148,7 +148,6 @@ internal sealed class DemandReservations(
 
         await unitOfWork.FlushAsync(ct);
         Track(open);
-        return open;
     }
 
     public async Task ReopenConsumedAsync(

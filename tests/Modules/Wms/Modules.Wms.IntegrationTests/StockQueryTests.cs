@@ -423,15 +423,18 @@ public sealed class StockQueryTests
             ("d", order));
         Assert.Equal(5m, await reserved());
 
-        // Consumir devuelve lo que consumió: de ahí sale la reserva nueva si el asiento se deshace.
-        var consumed = await InDemandScopeAsync(
-            factory, (demands, _) => demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct));
+        // Consumir deja las filas como Consumed: de ahí sale la reserva nueva si el asiento se deshace.
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct);
+            return true;
+        });
 
-        Assert.Equal([2m, 3m], consumed.Select(reservation => reservation.Quantity).Order().ToArray());
-        Assert.All(consumed, reservation => Assert.Equal(ReservationStatus.Consumed, reservation.Status));
         Assert.Equal(0m, await reserved());
-        Assert.Equal(2L, await ScalarAsync<long>(
-            database, "SELECT count(*) FROM wms.reservations WHERE demand_id = @d AND status = 'Consumed'", ("d", order)));
+        Assert.Equal("2,3", await ScalarAsync<string>(
+            database,
+            "SELECT string_agg(trim_scale(quantity)::text, ',' ORDER BY quantity) FROM wms.reservations WHERE demand_id = @d AND status = 'Consumed'",
+            ("d", order)));
 
         await InDemandScopeAsync(factory, async (demands, _) =>
         {
@@ -465,8 +468,11 @@ public sealed class StockQueryTests
         var lineB = Guid.CreateVersion7();
         await OpenDemandAsync(factory, s, 2, order, lineA);
         await OpenDemandAsync(factory, s, 3, order, lineB);
-        await InDemandScopeAsync(
-            factory, (demands, _) => demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct));
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct);
+            return true;
+        });
         await InDemandScopeAsync(factory, async (demands, _) =>
         {
             await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineB], Ct);

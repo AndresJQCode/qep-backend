@@ -34,9 +34,9 @@ public interface IDemandReservations
     /// la misma línea no choque con la vieja.</summary>
     Task CloseAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct);
 
-    /// <summary>Consume todas las reservas de demanda abiertas del documento (la mercancía salió) y devuelve lo consumido. Si la entrega se
-    /// deshace, las líneas que el ledger no movió se reabren desde ahí (<see cref="ReopenConsumedAsync"/>).</summary>
-    Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct);
+    /// <summary>Consume todas las reservas de demanda abiertas del documento (la mercancía salió). Si la entrega se deshace, las líneas que
+    /// el ledger no movió se reabren desde lo consumido (<see cref="ReopenConsumedAsync"/>).</summary>
+    Task ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct);
 
     /// <summary>Reabre la demanda de cada línea cuya última reserva quedó Consumed, con su bodega, variante y cantidad. Sin filas, nada.</summary>
     Task ReopenConsumedAsync(
