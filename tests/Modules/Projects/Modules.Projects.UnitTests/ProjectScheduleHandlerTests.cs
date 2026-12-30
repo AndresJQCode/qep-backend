@@ -191,6 +191,31 @@ public sealed class ProjectScheduleHandlerTests
     }
 
     [Fact]
+    public async Task TheStoriesEndLeavesOutThePaymentMilestones()
+    {
+        _plans = PlansWith(Milestone("Cierre", ProjectMilestoneTrigger.Date, March(31)));
+        var project = Quoted(Item("Uno"));
+        Schedule(project, 0, March(1), March(5));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal(March(31), schedule.EndsOn);
+        Assert.Equal(March(5), schedule.StoriesEndOn);
+    }
+
+    [Fact]
+    public async Task WithoutDatedStoriesTheStoriesEndIsNullEvenWithMilestones()
+    {
+        _plans = PlansWith(Milestone("Cierre", ProjectMilestoneTrigger.Date, March(31)));
+        var project = Quoted(Item("Uno"));
+
+        var schedule = await ReadAsync(project);
+
+        Assert.Equal(March(31), schedule.EndsOn);
+        Assert.Null(schedule.StoriesEndOn);
+    }
+
+    [Fact]
     public async Task DoneOverdueAndUndatedStories()
     {
         _clock = new FakeTenantClock(new DateTimeOffset(2027, 3, 10, 12, 0, 0, TimeSpan.Zero));

@@ -10,9 +10,10 @@ public sealed record GetProjectScheduleQuery(Guid TenantId, Guid Id) : IQuery<Pr
 /// El cronograma de un proyecto (spec 2026-12-25, tarjeta 782): las fechas de sus historias en el tiempo, en una sola respuesta, sin dinero.
 /// <c>version</c> es la del proyecto. <c>today</c> viaja porque «hoy» es el de la zona de la empresa, no el del navegador. <c>startsOn</c> y
 /// <c>endsOn</c> son la menor y la mayor fecha de las historias y los hitos por fecha, que la pantalla dibuja en el mismo eje; nulas sin ninguna
-/// fecha. <c>nonWorkingDays</c> viaja calculado porque los festivos los sabe el backend: cubre el rango con un margen a cada lado, recortado a
-/// pocos años de hoy. Las listas viajan siempre, vacías si no hay nada. <c>allowedActions</c> evita que la pantalla replique la regla de permisos
-/// y de estado. <c>baseline</c> es la línea base (tarjeta 788), <c>null</c> sin ella; <c>delayBusinessDays</c> compara el último día de las historias
+/// fecha. <c>storiesEndOn</c> es el último día de las historias, sin los hitos de pago, <c>null</c> si ninguna tiene fecha: viaja porque
+/// <c>endsOn</c> incluye los hitos y no dice cuándo termina el trabajo. <c>nonWorkingDays</c> viaja calculado porque los
+/// festivos los sabe el backend: cubre el rango con un margen a cada lado, recortado a pocos años de hoy. Las listas viajan siempre, vacías si no
+/// hay nada. <c>allowedActions</c> evita que la pantalla replique la regla de permisos y de estado. <c>baseline</c> es la línea base (tarjeta 788), <c>null</c> sin ella; <c>delayBusinessDays</c> compara el último día de las historias
 /// de hoy contra <c>baseline.endsOn</c>, que es el fin de las historias al fijarla y no el <c>endsOn</c> de la raíz (un hito de pago posterior
 /// taparía el atraso). Viaja calculado porque el conteo depende de los festivos, que sabe el backend: la pantalla no resta fechas.
 /// </summary>
@@ -21,6 +22,7 @@ public sealed record ProjectScheduleDto(
     DateOnly Today,
     DateOnly? StartsOn,
     DateOnly? EndsOn,
+    DateOnly? StoriesEndOn,
     IReadOnlyList<DateOnly> NonWorkingDays,
     IReadOnlyList<ProjectScheduleEpicDto> Epics,
     IReadOnlyList<ProjectScheduleStoryDto> Stories,
@@ -105,12 +107,14 @@ public sealed class ProjectScheduleComposer(
         var dependsOn = project.DependsOnByStory();
         var conflicted = ProjectScheduleShift.ConflictsOf(project).Select(conflict => conflict.StoryId).ToHashSet();
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
+        var storiesEndOn = project.StoriesEndOn();
 
         return new ProjectScheduleDto(
             project.Version,
             today,
             range?.StartsOn,
             range?.EndsOn,
+            storiesEndOn,
             nonWorkingDays,
             project.Epics.OrderBy(epic => epic.Position).Select(epic => EpicOf(epic, storiesByEpic[epic.Id].ToList())).ToList(),
             project.Stories
@@ -146,7 +150,7 @@ public sealed class ProjectScheduleComposer(
                     baseline.SetAt,
                     names.GetValueOrDefault(baseline.SetByMemberId) ?? ProjectBoardComposer.NoName,
                     baseline.EndsOn),
-            baseline is not null && project.StoriesEndOn() is { } endsOn ? delay.Between(baseline.EndsOn, endsOn) : null,
+            baseline is not null && storiesEndOn is { } endsOn ? delay.Between(baseline.EndsOn, endsOn) : null,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
     }
 
