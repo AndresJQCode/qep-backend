@@ -141,6 +141,85 @@ public sealed class SaveOrderEditsLimitsTests
         Assert.Equal("Items", failure.PropertyName);
     }
 
+    // La nota se mide recortada, como la guarda el pedido.
+    [Fact]
+    public async Task ANoteOfFourThousandCharactersIsSaved()
+    {
+        var variant = Guid.CreateVersion7();
+        var order = ManualOrder([variant]);
+        var note = "  " + new string('n', 4000) + "  ";
+
+        await Harness(order, variant).Handler.HandleAsync(Command(order, [variant], note), Ct);
+
+        Assert.Equal(4000, order.Notes!.Length);
+    }
+
+    [Fact]
+    public async Task ALongerNoteIsRejectedOnItsField()
+    {
+        var variant = Guid.CreateVersion7();
+        var order = ManualOrder([variant]);
+        order.UpdateNotes("Antes", Fixtures.Now);
+        var version = order.Version;
+
+        var failure = await RejectionAsync(Harness(order, variant), Command(order, [variant], new string('n', 4001)));
+
+        Assert.Equal("Notes", failure.PropertyName);
+        Assert.Equal("La nota admite hasta 4000 caracteres.", failure.ErrorMessage);
+        Assert.Equal("Antes", order.Notes);
+        Assert.Equal(version, order.Version);
+    }
+
+    [Fact]
+    public async Task AStoredLongNoteCanBeResentAndShortenedButNotExtended()
+    {
+        var variant = Guid.CreateVersion7();
+        var order = ManualOrder([variant]);
+        order.UpdateNotes(new string('n', 6000), Fixtures.Now);
+        var harness = Harness(order, variant);
+        var resend = Command(order, [variant], new string('n', 6000)) with { Items = [new OrderItemAddition(variant, 2m)] };
+
+        await harness.Handler.HandleAsync(resend, Ct);
+
+        Assert.Equal(2m, Assert.Single(order.Items).Quantity);
+        Assert.Equal(6000, order.Notes!.Length);
+
+        await harness.Handler.HandleAsync(Command(order, [variant], new string('n', 5000)), Ct);
+
+        Assert.Equal(5000, order.Notes!.Length);
+
+        var failure = await RejectionAsync(harness, Command(order, [variant], new string('n', 5001)));
+
+        Assert.Equal("Notes", failure.PropertyName);
+        Assert.Equal("La nota admite hasta 5000 caracteres.", failure.ErrorMessage);
+    }
+
+    // Un textarea devuelve \n donde la nota guardada trae \r\n: se compara el largo, no el texto.
+    [Fact]
+    public async Task ALongNoteWithWindowsLineBreaksComesBackWithoutThem()
+    {
+        var variant = Guid.CreateVersion7();
+        var order = ManualOrder([variant]);
+        var stored = string.Join("\r\n", Enumerable.Repeat(new string('n', 100), 50));
+        order.UpdateNotes(stored, Fixtures.Now);
+        var sent = stored.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        await Harness(order, variant).Handler.HandleAsync(Command(order, [variant], sent), Ct);
+
+        Assert.Equal(sent, order.Notes);
+    }
+
+    [Fact]
+    public async Task AStaleVersionWinsOverTheNoteLength()
+    {
+        var variant = Guid.CreateVersion7();
+        var order = ManualOrder([variant]);
+        var command = Command(order, [variant], new string('n', 4001)) with { ExpectedVersion = order.Version - 1 };
+
+        await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => Harness(order, variant).Handler.HandleAsync(command, Ct));
+    }
+
     [Fact]
     public async Task AnOversizedListForAMissingOrderIsNotFound()
     {

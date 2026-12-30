@@ -634,7 +634,8 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
             .SetValidator(new ShippingRequestValidator())
             .When(edits => edits.Shipping is not null);
 
-        // Las notas no tienen tope (plan 2026-10-15, P2): heredan las de la cotización.
+        // La columna de la nota no tiene tope (plan 2026-10-15, P2): hereda las de la cotización. La edición sí, relativo a
+        // lo guardado, así que no va acá sino en OrderEditLimits, que conoce el pedido (tarjeta 947).
         RuleFor(edits => edits.Notes).IsStorableNote();
     }
 

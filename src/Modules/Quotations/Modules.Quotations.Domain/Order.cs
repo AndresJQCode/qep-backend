@@ -477,7 +477,8 @@ public sealed class Order
         && !IsInvoiced
         && !(Source == OrderSource.Wholesale && WholesaleApprovedAt is not null);
 
-    /// <summary>Sin tope (plan 2026-10-15, P2): hereda las notas de la cotización, que no lo tienen.</summary>
+    /// <summary>La columna no tiene tope (plan 2026-10-15, P2): hereda las notas de la cotización, que no lo tienen. «Editar
+    /// pedido» sí lo pone, relativo a lo guardado (tarjeta 947).</summary>
     public string? Notes { get; private set; }
 
     /// <summary>

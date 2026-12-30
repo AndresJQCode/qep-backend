@@ -11,6 +11,21 @@ internal static class OrderEditLimits
 {
     public const int MaxListEntries = 500;
 
+    public const int NotesMaxLength = 4000;
+
+    /// <summary>La nota admite <see cref="NotesMaxLength"/> caracteres, medidos recortados, o el largo de la guardada si es
+    /// mayor: toda nota guardada se puede reenviar y acortar, pero no crecer. Se compara el largo y no el texto porque un
+    /// <c>textarea</c> convierte <c>\r\n</c> en <c>\n</c>.</summary>
+    public static void EnsureNotesLength(Order order, string? notes)
+    {
+        var limit = Math.Max(NotesMaxLength, order.Notes?.Length ?? 0);
+        if ((notes?.Trim().Length ?? 0) > limit)
+        {
+            throw new ValidationException(
+                [new ValidationFailure(nameof(IOrderEdits.Notes), $"La nota admite hasta {limit} caracteres.")]);
+        }
+    }
+
     /// <summary>Cada lista admite <see cref="MaxListEntries"/> elementos, o los que el pedido ya tiene si son más. Va antes
     /// del validador, para que una lista enorme dé un solo error. El pedido se lee sólo si alguna pasa.</summary>
     public static async Task EnsureListSizesAsync(

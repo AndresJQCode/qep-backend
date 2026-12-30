@@ -87,6 +87,8 @@ public sealed class PreviewOrderEditsHandler(
                 "An order can only be edited while it is open, not prepared and not invoiced.");
         }
 
+        OrderEditLimits.EnsureNotesLength(order, query.Notes);
+
         var storedVersion = order.Version;
         var previousNetTotal = order.NetTotal;
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(

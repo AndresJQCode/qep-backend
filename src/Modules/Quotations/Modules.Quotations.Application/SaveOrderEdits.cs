@@ -117,6 +117,8 @@ public sealed class SaveOrderEditsHandler(
                 "The order changed after it was loaded.");
         }
 
+        // Después del If-Match, para comparar contra la versión que la pantalla cargó, y antes de publicar copias.
+        OrderEditLimits.EnsureNotesLength(order, command.Notes);
         await WholesaleReasonEdits.PrepareAsync(
             order, command.WholesaleReasons, orderRepository, command.TenantId, cancellationToken);
 

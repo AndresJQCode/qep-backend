@@ -143,6 +143,32 @@ public sealed class OrderRequestLimitsApiTests(SharedQuotationsHost sharedHost) 
         Assert.Single(problem.GetProperty("errors").EnumerateObject());
     }
 
+    // La nota larga nace por POST /orders, que no tiene tope: el pedido tiene que seguir editándose.
+    [Fact]
+    public async Task AStoredLongNoteDoesNotBlockTheOrder()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var note = new string('n', 6000);
+        var (orderId, variantId, version) = await CreateOrderAsync(client, tenantId, note);
+        var url = $"{OrdersUrl(tenantId)}/{orderId}";
+        var same = Body([Line(variantId)], notes: note);
+        var longer = Body([Line(variantId)], notes: note + "n");
+
+        await ReadAsync(await client.PostAsJsonAsync($"{url}/preview", same, Ct), HttpStatusCode.OK);
+        var saved = await ReadAsync(await PutAsync(client, url, same, version), HttpStatusCode.OK);
+        var stored = await ReadAsync(await client.GetAsync(url, Ct), HttpStatusCode.OK);
+
+        Assert.Equal(note, stored.GetProperty("order").GetProperty("notes").GetString());
+        var current = saved.GetProperty("order").GetProperty("version").GetInt64();
+        AssertFailsOn(
+            await ReadAsync(await client.PostAsJsonAsync($"{url}/preview", longer, Ct), HttpStatusCode.UnprocessableEntity),
+            "notes");
+        AssertFailsOn(
+            await ReadAsync(await PutAsync(client, url, longer, current), HttpStatusCode.UnprocessableEntity), "notes");
+    }
+
     [Theory]
     [InlineData("{\"toAdd\": null}")]
     [InlineData("{}")]
