@@ -21,4 +21,8 @@ internal static class TableCheckErrors
     // 404 dentro del tenant de la ruta, como el resto del módulo.
     public static ResourceNotFoundException NotFound(Guid id) =>
         new("restaurant.check.not_found", $"Table check '{id}' was not found.");
+
+    // El mismo código que la cuenta: el contrato no tiene uno propio para el plato.
+    public static ResourceNotFoundException ItemNotFound(Guid id) =>
+        new("restaurant.check.not_found", $"Check item '{id}' was not found.");
 }

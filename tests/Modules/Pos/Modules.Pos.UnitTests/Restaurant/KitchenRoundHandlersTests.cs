@@ -31,6 +31,14 @@ public sealed class KitchenRoundHandlersTests
     private GetTableCheckHandler Reading(params string[] permissions) =>
         new(_world.Checks, _world.Floors, _world.Context(permissions), _world.TenantClock);
 
+    private CancelCheckItemHandler Cancelling(params string[] permissions) =>
+        new(_world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Members, _world.Context(permissions),
+            _world.Clock, _world.TenantClock, new CancelCheckItemValidator());
+
+    private Task<TableCheckDetailDto> CancelAsync(Guid itemId, string? reason) =>
+        Cancelling(RestaurantPermissions.ItemCancel)
+            .HandleAsync(new CancelCheckItemCommand(_world.TenantId, itemId, reason), Ct);
+
     private Task<KitchenRoundSending> SendAsync(Guid checkId, Guid roundId, params KitchenRoundItemRequest[] items) =>
         Sending(RestaurantPermissions.TableServe)
             .HandleAsync(new SendKitchenRoundCommand(_world.TenantId, checkId, roundId, items), Ct);
@@ -291,5 +299,89 @@ public sealed class KitchenRoundHandlersTests
 
         check.Release(new MemberId(_world.WaiterId), RestaurantWorld.Now);
         Assert.Equal("Mesa 1", (await ReadAsync(check.Id.Value)).TableName);
+    }
+
+    [Fact]
+    public async Task CancellingAnswersTheWholeCheck()
+    {
+        var check = Seed();
+        var sending = await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(), Lemonade());
+
+        var detail = await CancelAsync(sending.Check.Rounds[0].Items[0].Id, "  cliente cambió ");
+
+        Assert.Equal((check.Id.Value, 6_000m, "Mesa 1"), (detail.Id, detail.Total, detail.TableName));
+        var burger = detail.Rounds[0].Items[0];
+        Assert.Equal(
+            ("Cancelled", "cliente cambió", (DateTimeOffset?)RestaurantWorld.Now, 37_000m),
+            (burger.Status, burger.CancelReason, burger.CancelledAt, burger.LineTotal));
+        Assert.Equal(TimeSpan.FromHours(-5), burger.CancelledAtLocal!.Value.Offset);
+        Assert.Equal("Sent", detail.Rounds[0].Items[1].Status);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task AMissingReasonAnswersItsCode(string? reason)
+    {
+        var check = Seed();
+        var sending = await SendAsync(check.Id.Value, Guid.CreateVersion7(), Lemonade());
+
+        var error = await Assert.ThrowsAsync<CheckItemException>(
+            () => CancelAsync(sending.Check.Rounds[0].Items[0].Id, reason));
+
+        Assert.Equal("restaurant.item.reason_required", error.Code);
+        Assert.Equal(1, _world.UnitOfWork.SaveCalls);
+    }
+
+    [Fact]
+    public async Task ATooLongReasonIsInvalid()
+    {
+        var check = Seed();
+        var sending = await SendAsync(check.Id.Value, Guid.CreateVersion7(), Lemonade());
+        var itemId = sending.Check.Rounds[0].Items[0].Id;
+
+        await Assert.ThrowsAsync<ValidationException>(() => CancelAsync(itemId, new string('a', 501)));
+        await Assert.ThrowsAsync<ValidationException>(() => CancelAsync(itemId, "a\0b"));
+
+        Assert.Equal("Cancelled", (await CancelAsync(itemId, $"  {new string('a', 500)}  ")).Rounds[0].Items[0].Status);
+    }
+
+    [Fact]
+    public async Task AnUnknownItemIsNotFound()
+    {
+        _world.SeedFloor();
+
+        var error = await Assert.ThrowsAsync<ResourceNotFoundException>(
+            () => CancelAsync(Guid.CreateVersion7(), "error"));
+
+        Assert.Equal("restaurant.check.not_found", error.Code);
+    }
+
+    [Fact]
+    public async Task AWaiterCannotCancel()
+    {
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => Cancelling(
+                RestaurantPermissions.TableRead, RestaurantPermissions.TableServe)
+            .HandleAsync(new CancelCheckItemCommand(_world.TenantId, Guid.CreateVersion7(), "error"), Ct));
+
+        Assert.Equal(0, _world.Floors.Reads + _world.Checks.Reads);
+    }
+
+    [Fact]
+    public async Task ACancellationIsAuditedWithItsItem()
+    {
+        var check = Seed();
+        var sending = await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(1.5m));
+        var itemId = sending.Check.Rounds[0].Items[0].Id;
+        _world.Audit.Entries.Clear();
+
+        await CancelAsync(itemId, "cliente cambió");
+
+        var entry = Assert.Single(_world.Audit.Entries);
+        Assert.Equal(
+            ("restaurant.item.cancelled", "check_item", itemId.ToString()),
+            (entry.Action, entry.ResourceType, entry.ResourceId));
+        Assert.Equal([$"check:{check.Id.Value}", "item:HAM-1:1.5"], entry.ChangedFields);
     }
 }
