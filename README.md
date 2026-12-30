@@ -2964,6 +2964,17 @@ uno de otra cuenta, 404 `restaurant.check.not_found`; y sólo se exige entregado
 persona sin propina, y con `parts` fuera de rango, o si alguna parte quedaría en cero, responde 422
 `restaurant.split.parts_invalid`.
 
+`split` admite hasta 99 partes, pero una venta sigue teniendo **máximo 5 pagos y un solo pago en efectivo**: los que pagan en
+efectivo van sumados en ese único pago. Si más de 5 personas pagan con medios que no se pueden juntar (por ejemplo, 6 tarjetas),
+el cobro responde 422 `validation.failed` en `payments`; hay que cobrarles por platos o juntar pagos.
+
+El tope del consumidor final (`pos.sale.final_consumer_over_limit`) se mira **por venta**: una cuenta dividida lo mide en cada
+tiquete, no sobre el total de la mesa.
+
+Si la cuenta ya tiene algo pagado y todo lo que falta vale 0 (una cortesía, o un resto que redondea a 0), esa venta de total 0 la
+cierra sin pedir `pos.sale.discount`. Una cuenta entera en 0, o cobrar sólo la cortesía cuando todavía falta algo de valor, sí lo
+pide.
+
 Con una parte pagada, la cuenta no se libera (`restaurant.check.has_items`), el plato pagado, entero o a medias, no se cancela
 (`restaurant.split.item_already_paid`) y cancelar lo último que faltaba la cierra como cobrada. **Anular** una venta de una cuenta
 abierta devuelve sus platos a «por pagar»; con la cuenta cerrada no la toca, porque anular no reabre la mesa.

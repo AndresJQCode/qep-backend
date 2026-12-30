@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 using static Modules.Pos.IntegrationTests.RestaurantChargeScene;
@@ -56,6 +57,42 @@ public sealed class RestaurantSplitApiTests
         var tenantId = ("tenantId", (object)scene.TenantId.ToString());
         Assert.Equal(2, await CountAsync(database, $"SELECT count(DISTINCT payload->>'saleId') {events}", tenantId));
         Assert.Equal(3, await CountAsync(database, $"SELECT sum((line->>'quantity')::numeric)::bigint {events}", tenantId));
+    }
+
+    // Una cortesía que queda al final no puede dejar la mesa atascada para un cajero sin pos.sale.discount.
+    [Fact]
+    public async Task ACashierWithoutDiscountClosesAPaidCheckWithAFreeItemLeft()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var scene = await ArrangeChargeAsync(factory, database);
+        var tenant = scene.Scene.Restaurant.Tenant;
+        await CreateProductAsync(tenant.Seeder, tenant.TenantId, "COR-1", "Cortesia", 0m, null);
+        var courtesy = await VariantOfAsync(scene.Scene.Restaurant, "Cortesia");
+        var sent = await DetailAsync(
+            await SendAsync(scene.Url, scene.Scene.Manager, scene.CheckId, Guid.CreateVersion7(), Item(courtesy)),
+            HttpStatusCode.Created);
+        var served = await scene.Scene.Manager.PostAsync(
+            $"{scene.Url}/items/{sent.Rounds[1].Items[0].Id}/served", content: null, Ct);
+        Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+        var cashier = CreateClient(
+            factory, tenant.OwnerUserId, scene.TenantId,
+            [.. AdminPosPermissions.Where(permission => permission != PosPermissions.SaleDiscount)]);
+        await SaleAsync(
+            await scene.ChargeAsync(
+                cashier,
+                scene.CardBody(
+                    Guid.CreateVersion7(), 43_000m, [await scene.ItemAsync(0, 2m), await scene.ItemAsync(1, 1m)])),
+            HttpStatusCode.Created);
+
+        var rest = await SaleAsync(
+            await scene.ChargeAsync(
+                cashier,
+                scene.Body(Guid.CreateVersion7(), tip: 0m, payments: [new { method = "Cash", tendered = 0m }], total: 0m)),
+            HttpStatusCode.Created);
+
+        Assert.Equal((0m, 1m), (rest.Total, Assert.Single(rest.Lines).Quantity));
+        Assert.Null(await OpenCheckOfTableAsync(scene));
     }
 
     [Fact]

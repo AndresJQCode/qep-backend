@@ -123,6 +123,8 @@ public sealed class ChargeTableCheckHandler(
         {
             TipAmount = command.TipAmount!.Value,
             TableCheckId = check.Id,
+            // Se mira antes de pagar: con algo ya cobrado y nada de valor pendiente, lo que queda es cerrar la cuenta.
+            SettlesPaidCheck = check.PaidTotal > 0 && check.RemainingTotal == 0,
             OnRegistered = (sale, now) =>
             {
                 var closed = check.Charge(charges, cashier, now);

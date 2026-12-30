@@ -448,3 +448,5 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **Anular una venta de mesa lee la venta DESPUÉS del candado de la cuenta** (`FindTableCheckIdAsync`, que no la rastrea): `PosSale`
   no tiene versión propia y leerla antes deja que dos anulaciones devuelvan dos veces lo pagado. Con la cuenta abierta devuelve los
   platos a «por pagar»; cerrada no la toca.
+- **La única venta de total 0 sin `pos.sale.discount` es la que cierra una cuenta con pagos donde lo que falta vale 0**
+  (`PosSaleDraft.SettlesPaidCheck`): sin eso la mesa no se puede cobrar ni liberar.

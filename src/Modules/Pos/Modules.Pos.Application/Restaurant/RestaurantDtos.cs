@@ -188,7 +188,9 @@ public sealed record RestaurantSettingsDto(
 
 /// <summary>
 /// Cómo queda lo que falta por pagar en partes iguales (spec 913): no guarda nada. Las partes vienen calculadas porque el navegador
-/// no divide.
+/// no divide. Admite hasta 99 partes, pero la venta que las cobra sigue teniendo máximo 5 pagos y un solo pago en efectivo: los
+/// efectivos van sumados en uno, y si más de 5 personas pagan con medios distintos el cobro responde 422
+/// <c>validation.failed</c> en <c>payments</c>.
 /// </summary>
 /// <param name="Total">Lo que falta por pagar, sin propina.</param>
 /// <param name="SuggestedTipAmount">La propina sugerida de lo que falta.</param>

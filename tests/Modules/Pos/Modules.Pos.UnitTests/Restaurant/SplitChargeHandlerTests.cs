@@ -143,6 +143,65 @@ public sealed class SplitChargeHandlerTests
         Assert.Empty(_world.Realtime.Notices);
     }
 
+    private ChargeTableCheckCommand ZeroCommand(
+        TableCheck check, CashSession session, ChargeItemRequest[]? items = null) =>
+        Command(check, session, 0m, items) with { Payments = [new("Cash", null, 0m, null)] };
+
+    // Lo que queda de una cuenta ya pagada vale 0: cobrarlo la cierra y no es un descuento.
+    [Fact]
+    public async Task TheFreeRestOfAPaidCheckNeedsNoDiscountPermission()
+    {
+        var session = _world.OpenRegister();
+        var check = Served(Item(_burger, "Hamburguesa", 1m, 18_500m, 8), Item(_lemonade, "Cortesía", 1m, 0m, 0));
+        await ChargeAsync(Command(check, session, 18_500m, [Of(check, 0, 1m)]));
+
+        var rest = await ChargeAsync(ZeroCommand(check, session));
+
+        Assert.True(rest.Created);
+        var line = Assert.Single(rest.Sale.Lines);
+        Assert.Equal(("Cortesía", 1m, 0m), (line.Name, line.Quantity, rest.Sale.Total));
+        Assert.Equal(TableCheckStatus.Charged, check.Status);
+    }
+
+    [Fact]
+    public async Task AFreeItemAloneStillNeedsTheDiscountPermissionWhileSomethingIsOwed()
+    {
+        var session = _world.OpenRegister();
+        var check = Served(Item(_burger, "Hamburguesa", 2m, 18_500m, 8), Item(_lemonade, "Cortesía", 1m, 0m, 0));
+        await ChargeAsync(Command(check, session, 18_500m, [Of(check, 0, 1m)]));
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => ChargeAsync(ZeroCommand(check, session, [Of(check, 1, 1m)])));
+
+        Assert.Equal("pos.sale.discount_not_allowed", error.Code);
+        Assert.Single(_world.Sales.Stored);
+    }
+
+    // Varias ventas parciales con redondeo, anulando la primera y no la última.
+    [Fact]
+    public async Task VoidingAnEarlierPartialSaleKeepsTheAmountsAddingUp()
+    {
+        var session = _world.OpenRegister();
+        var check = Served(Item(_burger, "Torta", 1m, 33.33m, 0), Item(_lemonade, "Café", 1m, 10m, 0));
+        (decimal Paid, decimal Owed) Balance() => (check.PaidTotal, check.RemainingTotal);
+
+        var first = await ChargeAsync(Command(check, session, 16.67m, [Of(check, 0, 0.5m)]));
+        Assert.Equal((16.67m, 26.66m), Balance());
+        var second = await ChargeAsync(Command(check, session, 16.66m, [Of(check, 0, 0.5m)]));
+        Assert.Equal((33.33m, 10m), Balance());
+
+        await VoidAsync(first.Sale.Id);
+        Assert.Equal((16.66m, 26.67m), Balance());
+
+        var again = await ChargeAsync(Command(check, session, 16.67m, [Of(check, 0, 0.5m)]));
+        Assert.Equal((33.33m, 10m), Balance());
+        var last = await ChargeAsync(Command(check, session, 10m));
+
+        Assert.Equal((43.33m, 0m), Balance());
+        Assert.Equal(TableCheckStatus.Charged, check.Status);
+        Assert.Equal(43.33m, second.Sale.Total + again.Sale.Total + last.Sale.Total);
+    }
+
     [Fact]
     public async Task EachPersonGetsTheirOwnSale()
     {

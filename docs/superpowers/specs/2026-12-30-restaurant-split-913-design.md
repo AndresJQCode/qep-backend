@@ -273,8 +273,8 @@ cuenta cerrada.
 
 **Cajas distintas.** La cuenta tiene una sola moneda: una caja en otra da `currency_mismatch`, también en un cobro parcial. Una caja con IVA y
 otra sin IVA pueden cobrar partes de la misma cuenta: el precio incluye el impuesto, así que cambia el desglose de cada tiquete y no el total.
-El tope del consumidor final se mira por venta, sin cambios. Una venta en total 0 pide `pos.sale.discount`, como hoy: un plato de precio 0 se
-cobra junto con otro o lo cobra quien tenga el permiso.
+El tope del consumidor final se mira por venta, sin cambios. Una venta en total 0 pide `pos.sale.discount`, como hoy, salvo la que cierra una
+cuenta con pagos en la que todo lo que falta vale 0.
 
 ### Una cuenta con una parte pagada
 
@@ -380,7 +380,9 @@ Decisión tomada: las cuentas cobradas por la 911 se leen como pagadas por su es
 
 Decisión tomada: `split` devuelve por parte el monto sin propina y la propina sugerida, y la propina a mano se escribe por persona; alternativa: un parámetro `tipAmount`; se deshace con: agregarlo; fuente: el contrato (`?parts=n`), E9 («sin propina») y el criterio «el navegador no divide» de la 914.
 
-Decisión tomada: `parts` va de 2 a 99 y cada parte tiene que ser mayor que 0; alternativa: máximo 5; se deshace con: cambiar `RestaurantLimits`; fuente: la 914 («aunque haya más de una persona pagando en efectivo») y `MaxGuests`.
+Decisión tomada: `parts` va de 2 a 99 y cada parte tiene que ser mayor que 0; alternativa: máximo 5; se deshace con: cambiar `RestaurantLimits`; fuente: la 914 («aunque haya más de una persona pagando en efectivo») y `MaxGuests`. Los topes de pago no cambian (máximo 5 pagos por venta y un solo efectivo, con los efectivos sumados): si más de 5 personas pagan con medios distintos, el cobro responde 422 `validation.failed` en `payments`.
+
+Decisión tomada: cerrar una cuenta con pagos en la que todo lo que falta vale 0 no pide `pos.sale.discount`; alternativa: exigirlo y dejar la mesa sin cómo cobrarse ni liberarse para ese cajero; se deshace con: quitar `PosSaleDraft.SettlesPaidCheck`; fuente: la revisión de la rama, `has_items` y `parts_invalid`.
 
 Decisión tomada: las unidades que sobran van de a una a las primeras partes, en la unidad de la moneda; alternativa: todo a la última; se deshace con: cambiar `EvenSplit.Of`; fuente: CA-1 y `PriceRounding`.
 
