@@ -14,6 +14,15 @@ internal static class PosSessionMapping
             session.VoidedAfterCloseCardTotal,
             session.VoidedAfterCloseTransferTotal);
 
+    public static IReadOnlyList<PosPaymentTotalResponse> TipTotals(CashSession session) =>
+        ByMethod(session.CashTipTotal, session.CardTipTotal, session.TransferTipTotal);
+
+    public static IReadOnlyList<PosPaymentTotalResponse> VoidedAfterCloseTipTotals(CashSession session) =>
+        ByMethod(
+            session.VoidedAfterCloseCashTipTotal,
+            session.VoidedAfterCloseCardTipTotal,
+            session.VoidedAfterCloseTransferTipTotal);
+
     private static PosPaymentTotalResponse[] ByMethod(decimal cash, decimal card, decimal transfer) =>
     [
         new(nameof(PosPaymentMethod.Cash), cash),
@@ -38,7 +47,8 @@ internal static class PosSessionMapping
             session.LiveExpectedCash,
             session.Version,
             PaymentTotals(session),
-            session.Currency);
+            session.Currency,
+            TipTotals(session));
     }
 
     public static PosSessionSummaryResponse ToSummary(CashSession session, TenantCalendar calendar) =>
@@ -61,5 +71,7 @@ internal static class PosSessionMapping
             session.ClosingNote,
             session.VoidedAfterCloseCount,
             session.VoidedAfterCloseTotal,
-            VoidedAfterClosePaymentTotals(session));
+            VoidedAfterClosePaymentTotals(session),
+            TipTotals(session),
+            VoidedAfterCloseTipTotals(session));
 }

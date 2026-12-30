@@ -19,9 +19,8 @@ public sealed class PosSaleEventsTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static CreatePosSaleHandler Creator(PosTestBed bed) =>
-        new(bed.Sessions, bed.Sales, bed.Numbers, bed.UnitOfWork, bed.SaleIdLock, bed.Audit, bed.Events, bed.Products, bed.Costs,
-            bed.Cashiers, bed.Memberships, bed.Customers, bed.TenantDirectory, bed.PriceRounding, bed.Context(Seller), bed.Clock,
-            bed.TenantClock, new CreatePosSaleValidator());
+        new(bed.Checkout(Seller), bed.Products, bed.Costs, bed.Memberships, bed.PriceRounding, bed.Context(Seller),
+            new CreatePosSaleValidator());
 
     private static VoidPosSaleHandler Voider(PosTestBed bed) =>
         new(bed.Sales, bed.Sessions, bed.UnitOfWork, bed.Audit, bed.Events, bed.Cashiers, bed.Memberships,

@@ -39,6 +39,8 @@ internal static class PosRegistration
         services.AddScoped<
             ICommandHandler<PreviewPosSaleCommand, PosPreviewResponse>,
             PreviewPosSaleHandler>();
+        // El camino común de la venta, del mostrador y del cobro de una mesa (spec 911).
+        services.AddScoped<PosSaleCheckout>();
         services.AddScoped<
             ICommandHandler<CreatePosSaleCommand, PosSaleCreation>,
             CreatePosSaleHandler>();
