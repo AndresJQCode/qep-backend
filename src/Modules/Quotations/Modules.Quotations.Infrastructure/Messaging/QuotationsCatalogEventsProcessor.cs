@@ -1,4 +1,5 @@
 using BuildingBlocks.Infrastructure.Messaging;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
@@ -19,6 +20,8 @@ namespace Modules.Quotations.Infrastructure.Messaging;
 /// (<see cref="IDraftCatalogRefreshQueue"/>), en la misma transacción que marca el mensaje: un cambio de tasa o de lista toca miles de
 /// borradores y actualizarlos aquí pasaría el arriendo y frenaría a los demás tenants. Los actualiza
 /// <see cref="DraftCatalogRefreshProcessor"/>. Singleton.
+/// <para>Spec 917: el lote se reparte entre tenants (el evento lleva el tenant en <c>correlation_id</c>), y un mensaje de todo el
+/// tenant termina, en su misma transacción, los que ya cubre.</para>
 /// <para>Sin efecto, y procesado: un payload malformado y el de una empresa con su eliminación pedida.</para>
 /// </summary>
 internal sealed partial class QuotationsCatalogEventsProcessor(
@@ -26,8 +29,16 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
 {
     internal const string Consumer = "quotations.catalog-events";
 
+    /// <summary>Cuántos mensajes termina de una vez uno de todo el tenant.</summary>
+    private const int MaxCovered = 500;
+
     private readonly QuotationsClaimedOutboxConsumer claims = new(
-        scopeFactory, new ClaimedOutboxOptions(Consumer, [QuotationsSubscribedEvents.CatalogPricingChanged], QuotationsRetryPolicy.Delays));
+        scopeFactory,
+        new ClaimedOutboxOptions(
+            Consumer,
+            [QuotationsSubscribedEvents.CatalogPricingChanged],
+            QuotationsRetryPolicy.Delays,
+            fairByCorrelation: true));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -60,12 +71,41 @@ internal sealed partial class QuotationsCatalogEventsProcessor(
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (effective is not null)
         {
+            // Antes de encolar: un mensaje visible aquí ya tiene su cambio confirmado, y cada borrador relee el catálogo después.
+            // Uno que llegue más tarde no está en la lista y se procesa aparte.
+            var covered = effective.VariantIds is null
+                ? await ListCoveredAsync(message, effective.TenantId, cancellationToken)
+                : [];
             await message.Services.GetRequiredService<IDraftCatalogRefreshQueue>()
                 .EnqueueAsync(effective.TenantId, effective.VariantIds, message.Now, cancellationToken);
+            await claims.FinishUnclaimedAsync(message, covered, cancellationToken);
         }
 
         await claims.MarkProcessedAsync(message, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    // Los demás mensajes del mismo evento y tenant sin fila en el inbox. Uno malformado no entra: sigue su camino y deja su log.
+    private static async Task<IReadOnlyList<Guid>> ListCoveredAsync(
+        QuotationsClaimedMessage message, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var dbContext = message.DbContext;
+        var record = message.Record;
+        var correlationId = tenantId.ToString();
+        var candidates = await dbContext.Outbox
+            .AsNoTracking()
+            .Where(other => other.EventName == record.EventName && other.CorrelationId == correlationId && other.Id != record.Id)
+            .Where(other => !dbContext.Inbox.Any(entry => entry.Consumer == Consumer && entry.MessageId == other.Id))
+            .OrderBy(other => other.OccurredAt)
+            .Take(MaxCovered)
+            .ToListAsync(cancellationToken);
+        return
+        [
+            .. candidates
+                .Where(other => CatalogEventPayloads.TryReadPricingChanged(other.PayloadJson, out var changed)
+                    && changed.TenantId == tenantId)
+                .Select(other => other.Id),
+        ];
     }
 
     private void LogFailure(Exception exception, QuotationsOutboxMessage record, int? attempts) =>

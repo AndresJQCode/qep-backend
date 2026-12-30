@@ -25,17 +25,9 @@ public sealed class DraftCatalogRefreshProcessorTests
         var fx = await SetUpAsync(factory);
         var draft = await DraftAsync(fx);
         await ChangePriceAsync(fx, 238_000m);
-        await SqlAsync(
-            fx,
-            "INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts) " +
-            $"VALUES ('{Guid.CreateVersion7()}', 'catalog.pricing.changed.v1', " +
-            $"jsonb_build_object('tenantId', '{fx.TenantId}', 'variantIds', jsonb_build_array('{fx.VariantId}')), " +
-            $"'{fx.TenantId}', now(), 0)");
+        await PublishAsync(fx, [fx.VariantId], DateTimeOffset.UtcNow);
 
-        var events = factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>();
-        while (await events.ProcessBatchAsync(Ct))
-        {
-        }
+        await ExpandAsync(factory);
 
         Assert.Equal(1, await QueuedAsync(fx));
         await RefreshAsync(factory);
@@ -43,6 +35,138 @@ public sealed class DraftCatalogRefreshProcessorTests
         var saved = await GetAsync(fx, draft.Id);
         Assert.Equal((238_000m, draft.Version + 1), (saved.Total, saved.Version));
         Assert.Equal(0, await QueuedAsync(fx));
+    }
+
+    // Spec 917 (CA-1a y CA-2): una sola pasada de cada procesador. Los 45 mensajes viejos de otro tenant no le quitan el lugar.
+    [Fact]
+    public async Task ABusyTenantDoesNotDelayTheChangeOfAnother()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var busy = await SetUpAsync(factory);
+        var quiet = await SetUpAsync(factory);
+        var draft = await DraftAsync(quiet);
+        await DrainAsync(factory);
+        await ChangePriceAsync(quiet, 238_000m);
+        var now = DateTimeOffset.UtcNow;
+        for (var index = 0; index < 45; index++)
+        {
+            await PublishAsync(busy, [Guid.CreateVersion7()], now.AddMinutes(-10).AddSeconds(index));
+        }
+
+        await PublishAsync(quiet, [quiet.VariantId], now);
+
+        await factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>().ProcessBatchAsync(Ct);
+        await factory.Services.GetRequiredService<DraftCatalogRefreshProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.Equal(238_000m, (await GetAsync(quiet, draft.Id)).Total);
+    }
+
+    // Spec 917 (CA-2): las 60 filas apuntan a cotizaciones que no existen; salen de la cola al tomarlas, 10 por lote.
+    [Fact]
+    public async Task ABusyQueueDoesNotDelayTheDraftOfAnotherTenant()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var busy = await SetUpAsync(factory);
+        var quiet = await SetUpAsync(factory);
+        var draft = await DraftAsync(quiet);
+        await DrainAsync(factory);
+        await ChangePriceAsync(quiet, 238_000m);
+        await SqlAsync(
+            busy,
+            "INSERT INTO quotations.draft_catalog_refreshes (quotation_id, tenant_id, requested_at, next_attempt_at, attempts) " +
+            $"SELECT gen_random_uuid(), '{busy.TenantId}', at, at, 0 " +
+            "FROM (SELECT now() - interval '1 hour' + n * interval '1 second' AS at FROM generate_series(1, 60) AS n) AS due",
+            expected: 60);
+        await EnqueueAsync(quiet);
+
+        await factory.Services.GetRequiredService<DraftCatalogRefreshProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.Equal(238_000m, (await GetAsync(quiet, draft.Id)).Total);
+        Assert.Equal(50, await QueuedAsync(busy));
+    }
+
+    // Spec 917 (CA-1b): un cambio de todo el tenant cubre los mensajes suyos que ya estaban visibles.
+    [Fact]
+    public async Task AWholeCatalogMessageFinishesTheOnesItCovers()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory);
+        var first = await DraftAsync(fx);
+        var second = await DraftAsync(fx);
+        await DrainAsync(factory);
+        await ChangePriceAsync(fx, 238_000m);
+        var ids = await PublishWholeCatalogAndLaterAsync(fx, later: 30);
+
+        await factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.Equal(31, await FinishedAsync(fx, ids));
+        await RefreshAsync(factory);
+        foreach (var draft in new[] { first, second })
+        {
+            var saved = await GetAsync(fx, draft.Id);
+            Assert.Equal((238_000m, draft.Version + 1), (saved.Total, saved.Version));
+        }
+    }
+
+    [Fact]
+    public async Task AMessageClaimedByAnotherReplicaIsNotFinished()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory);
+        await DraftAsync(fx);
+        await DrainAsync(factory);
+        var ids = await PublishWholeCatalogAndLaterAsync(fx, later: 25);
+        var claimed = ids[^1];
+        await SqlAsync(
+            fx,
+            "INSERT INTO quotations.inbox_messages (consumer, message_id, claimed_until, attempts) " +
+            $"VALUES ('quotations.catalog-events', '{claimed}', now() + interval '10 minutes', 1)");
+
+        await factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>().ProcessBatchAsync(Ct);
+
+        Assert.Equal(25, await FinishedAsync(fx, ids));
+        await SqlAsync(
+            fx,
+            "UPDATE quotations.inbox_messages SET attempts = attempts " +
+            $"WHERE message_id = '{claimed}' AND processed_at IS NULL AND attempts = 1");
+    }
+
+    [Fact]
+    public async Task AFailedExpansionFinishesNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var fx = await SetUpAsync(factory);
+        var draft = await DraftAsync(fx);
+        await DrainAsync(factory);
+        await ChangePriceAsync(fx, 238_000m);
+        var ids = await PublishWholeCatalogAndLaterAsync(fx, later: 3);
+        await ExecuteSqlAsync(
+            factory,
+            "CREATE FUNCTION quotations.break_enqueue() RETURNS trigger LANGUAGE plpgsql AS " +
+            "$body$ BEGIN RAISE EXCEPTION 'broken enqueue'; END $body$");
+        await ExecuteSqlAsync(
+            factory,
+            "CREATE TRIGGER break_enqueue BEFORE INSERT ON quotations.draft_catalog_refreshes FOR EACH ROW " +
+            "EXECUTE FUNCTION quotations.break_enqueue()");
+        var events = factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>();
+
+        await events.ProcessBatchAsync(Ct);
+
+        Assert.Equal(0, await FinishedAsync(fx, ids));
+        await SqlAsync(fx, "DROP TRIGGER break_enqueue ON quotations.draft_catalog_refreshes", expected: -1);
+        await SqlAsync(
+            fx,
+            "UPDATE quotations.inbox_messages SET claimed_until = now() - interval '1 second' " +
+            "WHERE consumer = 'quotations.catalog-events' AND processed_at IS NULL",
+            expected: 4);
+        await DrainAsync(factory);
+        Assert.Equal(4, await FinishedAsync(fx, ids));
+        Assert.Equal(238_000m, (await GetAsync(fx, draft.Id)).Total);
     }
 
     [Fact]
@@ -312,6 +436,58 @@ public sealed class DraftCatalogRefreshProcessorTests
         await using var scope = fx.Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IDraftCatalogRefreshQueue>()
             .EnqueueAsync(fx.TenantId, [fx.VariantId], DateTimeOffset.UtcNow.AddSeconds(-1), Ct);
+    }
+
+    // El aviso como lo deja Catalog: el tenant en correlation_id, y variantIds en null si es de toda la empresa.
+    private static async Task<Guid> PublishAsync(Fixture fx, IReadOnlyList<Guid>? variantIds, DateTimeOffset occurredAt)
+    {
+        var id = Guid.CreateVersion7();
+        var variants = variantIds is null
+            ? "null"
+            : $"jsonb_build_array({string.Join(", ", variantIds.Select(variant => $"'{variant}'"))})";
+        await SqlAsync(
+            fx,
+            "INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts) " +
+            $"VALUES ('{id}', 'catalog.pricing.changed.v1', " +
+            $"jsonb_build_object('tenantId', '{fx.TenantId}', 'variantIds', {variants}), " +
+            $"'{fx.TenantId}', '{occurredAt.ToString("O", CultureInfo.InvariantCulture)}', 0)");
+        return id;
+    }
+
+    // Uno de todo el tenant y, después, otros del mismo tenant: de variantes y de todo, alternados.
+    private static async Task<Guid[]> PublishWholeCatalogAndLaterAsync(Fixture fx, int later)
+    {
+        var start = DateTimeOffset.UtcNow.AddMinutes(-5);
+        List<Guid> ids = [await PublishAsync(fx, null, start)];
+        for (var index = 1; index <= later; index++)
+        {
+            ids.Add(await PublishAsync(fx, index % 2 == 0 ? null : [fx.VariantId], start.AddSeconds(index)));
+        }
+
+        return [.. ids];
+    }
+
+    // La sentencia no cambia nada: cuenta los de esa lista que el consumidor del catálogo ya terminó.
+    private static Task<int> FinishedAsync(Fixture fx, IReadOnlyList<Guid> ids) =>
+        ExecuteSqlAsync(
+            fx.Factory,
+            "UPDATE quotations.inbox_messages SET attempts = attempts " +
+            "WHERE consumer = 'quotations.catalog-events' AND processed_at IS NOT NULL " +
+            $"AND message_id IN ({string.Join(", ", ids.Select(id => $"'{id}'"))})");
+
+    private static async Task ExpandAsync(QepApiFactory factory)
+    {
+        var events = factory.Services.GetRequiredService<QuotationsCatalogEventsProcessor>();
+        while (await events.ProcessBatchAsync(Ct))
+        {
+        }
+    }
+
+    // Lo que dejó publicado la preparación, hasta el borrador.
+    private static async Task DrainAsync(QepApiFactory factory)
+    {
+        await ExpandAsync(factory);
+        await RefreshAsync(factory);
     }
 
     private static async Task RefreshAsync(QepApiFactory factory)
