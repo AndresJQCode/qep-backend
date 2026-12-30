@@ -486,7 +486,8 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         CancellationToken cancellationToken)
     {
         var pattern = LikePattern(term);
-        if (pattern is null)
+        // Postgres no puede guardar el carácter NUL: ningún CUC lo tiene y mandarlo como parámetro daría un 500.
+        if (pattern is null || pattern.Contains('\0'))
         {
             return new HashSet<Guid>();
         }
