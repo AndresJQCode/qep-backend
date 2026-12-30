@@ -558,8 +558,7 @@ internal static class AuthorizationRegistration
                 RestaurantPermissions.TableServe
             ],
             ModuleKeys.Restaurant));
-        // El permiso de cocina todavía no lo usa ninguna ruta (D-15): la plantilla se siembra una sola vez, y un rol vacío quedaría
-        // vacío en los tenants ya creados.
+        // La cocina sólo ve sus comandas y marca listo (spec 909); la plantilla se siembra una sola vez (D-15).
         services.AddSingleton(new RoleTemplate(
             RoleTemplateKeys.Kitchen,
             "Cocina",

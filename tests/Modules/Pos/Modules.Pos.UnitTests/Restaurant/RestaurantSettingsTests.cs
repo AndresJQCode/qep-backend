@@ -7,7 +7,7 @@ using Modules.Pos.Domain.Restaurant;
 
 namespace Modules.Pos.UnitTests.Restaurant;
 
-/// <summary>Spec 909, «Categorías que no pasan por cocina»: la entidad, la expansión a las hijas y los dos casos de uso.</summary>
+/// <summary>Spec 909, «Categorías que no pasan por cocina»: la entidad y los dos casos de uso.</summary>
 public sealed class RestaurantSettingsTests
 {
     private readonly RestaurantWorld _world = new();
@@ -49,26 +49,6 @@ public sealed class RestaurantSettingsTests
         settings.Replace(ids, RestaurantWorld.Now);
         _world.Settings.Stored.Add(settings);
         return settings;
-    }
-
-    [Fact]
-    public void ExcludingACategoryExcludesItsDescendants()
-    {
-        var nodes = new PosCategoryNode[] { new(_drinks, null), new(_sodas, _drinks), new(_diet, _sodas), new(_food, null) };
-
-        var expanded = KitchenExclusions.Expand([_drinks], nodes);
-
-        Assert.True(expanded.SetEquals([_drinks, _sodas, _diet]));
-    }
-
-    [Fact]
-    public void ACycleDoesNotHang()
-    {
-        var nodes = new PosCategoryNode[] { new(_drinks, _sodas), new(_sodas, _drinks) };
-
-        var expanded = KitchenExclusions.Expand([_drinks], nodes);
-
-        Assert.True(expanded.SetEquals([_drinks, _sodas]));
     }
 
     [Fact]

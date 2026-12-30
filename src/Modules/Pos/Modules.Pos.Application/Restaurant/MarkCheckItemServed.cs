@@ -28,11 +28,7 @@ public sealed class MarkCheckItemServedHandler(
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
-        var checkId = await checks.FindIdByItemAsync(command.TenantId, itemId, cancellationToken)
-            ?? throw TableCheckErrors.ItemNotFound(command.ItemId);
-        // El plato se lee por primera vez después del candado: ve la cancelación que lo adelantó.
-        var check = await checks.FindWithRoundsAsync(command.TenantId, checkId, forUpdate: true, cancellationToken)
-            ?? throw TableCheckErrors.ItemNotFound(command.ItemId);
+        var check = await CheckByItem.LockAsync(checks, command.TenantId, command.ItemId, cancellationToken);
 
         var now = clock.UtcNow;
         if (check.MarkItemServed(itemId, member, now))

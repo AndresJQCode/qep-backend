@@ -116,27 +116,32 @@ public sealed class PosCategoryApiTests
         Assert.DoesNotContain(list!.Items, item => item.Id == foreign);
     }
 
-    // Spec 909: la cocina expande las categorías excluidas con el árbol y con la categoría de cada variante.
+    // Spec 909: excluir una categoría de la cocina excluye a sus descendientes, y cada variante dice su categoría.
     [Fact]
-    public async Task TheLookupsGiveTheTreeAndTheCategoryOfEachVariant()
+    public async Task TheLookupsExpandACategoryAndGiveTheOneOfEachVariant()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var arranged = await ArrangeAsync(factory, database);
         var tenantId = arranged.World.Tenant.TenantId;
+        var seeder = arranged.World.Tenant.Seeder;
+        var light = await CreateCategoryAsync(seeder, tenantId, "Light", arranged.Gaseosas);
+        var desserts = await CreateCategoryAsync(seeder, tenantId, "Postres");
         var grid = await GridAsync(arranged.World.Admin, $"{arranged.World.Url}/products");
         var variants = grid.Items.ToDictionary(item => item.Name, item => item.Variants[0].VariantId);
         using var scope = factory.Services.CreateScope();
         var categories = scope.ServiceProvider.GetRequiredService<IPosCategoryLookup>();
         var products = scope.ServiceProvider.GetRequiredService<IPosProductLookup>();
 
-        var nodes = await categories.ListNodesAsync(tenantId, TestContext.Current.CancellationToken);
+        var drinks = await categories.ExpandAsync(tenantId, [arranged.Bebidas], TestContext.Current.CancellationToken);
+        var both = await categories.ExpandAsync(
+            tenantId, [arranged.Gaseosas, desserts, Guid.CreateVersion7()], TestContext.Current.CancellationToken);
         var found = await products.FindManyAsync(
             tenantId, [variants["Cola"], variants["Agua"], variants["Jabón"]], TestContext.Current.CancellationToken);
 
-        Assert.Equal(
-            [(arranged.Bebidas, (Guid?)null), (arranged.Gaseosas, arranged.Bebidas)],
-            nodes.Select(node => (node.Id, node.ParentId)).OrderBy(node => node.ParentId is not null));
+        Assert.True(drinks.SetEquals([arranged.Bebidas, arranged.Gaseosas, light]), string.Join(',', drinks));
+        // Un id que no existe no aparece: con eso se valida la configuración.
+        Assert.True(both.SetEquals([arranged.Gaseosas, light, desserts]), string.Join(',', both));
         Assert.Equal(arranged.Gaseosas, found[variants["Cola"]].CategoryId);
         Assert.Equal(arranged.Bebidas, found[variants["Agua"]].CategoryId);
         Assert.Null(found[variants["Jabón"]].CategoryId);

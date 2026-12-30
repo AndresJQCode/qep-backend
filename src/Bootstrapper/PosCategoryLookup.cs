@@ -37,9 +37,15 @@ internal sealed class PosCategoryLookup(IProductCategoryRepository categories, I
             total);
     }
 
-    public async Task<IReadOnlyList<PosCategoryNode>> ListNodesAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        [.. (await categories.ListCategoriesWithParentsAsync(tenantId, cancellationToken))
-            .Select(node => new PosCategoryNode(node.Id.Value, node.ParentId?.Value))];
+    public async Task<IReadOnlySet<Guid>> ExpandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken)
+    {
+        var tree = await categories.ListTreeAsync(tenantId, cancellationToken);
+        return categoryIds
+            .SelectMany(id => ProductCategoryTree.WithDescendants(tree, new ProductCategoryId(id)))
+            .Select(id => id.Value)
+            .ToHashSet();
+    }
 
     // rollup(c) = directo(c) + Σ rollup(hijas), con memo. El conjunto de la rama en curso corta un ciclo
     // —que el dominio no permite crear— en vez de recorrerlo para siempre.

@@ -61,7 +61,7 @@ public sealed class UpdateRestaurantSettingsHandler(
             return;
         }
 
-        var existing = (await categories.ListNodesAsync(tenantId, cancellationToken)).Select(node => node.Id).ToHashSet();
+        var existing = await categories.ExpandAsync(tenantId, ids, cancellationToken);
         if (!ids.All(existing.Contains))
         {
             throw new ValidationException(

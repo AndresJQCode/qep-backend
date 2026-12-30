@@ -45,11 +45,7 @@ public sealed class CancelCheckItemHandler(
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
-        var checkId = await checks.FindIdByItemAsync(command.TenantId, itemId, cancellationToken)
-            ?? throw TableCheckErrors.ItemNotFound(command.ItemId);
-        // El plato se lee por primera vez después del candado: de dos cancelaciones a la vez, una ve la otra.
-        var check = await checks.FindWithRoundsAsync(command.TenantId, checkId, forUpdate: true, cancellationToken)
-            ?? throw TableCheckErrors.ItemNotFound(command.ItemId);
+        var check = await CheckByItem.LockAsync(checks, command.TenantId, command.ItemId, cancellationToken);
 
         var now = clock.UtcNow;
         var item = check.CancelItem(itemId, command.Reason, member, now);

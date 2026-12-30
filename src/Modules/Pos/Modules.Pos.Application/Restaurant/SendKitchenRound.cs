@@ -146,8 +146,9 @@ public sealed class SendKitchenRoundHandler(
         return unavailable.Count == 0 ? inputs : throw CheckItemException.ProductUnavailable(unavailable);
     }
 
-    // La configuración se lee sin candado: la comanda usa la de antes o la de después, y las dos valen. El árbol sólo se pide
-    // si hay exclusiones: a lo sumo dos consultas por envío.
+    // La configuración se lee sin candado: la comanda usa la de antes o la de después, y las dos valen. Las categorías sólo se
+    // expanden si hay exclusiones: a lo sumo dos consultas por envío. Se expande al enviar y no al guardar, así una hija creada
+    // después queda excluida igual.
     private async Task<IReadOnlySet<Guid>> ExcludedCategoriesAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var stored = await settings.FindAsync(tenantId, forUpdate: false, cancellationToken);
@@ -156,7 +157,6 @@ public sealed class SendKitchenRoundHandler(
             return new HashSet<Guid>();
         }
 
-        return KitchenExclusions.Expand(
-            stored.KitchenExcludedCategoryIds, await categories.ListNodesAsync(tenantId, cancellationToken));
+        return await categories.ExpandAsync(tenantId, stored.KitchenExcludedCategoryIds, cancellationToken);
     }
 }

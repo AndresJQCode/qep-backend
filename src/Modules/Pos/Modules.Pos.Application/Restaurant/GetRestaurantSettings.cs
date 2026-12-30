@@ -25,9 +25,7 @@ public sealed class GetRestaurantSettingsHandler(
         }
 
         // Una categoría borrada en Catálogo sale de la lista: la pantalla nunca reenvía un id que el PUT rechazaría.
-        var existing = (await categories.ListNodesAsync(query.TenantId, cancellationToken))
-            .Select(node => node.Id)
-            .ToHashSet();
+        var existing = await categories.ExpandAsync(query.TenantId, excluded, cancellationToken);
         return new RestaurantSettingsDto([.. excluded.Where(existing.Contains)]);
     }
 }

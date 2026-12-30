@@ -429,16 +429,21 @@ internal sealed class FakeCategoryLookup : IPosCategoryLookup
             Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category).ToList(),
             Totals.GetValueOrDefault(tenantId)));
 
-    /// <summary>Cuántas veces se pidió el árbol.</summary>
-    public int NodeReads { get; private set; }
+    /// <summary>Las descendientes de cada categoría, dichas por la prueba: expandirlas es del adaptador.</summary>
+    public Dictionary<Guid, Guid[]> Descendants { get; } = [];
 
-    public Task<IReadOnlyList<PosCategoryNode>> ListNodesAsync(Guid tenantId, CancellationToken cancellationToken)
+    /// <summary>Cuántas veces se pidió expandir.</summary>
+    public int Expansions { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ExpandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken)
     {
-        NodeReads++;
-        return Task.FromResult<IReadOnlyList<PosCategoryNode>>(Categories
-            .Where(entry => entry.TenantId == tenantId)
-            .Select(entry => new PosCategoryNode(entry.Category.Id, entry.Category.ParentId))
-            .ToList());
+        Expansions++;
+        var existing = Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category.Id).ToHashSet();
+        return Task.FromResult<IReadOnlySet<Guid>>(categoryIds
+            .Where(existing.Contains)
+            .SelectMany(id => Descendants.GetValueOrDefault(id, []).Append(id))
+            .ToHashSet());
     }
 }
 

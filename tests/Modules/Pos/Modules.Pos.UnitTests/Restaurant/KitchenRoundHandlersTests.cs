@@ -393,6 +393,7 @@ public sealed class KitchenRoundHandlersTests
         var sodas = Guid.CreateVersion7();
         _world.Categories.Categories.Add((_world.TenantId, new PosCategoryRef(drinks, "Bebidas", null, 0, null)));
         _world.Categories.Categories.Add((_world.TenantId, new PosCategoryRef(sodas, "Gaseosas", drinks, 0, null)));
+        _world.Categories.Descendants[drinks] = [sodas];
         var lemonade = _lemonade with { CategoryId = sodas };
         _world.Products.Replace(lemonade);
         var settings = RestaurantSettings.CreateDefault(_world.TenantId);
@@ -436,7 +437,7 @@ public sealed class KitchenRoundHandlersTests
 
         await SendAsync(check.Id.Value, Guid.CreateVersion7(), Burger(), Lemonade());
 
-        Assert.Equal(0, _world.Categories.NodeReads);
+        Assert.Equal(0, _world.Categories.Expansions);
         Assert.Equal([false, false], SkippedBy(check));
     }
 
