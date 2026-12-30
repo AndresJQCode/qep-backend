@@ -167,6 +167,24 @@ public sealed class TableCheckHandlersTests
         Assert.Equal(3, _world.UnitOfWork.Commits);
     }
 
+    [Fact]
+    public async Task EachAuditEntryNamesTheTable()
+    {
+        var floor = _world.SeedFloor();
+        var id = Guid.CreateVersion7();
+        var (first, second) = (floor.Tables[0].Id, floor.Tables[1].Id);
+
+        await OpenAsync(id, first);
+        _world.Checks.Stored.Add(Assert.Single(_world.Checks.Added));
+        await MoveAsync(id, second);
+        await ReleaseAsync(id);
+
+        // Liberar nombra la mesa donde está hoy, no la de apertura.
+        Assert.Equal(
+            [[$"tableId:{first}"], [$"tableId:{first}->{second}"], [$"tableId:{second}"]],
+            _world.Audit.Entries.Select(entry => entry.ChangedFields.ToArray()));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(100)]

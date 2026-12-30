@@ -10,9 +10,11 @@ public sealed record GetProjectScheduleQuery(Guid TenantId, Guid Id) : IQuery<Pr
 /// El cronograma de un proyecto (spec 2026-12-25, tarjeta 782): las fechas de sus historias en el tiempo, en una sola respuesta, sin dinero.
 /// <c>version</c> es la del proyecto. <c>today</c> viaja porque «hoy» es el de la zona de la empresa, no el del navegador. <c>startsOn</c> y
 /// <c>endsOn</c> son la menor y la mayor fecha de las historias y los hitos por fecha, que la pantalla dibuja en el mismo eje; nulas sin ninguna
-/// fecha. <c>nonWorkingDays</c> viaja calculado porque los festivos los sabe el backend: cubre el rango con un margen a cada lado, recortado a
-/// pocos años de hoy. Las listas viajan siempre, vacías si no hay nada. <c>allowedActions</c> evita que la pantalla replique la regla de permisos
-/// y de estado. <c>baseline</c> es la línea base (tarjeta 788), <c>null</c> sin ella; <c>delayBusinessDays</c> compara el último día de las historias
+/// fecha. <c>storiesEndOn</c> es el último día de las historias, sin los hitos de pago, <c>null</c> si ninguna tiene fecha: viaja porque
+/// <c>endsOn</c> incluye los hitos y no dice cuándo termina el trabajo. <c>nonWorkingDays</c> viaja calculado porque los
+/// festivos los sabe el backend: cubre el rango con un margen a cada lado, recortado a pocos años de hoy. Las listas viajan siempre, vacías si no
+/// hay nada. <c>allowedActions</c> evita que la pantalla replique la regla de permisos y de estado. <c>baseline</c> es la línea
+/// base (tarjeta 788), <c>null</c> sin ella; <c>delayBusinessDays</c> compara el último día de las historias
 /// de hoy contra <c>baseline.endsOn</c>, que es el fin de las historias al fijarla y no el <c>endsOn</c> de la raíz (un hito de pago posterior
 /// taparía el atraso). Viaja calculado porque el conteo depende de los festivos, que sabe el backend: la pantalla no resta fechas.
 /// </summary>
@@ -21,6 +23,7 @@ public sealed record ProjectScheduleDto(
     DateOnly Today,
     DateOnly? StartsOn,
     DateOnly? EndsOn,
+    DateOnly? StoriesEndOn,
     IReadOnlyList<DateOnly> NonWorkingDays,
     IReadOnlyList<ProjectScheduleEpicDto> Epics,
     IReadOnlyList<ProjectScheduleStoryDto> Stories,
@@ -42,7 +45,9 @@ public sealed record ProjectScheduleEpicDto(
 /// <c>null</c> sin responsable o sin nombre, como en el tablero. <c>estimatedMinutes</c> y <c>overdue</c> son reglas del dominio (la foto del
 /// alcance y el «hoy» de la empresa) que la pantalla no puede calcular. <c>dependsOnStoryIds</c> va por número de historia y vacía si no depende de
 /// ninguna. <c>dependencyConflict</c> es <c>true</c> si empieza antes de que termine alguna de ellas: viaja porque la regla cuenta historias hechas y
-/// fechas sueltas, y la pantalla no debe repetirla. <c>baselineStartDate</c> y <c>baselineDueDate</c> son las fechas de la línea base, <c>null</c>
+/// fechas sueltas, y la pantalla no debe repetirla. <c>criteriaDone</c> y <c>criteriaTotal</c> son los criterios de aceptación cumplidos y
+/// todos, los mismos conteos del tablero: el cronograma no trae los criterios, y van los dos y no un porcentaje para distinguir «sin criterios»
+/// de «ninguno cumplido». <c>baselineStartDate</c> y <c>baselineDueDate</c> son las fechas de la línea base, <c>null</c>
 /// si no estaba en ella. <c>delayBusinessDays</c> son los días hábiles entre la fecha objetivo acordada y la de hoy (positivo es atraso, negativo
 /// adelanto), <c>null</c> si falta alguna o no se puede medir: viaja calculado porque los festivos los sabe el backend.</summary>
 public sealed record ProjectScheduleStoryDto(
@@ -55,6 +60,8 @@ public sealed record ProjectScheduleStoryDto(
     DateOnly? StartDate,
     DateOnly? DueDate,
     int? EstimatedMinutes,
+    int CriteriaDone,
+    int CriteriaTotal,
     bool Overdue,
     IReadOnlyList<Guid> DependsOnStoryIds,
     bool DependencyConflict,
@@ -101,32 +108,41 @@ public sealed class ProjectScheduleComposer(
         var dependsOn = project.DependsOnByStory();
         var conflicted = ProjectScheduleShift.ConflictsOf(project).Select(conflict => conflict.StoryId).ToHashSet();
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
+        var storiesEndOn = project.StoriesEndOn();
 
         return new ProjectScheduleDto(
             project.Version,
             today,
             range?.StartsOn,
             range?.EndsOn,
+            storiesEndOn,
             nonWorkingDays,
             project.Epics.OrderBy(epic => epic.Position).Select(epic => EpicOf(epic, storiesByEpic[epic.Id].ToList())).ToList(),
             project.Stories
                 .OrderBy(story => story.Number)
-                .Select(story => new ProjectScheduleStoryDto(
-                    story.Id,
-                    story.Key,
-                    story.Title,
-                    story.EpicId,
-                    story.Column.ToString(),
-                    story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
-                    story.StartDate,
-                    story.DueDate,
-                    project.EstimatedMinutesOf(story),
-                    story.IsOverdue(today),
-                    dependsOn[story.Id],
-                    conflicted.Contains(story.Id),
-                    story.BaselineStartDate,
-                    story.BaselineDueDate,
-                    story.BaselineDueDate is { } agreed && story.DueDate is { } due ? delay.Between(agreed, due) : null))
+                .Select(story =>
+                {
+                    // La propiedad ordena y copia la lista en cada lectura: se lee una sola vez.
+                    var criteria = story.Criteria;
+                    return new ProjectScheduleStoryDto(
+                        story.Id,
+                        story.Key,
+                        story.Title,
+                        story.EpicId,
+                        story.Column.ToString(),
+                        story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
+                        story.StartDate,
+                        story.DueDate,
+                        project.EstimatedMinutesOf(story),
+                        criteria.Count(criterion => criterion.Done),
+                        criteria.Count,
+                        story.IsOverdue(today),
+                        dependsOn[story.Id],
+                        conflicted.Contains(story.Id),
+                        story.BaselineStartDate,
+                        story.BaselineDueDate,
+                        story.BaselineDueDate is { } agreed && story.DueDate is { } due ? delay.Between(agreed, due) : null);
+                })
                 .ToList(),
             milestones,
             baseline is null
@@ -135,7 +151,7 @@ public sealed class ProjectScheduleComposer(
                     baseline.SetAt,
                     names.GetValueOrDefault(baseline.SetByMemberId) ?? ProjectBoardComposer.NoName,
                     baseline.EndsOn),
-            baseline is not null && project.StoriesEndOn() is { } endsOn ? delay.Between(baseline.EndsOn, endsOn) : null,
+            baseline is not null && storiesEndOn is { } endsOn ? delay.Between(baseline.EndsOn, endsOn) : null,
             ProjectBoardActions.ForSchedule(executionContext, project.Status).Allowed);
     }
 

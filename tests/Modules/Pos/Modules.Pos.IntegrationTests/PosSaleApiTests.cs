@@ -296,23 +296,6 @@ public sealed class PosSaleApiTests
             """,
             ("key", key));
 
-    private static async Task WaitUntilAsync(
-        Func<Task<bool>> condition, string description, params Task<HttpResponseMessage>[] requests)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        while (!await condition())
-        {
-            if (timeout.IsCancellationRequested)
-            {
-                Assert.Fail($"Timed out waiting for {description}. Requests: " + string.Join(
-                    ", ", requests.Select(request => request.IsCompleted ? request.Status + "/" + (request.IsCompletedSuccessfully ? request.Result.StatusCode : "-") : "pending")));
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
-        }
-    }
-
     private static string PosSaleNumberFor(int value) => $"POS-{value:D6}";
 
     // El ticket es el comprobante entregado: si la empresa cambia de tipo de documento con la caja
