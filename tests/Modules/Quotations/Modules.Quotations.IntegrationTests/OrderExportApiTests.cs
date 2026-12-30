@@ -127,6 +127,73 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(1, (await FindExportJobAsync(factory, accepted!.JobId)).RowCount);
     }
 
+    // Spec 934: con nombre no se piden fechas y el archivo trae los mismos pedidos que la lista con ese filtro.
+    // Corre el procesador, que reclama trabajos de toda la base: va en su propio host.
+    [Fact]
+    public async Task ExportByClientNameNeedsNoDatesAndMatchesTheList()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var anaId = await CreateActiveCustomerAsync(client, tenantId, name: "Ana Pérez");
+        var betoId = await CreateActiveCustomerAsync(client, tenantId, name: "Beto Gómez");
+        foreach (var customerId in new[] { anaId, anaId, betoId })
+        {
+            var quotation = await CreateSentQuotationAsync(client, factory, tenantId, customerId, productId);
+            await ConvertToOrderAsync(client, tenantId, quotation.Id);
+        }
+
+        var response = await client.PostAsync(
+            $"{OrdersUrl(tenantId)}/export?clientName=perez", content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
+        Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
+        var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
+            await ExportedFileKeyAsync(factory, accepted!.JobId), TestContext.Current.CancellationToken));
+        var list = await client.GetFromJsonAsync<OrdersPageResponse>(
+            $"{OrdersUrl(tenantId)}?clientName=perez", TestContext.Current.CancellationToken);
+        var column = sheet.Rows[0].ToList().IndexOf("Pedido");
+        Assert.Equal(2, list!.Items.Count);
+        Assert.Equal(
+            list.Items.Select(item => item.OrderNumber).Order(StringComparer.Ordinal),
+            sheet.Rows.Skip(1).Select(row => row[column]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ExportByAClientNameWithoutMatchesIsUnprocessable()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        await CreateOrderAsync(client, factory, tenantId);
+
+        var response = await client.PostAsync(
+            $"{OrdersUrl(tenantId)}/export?clientName=nadie", content: null, TestContext.Current.CancellationToken);
+
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("order.export.empty", problem?.Code);
+    }
+
+    [Fact]
+    public async Task ExportByAClientNameWithANulCharacterIsUnprocessable()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        await CreateOrderAsync(client, factory, tenantId);
+
+        var response = await client.PostAsync(
+            $"{OrdersUrl(tenantId)}/export?clientName=%00", content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
+        Assert.Equal("order.export.empty", problem?.Code);
+    }
+
     [Fact]
     public async Task ExportWithNoMatchingOrdersIsUnprocessable()
     {

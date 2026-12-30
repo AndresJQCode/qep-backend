@@ -113,3 +113,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   **Cuando la persona no eligió al cliente, la carrera no se le devuelve:** el formulario público de Soporte y el alta de ticket desde
   conversación siguen sin cliente (`SupportTicketRules.TryHoldCustomerAsync`), y la Tienda vuelve a resolverlo y reintenta una vez
   (`StoreDomainException.CustomerUnavailable`).
+- **La búsqueda de clientes por nombre o razón social sin tildes** (tarjeta 934, filtro de pedidos) tiene la expresión en dos
+  lugares, `CustomerNameSearchSql` y la migración `AddCustomerNameSearchIndexes`: deben ser iguales carácter por carácter, y sólo
+  `TheSearchUsesBothFoldedIndexes` (con `EXPLAIN`) lo detecta. El escape de `%`, `_` y `\` va en SQL **después** de quitar las tildes,
+  nunca en C#: `unaccent` convierte los de ancho completo en comodines. `customers.fold_accents` es `IMMUTABLE` porque sirve un índice:
+  si cambian las reglas de `unaccent` (otra versión de Postgres), hay que reconstruir los dos índices con `REINDEX`. Las demás
+  búsquedas por nombre (clientes, Mensajería, cotizaciones de proyecto) siguen distinguiendo tildes.

@@ -10,6 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Customers.Application;
+using Modules.Customers.Infrastructure.Persistence;
+using Modules.Geography.Infrastructure.Persistence;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using Qep.Testing;
@@ -99,6 +101,38 @@ internal static class CustomersApiHarness
         var name = $"e_{Guid.CreateVersion7():N}";
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
         return new TestDatabase(server, name);
+    }
+
+    /// <summary>Geography entera, para las pruebas de migración: Customers referencia <c>geography.cities</c> desde
+    /// <c>AddCustomerCityAndClassification</c>.</summary>
+    public static async Task MigrateGeographyToLatestAsync(string connectionString)
+    {
+        await using var geography = new GeographyDbContext(
+            new DbContextOptionsBuilder<GeographyDbContext>()
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "geography"))
+                .Options);
+        await geography.Database.MigrateAsync(TestContext.Current.CancellationToken);
+    }
+
+    public static CustomersDbContext NewCustomersContext(string connectionString) =>
+        new(new DbContextOptionsBuilder<CustomersDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "customers"))
+            .Options);
+
+    /// <summary>La primera columna de cada fila, como texto.</summary>
+    public static async Task<List<string>> ColumnAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        var values = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            values.Add(reader.GetValue(0).ToString()!);
+        }
+
+        return values;
     }
 
     /// <summary>Un contenedor propio, sin migrar (lo migra el host al arrancar). Sólo para la prueba que cambia la

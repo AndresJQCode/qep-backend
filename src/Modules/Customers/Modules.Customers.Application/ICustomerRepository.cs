@@ -165,6 +165,16 @@ public interface ICustomerRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Ids de los clientes del tenant cuyo nombre o razón social contiene <paramref name="term"/>, sin distinguir mayúsculas ni
+    /// tildes y con <c>%</c>, <c>_</c> y <c>\</c> literales (spec 934), para el filtro del listado de pedidos. Entran los inactivos
+    /// e incompletos. Sin tope. Vacío si el término queda en blanco. No suma el cliente que quedó de una fusión.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId,
+        string term,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// El nombre de cada uno de estos clientes, en una sola consulta batch — la usa el listado de
     /// cotizaciones (<c>Modules.Quotations</c>, via <c>IQuotationCustomerLookup.FindNamesAsync</c>)
     /// para que cada fila lleve el nombre del cliente sin pedir un cliente por fila. Un id que no

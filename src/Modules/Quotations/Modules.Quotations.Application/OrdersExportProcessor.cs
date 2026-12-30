@@ -51,8 +51,8 @@ public sealed class OrdersExportProcessor(
         var filters = ExportJobFilters.Read<OrdersExportFilters>(job);
         var (status, paymentStatus, fulfillmentStatus, invoiced, source) = ParseFilters(filters);
         var advisorId = filters.AdvisorId is { } advisor ? new MemberId(advisor) : (MemberId?)null;
-        var clientIds = await OrderListing.ResolveClientIdsByCucAsync(
-            customerLookup, job.TenantId, filters.ClientCuc, cancellationToken);
+        var clientIds = await OrderListing.ResolveClientIdsAsync(
+            customerLookup, job.TenantId, filters.ClientCuc, filters.ClientName, cancellationToken);
         // Un calendario por job (spec 2026-09-17): las fechas del archivo van en el día del tenant, porque las importa su
         // ERP. El rango corta por la fecha del pedido, que ya es un día del tenant (spec 2026-11-16 §4): la zona guardada
         // en el trabajo no lo mueve.

@@ -382,6 +382,20 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
         return Task.FromResult<IReadOnlySet<Guid>>(IdsByCuc);
     }
 
+    /// <summary>Los ids que la búsqueda por nombre o razón social debe resolver. Vacío por defecto: la prueba que la ejerce los
+    /// siembra.</summary>
+    public HashSet<Guid> IdsByNameOrBusinessName { get; } = [];
+
+    /// <summary>El término de la última búsqueda por nombre o razón social; null si no se consultó.</summary>
+    public string? LastNameOrBusinessNameTerm { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        LastNameOrBusinessNameTerm = term;
+        return Task.FromResult<IReadOnlySet<Guid>>(IdsByNameOrBusinessName);
+    }
+
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> clientIds, CancellationToken cancellationToken)
     {
@@ -1376,6 +1390,9 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
 
     public IReadOnlyCollection<Guid>? LastClientIds { get; private set; }
 
+    /// <summary>Los clientes con que se pidió el conteo de pedidos mayoristas sin aprobar.</summary>
+    public IReadOnlyCollection<Guid>? LastAwaitingClientIds { get; private set; }
+
     /// <summary>El rango, ya en instantes, con que se pidió la última página del listado.</summary>
     public (DateOnly? From, DateOnly? To) LastSearchRange { get; private set; }
 
@@ -1512,8 +1529,11 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
+        CancellationToken cancellationToken)
+    {
+        LastAwaitingClientIds = clientIds;
+        return Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
+    }
 
     public (Guid TenantId, Guid BuyerAccountId, int Page, int PageSize)? LastBuyerSearch { get; private set; }
 

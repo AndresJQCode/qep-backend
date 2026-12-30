@@ -303,6 +303,10 @@ internal sealed class QuotationCustomerLookup(
         return ids.ToHashSet();
     }
 
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId, string term, CancellationToken cancellationToken) =>
+        repository.SearchIdsByNameOrBusinessNameAsync(tenantId, term, cancellationToken);
+
     public async Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> clientIds, CancellationToken cancellationToken)
     {

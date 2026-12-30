@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Modules.Customers.Infrastructure.Persistence;
-using Modules.Geography.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
@@ -194,20 +193,6 @@ public sealed class CustomerCompletenessMigrationTests
         Assert.Equal(2L, await ScalarAsync<long>(connectionString,
             "SELECT count(*) FROM customers.customers WHERE identification_number IS NULL"));
     }
-
-    private static async Task MigrateGeographyToLatestAsync(string connectionString)
-    {
-        await using var geography = new GeographyDbContext(
-            new DbContextOptionsBuilder<GeographyDbContext>()
-                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "geography"))
-                .Options);
-        await geography.Database.MigrateAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static CustomersDbContext NewCustomersContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<CustomersDbContext>()
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "customers"))
-            .Options);
 
     private static string MigrationId(CustomersDbContext context, string suffix) =>
         context.Database.GetMigrations().Single(id => id.EndsWith(suffix, StringComparison.Ordinal));
