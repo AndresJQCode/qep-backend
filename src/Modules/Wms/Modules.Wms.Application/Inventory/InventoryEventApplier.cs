@@ -151,7 +151,7 @@ public sealed class InventoryEventApplier(
         var ownerId = (await owners.GetSelfAsync(evt.TenantId, ct)).Id.Value;
         var (movable, skipped) = await SplitAsync(evt, ct);
 
-        await OpenAsync(evt, ownerId, warehouseId, movable, ct);
+        await OpenReservingAsync(evt, ownerId, warehouseId, movable, skipped, ct);
         state.RecordPosting(warehouseId, locationId, null, null);
         state.SetSkippedLines(skipped.Select(line => line.Line.LineId));
     }
@@ -163,7 +163,7 @@ public sealed class InventoryEventApplier(
         var (movable, skipped) = await SplitAsync(evt, ct);
 
         await reservations.CloseAllAsync(evt.TenantId, evt.DocumentType, evt.DocumentId, ct);
-        await OpenAsync(evt, ownerId, warehouseId, movable, ct);
+        await OpenReservingAsync(evt, ownerId, warehouseId, movable, skipped, ct);
         state.RecordPosting(warehouseId, locationId, state.PostingBatchId, state.PostingOccurredAt);
         state.SetSkippedLines(skipped.Select(line => line.Line.LineId));
     }
@@ -175,6 +175,7 @@ public sealed class InventoryEventApplier(
 
         // §5.6: lo que se apartó al reservar sigue apartado y lo que se reservó se descuenta, aunque hoy el filtro dijera otra cosa. Por
         // eso no se vuelve a filtrar: se descuentan las líneas del evento que no están anotadas como apartadas (y que tienen variante).
+        // Una apartada pudo reservar demanda (lote, serie o decimales de más): se consume con las demás y no se descuenta del ledger.
         var skippedAtReservation = state.SkippedLineIds.ToHashSet();
         var movable = evt.Lines.Where(line => line.VariantId is not null && !skippedAtReservation.Contains(line.LineId)).ToList();
 
@@ -290,10 +291,25 @@ public sealed class InventoryEventApplier(
         return batchId;
     }
 
+    // Reservan las que se mueven y las apartadas que el ledger no puede mover pero el pedido sí pide (InventoryLineFilter.ReservesDemand).
+    private Task OpenReservingAsync(
+        ParsedInventoryEvent evt,
+        Guid ownerId,
+        Guid warehouseId,
+        IReadOnlyList<InventoryEventLine> movable,
+        IReadOnlyList<SkippedLine> skipped,
+        CancellationToken ct) =>
+        OpenAsync(
+            evt,
+            ownerId,
+            warehouseId,
+            [.. movable, .. skipped.Where(line => InventoryLineFilter.ReservesDemand(line.Reason)).Select(line => line.Line)],
+            ct);
+
     private async Task OpenAsync(
-        ParsedInventoryEvent evt, Guid ownerId, Guid warehouseId, IReadOnlyList<InventoryEventLine> movable, CancellationToken ct)
+        ParsedInventoryEvent evt, Guid ownerId, Guid warehouseId, IReadOnlyList<InventoryEventLine> lines, CancellationToken ct)
     {
-        foreach (var line in movable.OrderBy(line => line.VariantId).ThenBy(line => line.LineId))
+        foreach (var line in lines.OrderBy(line => line.VariantId).ThenBy(line => line.LineId))
         {
             await reservations.OpenAsync(
                 new DemandLine(evt.TenantId, ownerId, line.VariantId!.Value, line.Quantity, evt.DocumentType, evt.DocumentId, line.LineId),

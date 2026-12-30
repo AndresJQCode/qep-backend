@@ -20,10 +20,12 @@ public enum SkipReason
     /// viaja congelado.</summary>
     UntrackedProduct,
 
-    /// <summary>El inventario básico no conoce lotes ni series.</summary>
+    /// <summary>El inventario básico no conoce lotes ni series: el ledger no puede moverla, pero sí reserva demanda
+    /// (<see cref="InventoryLineFilter.ReservesDemand"/>).</summary>
     LotOrSerial,
 
-    /// <summary>La cantidad trae más decimales de los que admite el perfil de la variante.</summary>
+    /// <summary>La cantidad trae más decimales de los que admite el perfil de la variante: el ledger no puede moverla, pero sí reserva
+    /// demanda (<see cref="InventoryLineFilter.ReservesDemand"/>).</summary>
     Precision,
 }
 
@@ -60,6 +62,9 @@ public static class InventoryLineFilter
 
         return (movable, skipped);
     }
+
+    /// <summary>Lote, serie y decimales de más: el ledger no puede moverla, pero el pedido sí la pide, y la demanda es sólo cantidad.</summary>
+    public static bool ReservesDemand(SkipReason reason) => reason is SkipReason.LotOrSerial or SkipReason.Precision;
 
     private static SkipReason? Reason(
         InventoryEventLine line,

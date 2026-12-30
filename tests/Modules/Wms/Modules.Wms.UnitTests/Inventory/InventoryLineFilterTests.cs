@@ -199,4 +199,14 @@ public sealed class InventoryLineFilterTests
         Assert.Equal([lines[0]], movable);
         Assert.Equal(2, skipped.Count);
     }
+
+    [Theory]
+    [InlineData(SkipReason.LotOrSerial, true)]
+    [InlineData(SkipReason.Precision, true)]
+    [InlineData(SkipReason.NoVariant, false)]
+    [InlineData(SkipReason.UnknownVariant, false)]
+    [InlineData(SkipReason.Service, false)]
+    [InlineData(SkipReason.UntrackedProduct, false)]
+    public void OnlyLotSerialAndPrecisionSkipsReserveDemand(SkipReason reason, bool reserves) =>
+        Assert.Equal(reserves, InventoryLineFilter.ReservesDemand(reason));
 }

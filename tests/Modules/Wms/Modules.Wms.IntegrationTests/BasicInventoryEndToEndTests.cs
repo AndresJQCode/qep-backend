@@ -1127,7 +1127,8 @@ public sealed class BasicInventoryEndToEndTests
             var lines = new[] { Line(tracked, 2), Line(plain, 3) };
             await OrderEventAsync(world, "created", order, 1, lines);
             await DrainAsync(world);
-            Assert.Equal("Open:3", await ReservationsAsync(world, order));
+            // La de lote también reserva demanda (tarjeta 945), aunque el ledger no la mueva.
+            Assert.Equal(["Open:2", "Open:3"], (await ReservationsAsync(world, order)).Split(',').Order(StringComparer.Ordinal));
 
             // Después de reservar, el rastreo se apaga: la línea apartada ya pasaría el filtro, pero sigue apartada.
             await ExecuteAsync(world.Database, "UPDATE wms.variant_profiles SET tracking = 'None' WHERE variant_id = @v", ("v", tracked));
@@ -1163,6 +1164,152 @@ public sealed class BasicInventoryEndToEndTests
 
             Assert.Equal(-2m, await OnHandAsync(world, variant));
             Assert.Equal("Consumed:2", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 945: lote y serie no se pueden mover en el inventario básico, pero el pedido sí las pide y la demanda las resta.
+    [Theory]
+    [InlineData("Lot")]
+    [InlineData("Serial")]
+    public async Task ALotOrSerialLineReservesDemandAndMovesNothing(string tracking)
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DMD1");
+            await SetTrackingAsync(CreateManager(world.Factory), variant, tracking);
+            var order = Guid.CreateVersion7();
+            var lines = new[] { Line(variant, 3) };
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await DrainAsync(world);
+
+            Assert.Equal("Open:3", await ReservationsAsync(world, order));
+            Assert.Equal("Reserved", await StateAsync(world, "Order", order));
+
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await DrainAsync(world);
+            Assert.Equal("Open:3", await ReservationsAsync(world, order));
+
+            await OrderEventAsync(world, "prepared", order, 2, lines, origin: "Manual");
+            await DrainAsync(world);
+
+            Assert.Equal("Consumed:3", await ReservationsAsync(world, order));
+            Assert.Equal("TakenOutByPrepare", await StateAsync(world, "Order", order));
+            Assert.Equal(0L, await ScalarAsync<long>(world.Database, "SELECT count(*) FROM wms.stock_movements"));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task EditingAndCancellingALotLineLeavesNothingOpen()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DMD2");
+            await SetTrackingAsync(CreateManager(world.Factory), variant, "Lot");
+            var order = Guid.CreateVersion7();
+            var line = Line(variant, 3);
+            await OrderEventAsync(world, "created", order, 1, [line]);
+            await OrderEventAsync(world, "edited", order, 2, [line with { Quantity = 5 }]);
+            await DrainAsync(world);
+
+            Assert.Equal("Released:3,Open:5", await ReservationsAsync(world, order));
+
+            await OrderEventAsync(world, "cancelled", order, 3, fromPlatform: false);
+            await DrainAsync(world);
+
+            Assert.Equal("Released:3,Released:5", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task AQuantityBeyondTheProfilePrecisionReservesDemand()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DMD3");
+            var order = Guid.CreateVersion7();
+            var lines = new[] { Line(variant, 1.5m) };
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await DrainAsync(world);
+
+            Assert.Equal("Open:1.5", await ReservationsAsync(world, order));
+
+            await OrderEventAsync(world, "prepared", order, 2, lines, origin: "Manual");
+            await DrainAsync(world);
+
+            Assert.Equal("Consumed:1.5", await ReservationsAsync(world, order));
+            Assert.Equal(0L, await ScalarAsync<long>(world.Database, "SELECT count(*) FROM wms.stock_movements"));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Un pedido que reservó antes de la tarjeta 945: la línea quedó apartada y sin reserva; la primera edición se la abre.
+    [Fact]
+    public async Task AnOrderReservedWithoutDemandGetsItWhenEdited()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DMD4");
+            await SetTrackingAsync(CreateManager(world.Factory), variant, "Lot");
+            var order = Guid.CreateVersion7();
+            var line = Line(variant, 3);
+            await ExecuteAsync(
+                world.Database,
+                """
+                INSERT INTO wms.document_stock_states (tenant_id, document_type, document_id, last_version, status, skipped_line_ids, updated_at)
+                VALUES (@t, 'Order', @d, 1, 'Reserved', @ids::jsonb, now())
+                """,
+                ("t", Tenant),
+                ("d", order),
+                ("ids", JsonSerializer.Serialize(new[] { line.LineId })));
+            await OrderEventAsync(world, "edited", order, 2, [line with { Quantity = 5 }]);
+
+            await DrainAsync(world);
+
+            Assert.Equal("Open:5", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task ALotLineOfAPurchaseOrAPosSaleOpensNoDemand()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DMD5");
+            await SetTrackingAsync(CreateManager(world.Factory), variant, "Lot");
+            var purchase = Guid.CreateVersion7();
+            await PurchaseReceivedAsync(world, purchase, [Line(variant, 3)]);
+            var sale = Guid.CreateVersion7();
+            await PosCreatedAsync(world, sale, [Line(variant, 1)]);
+
+            await DrainAsync(world);
+
+            Assert.Equal("Received", await StateAsync(world, "PurchaseOrder", purchase));
+            Assert.Equal("Shipped", await StateAsync(world, "PosSale", sale));
+            Assert.Equal(0L, await ScalarAsync<long>(world.Database, "SELECT count(*) FROM wms.reservations"));
         }
         finally
         {
