@@ -214,6 +214,23 @@ internal static class PosApiHarness
             ("action", action),
             ("tenantId", tenantId.ToString()));
 
+    public static async Task WaitUntilAsync(
+        Func<Task<bool>> condition, string description, params Task<HttpResponseMessage>[] requests)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!await condition())
+        {
+            if (timeout.IsCancellationRequested)
+            {
+                Assert.Fail($"Timed out waiting for {description}. Requests: " + string.Join(
+                    ", ", requests.Select(request => request.IsCompleted ? request.Status + "/" + (request.IsCompletedSuccessfully ? request.Result.StatusCode : "-") : "pending")));
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        }
+    }
+
     public static async Task<Guid> EnsureCityIdAsync(HttpClient client)
     {
         var departments = await client.GetFromJsonAsync<List<GeographyDepartmentDto>>(

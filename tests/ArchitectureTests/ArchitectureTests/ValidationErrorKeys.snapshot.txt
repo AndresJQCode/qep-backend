@@ -1129,6 +1129,40 @@ Modules.Pos.Application.PreviewPosSaleValidator | . | lines[]
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | discountPercentage
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | quantity
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | variantId
+Modules.Pos.Application.Restaurant.MoveTableCheckValidator | . | tableId
+Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | guestCount
+Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | id
+Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | tableId
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | elements
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | elements
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | elements[]
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | layout
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | lengthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | tables
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | tables
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | tables[]
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | widthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | zones
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | zones
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | zones[]
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | depthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | id
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | kind
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | name
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | rotationDeg
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | widthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | depthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | id
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | name
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | rotationDeg
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | seats
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | shape
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | widthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | depthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | floorStyle
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | id
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | name
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | widthM
 Modules.Pos.Application.SearchPosCustomersValidator | . | search
 Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize

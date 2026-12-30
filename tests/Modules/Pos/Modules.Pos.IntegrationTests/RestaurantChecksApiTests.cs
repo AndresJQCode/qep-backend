@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Modules.Pos.Application.Restaurant;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 using static Modules.Pos.IntegrationTests.RestaurantTenant;
@@ -313,5 +314,145 @@ public sealed class RestaurantChecksApiTests
 
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
+    }
+
+    [Fact]
+    public async Task ReusingTheIdOfAnotherOpeningIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var restaurant = await ArrangeFloorAsync(factory, database);
+        var waiter = await InviteMemberAsync(factory, database, restaurant.Tenant, WaiterPermissions, "cashier");
+        var id = Guid.CreateVersion7();
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, id, TableId), HttpStatusCode.Created);
+
+        var otherTable = await OpenAsync(restaurant, restaurant.Manager, id, OtherTableId);
+        var otherWaiter = await OpenAsync(restaurant, waiter.Client, id, TableId);
+
+        await ProblemAsync(otherTable, HttpStatusCode.UnprocessableEntity, "restaurant.check.id_conflict");
+        await ProblemAsync(otherWaiter, HttpStatusCode.UnprocessableEntity, "restaurant.check.id_conflict");
+        Assert.Equal(1, await ChecksOfAsync(database, restaurant.Tenant.TenantId));
+        Assert.Equal("Free", (await restaurant.GetAsync()).Tables[1].Status);
+    }
+
+    [Fact]
+    public async Task MovingAReleasedCheckIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var restaurant = await ArrangeFloorAsync(factory, database);
+        var id = Guid.CreateVersion7();
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, id, TableId), HttpStatusCode.Created);
+        await CheckAsync(await ReleaseAsync(restaurant, restaurant.Manager, id), HttpStatusCode.OK);
+
+        var response = await MoveAsync(restaurant, restaurant.Manager, id, OtherTableId);
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "restaurant.check.closed");
+        Assert.Equal(["Free", "Free"], (await restaurant.GetAsync()).Tables.Select(table => table.Status));
+    }
+
+    /// <summary>Abre una transacción que toma un candado y lo retiene hasta que se deshaga.</summary>
+    private static async Task<NpgsqlTransaction> HoldAsync(
+        NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
+    {
+        await connection.OpenAsync(Ct);
+        var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        await command.ExecuteNonQueryAsync(Ct);
+        return transaction;
+    }
+
+    private static Task<long> WaitingOnTableChecksAsync(PostgreSqlContainer database) =>
+        CountAsync(
+            database,
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%table_checks%'
+            """);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MovingAndReleasingAtOnceAreServedOneAfterTheOther(bool releaseFirst)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var restaurant = await ArrangeFloorAsync(factory, database);
+        var id = Guid.CreateVersion7();
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, id, TableId), HttpStatusCode.Created);
+        Task<HttpResponseMessage> Move() => MoveAsync(restaurant, restaurant.Manager, id, OtherTableId);
+        Task<HttpResponseMessage> Release() => ReleaseAsync(restaurant, restaurant.Manager, id);
+
+        // Con la fila retenida las dos peticiones hacen fila, y Postgres las atiende en orden de llegada.
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await using var held = await HoldAsync(
+            holder, "SELECT 1 FROM pos.table_checks WHERE id = @id FOR UPDATE", ("id", id));
+        var first = releaseFirst ? Release() : Move();
+        await WaitUntilAsync(
+            async () => await WaitingOnTableChecksAsync(database) == 1, "the first request to be waiting", first);
+        var second = releaseFirst ? Move() : Release();
+        await WaitUntilAsync(
+            async () => await WaitingOnTableChecksAsync(database) == 2, "both requests to be waiting", first, second);
+        await held.RollbackAsync(Ct);
+
+        var released = await (releaseFirst ? first : second);
+        var moved = await (releaseFirst ? second : first);
+
+        var check = await CheckAsync(released, HttpStatusCode.OK);
+        Assert.Equal("Released", check.Status);
+        if (releaseFirst)
+        {
+            await ProblemAsync(moved, HttpStatusCode.UnprocessableEntity, "restaurant.check.closed");
+        }
+        else
+        {
+            await CheckAsync(moved, HttpStatusCode.OK);
+            Assert.Equal("Mesa 2", check.TableName);
+        }
+
+        var tenantId = restaurant.Tenant.TenantId;
+        Assert.Equal(releaseFirst ? 0 : 1, await AuditCountAsync(database, tenantId, "restaurant.check.moved"));
+        Assert.Equal(1, await AuditCountAsync(database, tenantId, "restaurant.check.released"));
+        Assert.Equal(["Free", "Free"], (await restaurant.GetAsync()).Tables.Select(table => table.Status));
+    }
+
+    [Fact]
+    public async Task TwoChecksMovingToTheSameTableOnlyOneArrives()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var restaurant = await ArrangeAsync(factory, database);
+        var thirdTableId = Guid.CreateVersion7();
+        await restaurant.SaveAsync(
+            0,
+            Layout(Table(TableId, "Mesa 1", 3m), Table(OtherTableId, "Mesa 2", 6m), Table(thirdTableId, "Mesa 3", 9m)));
+        Guid[] ids = [Guid.CreateVersion7(), Guid.CreateVersion7()];
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, ids[0], TableId), HttpStatusCode.Created);
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, ids[1], OtherTableId), HttpStatusCode.Created);
+
+        // SHARE deja pasar la consulta previa (mesa libre para las dos) y frena el UPDATE: decide el índice.
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await using var held = await HoldAsync(holder, "LOCK TABLE pos.table_checks IN SHARE MODE");
+        var requests = ids.Select(id => MoveAsync(restaurant, restaurant.Manager, id, thirdTableId)).ToArray();
+        await WaitUntilAsync(
+            async () => await WaitingOnTableChecksAsync(database) == 2, "both moves to be waiting", requests);
+        await held.RollbackAsync(Ct);
+        var responses = await Task.WhenAll(requests);
+
+        var winner = Array.FindIndex(responses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.True(winner >= 0, string.Join(", ", responses.Select(response => response.StatusCode)));
+        var loser = 1 - winner;
+        await CheckAsync(responses[winner], HttpStatusCode.OK);
+        await ProblemAsync(responses[loser], HttpStatusCode.UnprocessableEntity, "restaurant.table.occupied");
+        var tables = (await restaurant.GetAsync()).Tables;
+        Assert.Equal(ids[winner], tables[2].Check?.Id);
+        Assert.Equal(ids[loser], tables[loser].Check?.Id);
+        Assert.Equal("Free", tables[winner].Status);
+        Assert.Equal(1, await AuditCountAsync(database, restaurant.Tenant.TenantId, "restaurant.check.moved"));
     }
 }
