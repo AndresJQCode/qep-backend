@@ -78,7 +78,7 @@ public sealed class TableCheck
 
     public KitchenRound? FindRound(KitchenRoundId id) => _rounds.SingleOrDefault(round => round.Id == id);
 
-    /// <summary>Enviar y cancelar sólo caben en una cuenta abierta.</summary>
+    /// <summary>Enviar, cancelar y mover sólo caben en una cuenta abierta.</summary>
     public void EnsureOpen()
     {
         if (Status != TableCheckStatus.Open)
