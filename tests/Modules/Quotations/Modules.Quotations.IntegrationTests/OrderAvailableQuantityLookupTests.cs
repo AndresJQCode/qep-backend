@@ -97,7 +97,7 @@ public sealed class OrderAvailableQuantityLookupTests(SharedQuotationsHost share
     }
 
     [Fact]
-    public async Task AnOrderOfALotTrackedVariantIsNotDiscountedUntilTheWarehouseAllocatesIt()
+    public async Task AnOrderOfALotTrackedVariantIsDiscounted()
     {
         var factory = await sharedHost.StartTestAsync();
         var (tenantId, userId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
@@ -113,10 +113,8 @@ public sealed class OrderAvailableQuantityLookupTests(SharedQuotationsHost share
 
         var found = await FindAsync(factory, tenantId, variantId);
 
-        // Es un límite del WMS, no de la consulta: no abre reserva de demanda para una línea con lote o serie, así que las 8 del
-        // pedido no restan hasta que se asignen en una salida.
         Assert.NotNull(found);
-        Assert.Equal(10m, found[variantId]);
+        Assert.Equal(2m, found[variantId]);
     }
 
     [Fact]
