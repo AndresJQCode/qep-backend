@@ -503,6 +503,24 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         return WithSurvivors(rows.Select(row => (row.Id, row.MergedIntoId)));
     }
 
+    public async Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId,
+        string term,
+        CancellationToken cancellationToken)
+    {
+        var trimmed = term.Trim();
+        if (trimmed.Length == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = await dbContext.Database
+            .SqlQueryRaw<Guid>(CustomerNameSearchSql.MatchingIds, tenantId, trimmed)
+            .ToListAsync(cancellationToken);
+
+        return ids.ToHashSet();
+    }
+
     // Spec 2026-10-24 §3.3 (desvío F7): el filtro de cotizaciones (por documento) y el de pedidos (por CUC) siguen trayendo lo
     // del fusionado, que ya se movió al que quedó, así que cada fusionado que coincide suma el id del que quedó. Un salto basta
     // (D-F2), y el que quedó es del mismo tenant: lo escribió la fusión.
