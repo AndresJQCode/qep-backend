@@ -1,27 +1,32 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
-using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
-namespace Modules.Quotations.IntegrationTests;
+namespace Qep.Testing;
 
-/// <summary>Las existencias de una prueba de Quotations, sembradas por los caminos reales del WMS: la bodega y el ajuste por sus
-/// endpoints, y las reservas aplicando el evento de pedido que Quotations dejó en el outbox. Nada se escribe por SQL, así que
-/// la prueba se rompe si el WMS cambia cómo guarda o cómo reserva.</summary>
+/// <summary>Las existencias de una prueba, sembradas por los caminos reales del WMS: la bodega, la ubicación y el ajuste por sus
+/// endpoints. Nada se escribe por SQL, así que la prueba se rompe si el WMS cambia cómo guarda. Se enlaza en cada proyecto
+/// <c>*.IntegrationTests</c> que la usa; el <see cref="HttpClient"/> lo crea cada harness con <see cref="Permissions"/>.</summary>
 internal static class WmsStockSeeding
 {
-    private const string OrderCreated = "quotations.order.created.v1";
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>Los permisos del WMS que la siembra necesita.</summary>
+    public static string[] Permissions { get; } =
+    [
+        WmsPermissions.WarehouseManage, WmsPermissions.OwnerManage, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose,
+        WmsPermissions.AdjustmentApprove, WmsPermissions.ProfileManage,
+    ];
 
     private static string Root(Guid tenantId) => $"/api/v1/tenants/{tenantId}/wms";
 
-    /// <summary>Un cliente del mismo usuario con los permisos del WMS que la siembra necesita, para no dárselos al de la prueba.</summary>
-    public static HttpClient CreateWmsClient(QepApiFactory factory, Guid tenantId, Guid userId) =>
-        CreateClient(
-            factory, userId.ToString(), tenantId.ToString(), WmsPermissions.WarehouseManage, WmsPermissions.OwnerManage,
-            WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose, WmsPermissions.AdjustmentApprove, WmsPermissions.ProfileManage);
+    /// <summary>Existencias propias en una bodega nueva: bodega <c>BOG</c>, ubicación y un ajuste contabilizado. El dueño propio nace
+    /// solo con el ajuste.</summary>
+    public static async Task SeedOwnStockAsync(HttpClient wms, Guid tenantId, Guid variantId, decimal quantity)
+    {
+        var (warehouseId, binId) = await CreateWarehouseWithBinAsync(wms, tenantId, "BOG");
+        await PostStockAsync(wms, tenantId, warehouseId, binId, variantId, quantity);
+    }
 
     public static async Task<(Guid WarehouseId, Guid BinId)> CreateWarehouseWithBinAsync(HttpClient wms, Guid tenantId, string code)
     {
@@ -107,21 +112,6 @@ internal static class WmsStockSeeding
             $"{Root(tenantId)}/adjustments/{adjustment.GetProperty("id").GetGuid()}/post",
             new { version = adjustment.GetProperty("version").GetInt64() },
             Ct));
-    }
-
-    /// <summary>Lo que haría el worker del inventario, que el host de prueba no corre: aplica cada pedido creado en esta prueba.</summary>
-    public static async Task ApplyOrderCreatedEventsAsync(QepApiFactory factory)
-    {
-        foreach (var message in await OutboxMessagesAsync(factory, OrderCreated))
-        {
-            await using var scope = factory.Services.CreateAsyncScope();
-            var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
-            var applier = scope.ServiceProvider.GetRequiredService<IInventoryEventApplier>();
-            await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
-            await applier.ApplyAsync(
-                new InventoryMessage(message.Id, OrderCreated, message.PayloadJson, message.OccurredAt, 1), Ct);
-            await unitOfWork.SaveChangesAsync(Ct);
-        }
     }
 
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)

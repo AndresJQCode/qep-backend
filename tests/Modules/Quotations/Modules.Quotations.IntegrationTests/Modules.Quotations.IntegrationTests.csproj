@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="..\..\..\Shared\RecordingEmailChannel.cs" Link="Shared\RecordingEmailChannel.cs" />
     <Compile Include="..\..\..\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
+    <Compile Include="..\..\..\Shared\WmsStockSeeding.cs" Link="Shared\WmsStockSeeding.cs" />
     <Using Include="Qep.Testing" />
   </ItemGroup>
 </Project>

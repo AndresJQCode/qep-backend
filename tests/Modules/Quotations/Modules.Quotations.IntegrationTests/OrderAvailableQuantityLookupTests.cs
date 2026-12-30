@@ -3,7 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
-using static Modules.Quotations.IntegrationTests.WmsStockSeeding;
+using static Modules.Quotations.IntegrationTests.WmsOrderEvents;
+using static Qep.Testing.WmsStockSeeding;
 
 namespace Modules.Quotations.IntegrationTests;
 
