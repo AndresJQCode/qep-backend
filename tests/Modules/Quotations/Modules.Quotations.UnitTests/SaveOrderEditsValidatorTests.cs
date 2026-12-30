@@ -96,6 +96,26 @@ public sealed class SaveOrderEditsValidatorTests
         AssertFailsOn(_save.Validate(command), "WholesaleReasons");
     }
 
+    // Un elemento nulo se saltaba ChildRules y reventaba después (500): es un 422 en su posición.
+    [Fact]
+    public void ANullReasonEntryIsRejected()
+    {
+        var command = Command() with { WholesaleReasons = [null!] };
+
+        AssertFailsOn(_save.Validate(command), "WholesaleReasons[0]");
+    }
+
+    // PostgreSQL no guarda el NUL en un texto: sin la regla el guardado sale 500.
+    [Fact]
+    public void AReasonWithANullCharacterPointsAtItsOwnEntry()
+    {
+        var command = Command() with { WholesaleReasons = [new(Guid.CreateVersion7(), "a\0b")] };
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("WholesaleReasons[0].Reason", error.PropertyName);
+    }
+
     [Fact]
     public void ReasonsAreOptional()
     {

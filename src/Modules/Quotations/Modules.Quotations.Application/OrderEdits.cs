@@ -588,15 +588,19 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
             .WithMessage("La misma variante no puede ir más de una vez como regalo.")
             .When(edits => edits.Gifts is not null);
         // Tarjeta 941: el tope se mide ya recortado, como lo guarda el pedido. Que el pedido sea mayorista lo decide el dominio.
-        RuleForEach(edits => edits.WholesaleReasons).ChildRules(entry =>
+        // Un elemento nulo se saltaba ChildRules y reventaba después (500): NotNull lo vuelve un 422 en su posición.
+        RuleForEach(edits => edits.WholesaleReasons).NotNull().ChildRules(entry =>
         {
             entry.RuleFor(value => value.VariantId).NotEmpty();
             entry.RuleFor(value => value.Reason)
                 .Must(reason => reason is null || reason.Trim().Length <= OrderRequestedLine.ChangeReasonMaxLength)
-                .WithMessage($"El motivo admite hasta {OrderRequestedLine.ChangeReasonMaxLength} caracteres.");
+                .WithMessage($"El motivo admite hasta {OrderRequestedLine.ChangeReasonMaxLength} caracteres.")
+                // PostgreSQL no guarda el NUL en un texto: sin esto el guardado sale 500.
+                .Must(reason => reason is null || !reason.Contains('\0', StringComparison.Ordinal))
+                .WithMessage("El motivo tiene un carácter no permitido.");
         }).When(edits => edits.WholesaleReasons is not null);
         RuleFor(edits => edits.WholesaleReasons)
-            .Must(reasons => !HasDuplicates(reasons!.Select(entry => entry.VariantId)))
+            .Must(reasons => !HasDuplicates(reasons!.Where(entry => entry is not null).Select(entry => entry.VariantId)))
             .WithMessage("La misma variante no puede llevar dos motivos.")
             .When(edits => edits.WholesaleReasons is not null);
 
