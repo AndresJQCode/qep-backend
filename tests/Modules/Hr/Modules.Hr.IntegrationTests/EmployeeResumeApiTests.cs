@@ -184,13 +184,7 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         var detail = await HireAsync(tenant, HireBody(setup, documentFileId: record == "contract" ? file : null));
         if (record == "exam")
         {
-            var url = $"{EmployeeUrl(tenant, detail)}/medical-exams";
-            var exams = await OkAsync(await tenant.Hr.PostAsJsonAsync(
-                url,
-                new { type = "Periodic", examDate = "2026-11-10", provider = (string?)null, restrictions = (string?)null, recommendations = (string?)null, restrictionsUntil = (string?)null },
-                Ct));
-            var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
-            await OkAsync(await tenant.Hr.PutAsJsonAsync($"{url}/{examId}/document", new { fileId = file }, Ct));
+            await AttachToAnExamAsync(tenant, detail, file);
         }
         else if (record == "resume")
         {
@@ -204,6 +198,189 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("hr.file.not_found", CodeOf(await JsonOfAsync(response)));
         Assert.Equal(JsonValueKind.Null, ResumeOf(await GetEmployeeAsync(tenant, detail)).ValueKind);
+    }
+
+    private static Dictionary<string, object?> HireWithResumeBody(
+        SeededSetup setup, Guid? resumeFileId, Guid? contractFileId = null)
+    {
+        var body = HireBody(setup, documentFileId: contractFileId);
+        body["resumeFileId"] = resumeFileId;
+        return body;
+    }
+
+    private static async Task<int> TotalEmployeesAsync(HrTenant tenant) =>
+        (await OkAsync(await tenant.Hr.GetAsync($"{tenant.Url}/employees", Ct))).GetProperty("total").GetInt32();
+
+    private static async Task AssertResumeErrorAsync(HttpResponseMessage response, string code)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
+        var problem = await JsonOfAsync(response);
+        Assert.Equal(code, CodeOf(problem));
+        var error = Assert.Single(problem.GetProperty("errors").EnumerateObject());
+        Assert.Equal("resumeFileId", error.Name);
+        Assert.Equal(
+            code == "hr.file.rejected"
+                ? "El archivo no pasó la revisión de seguridad. Adjunta otro."
+                : "No encontramos el PDF. Vuelve a adjuntarlo.",
+            Assert.Single(error.Value.EnumerateArray()).GetString());
+    }
+
+    [Fact]
+    public async Task HiringWithAResumeAnswersItAtVersionOne()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        using var reader = ReaderOf(tenant);
+        var fileId = _fixture.Documents.Seed(fileName: "hoja.pdf");
+
+        var detail = await HireAsync(tenant, HireWithResumeBody(setup, fileId));
+
+        AssertResume(fileId, "hoja.pdf", detail);
+        Assert.Equal(1, VersionOf(detail));
+        AssertResume(fileId, "hoja.pdf", await GetEmployeeAsync(tenant, detail));
+        AssertResume(fileId, "hoja.pdf", await GetEmployeeAsync(tenant, detail, reader));
+    }
+
+    [Fact]
+    public async Task HiringWithANullResumeAnswersNull()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+
+        var detail = await HireAsync(tenant, HireWithResumeBody(setup, null));
+
+        Assert.Equal(JsonValueKind.Null, ResumeOf(detail).ValueKind);
+        Assert.Equal(JsonValueKind.Null, ResumeOf(await GetEmployeeAsync(tenant, detail)).ValueKind);
+    }
+
+    [Theory]
+    [InlineData("missing", "hr.file.not_found")]
+    [InlineData("not uploaded", "hr.file.not_found")]
+    [InlineData("rejected", "hr.file.rejected")]
+    [InlineData("empty id", "hr.file.not_found")]
+    public async Task HiringWithAnInvalidResumeIs422OnItsFieldAndCreatesNothing(string file, string code)
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var fileId = file switch
+        {
+            "missing" => _fixture.Documents.Seed(HrDocumentState.NotFound),
+            "not uploaded" => _fixture.Documents.Seed(HrDocumentState.NotUploaded),
+            "rejected" => _fixture.Documents.Seed(HrDocumentState.Rejected),
+            _ => Guid.Empty,
+        };
+
+        var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, fileId));
+
+        await AssertResumeErrorAsync(response, code);
+        Assert.Equal(0, await TotalEmployeesAsync(tenant));
+        // El documento no quedó tomado: el mismo alta sin el archivo entra.
+        await HireAsync(tenant, HireBody(setup));
+    }
+
+    [Theory]
+    [InlineData("contract")]
+    [InlineData("exam")]
+    [InlineData("resume")]
+    public async Task HiringWithAFileOfAnotherRecordIs422OnItsField(string record)
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var file = _fixture.Documents.Seed();
+        var other = await HireAsync(
+            tenant, HireBody(setup, documentNumber: "99887766", documentFileId: record == "contract" ? file : null));
+        if (record == "exam")
+        {
+            await AttachToAnExamAsync(tenant, other, file);
+        }
+        else if (record == "resume")
+        {
+            await OkAsync(await SetResumeAsync(tenant.Hr, tenant, other, file));
+        }
+
+        var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, file));
+
+        await AssertResumeErrorAsync(response, "hr.file.not_found");
+        Assert.Equal(1, await TotalEmployeesAsync(tenant));
+    }
+
+    [Fact]
+    public async Task HiringWithTheContractFileAsTheResumeIs422OnItsField()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var file = _fixture.Documents.Seed();
+
+        var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, file, contractFileId: file));
+
+        await AssertResumeErrorAsync(response, "hr.file.not_found");
+        Assert.Equal(0, await TotalEmployeesAsync(tenant));
+    }
+
+    [Fact]
+    public async Task AResumeTakenWhileHiringIs422OnItsField()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var other = await HireAsync(tenant, setup, "99887766");
+        var file = _fixture.Documents.Seed(fileName: "hoja.pdf");
+        // Otra escritura se queda con el archivo entre la consulta de «ya usado» y el guardado del alta.
+        _fixture.Documents.BeforeCompleting(file, async () => await OkAsync(await SetResumeAsync(tenant.Hr, tenant, other, file)));
+
+        var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, file));
+
+        await AssertResumeErrorAsync(response, "hr.file.not_found");
+        Assert.Equal(1, await TotalEmployeesAsync(tenant));
+        AssertResume(file, "hoja.pdf", await GetEmployeeAsync(tenant, other));
+    }
+
+    [Theory]
+    [InlineData(HrDocumentState.NotFound, "hr.file.not_found", HrDocumentState.Available)]
+    [InlineData(HrDocumentState.NotFound, "hr.file.not_found", HrDocumentState.NotFound)]
+    [InlineData(HrDocumentState.Rejected, "hr.file.rejected", HrDocumentState.Available)]
+    [InlineData(HrDocumentState.Rejected, "hr.file.rejected", HrDocumentState.NotFound)]
+    public async Task AContractFileErrorDoesNotUseTheResumeKey(HrDocumentState contract, string code, HrDocumentState resume)
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var body = HireWithResumeBody(
+            setup, _fixture.Documents.Seed(resume, "hoja.pdf"), contractFileId: _fixture.Documents.Seed(contract));
+
+        var response = await PostEmployeeAsync(tenant, body);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await JsonOfAsync(response);
+        Assert.Equal(code, CodeOf(problem));
+        Assert.False(problem.TryGetProperty("errors", out _));
+        Assert.Equal(0, await TotalEmployeesAsync(tenant));
+    }
+
+    [Fact]
+    public async Task TheCreationActivityShowsTheResumeWithoutContractPermissions()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        using var reader = ReaderOf(tenant);
+
+        var detail = await HireAsync(tenant, HireWithResumeBody(setup, _fixture.Documents.Seed(fileName: "hoja.pdf")));
+
+        var entry = Assert.Single(await ActivityAsync(reader, tenant, detail));
+        Assert.Equal("EmployeeCreated", entry.GetProperty("action").GetString());
+        var change = Assert.Single(
+            entry.GetProperty("changes").EnumerateArray(), item => item.GetProperty("field").GetString() == "resume");
+        Assert.Equal(JsonValueKind.Null, change.GetProperty("before").ValueKind);
+        Assert.Equal("hoja.pdf", change.GetProperty("after").GetString());
+    }
+
+    private static async Task AttachToAnExamAsync(HrTenant tenant, JsonElement detail, Guid fileId)
+    {
+        var url = $"{EmployeeUrl(tenant, detail)}/medical-exams";
+        var exams = await OkAsync(await tenant.Hr.PostAsJsonAsync(
+            url,
+            new { type = "Periodic", examDate = "2026-11-10", provider = (string?)null, restrictions = (string?)null, recommendations = (string?)null, restrictionsUntil = (string?)null },
+            Ct));
+        var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{url}/{examId}/document", new { fileId }, Ct));
     }
 
     [Fact]

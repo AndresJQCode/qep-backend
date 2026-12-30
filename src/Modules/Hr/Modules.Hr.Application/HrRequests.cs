@@ -54,6 +54,9 @@ public sealed record CreateEmployeeRequest : EmployeeRequest
     public PaymentRequest? Payment { get; init; }
 
     public NewContractRequest? Contract { get; init; }
+
+    /// <summary>La hoja de vida ya subida; nulo o ausente ⇒ sin hoja de vida.</summary>
+    public Guid? ResumeFileId { get; init; }
 }
 
 /// <summary>Todos nulos limpian el pago.</summary>
