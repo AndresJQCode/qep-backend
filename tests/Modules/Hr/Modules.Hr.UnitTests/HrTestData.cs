@@ -125,8 +125,9 @@ internal static class HrTestData
             (workplace ?? Warehouse).SiteId,
             (workplace ?? Warehouse).Id);
 
-    public static Employee Hire(NewContract? contract = null, string documentNumber = "1020304050") => Employee.Hire(
-        EmployeeId.New(), TenantId, Profile(documentNumber), null, contract ?? Contract(), Floor2026, Now);
+    public static Employee Hire(
+        NewContract? contract = null, string documentNumber = "1020304050", DocumentRef? resume = null) => Employee.Hire(
+            EmployeeId.New(), TenantId, Profile(documentNumber), null, resume, contract ?? Contract(), Floor2026, Now);
 
     public static HrDomainException Rejects(Action action) => Assert.Throws<HrDomainException>(action);
 }

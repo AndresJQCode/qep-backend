@@ -57,6 +57,7 @@ public sealed class HrUserReferenceProbeTests
                 "Ana", "Pérez", HrDocumentType.CC, "1020304050", "CO", null, null, null, null, null, null, memberId,
                 null, null, null, null, ContributorSubtype.Standard, false, [DayOfWeek.Sunday]),
             null,
+            null,
             new NewContract(
                 EmploymentContractId.New(),
                 new ContractTerms(company.Id, ContractType.Employee, ContractDuration.Indefinite, SalaryType.Monthly, new DateOnly(2026, 1, 15), null),

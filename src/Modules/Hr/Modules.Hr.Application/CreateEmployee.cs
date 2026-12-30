@@ -9,7 +9,7 @@ namespace Modules.Hr.Application;
 public sealed record CreateEmployeeCommand(Guid TenantId, CreateEmployeeRequest Request) : ICommand<EmployeeDetailDto>;
 
 /// <summary>
-/// El alta: el empleado, su pago opcional y su primer contrato con su salario y su cargo, todo o nada. Autoriza los cuatro permisos
+/// El alta: el empleado, su pago y su hoja de vida opcionales y su primer contrato con su salario y su cargo, todo o nada. Autoriza los cuatro permisos
 /// de empleados y contratos. Todo lo que se puede rechazar con un error de campo se rechaza antes de tocar el agregado, y también las
 /// fechas de contrato que alcanzan una nómina congelada de la compañía (spec 2026-12-13).
 /// </summary>
@@ -24,6 +24,8 @@ public sealed class CreateEmployeeHandler(
     IHrMemberDirectory members,
     NewContractFactory contractFactory,
     ContractPayrollGuard payrollGuard,
+    IHrDocumentStore documents,
+    IHrDocumentUsage documentUsage,
     ActivityWriter activity,
     IHrUnitOfWork unitOfWork,
     IHrAuditPublisher auditPublisher,
@@ -66,21 +68,46 @@ public sealed class CreateEmployeeHandler(
         var profile = EmployeeRules.ToProfile(request, country);
         var payment = EmployeeRules.ToPayment(request.Payment);
         var names = await activity.NamesAsync(tenantId, [contract.Terms.CompanyId], cancellationToken);
+        // After the contract: if both PDFs fail, the answer is the contract's one, without the resume key.
+        var resume = await HrFileErrors.OnFieldAsync(
+            ResumeField,
+            () => ResolveResumeAsync(tenantId, request.ResumeFileId, contract.Document?.FileId, cancellationToken));
 
         var employee = HrConflicts.Run(() => Employee.Hire(
-            EmployeeId.New(), tenantId, profile, payment, contract, floor, calendar.UtcNow));
+            EmployeeId.New(), tenantId, profile, payment, resume, contract, floor, calendar.UtcNow));
         employees.Add(employee);
 
-        var changes = ActivityChanges.EmployeeCreated(profile, payment, employee.ActiveContract!, names);
+        IReadOnlyList<ActivityChange> changes =
+        [
+            .. ActivityChanges.EmployeeCreated(profile, payment, employee.ActiveContract!, names),
+            .. ActivityChanges.ResumeUpdated(null, resume),
+        ];
         await activity.AppendAsync(
             tenantId, employee, HrActivityAction.EmployeeCreated, HrActivityCategory.Lifecycle, contract.Id.Value, changes, cancellationToken);
         HrSettingsSupport.PublishAudit(
             auditPublisher, executionContext, tenantId, HrAuditActions.EmployeeCreated, HrAuditActions.Resources.Employee,
             employee.Id.Value, changes.Select(change => change.Field).ToList(), calendar.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Another write can take the resume between the check and here: the unique index answers, and it is about this field.
+        await HrFileErrors.OnFieldAsync(ResumeField, () => unitOfWork.SaveChangesAsync(cancellationToken));
 
         return await composer.ComposeAsync(
             employee, executionContext.HasPermission(HrPermissions.ContractRead), calendar.Today, cancellationToken);
+    }
+
+    private const string ResumeField = "resumeFileId";
+
+    // El PDF del contrato de esta petición todavía no está guardado, así que el «ya usado» no lo ve: se compara aquí, o quien sólo
+    // lee empleados abriría el contrato como hoja de vida.
+    private async Task<DocumentRef?> ResolveResumeAsync(
+        Guid tenantId, Guid? resumeFileId, Guid? contractFileId, CancellationToken cancellationToken)
+    {
+        if (resumeFileId is { } id && id == contractFileId)
+        {
+            throw new HrDomainException(HrErrorCodes.FileNotFound, $"File '{id}' was not found or was not uploaded.");
+        }
+
+        return await HrDocumentAttachment.ResolveUnusedAsync(
+            documents, documentUsage, tenantId, currentFileId: null, resumeFileId, cancellationToken);
     }
 
     // El país pedido tiene que estar en el catálogo de Geografía; sin país, el del tenant (que no se revalida) o Colombia. Después

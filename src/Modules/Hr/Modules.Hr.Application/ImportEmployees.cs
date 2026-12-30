@@ -102,7 +102,7 @@ public sealed class ImportEmployeesHandler(
             LegalParameters.Resolve(analysis.LegalTable, LegalParameterKey.IntegralSalaryFloor, terms.StartDate)!.Value);
 
         var employee = HrConflicts.Run(() => Employee.Hire(
-            EmployeeId.New(), tenantId, row.Profile, row.Payment, contract, floor, now));
+            EmployeeId.New(), tenantId, row.Profile, row.Payment, null, contract, floor, now));
         var created = ActivityChanges.EmployeeCreated(row.Profile, row.Payment, employee.ActiveContract!, names);
         contractId = contract.Id.Value;
 

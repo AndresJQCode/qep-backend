@@ -108,6 +108,7 @@ public sealed class HrMemberPhonesTests : IClassFixture<HrMemberPhonesTests.Worl
                 "Ana", "Pérez", HrDocumentType.CC, document, "CO", null, phone, null, null, null, null, memberId,
                 null, null, null, null, ContributorSubtype.Standard, false, [DayOfWeek.Saturday, DayOfWeek.Sunday]),
             null,
+            null,
             new NewContract(
                 EmploymentContractId.New(),
                 new ContractTerms(

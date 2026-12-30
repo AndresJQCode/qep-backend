@@ -41,7 +41,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   como excepción para que reenviarlo siga funcionando. Ahí **no** hay índice único: dos escrituras a la vez con el mismo archivo
   pueden pasar las dos consultas, y es una ventana aceptada (exige conocer el `fileId`, y dos exámenes piden los mismos permisos
   médicos); crear el índice fallaría al arrancar si ya hay dos exámenes con el mismo archivo. Los PDF de contrato no la usan:
-  pueden compartir archivo entre sí.
+  pueden compartir archivo entre sí. El «ya usado» no ve lo que la petición todavía no guardó: el alta, que recibe el PDF del
+  contrato y la hoja de vida a la vez, además los compara entre sí (`CreateEmployeeHandler`).
 - **Si la referencia aparece después de la marca y el objeto ya no está en R2, el archivo queda `Purged` con un `Error` en el
   log** (decisión del owner): devolverlo a `Available` dejaría una fila sin objeto. Es la ventana residual del spec; ese `Error`
   («used by Hr but its object was already deleted from R2») es la única señal de un registro que nombra un PDF purgado.

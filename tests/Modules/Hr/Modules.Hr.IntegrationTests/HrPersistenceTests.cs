@@ -144,6 +144,7 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
             tenantId,
             Profile(document, first, last, memberId, "VE"),
             payment,
+            null,
             Contract(settings, companyId ?? _world.CompanyId, duration, end, start: start),
             Floor,
             Now);
