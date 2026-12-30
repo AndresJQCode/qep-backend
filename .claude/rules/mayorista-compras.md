@@ -6,6 +6,8 @@ paths:
   - "tests/Modules/Purchases/**"
   - "src/Modules/Suppliers/**"
   - "tests/Modules/Suppliers/**"
+  - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/PurchasesInAppConsumer.cs"
+  - "src/Bootstrapper/PurchaseNoticeRecipients.cs"
 ---
 
 # Mayorista, Compras y Proveedores
@@ -19,6 +21,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   fallo a mitad dejaría la invitación gastada y la relación a medias, sin link para reintentar. Si otra pestaña crea el tenant
   reservado mientras ésta valida el slug, el `slug.taken` es el propio y la aceptación termina sobre él
   (`DistributorInvitationService`, Review Focus 1).
+- **El aviso de «te aprobaron la orden» sale de `purchases.order.wholesale-confirmed.v1`** (tarjeta 943), publicado sólo cuando
+  `ApplyWholesalerApproval` devolvió `true` y en la transacción de la orden; nunca de `quotations.order.wholesale-approved.v1`, que
+  puede ignorarse o reintentarse. El destinatario pasa por `IPurchaseNoticeRecipients` (módulo, membresía activa y
+  `purchases.order.read`) y el nombre del proveedor se lee al servir la campana: la entrada guarda sólo `supplierId`.
 - **El motivo del ajuste vive con lo pedido, no en la línea** (tarjeta 941). `quotations.order_requested_lines` guarda, una fila por
   variante pedida, la línea de la orden de compra, el nombre, la cantidad y el precio con IVA con que nació, y el motivo; la fila
   sobrevive aunque la línea se quite. **«Ajustada» no se guarda**: `Order.WholesaleAdjustments` compara lo pedido con las líneas de

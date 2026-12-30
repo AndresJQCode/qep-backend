@@ -27,6 +27,7 @@ public sealed partial class WholesaleOrderEventApplier(
     OwnCodeSuggester codes,
     SupplierProductPreference preference,
     IPurchasesAuditPublisher auditPublisher,
+    IPurchaseOrderEventPublisher events,
     IPurchasesUnitOfWork unitOfWork,
     ILogger<WholesaleOrderEventApplier> logger)
 {
@@ -91,6 +92,8 @@ public sealed partial class WholesaleOrderEventApplier(
 
         await LinkCatalogAsync(order, now, cancellationToken);
         Audit(order, PurchasesAuditActions.Confirmed, now);
+        // Tarjeta 943: sólo acá, después de saber que confirmó, y en el mismo SaveChanges que la orden.
+        events.PublishWholesaleConfirmed(order, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return WholesaleEventOutcome.Applied;
     }

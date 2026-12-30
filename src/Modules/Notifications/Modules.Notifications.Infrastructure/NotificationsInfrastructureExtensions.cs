@@ -94,6 +94,8 @@ public static class NotificationsInfrastructureExtensions
         services.AddSingleton<InAppOutboxConsumer, PayrollInAppConsumer>();
         // Spec 2026-12-15 (Proyectos): the bell of the lead when the estimator passes a project quotation's scope to pricing.
         services.AddSingleton<InAppOutboxConsumer, ProjectsInAppConsumer>();
+        // Tarjeta 943: la orden de compra que el mayorista aprobó.
+        services.AddSingleton<InAppOutboxConsumer, PurchasesInAppConsumer>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         // Spec 2026-11-28 §4.5: the registered installations of the mobile app. The stale ones go in InAppNotificationRetentionWorker.
         services.AddScoped<IPushDeviceRepository, PushDeviceRepository>();

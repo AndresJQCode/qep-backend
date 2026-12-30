@@ -14,4 +14,8 @@ public interface IInAppNotificationNames
     /// <summary>The linked customer's name or, failing that, the contact's profile name; a conversation with neither is not in the result.</summary>
     Task<IReadOnlyDictionary<Guid, string>> ConversationContactNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> conversationIds, CancellationToken cancellationToken);
+
+    /// <summary>Card 943: the name each supplier of the tenant has today; a supplier that is gone is not in the result.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> SupplierNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> supplierIds, CancellationToken cancellationToken);
 }

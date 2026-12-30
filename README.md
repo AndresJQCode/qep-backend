@@ -3409,6 +3409,16 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   El evento lleva además el motivo de cada ajuste (tarjeta 941; campos opcionales al final): `lines[].changeReason` y
   `removedLines: [{ sourcePurchaseOrderLineId, changeReason }]` con las líneas quitadas. `GET /purchases/orders/{id}` trae en cada
   línea `changeReason` (`null` sin motivo, en una orden externa, sin aprobar o aprobada antes del cambio).
+- **Aviso al distribuidor** (tarjeta 943): cuando la aprobación confirma la orden, Compras publica
+  `purchases.order.wholesale-confirmed.v1` en la misma transacción, con `tenantId`, `purchaseOrderId`, `purchaseOrderNumber`,
+  `supplierId`, `createdByMemberId`, `withChanges` (alguna línea cambió, se quitó o se agregó) y `occurredAt`. Una aprobación que
+  Compras ignora o reintenta no publica nada. La campana crea una entrada `WholesaleOrderApproved` por orden, sólo para quien la
+  creó, con `data` = `purchaseOrderId`, `purchaseOrderNumber`, `supplierName` (el nombre de hoy; `null` si el proveedor ya no está)
+  y `withChanges`. La recibe si al crearla su membresía está activa, algún rol le da `purchases.order.read` y el módulo
+  `purchases` está prendido; si no, nadie toma su lugar. No sale push, correo ni WhatsApp. Una anulación posterior no cambia el
+  aviso. **Al desplegar:** una orden que confirme un pod viejo durante el rollout no avisa (tampoco las confirmadas antes); el
+  evento de un pod nuevo lo toma otro pod nuevo dentro de las 24 horas; y un pod viejo no sabe leer el tipo nuevo, así que la
+  lista de la campana de quien lo tenga falla en él hasta retirarlo, también en un rollback posterior al primer aviso.
 - **Cancelar** una orden vinculada en `Sent` anula primero el pedido; aprobado o tocado, `409 purchases.order.not_cancellable`.
   Cancelar o borrar un borrador vinculado también anula el pedido que haya dejado un envío que no terminó de guardarse. La
   anulación del mayorista (`quotations.order.wholesale-cancelled.v1`) cancela la orden salvo si ya se recibió.
@@ -8322,7 +8332,7 @@ demás; `Projects:Workers:Enabled` lo apaga junto con los otros procesos de Proy
 apagado o que no esté activa: al volver, avisa si el plazo sigue activo.
 
 El evento es `projects.support.ending.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn, occurredAt }`).
-`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` (el último valor del enum) con `resourceId` = el proyecto,
+`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` con `resourceId` = el proyecto,
 `data { projectId, projectName, endsOn }` y la clave `project-support-ending:{closingId}`. Sólo lo crea si, en ese momento, Proyectos está
 encendido, la membresía del responsable está activa y alguno de sus roles concede `projects.read`; si no, no se le avisa a nadie más. Reabrir no
 retira el aviso ya entregado.
@@ -8514,7 +8524,7 @@ cruce hacia arriba escribe `projects.hours.threshold-reached.v1` (`{ tenantId, p
 estimatedMinutes, notice, occurredAt }`). Saltar los dos umbrales de una vez manda sólo `Over`; bajar no avisa y volver a cruzar avisa otra vez. Pasar el
 estimado no rechaza ningún registro.
 
-**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
+**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver`
 con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
 Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
 roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. Desde la tarjeta

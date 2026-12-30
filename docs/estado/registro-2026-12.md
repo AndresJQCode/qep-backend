@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **Pedido mayorista aprobado: quien creó la orden de compra recibe un aviso en la campana (`WholesaleOrderApproved`),** que dice si hubo cambios.
+  Evento nuevo `purchases.order.wholesale-confirmed.v1`, sin migración ni permisos; rama `feature/wholesale-approved-notice-943`, tarjeta https://trello.com/c/9kM8uNqZ.
 - 2026-12-30 — **Bodega: un pedido abierto de un producto con lote o serie ya resta del disponible,** y el resumen de existencias deja de leer los saldos de todas las empresas (400.000 filas a 80 en la medición).
   Migración `ReadStockSummaryInOnePass`: sólo reemplaza la vista, sin tocar datos; rama `feature/stock-availability-debt-945`, tarjeta https://trello.com/c/pymTl3JO.
 - 2026-12-30 — **Pedido mayorista por aprobar: el mayorista puede escribir el motivo de cada línea que cambió o quitó,** y el distribuidor lo lee en su orden de compra.

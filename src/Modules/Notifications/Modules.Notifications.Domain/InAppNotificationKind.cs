@@ -67,4 +67,8 @@ public enum InAppNotificationKind
     // Tarjeta 806 (Proyectos): al plazo de soporte de un proyecto cerrado le quedan siete días o menos y se avisa a su responsable.
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
     ProjectSupportEnding,
+
+    // Tarjeta 943: el mayorista aprobó la orden de compra y quedó confirmada; se avisa a quien la creó.
+    // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
+    WholesaleOrderApproved,
 }
