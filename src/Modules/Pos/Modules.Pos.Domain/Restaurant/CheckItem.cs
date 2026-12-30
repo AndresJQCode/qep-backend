@@ -105,6 +105,13 @@ public sealed class CheckItem
         PaidAmount += amount;
     }
 
+    /// <summary>Lo que una venta anulada había pagado vuelve a faltar.</summary>
+    internal void ReturnPayment(decimal quantity, decimal amount)
+    {
+        PaidQuantity -= quantity;
+        PaidAmount -= amount;
+    }
+
     /// <summary>Recorta; una nota vacía es «sin nota».</summary>
     public static string? NormalizeNote(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 

@@ -324,6 +324,33 @@ public sealed class TableCheck
         return CloseIfPaid(member, now);
     }
 
+    /// <summary>
+    /// Al anular una venta de esta cuenta (spec 913): con la cuenta abierta, lo que pagó vuelve a faltar, porque los platos se
+    /// consumieron y el dinero se devolvió. Cerrada no se toca: anular no reabre la mesa.
+    /// </summary>
+    /// <returns><c>true</c> si devolvió algo.</returns>
+    public bool ReturnPayment(PosSale sale)
+    {
+        if (Status != TableCheckStatus.Open)
+        {
+            return false;
+        }
+
+        var paid = sale.Lines.Where(line => line.CheckItemId is not null).ToList();
+        foreach (var line in paid)
+        {
+            FindItem(line.CheckItemId!.Value).ReturnPayment(line.Quantity, line.LineTotal);
+        }
+
+        if (paid.Count == 0)
+        {
+            return false;
+        }
+
+        RecalculateTotals();
+        return true;
+    }
+
     // Por cantidad y no por importe: un plato de precio 0 también falta.
     private bool CloseIfPaid(MemberId member, DateTimeOffset now)
     {

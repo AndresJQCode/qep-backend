@@ -1,3 +1,5 @@
+using Modules.Pos.Domain.Restaurant;
+
 namespace Modules.Pos.Domain;
 
 /// <summary>Una línea ya resuelta contra el catálogo: el precio y la tasa son los de ahora.</summary>
@@ -7,6 +9,9 @@ namespace Modules.Pos.Domain;
 /// variante no tiene (spec 2026-11-10 §4.2). Nunca sale en una respuesta del POS.</param>
 /// <param name="ProductName">El nombre visible de la variante; la línea lo recorta a
 /// <see cref="PosSaleLine.ProductNameMaxLength"/>.</param>
+/// <param name="FixedLineTotal">El importe ya calculado de la línea (spec 913), cuando cantidad × precio redondeada no es lo que se
+/// cobra: una parte de un plato. Cantidad y precio se guardan como vienen. No lleva descuento.</param>
+/// <param name="CheckItemId">El plato de la mesa que esta línea paga (spec 913); nulo en mostrador.</param>
 public sealed record PosSaleLineInput(
     Guid VariantId,
     Guid ProductId,
@@ -16,7 +21,9 @@ public sealed record PosSaleLineInput(
     decimal UnitPrice,
     decimal DiscountPercentage,
     int TaxPercentage,
-    decimal? UnitCost = null);
+    decimal? UnitCost = null,
+    decimal? FixedLineTotal = null,
+    CheckItemId? CheckItemId = null);
 
 /// <summary>Cash trae sólo Tendered (el Amount lo calcula el dominio); Card/Transfer traen Amount.</summary>
 public sealed record PosPaymentInput(

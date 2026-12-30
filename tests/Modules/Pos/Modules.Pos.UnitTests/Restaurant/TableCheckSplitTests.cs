@@ -246,6 +246,41 @@ public sealed class TableCheckSplitTests
         Assert.True(check.Release(Waiter, Now));
     }
 
+    private static PosSale SaleOf(params CheckItemCharge[] charges) =>
+        PosSale.Create(
+            PosSaleId.New(), PosFixtures.Fingerprint, PosFixtures.OpenSession(),
+            [.. charges.Select(charge => new PosSaleLineInput(
+                charge.Item.VariantId, charge.Item.ProductId, charge.Item.ProductCode, charge.Item.ProductName,
+                charge.Quantity, charge.Item.UnitPrice, 0m, charge.Item.TaxPercentage,
+                FixedLineTotal: charge.Amount, CheckItemId: charge.Item.Id))],
+            [PosFixtures.Card(charges.Sum(charge => charge.Amount))], Now, rounding: TableCheck.FixedPrices);
+
+    [Fact]
+    public void ReturningAVoidedSaleOwesItsItemsAgain()
+    {
+        var check = Open();
+        var item = Served(check, Item("Plato", 1m, 33.33m, 19))[0];
+        var charges = check.SelectForCharge([Of(item, 0.5m)], "COP", 16.67m);
+        check.Charge(charges, Cashier, Now);
+
+        Assert.True(check.ReturnPayment(SaleOf([.. charges])));
+
+        Assert.Equal((0m, 33.33m), (check.PaidTotal, check.RemainingTotal));
+        Assert.Equal((1m, 33.33m), (check.RemainingQuantityOf(item), check.RemainingAmountOf(item)));
+    }
+
+    [Fact]
+    public void ReturningOnAClosedCheckChangesNothing()
+    {
+        var (check, burger, lemonade) = Lunch();
+        var charges = check.SelectForCharge([Of(burger, 2m), Of(lemonade, 1m)], "COP", 43_000m);
+        check.Charge(charges, Cashier, Now);
+
+        Assert.False(check.ReturnPayment(SaleOf([.. charges])));
+
+        Assert.Equal((TableCheckStatus.Charged, 43_000m, 0m), (check.Status, check.PaidTotal, check.RemainingTotal));
+    }
+
     // Se mira la cantidad y no el importe: un plato de precio 0 también falta.
     [Fact]
     public void AFreeItemStillHasToBePaid()
