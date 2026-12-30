@@ -3682,6 +3682,8 @@ permisos de empleado: las de `/files/*` exigen permisos de contrato.
   escribe historial.
 - **Borrado del PDF:** reemplazarla, quitarla o eliminar el empleado avisa a Storage, que borra el archivo sólo si ningún registro de
   RRHH lo usa (ver [PDF de RRHH liberados](#biblioteca-de-archivos-cloudflare-r2)).
+- **Durante el rollout,** un pod con la versión anterior falla con `500` al leer el historial de un empleado que ya tiene una
+  entrada `ResumeUpdated`, hasta que ese pod muere.
 - **Si hay que volver atrás de versión,** nunca a una anterior al commit `feat(hr): keep the resume of an employee out of the purge
   (950)`: una versión que no mira `employees.resume_file_id` trata las hojas de vida de más de 24 horas como archivos huérfanos y las
   borra de R2 sin recuperación.

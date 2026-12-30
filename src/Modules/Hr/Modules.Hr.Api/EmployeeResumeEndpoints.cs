@@ -8,8 +8,8 @@ namespace Modules.Hr.Api;
 
 /// <summary>
 /// La hoja de vida del empleado (spec 950). Tiene rutas propias para que quien sólo gestiona empleados no necesite los permisos de
-/// contrato que piden las de <c>/files/*</c>. Abrir la subida y escribir piden <c>hr.employee.manage</c> (el handler exige además
-/// <c>hr.employee.read</c>).
+/// contrato que piden las de <c>/files/*</c>. Abrir la subida y escribir piden <c>hr.employee.read</c> y <c>hr.employee.manage</c>;
+/// ver, sólo <c>hr.employee.read</c>. Cada handler los vuelve a comprobar contra el tenant de la ruta.
 /// </summary>
 internal static class EmployeeResumeEndpoints
 {
