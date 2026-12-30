@@ -47,9 +47,9 @@ public sealed class MoveTableCheckHandler(
             throw TableCheckErrors.TableOccupied();
         }
 
-        var now = clock.UtcNow;
-        if (check.MoveTo(table, now))
+        if (check.MoveTo(table))
         {
+            var now = clock.UtcNow;
             auditPublisher.Publish(
                 command.TenantId, executionContext.SubjectId, "restaurant.check.moved", "table_check",
                 check.Id.Value.ToString(), "success", [], now);

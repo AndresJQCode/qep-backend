@@ -61,7 +61,7 @@ public sealed class TableCheck
     public bool IsReplayOf(Guid tableId, MemberId waiter) => OpenedTableId == tableId && WaiterId == waiter;
 
     /// <returns><c>false</c> si ya estaba en esa mesa.</returns>
-    public bool MoveTo(DiningTable table, DateTimeOffset now)
+    public bool MoveTo(DiningTable table)
     {
         if (Status != TableCheckStatus.Open)
         {
