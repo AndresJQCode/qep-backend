@@ -37,13 +37,11 @@ public sealed class RestaurantCatalogHandlersTests
     }
 
     [Fact]
-    public async Task ProductsUseTheTenantCurrencyEvenWithAnOpenRegister()
+    public async Task ProductsUseTheTenantCurrency()
     {
         _world.Products.Add(
             "HAM-1", "Hamburguesa", null, 8, tenantId: _world.TenantId,
             prices: new Dictionary<string, decimal> { ["COP"] = 18_500m, ["EUR"] = 5m });
-        var sessions = new InMemoryCashSessionRepository();
-        sessions.Add(PosFixtures.OpenSession(currency: "EUR", chargesVat: false, cashier: new MemberId(_world.WaiterId)));
 
         var page = await SearchAsync();
 
