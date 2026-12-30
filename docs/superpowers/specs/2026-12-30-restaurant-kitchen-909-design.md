@@ -56,7 +56,7 @@ Todo va en el módulo Pos, en las carpetas `Restaurant` que ya existen. `TableCh
 | --- | --- | --- | --- |
 | `Sent` | `Ready` | `Served` | `Cancelled` |
 | `Ready` | sin efecto, 200 | `Served` | `Cancelled` |
-| `Served` | `invalid_status` | sin efecto, 200 | `Cancelled` |
+| `Served` | sin efecto, 200, si pasó por listo (`ReadyAt`); si no, `invalid_status` | sin efecto, 200 | `Cancelled` |
 | `Cancelled` | `invalid_status` | `invalid_status` | `already_cancelled` |
 
 Un plato que no pasa por cocina (`SkipsKitchen`) tampoco se puede marcar listo: `invalid_status`.
@@ -115,16 +115,16 @@ del producto afecta sólo a lo que se envíe después: un plato no aparece ni de
 producto sin categoría siempre va a cocina.
 
 **De dónde sale la categoría.** `PosProductRef` suma al final `Guid? CategoryId = null`, que `PosProductLookup.MapAsync` llena con
-`pair.Product.CategoryId?.Value`. `IPosCategoryLookup` suma una lectura liviana, sin conteos:
+`pair.Product.CategoryId?.Value`. `IPosCategoryLookup` suma la expansión:
 
 ```csharp
-Task<IReadOnlyList<PosCategoryNode>> ListNodesAsync(Guid tenantId, CancellationToken cancellationToken);
-public sealed record PosCategoryNode(Guid Id, Guid? ParentId);   // adaptador: ListCategoriesWithParentsAsync
+// Las pedidas y sus descendientes; un id que no es del tenant no aparece.
+Task<IReadOnlySet<Guid>> ExpandAsync(Guid tenantId, IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken);
 ```
 
-`KitchenExclusions.Expand(excluded, nodes)` (Application, estático y puro) devuelve el conjunto con las descendientes; un ciclo se corta
-con el propio conjunto. `SendKitchenRoundHandler.ResolveItemsAsync` lee la configuración sin candado y **sólo si hay exclusiones** pide
-los nodos. Son a lo sumo dos consultas por envío, no una por plato.
+El adaptador de Bootstrapper la resuelve con `ProductCategoryTree.WithDescendants` (Catalog), que corta los ciclos.
+`SendKitchenRoundHandler` lee la configuración sin candado y **sólo si hay exclusiones** expande. Son a lo sumo dos consultas por
+envío, no una por plato. El `GET` y el `PUT` de la configuración usan la misma llamada para saber qué categorías siguen existiendo.
 
 ### Persistencia (esquema `pos`)
 
@@ -272,7 +272,7 @@ pantalla del mesero escucha `restaurant:floor` y relee si `checkId` es el suyo o
 | Cancelar, marcar entregado | sí | si el plato pasa por cocina |
 | Marcar listo | sí | sí (hay otras pantallas de cocina) |
 | Abrir o liberar una cuenta | sí | no |
-| Mover una cuenta | sí | si `ItemsCount > 0` (cambia el nombre de la mesa) |
+| Mover una cuenta | sí | si algún plato pasa por cocina, también cancelado (cambia el nombre de la mesa) |
 | Guardar el salón | sí, `checkId` nulo | sí, `checkId` nulo (puede cambiar un nombre de mesa) |
 | Guardar la configuración | no | no (no cambia lo ya enviado) |
 
@@ -368,7 +368,7 @@ apagada (`docs/estado.md`).
 
 Decisión tomada: la exclusión se fija al enviar, en `check_items.skips_kitchen`; alternativa: leerla al consultar cocina; se deshace con: calcularla en `KitchenBoardReader` y dejar de usar la columna; fuente: la 907 ya guarda la foto del producto al enviar, y leerla después haría aparecer o desaparecer platos a mitad de servicio y obligaría a cocina a consultar Catálogo.
 
-Decisión tomada: excluir una categoría excluye a sus descendientes; alternativa: sólo los productos directos; se deshace con: no llamar `KitchenExclusions.Expand`; fuente: `PosProductLookup.SearchAsync` y `PosCategoryLookup`, donde una categoría ya significa ella y todas sus hijas.
+Decisión tomada: excluir una categoría excluye a sus descendientes; alternativa: sólo los productos directos; se deshace con: no llamar `IPosCategoryLookup.ExpandAsync` al enviar; fuente: `PosProductLookup.SearchAsync` y `PosCategoryLookup`, donde una categoría ya significa ella y todas sus hijas.
 
 Decisión tomada: una comanda sale de cocina cuando no le queda nada por preparar, y una cancelación sin entregar la mantiene 10 minutos; alternativa: dejarla hasta que se cierre la cuenta, o quitar el plato cancelado de inmediato; se deshace con: cambiar `KitchenCancelledVisibleFor`; fuente: E5 («cocina la ve cancelada») y que el contrato no trae una acción para que cocina confirme que la vio.
 
@@ -376,7 +376,7 @@ Decisión tomada: repetir «listo» o «entregado» responde 200 sin efecto; alt
 
 Decisión tomada: se puede entregar un plato que cocina no marcó listo; alternativa: exigir `Ready` si pasa por cocina; se deshace con: una condición en `CanMarkServed`; fuente: la tarjeta sólo prohíbe el cancelado, y exigirlo dejaría la mesa sin poder cobrarse si nadie tocó la pantalla de cocina.
 
-Decisión tomada: marcar listo un plato ya entregado, o uno que no pasa por cocina, responde `restaurant.item.invalid_status`; alternativa: ignorarlo; se deshace con: devolver `false` en `CanMarkReady`; fuente: CA-2 y que devolvería la mesa a «con platos listos» sin que haya nada por llevar.
+Decisión tomada: marcar listo un plato entregado sin haber pasado por listo, o uno que no pasa por cocina, responde `restaurant.item.invalid_status` (si ya pasó por listo, el reintento responde 200 sin efecto); alternativa: ignorarlo siempre; se deshace con: devolver `false` en `CanMarkReady`; fuente: CA-2 y que devolvería la mesa a «con platos listos» sin que haya nada por llevar.
 
 Decisión tomada: un plato listo o entregado todavía se puede cancelar; alternativa: rechazarlo; se deshace con: una regla en `CheckItem.Cancel`; fuente: spec 907 («`CancelItem` rechaza sólo lo ya cancelado») y que un plato devuelto por el cliente no se cobra.
 
@@ -447,7 +447,7 @@ Decisión tomada: guardar quién y cuándo marcó listo y entregado; alternativa
 | `P/Modules.Pos.Application/Restaurant/IRestaurantSettingsRepository.cs` | Leer (con o sin candado) y agregar la fila |
 | `P/Modules.Pos.Application/Restaurant/GetRestaurantSettings.cs` | Consulta de la configuración |
 | `P/Modules.Pos.Application/Restaurant/UpdateRestaurantSettings.cs` | Comando, validador y handler con el reintento |
-| `P/Modules.Pos.Application/Restaurant/KitchenExclusions.cs` | Expandir a las categorías hijas |
+| `P/Modules.Pos.Application/Restaurant/CheckByItem.cs` | De un plato a su cuenta, con el candado |
 | `P/Modules.Pos.Application/Restaurant/IKitchenBoardReader.cs` | Puerto de la lista de cocina y `KitchenBoardRound` |
 | `P/Modules.Pos.Application/Restaurant/GetKitchen.cs` | Consulta de cocina |
 | `P/Modules.Pos.Application/Restaurant/KitchenTickets.cs` | Arma `KitchenTicketDto` para la lista y para «listo» |
@@ -461,7 +461,7 @@ Decisión tomada: guardar quién y cuándo marcó listo y entregado; alternativa
 | `P/Modules.Pos.Api/RestaurantRealtimeAuthorizer.cs` | Autorizador del prefijo `restaurant` y su registro |
 | `src/Bootstrapper/PosMemberPermissions.cs` | Tenancy y Authorization → Pos |
 | `T/Modules.Pos.UnitTests/Restaurant/CheckItemStatusTests.cs` | Transiciones y contador |
-| `T/Modules.Pos.UnitTests/Restaurant/RestaurantSettingsTests.cs` | Entidad, expansión y handlers de configuración |
+| `T/Modules.Pos.UnitTests/Restaurant/RestaurantSettingsTests.cs` | Entidad y handlers de configuración |
 | `T/Modules.Pos.UnitTests/Restaurant/KitchenHandlersTests.cs` | Cocina, listo, entregado y salón |
 | `T/Modules.Pos.UnitTests/Restaurant/RestaurantRealtimeTests.cs` | Avisos de cada handler, notificador y acceso |
 | `T/Modules.Pos.IntegrationTests/RestaurantScene.cs` | Escena y ayudas que salen de `RestaurantRoundsApiTests`, sin cambiar lo que hacen |
@@ -475,7 +475,7 @@ Decisión tomada: guardar quién y cuándo marcó listo y entregado; alternativa
 | --- | --- |
 | `P/Modules.Pos.Domain/Restaurant/CheckItem.cs`, `CheckItemInputs.cs`, `KitchenRound.cs`, `TableCheck.cs` | Lo descrito en «Estados del plato» |
 | `P/Modules.Pos.Domain/Restaurant/RestaurantEnums.cs`, `RestaurantLimits.cs` | `Ready` y `Served`; los dos límites nuevos |
-| `P/Modules.Pos.Application/IPosCategoryLookup.cs`, `IPosProductLookup.cs` | `ListNodesAsync` y `PosCategoryNode`; `CategoryId` |
+| `P/Modules.Pos.Application/IPosCategoryLookup.cs`, `IPosProductLookup.cs` | `ExpandAsync`; `CategoryId` |
 | `P/Modules.Pos.Application/Restaurant/RestaurantDtos.cs` | DTO nuevos, `SkipsKitchen` y `HasReadyItems` |
 | `P/Modules.Pos.Application/Restaurant/FloorMapping.cs`, `TableCheckDetails.cs` | Llenar esos dos campos |
 | `P/Modules.Pos.Application/Restaurant/RestaurantPermissions.cs` | Comentarios que decían que `KitchenOperate` no tenía ruta |
@@ -493,7 +493,7 @@ Decisión tomada: guardar quién y cuándo marcó listo y entregado; alternativa
 | `tests/ArchitectureTests/ArchitectureTests/MultiReplicaInventoryTests.cs` | Repetir el registro nuevo de `Program.cs` |
 | `tests/ArchitectureTests/ArchitectureTests/ValidationErrorKeys.snapshot.txt` | Derivado: las claves del validador nuevo |
 | `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/AuthorizationCatalogApiTests.cs` | Las dos descripciones |
-| `T/Modules.Pos.UnitTests/PosTestDoubles.cs` | `ListNodesAsync` y la categoría en los dobles de Catálogo |
+| `T/Modules.Pos.UnitTests/PosTestDoubles.cs` | `ExpandAsync` y la categoría en los dobles de Catálogo |
 | `T/Modules.Pos.UnitTests/Restaurant/RestaurantTestDoubles.cs` | Dobles de configuración, lector, permisos y avisos en `RestaurantWorld` |
 | `T/Modules.Pos.UnitTests/Restaurant/KitchenRoundHandlersTests.cs`, `TableCheckHandlersTests.cs`, `ReplaceFloorLayoutHandlerTests.cs` | Constructores con las dependencias nuevas; el envío con exclusiones |
 | `T/Modules.Pos.IntegrationTests/RestaurantRoundsApiTests.cs` | Usar `RestaurantScene`; ninguna prueba cambia |
@@ -534,7 +534,7 @@ y se lee entera: el `Up` sólo puede traer `CreateTable`, `AddColumn` y `CreateI
 
 **3. Configuración** (CA-2). `RestaurantSettingsTests`:
 
-- `ExcludingACategoryExcludesItsDescendants` (tres niveles; una hermana queda fuera del conjunto) y `ACycleDoesNotHang`.
+- La expansión (tres niveles; una hermana queda fuera) se prueba contra el adaptador real en `PosCategoryApiTests`.
 - `WithoutARowThereAreNoExclusions`: el `GET` responde vacío y no guarda.
 - `SavingReplacesTheWholeListAndIsAuditedOnce`, `SavingTheSameSetChangesNothing` (otro orden y repetidos).
 - `AnUnknownCategoryIsInvalid`: clave `KitchenExcludedCategoryIds`; nada se guarda.

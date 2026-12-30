@@ -157,6 +157,21 @@ public sealed class RestaurantRealtimeTests
             case "moveEmpty":
                 var empty = Empty(0);
                 return (() => MoveAsync(empty.Id.Value, _world.Floors.Stored[0].Tables[1].Id), empty.Id.Value);
+            case "moveCancelled":
+                // Sin platos que sumar, pero la cocina sigue mostrando el cancelado.
+                var emptied = Sent();
+                foreach (var item in new[] { emptied.Cooked, emptied.Skipping })
+                {
+                    emptied.Check.CancelItem(item.Id, "cambió", new MemberId(_world.WaiterId), RestaurantWorld.Now);
+                }
+
+                return (() => MoveAsync(emptied.Check.Id.Value, _world.Floors.Stored[0].Tables[1].Id), emptied.Check.Id.Value);
+            case "moveSkipping":
+                var drink = Empty(0);
+                drink.SendRound(
+                    new KitchenRoundId(Guid.CreateVersion7()), [Input(true)], "COP", PriceRounding.LegacyFor("COP"),
+                    new MemberId(_world.WaiterId), "Laura Gómez", RestaurantWorld.Now);
+                return (() => MoveAsync(drink.Id.Value, _world.Floors.Stored[0].Tables[1].Id), drink.Id.Value);
             case "layout":
                 _world.SeedFloor();
                 return (() => SaveLayoutAsync("Ventana"), null);
@@ -178,6 +193,8 @@ public sealed class RestaurantRealtimeTests
     [InlineData("release", new[] { Floor })]
     [InlineData("move", new[] { Floor, Kitchen })]
     [InlineData("moveEmpty", new[] { Floor })]
+    [InlineData("moveCancelled", new[] { Floor, Kitchen })]
+    [InlineData("moveSkipping", new[] { Floor })]
     [InlineData("layout", new[] { Floor, Kitchen })]
     [InlineData("settings", new string[0])]
     public async Task EachActionTellsItsTopics(string action, string[] topics)
@@ -214,7 +231,10 @@ public sealed class RestaurantRealtimeTests
     [Fact]
     public async Task WhatChangesNothingTellsNobody()
     {
-        var (check, cooked, _) = Sent();
+        var (check, cooked, skipping) = Sent();
+        var stillReady = check.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()), [Input(false)], "COP", PriceRounding.LegacyFor("COP"),
+            new MemberId(_world.WaiterId), "Laura Gómez", RestaurantWorld.Now).Items[0];
         var roundId = Guid.CreateVersion7();
         var openedId = Guid.CreateVersion7();
         var secondTable = _world.Floors.Stored[0].Tables[1].Id;
@@ -222,6 +242,7 @@ public sealed class RestaurantRealtimeTests
         await SendAsync(check.Id.Value, roundId, _burger.VariantId);
         await ReadyAsync(cooked.Id.Value);
         await ServedAsync(cooked.Id.Value);
+        await ReadyAsync(stillReady.Id.Value);
         await ReleaseAsync(released.Id.Value);
         await OpenAsync(openedId, secondTable);
         // La repetición de la apertura la reconoce el repositorio: lo abierto ya está guardado.
@@ -233,9 +254,12 @@ public sealed class RestaurantRealtimeTests
         await MoveAsync(check.Id.Value, check.TableId);
         await ReleaseAsync(released.Id.Value);
         await ServedAsync(cooked.Id.Value);
+        await ReadyAsync(stillReady.Id.Value);
+        // Reintento de «listo» sobre lo ya entregado que sí pasó por listo.
+        await ReadyAsync(cooked.Id.Value);
         await SaveLayoutAsync("Mesa 1");
         await Assert.ThrowsAsync<PosDomainException>(() => ReleaseAsync(check.Id.Value));
-        await Assert.ThrowsAsync<PosDomainException>(() => ReadyAsync(cooked.Id.Value));
+        await Assert.ThrowsAsync<PosDomainException>(() => ReadyAsync(skipping.Id.Value));
 
         Assert.Empty(_world.Realtime.Notices);
     }

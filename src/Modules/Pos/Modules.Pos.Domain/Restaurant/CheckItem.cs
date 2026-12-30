@@ -83,10 +83,14 @@ public sealed class CheckItem
     /// <summary>Recorta; una nota vacía es «sin nota».</summary>
     public static string? NormalizeNote(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 
-    /// <returns><c>false</c> si ya estaba listo; lanza si el plato no admite el cambio.</returns>
+    /// <returns>
+    /// <c>false</c> si ya estaba listo, o si ya se entregó después de pasar por listo (el reintento de cocina no es un error);
+    /// lanza si el plato no admite el cambio.
+    /// </returns>
     internal bool CanMarkReady() => Status switch
     {
         CheckItemStatus.Ready => false,
+        CheckItemStatus.Served when ReadyAt is not null => false,
         CheckItemStatus.Sent when !SkipsKitchen => true,
         _ => throw InvalidStatus(),
     };

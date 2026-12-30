@@ -103,6 +103,19 @@ public sealed class CheckItemStatusTests
     }
 
     [Fact]
+    public void RetryingReadyOnAServedItemThatWasReadyChangesNothing()
+    {
+        var (check, burger, _) = Sent();
+        check.MarkItemReady(burger.Id, Cook, Now);
+        check.MarkItemServed(burger.Id, Waiter, Later);
+
+        Assert.False(check.MarkItemReady(burger.Id, Waiter, Later));
+
+        Assert.Equal((CheckItemStatus.Served, Cook, (DateTimeOffset?)Now), (burger.Status, burger.ReadyBy, burger.ReadyAt));
+        Assert.Equal(0, check.ReadyItemsCount);
+    }
+
+    [Fact]
     public void AnItemThatSkipsTheKitchenIsServedButNeverReady()
     {
         var (check, _, lemonade) = Sent();

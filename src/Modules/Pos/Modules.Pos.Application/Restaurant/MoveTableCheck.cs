@@ -36,7 +36,7 @@ public sealed class MoveTableCheckHandler(
 
         // El orden de candados es siempre salón y después cuenta.
         var floor = await floors.FindAsync(command.TenantId, FloorLock.Share, cancellationToken);
-        var check = await checks.FindAsync(
+        var check = await checks.FindWithRoundsAsync(
                 command.TenantId, new TableCheckId(command.CheckId), forUpdate: true, cancellationToken)
             ?? throw TableCheckErrors.NotFound(command.CheckId);
         var table = floor?.FindTable(command.TableId) ?? throw TableCheckErrors.TableNotFound();
@@ -59,8 +59,8 @@ public sealed class MoveTableCheckHandler(
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             await realtime.FloorChangedAsync(command.TenantId, check.Id.Value);
-            // Con platos, la comanda de cocina cambia de nombre de mesa.
-            if (check.ItemsCount > 0)
+            // La cocina cambia de nombre de mesa, también en los cancelados que todavía muestra.
+            if (check.Rounds.Any(round => round.KitchenItems.Count > 0))
             {
                 await realtime.KitchenChangedAsync(command.TenantId, check.Id.Value);
             }

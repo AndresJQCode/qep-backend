@@ -82,6 +82,30 @@ public sealed class RestaurantRealtimeApiTests
     }
 
     [Fact]
+    public async Task TheKitchenHearsAMoveWithOnlyCancelledItems()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var scene = await ArrangeSceneAsync(factory, database);
+        var other = Guid.CreateVersion7();
+        await scene.Restaurant.SaveAsync(1, Layout(Table(TableId, "Mesa 1", 3m), Table(other, "Mesa 2", 6m)));
+        var sent = await SendRoundAsync(scene);
+        foreach (var item in sent.Rounds[0].Items)
+        {
+            await DetailAsync(await CancelAsync(scene.Url, scene.Manager, item.Id, "cambió"), HttpStatusCode.OK);
+        }
+
+        var (hub, received) = await ListenAsync(factory, scene.TenantId, scene.Restaurant.Tenant.OwnerUserId, kitchen: true);
+        await using var _ = hub;
+
+        var moved = await scene.Manager.PostAsJsonAsync($"{scene.Url}/checks/{scene.CheckId}/move", new { tableId = other }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        await HearBothAsync(received, scene.CheckId);
+        Assert.Equal("Mesa 2", Assert.Single((await KitchenAsync(scene)).Rounds).TableName);
+    }
+
+    [Fact]
     public async Task ACashierHearsTheFloorButNotTheKitchen()
     {
         await using var database = await StartDatabaseAsync();

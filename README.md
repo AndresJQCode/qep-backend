@@ -2931,7 +2931,7 @@ Todo bajo `/api/v1/tenants/{tenantId}/restaurant`; el contrato completo está en
 | `POST /checks/{id}/rounds`       | `restaurant.table.serve`   | Envía una comanda; idempotente por el `id` del cliente (201 la primera vez, 200 al repetir)    |
 | `POST /items/{id}/cancel`        | `restaurant.item.cancel`   | Cancela un plato ya enviado, con motivo; se conserva en la cuenta y sale del total             |
 | `GET /kitchen`                   | `restaurant.kitchen.operate` | Las comandas por preparar, de la más antigua a la más nueva, sin precios                     |
-| `POST /items/{id}/ready`         | `restaurant.kitchen.operate` | Marca un plato listo y devuelve su comanda; repetirlo responde 200 sin efecto                |
+| `POST /items/{id}/ready`         | `restaurant.kitchen.operate` | Marca un plato listo y devuelve su comanda; repetirlo, incluso ya entregado, es 200 sin efecto |
 | `POST /items/{id}/served`        | `restaurant.table.serve`   | Marca un plato entregado y devuelve la cuenta; repetirlo responde 200 sin efecto               |
 | `GET /settings`                  | `restaurant.layout.manage` | `kitchenExcludedCategoryIds`: las categorías que no pasan por cocina                           |
 | `PUT /settings`                  | `restaurant.layout.manage` | Reemplaza esa lista entera; una categoría que no existe es 422 `validation.failed`             |
