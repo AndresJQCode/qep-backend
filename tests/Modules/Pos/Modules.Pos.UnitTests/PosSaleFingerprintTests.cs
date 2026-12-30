@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 
 namespace Modules.Pos.UnitTests;
 
@@ -55,6 +56,30 @@ public sealed class PosSaleFingerprintTests
         ];
 
         Assert.Equal(fingerprints.Length, fingerprints.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    private static ChargeTableCheckCommand Charge(decimal tip = 4_300m, decimal total = 43_000m) =>
+        new(
+            PosFixtures.TenantId, Guid.Parse("01940000-0000-7000-8000-0000000000c1"),
+            Guid.Parse("6f1c2a52-8a3e-4c4e-9d55-3c2b1e0f7a11"), Session, total, tip,
+            [new("Card", 47_300m, null, null)]);
+
+    // Spec 911: el primer elemento es «table-check», y en mostrador es el uuid de la caja: nunca coinciden.
+    [Fact]
+    public void AChargeNeverLooksLikeACounterSale() =>
+        Assert.NotEqual(
+            PosSaleFingerprint.Compute(Command(payments: [new("Card", 47_300m, null, null)])),
+            PosSaleFingerprint.ComputeCharge(Charge()));
+
+    // Una propina inválida no puede pasar por repetición de una válida: el total y la propina no se recortan a 2 decimales.
+    [Fact]
+    public void ATipWithThreeDecimalsIsAnotherContent()
+    {
+        Assert.NotEqual(PosSaleFingerprint.ComputeCharge(Charge(4_300m)), PosSaleFingerprint.ComputeCharge(Charge(4_300.001m)));
+        Assert.NotEqual(
+            PosSaleFingerprint.ComputeCharge(Charge(total: 43_000m)),
+            PosSaleFingerprint.ComputeCharge(Charge(total: 43_000.001m)));
+        Assert.Equal(PosSaleFingerprint.ComputeCharge(Charge(4_300m)), PosSaleFingerprint.ComputeCharge(Charge(4_300.00m)));
     }
 
     [Fact]

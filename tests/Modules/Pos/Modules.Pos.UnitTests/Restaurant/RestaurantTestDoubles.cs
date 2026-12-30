@@ -1,6 +1,9 @@
+using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Pos.UnitTests.Restaurant;
 
@@ -119,6 +122,15 @@ internal sealed class FakeRestaurantRealtime(FakeUnitOfWork unitOfWork) : IResta
     }
 }
 
+/// <summary>Las capacidades del tenant; <c>null</c> es el tenant sin fila (el stub de desarrollo).</summary>
+internal sealed class FakeTenantModules : ITenantModules
+{
+    public IReadOnlyCollection<TenantModuleKey>? Stored { get; set; }
+
+    public Task<TenantModuleSet?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored is null ? null : TenantModuleSet.FromStored(Stored));
+}
+
 /// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
 internal sealed class RestaurantWorld
 {
@@ -128,10 +140,46 @@ internal sealed class RestaurantWorld
     {
         Members.Active[(SubjectId, TenantId)] = WaiterId;
         Waiters.Names[WaiterId] = "Laura Gómez";
-        // La unidad de trabajo es la de la caja; sus ventas no intervienen en el restaurante.
-        UnitOfWork = new FakeUnitOfWork(new InMemoryPosSaleRepository(new InMemoryCashSessionRepository()));
+        // La unidad de trabajo es la de la caja: las ventas de las mesas pasan por ella (spec 911).
+        Sales = new InMemoryPosSaleRepository(Sessions, Calls);
+        UnitOfWork = new FakeUnitOfWork(Sales, Calls);
+        SaleIdLock = new FakeSaleIdLock(UnitOfWork, Calls);
         Realtime = new FakeRestaurantRealtime(UnitOfWork);
     }
+
+    public List<string> Calls { get; } = [];
+
+    public InMemoryCashSessionRepository Sessions { get; } = new();
+
+    public InMemoryPosSaleRepository Sales { get; }
+
+    public FakeSaleIdLock SaleIdLock { get; }
+
+    public FakeNumberGenerator Numbers { get; } = new();
+
+    public RecordingSaleEvents SaleEvents { get; } = new();
+
+    public FakeVariantCostLookup Costs { get; } = new();
+
+    public FakeCustomerLookup Customers { get; } = new();
+
+    public FakeTenantDirectory TenantDirectory { get; } = new();
+
+    public FakeTenantModules Modules { get; } = new();
+
+    /// <summary>La caja abierta de quien atiende, que también cobra.</summary>
+    public CashSession OpenRegister(string currency = "COP", bool chargesVat = true)
+    {
+        var session = CashSession.Open(
+            CashSessionId.New(), TenantId, new MemberId(WaiterId), "Laura Gómez",
+            PosFixtures.Company with { ChargesVat = chargesVat }, currency, 100_000m, Now);
+        Sessions.Add(session);
+        return session;
+    }
+
+    public PosSaleCheckout Checkout(params string[] permissions) =>
+        new(Sessions, Sales, Numbers, UnitOfWork, SaleIdLock, Audit, SaleEvents, Waiters, Customers, TenantDirectory,
+            Context(permissions), Clock, TenantClock);
 
     public FakeRestaurantRealtime Realtime { get; }
 
