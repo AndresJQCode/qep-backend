@@ -190,6 +190,22 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Tarjeta 943: el aviso de la orden aprobada por el mayorista pregunta por un puerto de Notifications si quien la creó puede
+    /// recibirlo; si faltara el registro, el consumidor lanzaría en su primer mensaje y el aviso no llegaría nunca.
+    /// </summary>
+    [Fact]
+    public void ThePurchaseNoticeRecipientsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var recipients = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPurchaseNoticeRecipients>();
+
+        // La clase es internal: se dice por nombre.
+        Assert.Equal("PurchaseNoticeRecipients", recipients.GetType().Name);
+    }
+
+    /// <summary>
     /// Spec WMS 2026-11-30 §6.1 y §5.2.4 (R3, D-11): el observador de conexiones del hub y la alcanzabilidad del operario cruzan módulos por
     /// un puerto de BuildingBlocks y un adaptador de Bootstrapper; si faltara el registro, el hub seguiría sin avisar a WMS (sin error) y el
     /// barrido fallaría en su primera pasada.
