@@ -9,8 +9,9 @@ namespace Modules.Hr.Application;
 internal static class HrDocumentAttachment
 {
     /// <summary>
-    /// El archivo inexistente, el sin subir y el que ya usa otro registro responden con este mismo error: si alguno se distinguiera,
-    /// la respuesta revelaría que el archivo existe.
+    /// El archivo inexistente, el sin subir, el que ya usa otro registro y, en el alta, el que es también el PDF del contrato responden
+    /// con este mismo error antes de guardar: si alguno se distinguiera, la respuesta revelaría que el archivo existe. La carrera que
+    /// decide el índice único al guardar la traduce <c>HrUnitOfWork</c>, con el mismo código y un texto sin id.
     /// </summary>
     public static HrDomainException NotFound(Guid id) =>
         new(HrErrorCodes.FileNotFound, $"File '{id}' was not found or was not uploaded.");
