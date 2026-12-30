@@ -832,7 +832,8 @@ public sealed class SendOrderHandlerTests
                 new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
                 new StubQuotationBuyerAccountLookup(),
                 new FixedTenantClock(Now),
-                new StubTenantDirectory()),
+                new StubTenantDirectory(),
+                new StubOrderAvailableQuantityLookup(null)),
             new OrderPdfProvider(
                 renderer, storage, new FixedTenantClock(Now), new StubQuotationLogoLookup(),
                 tenant, new StubPdfContentStore(), new RichTextHtmlReader(),

@@ -162,7 +162,8 @@ public sealed class ExportOrderPdfHandlerTests
                 geography,
                 new StubQuotationBuyerAccountLookup(),
                 new FixedTenantClock(Now),
-                new StubTenantDirectory()),
+                new StubTenantDirectory(),
+                new StubOrderAvailableQuantityLookup(null)),
             new OrderPdfProvider(
                 renderer, storage, new FixedTenantClock(Now), new StubQuotationLogoLookup(),
                 new StubTenantDirectory(), new StubPdfContentStore(), new RichTextHtmlReader(), geography),

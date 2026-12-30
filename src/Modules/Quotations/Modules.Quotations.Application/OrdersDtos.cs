@@ -144,7 +144,11 @@ public sealed record OrderDto(
     /// porque va después de los opcionales: el mapeo lo escribe siempre.</summary>
     bool ItemizesTax = false,
     /// <summary>Ver <see cref="OrderResponse.PickupPoint"/>.</summary>
-    OrderPickupPointDto? PickupPoint = null);
+    OrderPickupPointDto? PickupPoint = null,
+    /// <summary><see cref="Order.IsAwaitingWholesaleApproval"/> del pedido: le dice al compositor si las líneas llevan
+    /// disponible (tarjeta 939). No sirve <see cref="Wholesale"/>, que es null si el distribuidor se eliminó y dice
+    /// <c>Pending</c> en uno anulado sin aprobar. Interno: no viaja en <see cref="OrderResponse"/>.</summary>
+    bool AwaitingWholesaleApproval = false);
 
 /// <summary>Los dos valores de la aprobación mayorista (D-1), por nombre en el JSON.</summary>
 public static class WholesaleApprovals
