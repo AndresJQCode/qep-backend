@@ -39,6 +39,8 @@ public interface IQuotationProductLookup
 /// <param name="ThumbnailUrl">La miniatura (320 px, WebP) del **mismo** archivo que <paramref name="ImageUrl"/>; null si ese
 /// archivo no la tiene (una foto propia sin miniatura no cae a la de la principal: mostraría otra foto) o si no hay imagen.
 /// Último y con default para no tocar las construcciones que ya existen (spec 2026-12-03 miniaturas-producto, D-7).</param>
+/// <param name="TracksInventory">Si el producto maneja inventario **hoy** (no lo congela la línea); un servicio nunca. El
+/// detalle del pedido lo usa para saber si una línea tiene disponible (tarjeta 939). Último y con default por la misma razón.</param>
 public sealed record QuotationVariantRef(
     Guid VariantId,
     Guid ProductId,
@@ -48,4 +50,5 @@ public sealed record QuotationVariantRef(
     IReadOnlyCollection<QuotationPriceScaleRef> Scales,
     ProductKind Kind = ProductKind.Physical,
     SalesUnit SalesUnit = SalesUnit.Unit,
-    string? ThumbnailUrl = null);
+    string? ThumbnailUrl = null,
+    bool TracksInventory = true);

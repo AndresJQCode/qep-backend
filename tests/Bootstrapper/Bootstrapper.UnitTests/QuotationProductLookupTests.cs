@@ -275,6 +275,21 @@ public sealed class QuotationProductLookupTests
         Assert.Equal((ProductKind.Physical, SalesUnit.Unit), (found[physical.Id.Value].Kind, found[physical.Id.Value].SalesUnit));
     }
 
+    // Tarjeta 939: el detalle del pedido mayorista sólo muestra el disponible de lo que maneja inventario.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QuotationLookupSaysWhetherTheProductTracksInventory(bool tracks)
+    {
+        var world = VariantWorld.Create(TenantId, Now, tracksInventory: tracks);
+        var lookup = new QuotationProductLookup(
+            new FakeProductRepository(world.Product), new FakeOptionDefinitionRepository(world.Size), new FakeProductImageLookup());
+
+        var found = await lookup.FindManyAsync(TenantId, [world.Medium.Id.Value], Ct);
+
+        Assert.Equal(tracks, found[world.Medium.Id.Value].TracksInventory);
+    }
+
     private static ProductImageRef Available(Guid fileId, string url, string? thumbnailUrl = null) =>
         new(fileId, TenantId, "image/png", true, url, thumbnailUrl);
 
