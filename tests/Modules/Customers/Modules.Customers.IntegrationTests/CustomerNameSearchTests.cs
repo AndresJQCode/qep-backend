@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Customers.Application;
 using Modules.Customers.Infrastructure.Persistence;
-using Modules.Geography.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
@@ -273,33 +272,4 @@ public sealed class CustomerNameSearchTests
         command.Parameters.AddRange(parameters);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
-
-    private static async Task<List<string>> ColumnAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(sql, connection);
-        var values = new List<string>();
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            values.Add(reader.GetValue(0).ToString()!);
-        }
-
-        return values;
-    }
-
-    private static async Task MigrateGeographyToLatestAsync(string connectionString)
-    {
-        await using var geography = new GeographyDbContext(
-            new DbContextOptionsBuilder<GeographyDbContext>()
-                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "geography"))
-                .Options);
-        await geography.Database.MigrateAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static CustomersDbContext NewCustomersContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<CustomersDbContext>()
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "customers"))
-            .Options);
 }

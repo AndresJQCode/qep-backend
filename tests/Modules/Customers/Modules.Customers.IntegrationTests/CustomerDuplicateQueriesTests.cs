@@ -21,21 +21,6 @@ public sealed class CustomerDuplicateQueriesTests
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
-    private static async Task<List<string>> ColumnAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(sql, connection);
-        var values = new List<string>();
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            values.Add(reader.GetValue(0).ToString()!);
-        }
-
-        return values;
-    }
-
     // Por SQL: la prueba trata de la consulta, no de las reglas de alta. Incompleto basta para llevar un documento.
     private static Task InsertAsync(
         string connection, Guid tenant, Guid id, string name, string? type, string? number,
