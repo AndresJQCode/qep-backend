@@ -314,4 +314,39 @@ public sealed class RestaurantChecksApiTests
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
     }
+
+    [Fact]
+    public async Task ReusingTheIdOfAnotherOpeningIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var restaurant = await ArrangeFloorAsync(factory, database);
+        var waiter = await InviteMemberAsync(factory, database, restaurant.Tenant, WaiterPermissions, "cashier");
+        var id = Guid.CreateVersion7();
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, id, TableId), HttpStatusCode.Created);
+
+        var otherTable = await OpenAsync(restaurant, restaurant.Manager, id, OtherTableId);
+        var otherWaiter = await OpenAsync(restaurant, waiter.Client, id, TableId);
+
+        await ProblemAsync(otherTable, HttpStatusCode.UnprocessableEntity, "restaurant.check.id_conflict");
+        await ProblemAsync(otherWaiter, HttpStatusCode.UnprocessableEntity, "restaurant.check.id_conflict");
+        Assert.Equal(1, await ChecksOfAsync(database, restaurant.Tenant.TenantId));
+        Assert.Equal("Free", (await restaurant.GetAsync()).Tables[1].Status);
+    }
+
+    [Fact]
+    public async Task MovingAReleasedCheckIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var restaurant = await ArrangeFloorAsync(factory, database);
+        var id = Guid.CreateVersion7();
+        await CheckAsync(await OpenAsync(restaurant, restaurant.Manager, id, TableId), HttpStatusCode.Created);
+        await CheckAsync(await ReleaseAsync(restaurant, restaurant.Manager, id), HttpStatusCode.OK);
+
+        var response = await MoveAsync(restaurant, restaurant.Manager, id, OtherTableId);
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "restaurant.check.closed");
+        Assert.Equal(["Free", "Free"], (await restaurant.GetAsync()).Tables.Select(table => table.Status));
+    }
 }
