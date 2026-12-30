@@ -507,6 +507,9 @@ public sealed class SaveOrderEditsHandler(
             // con ellas, y el detal o el piso cambian todos los descuentos.
             await OrderPricingRecalculation.ApplyAsync(
                 pricingLookup, settingsStore, priceRounding, command.TenantId, order, now, cancellationToken);
+            // Otra vez (tarjeta 941): una regla de redondeo nueva puede dejar una línea igual a lo pedido, y su motivo
+            // guardado reaparecería en el siguiente ajuste.
+            order.DropSettledChangeReasons();
             // Con el total ya recalculado y antes de persistir: consumidor final de una empresa de España tiene tope.
             order.EnsureFinalConsumerWithinLimit();
             if (order.RecalculatePaymentStatus(previousNetTotal, now) is { } paymentChange)

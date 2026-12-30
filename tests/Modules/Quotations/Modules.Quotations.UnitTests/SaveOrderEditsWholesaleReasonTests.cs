@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Domain.Pricing;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Fixtures = Modules.Quotations.UnitTests.WholesaleOrderFixtures;
@@ -27,7 +28,7 @@ public sealed class SaveOrderEditsWholesaleReasonTests
         RecordingQuotationLifecycleEventPublisher Lifecycle,
         SaveOrderEditsHandler Handler);
 
-    private static Harness NewHarness(Order order)
+    private static Harness NewHarness(Order order, params (string Currency, PriceRounding Rule)[] rounding)
     {
         var orders = new StubOrderListRepository(order);
         var audit = new RecordingQuotationAuditPublisher();
@@ -41,7 +42,7 @@ public sealed class SaveOrderEditsWholesaleReasonTests
             audit,
             new StubQuotationProductPricingLookup(catalog),
             settings,
-            new FixedTenantPriceRounding(),
+            new FixedTenantPriceRounding(rounding),
             new StubQuotationProductLookup(catalog.ToDictionary(
                 product => product.VariantId,
                 product => new QuotationVariantRef(
@@ -184,6 +185,31 @@ public sealed class SaveOrderEditsWholesaleReasonTests
 
         Assert.Null(ReasonOfA(order));
         Assert.Empty(harness.Orders.History);
+    }
+
+    // Pedida a 10,40 USD y ajustada a 10,30 con motivo: con la regla de 0 decimales las dos son 10, así que la línea volvió a lo
+    // pedido aunque nadie la tocó. El motivo no puede reaparecer en el siguiente ajuste.
+    [Fact]
+    public async Task ANewRoundingRuleThatSettlesALineDropsItsReason()
+    {
+        var order = Order.CreateFromWholesale(
+            OrderId.New(), Fixtures.TenantId, "PED-2026-0045",
+            new OrderHeader(Fixtures.ClientId, Fixtures.Advisor, "USD", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty, Fixtures.Account with { Currency = "USD" },
+            [Fixtures.Line(A, 1m, 10.40m)], null, Fixtures.Advisor, Fixtures.Now,
+            DateOnly.FromDateTime(Fixtures.Now.UtcDateTime), Fixtures.BuyerTenantId, Fixtures.PurchaseOrderId,
+            Fixtures.PurchaseOrderNumber);
+        SaveOrderEditsCommand Usd(decimal? unitPrice, string? notes, IReadOnlyList<WholesaleReasonRequest>? reasons) =>
+            new(
+                Fixtures.TenantId, order.Id.Value, order.Version, [new OrderItemAddition(A, 1m, unitPrice)],
+                OrderEditProofs.None, notes, GlobalScaleFloor: null, IsRetail: false, WholesaleReasons: reasons);
+        var wholeUnits = ("USD", new PriceRounding(0, PriceRoundingMode.Nearest));
+
+        await NewHarness(order).Handler.HandleAsync(Usd(10.30m, null, [new(A, "Descuento")]), Ct);
+        await NewHarness(order, wholeUnits).Handler.HandleAsync(Usd(null, "Entregar el lunes", null), Ct);
+        await NewHarness(order, wholeUnits).Handler.HandleAsync(Usd(9m, "Entregar el lunes", null), Ct);
+
+        Assert.Null(Assert.Single(order.WholesaleAdjustments).ChangeReason);
     }
 
     private sealed class NoOpOrderPaymentProofEventPublisher : IOrderPaymentProofEventPublisher
