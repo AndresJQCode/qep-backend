@@ -142,8 +142,12 @@ public static class TenantModuleKeys
     /// <c>CompleteInvoicingForSiigoTenants</c>.</summary>
     public static readonly TenantModuleKey Invoicing = TenantModuleKey.Define("invoicing");
 
+    /// <summary>Spec 2026-12-30 (restaurante, salón y mesas): el salón, sus mesas y las cuentas de mesa, dentro del módulo Pos.
+    /// Depende de <see cref="Pos"/> y queda fuera de <see cref="DefaultForNewTenants"/>: se prende por tenant.</summary>
+    public static readonly TenantModuleKey Restaurant = TenantModuleKey.Define("restaurant");
+
     public static readonly IReadOnlyList<TenantModuleKey> All =
-        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora, Invoicing];
+        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora, Invoicing, Restaurant];
 
     /// <summary>Claves que salieron del catálogo pero siguen escritas en filas viejas. Sólo se leen: no se ofrecen, no se prenden y
     /// nadie pregunta por ellas. Mientras haya filas, el <c>CHECK</c> las sigue aceptando.</summary>
@@ -192,6 +196,8 @@ public static class TenantModuleKeys
         [Coordinadora] = [Orders],
         // Spec 2026-12-15 (facturación electrónica): lo que se factura es un pedido.
         [Invoicing] = [Orders],
+        // Spec 2026-12-30 (restaurante): la cuenta de una mesa se cobra en el POS.
+        [Restaurant] = [Pos],
     };
 
     public static IReadOnlyList<TenantModuleKey> DependenciesOf(TenantModuleKey key) =>
