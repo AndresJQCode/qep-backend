@@ -328,6 +328,49 @@ public sealed class EmployeeRecordsApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(JsonValueKind.Null, removed.GetProperty("contract").GetProperty("salaries")[0].GetProperty("document").ValueKind);
     }
 
+    // 957: Storage admite nombres de hasta 260; la columna de cada registro tiene que guardar ese largo entero.
+    [Theory]
+    [InlineData("contract")]
+    [InlineData("salary")]
+    [InlineData("assignment")]
+    [InlineData("renewal")]
+    public async Task ADocumentNameOf260CharactersIsSaved(string record)
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        if (record == "renewal")
+        {
+            detail = await OkAsync(await tenant.Hr.PostAsJsonAsync(
+                $"{ContractUrl(tenant, detail)}/renewals", new { newEndDate = "2027-12-14" }, Ct));
+        }
+
+        var fileName = new string('c', 256) + ".pdf";
+        var fileId = _fixture.Documents.Seed(fileName: fileName);
+        var documentUrl = record switch
+        {
+            "contract" => $"{ContractUrl(tenant, detail)}/document",
+            "salary" => $"{ContractUrl(tenant, detail)}/salaries/{FirstSalaryId(detail)}/document",
+            "assignment" => $"{ContractUrl(tenant, detail)}/assignments/{FirstRecordId(detail, "assignments")}/document",
+            _ => $"{ContractUrl(tenant, detail)}/renewals/{FirstRecordId(detail, "renewals")}/document",
+        };
+
+        await OkAsync(await tenant.Hr.PutAsJsonAsync(documentUrl, new { fileId }, Ct));
+
+        var contract = (await GetEmployeeAsync(tenant, detail)).GetProperty("contract");
+        var document = record switch
+        {
+            "contract" => contract.GetProperty("document"),
+            "salary" => contract.GetProperty("salaries")[0].GetProperty("document"),
+            "assignment" => contract.GetProperty("assignments")[0].GetProperty("document"),
+            _ => contract.GetProperty("renewals")[0].GetProperty("document"),
+        };
+        Assert.Equal(fileName, document.GetProperty("fileName").GetString());
+    }
+
+    private static Guid FirstRecordId(JsonElement detail, string collection) =>
+        detail.GetProperty("contract").GetProperty(collection)[0].GetProperty("id").GetGuid();
+
     [Fact]
     public async Task ARejectedDocumentIs422AndWritesNothing()
     {

@@ -334,9 +334,9 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         employee.Property(value => value.BankCode).HasColumnName("bank_code").HasMaxLength(BankCatalog.BankCodeMaxLength);
         employee.Property(value => value.BankAccountType).HasColumnName("bank_account_type").HasConversion<string>().HasMaxLength(32);
         employee.Property(value => value.BankAccountNumber).HasColumnName("bank_account_number").HasMaxLength(17);
-        // 260 y no 255: Storage admite nombres de hasta 260, y uno más largo que la columna sería un 500.
+        // Como las demás columnas de nombre de PDF: Storage admite hasta 260, y uno más largo que la columna sería un 500.
         employee.Property(value => value.ResumeFileId).HasColumnName("resume_file_id");
-        employee.Property(value => value.ResumeFileName).HasColumnName("resume_file_name").HasMaxLength(260);
+        employee.Property(value => value.ResumeFileName).HasColumnName("resume_file_name").HasMaxLength(DocumentRef.FileNameMaxLength);
         employee.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
         employee.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         employee.Property(value => value.CreatedAt).HasColumnName("created_at");
@@ -399,7 +399,7 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         contract.Property(value => value.ConvertedToIndefiniteOn).HasColumnName("converted_to_indefinite_on");
         contract.Property(value => value.PreviousContractId).HasColumnName("previous_contract_id").HasConversion(ContractIdConverter);
         contract.Property(value => value.DocumentFileId).HasColumnName("document_file_id");
-        contract.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(255);
+        contract.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(DocumentRef.FileNameMaxLength);
         contract.Property(value => value.TerminationReason).HasColumnName("termination_reason").HasConversion<string>().HasMaxLength(32);
         contract.Property(value => value.TerminationNotes).HasColumnName("termination_notes").HasMaxLength(1000);
         contract.Property(value => value.CreatedAt).HasColumnName("created_at");
@@ -439,7 +439,7 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         salary.Property(value => value.Teleworker).HasColumnName("teleworker");
         salary.Property(value => value.BelowMinimumAcknowledged).HasColumnName("below_minimum_acknowledged");
         salary.Property(value => value.DocumentFileId).HasColumnName("document_file_id");
-        salary.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(255);
+        salary.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(DocumentRef.FileNameMaxLength);
         salary.Property(value => value.CreatedAt).HasColumnName("created_at");
         salary.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         salary.HasIndex(value => value.DocumentFileId)
@@ -460,7 +460,7 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         assignment.Property(value => value.SiteId).HasColumnName("site_id").HasConversion(SiteIdConverter);
         assignment.Property(value => value.WorkplaceId).HasColumnName("workplace_id").HasConversion(WorkplaceIdConverter);
         assignment.Property(value => value.DocumentFileId).HasColumnName("document_file_id");
-        assignment.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(255);
+        assignment.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(DocumentRef.FileNameMaxLength);
         assignment.Property(value => value.CreatedAt).HasColumnName("created_at");
         // Una configuración usada por un registro no se elimina (restrict): por eso el repositorio dice qué está en uso.
         assignment.HasOne<Position>().WithMany().HasForeignKey(value => value.PositionId).OnDelete(DeleteBehavior.Restrict);
@@ -483,7 +483,7 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         renewal.Property(value => value.NewEndDate).HasColumnName("new_end_date");
         renewal.Property(value => value.IsShort).HasColumnName("is_short");
         renewal.Property(value => value.DocumentFileId).HasColumnName("document_file_id");
-        renewal.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(255);
+        renewal.Property(value => value.DocumentFileName).HasColumnName("document_file_name").HasMaxLength(DocumentRef.FileNameMaxLength);
         renewal.Property(value => value.CreatedAt).HasColumnName("created_at");
         renewal.HasIndex(value => value.DocumentFileId)
             .HasFilter("document_file_id IS NOT NULL")

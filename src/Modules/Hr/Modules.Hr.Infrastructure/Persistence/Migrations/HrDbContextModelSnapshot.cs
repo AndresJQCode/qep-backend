@@ -163,8 +163,8 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnName("document_file_id");
 
                     b.Property<string>("DocumentFileName")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
                         .HasColumnName("document_file_name");
 
                     b.Property<DateOnly>("EffectiveDate")
@@ -270,8 +270,8 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnName("document_file_id");
 
                     b.Property<string>("DocumentFileName")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
                         .HasColumnName("document_file_name");
 
                     b.Property<bool>("IsShort")
@@ -520,8 +520,8 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnName("document_file_id");
 
                     b.Property<string>("DocumentFileName")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
                         .HasColumnName("document_file_name");
 
                     b.Property<string>("Duration")
@@ -980,8 +980,8 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnName("document_file_id");
 
                     b.Property<string>("DocumentFileName")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
                         .HasColumnName("document_file_name");
 
                     b.Property<DateOnly>("EffectiveDate")
