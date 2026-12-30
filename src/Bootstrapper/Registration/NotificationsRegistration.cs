@@ -65,6 +65,8 @@ internal static class NotificationsRegistration
         // Tarjetas 812 and 815: the bell notices of one person (the responsible, its hours; the lead of a project quotation) ask whether
         // they can still read it (projects.read, with the Projects module on).
         services.AddScoped<Modules.Notifications.Application.IProjectNoticeRecipients, ProjectNoticeRecipients>();
+        // Tarjeta 943: el aviso de la orden aprobada pregunta si quien la creó puede leerla (purchases.order.read, con Compras prendido).
+        services.AddScoped<Modules.Notifications.Application.IPurchaseNoticeRecipients, PurchaseNoticeRecipients>();
         return services;
     }
 }

@@ -641,6 +641,10 @@ public sealed class ConversationPushTests
         public Task<IReadOnlyDictionary<Guid, string>> ConversationContactNamesAsync(
             Guid tenantId, IReadOnlyCollection<Guid> conversationIds, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Names are down.");
+
+        public Task<IReadOnlyDictionary<Guid, string>> SupplierNamesAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> supplierIds, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Names are down.");
     }
 
     /// <summary>Records every send; there is no FCM in the tests.</summary>

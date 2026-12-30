@@ -423,19 +423,22 @@ public sealed class StockQueryTests
             ("d", order));
         Assert.Equal(5m, await reserved());
 
-        // Consumir devuelve lo que consumió: de ahí sale la reserva nueva si el asiento se deshace.
-        var consumed = await InDemandScopeAsync(
-            factory, (demands, _) => demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct));
+        // Consumir deja las filas como Consumed: de ahí sale la reserva nueva si el asiento se deshace.
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct);
+            return true;
+        });
 
-        Assert.Equal([2m, 3m], consumed.Select(reservation => reservation.Quantity).Order().ToArray());
-        Assert.All(consumed, reservation => Assert.Equal(ReservationStatus.Consumed, reservation.Status));
         Assert.Equal(0m, await reserved());
-        Assert.Equal(2L, await ScalarAsync<long>(
-            database, "SELECT count(*) FROM wms.reservations WHERE demand_id = @d AND status = 'Consumed'", ("d", order)));
+        Assert.Equal("2,3", await ScalarAsync<string>(
+            database,
+            "SELECT string_agg(trim_scale(quantity)::text, ',' ORDER BY quantity) FROM wms.reservations WHERE demand_id = @d AND status = 'Consumed'",
+            ("d", order)));
 
         await InDemandScopeAsync(factory, async (demands, _) =>
         {
-            await demands.ReopenAsync(consumed, Ct);
+            await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineA, lineB], Ct);
             return true;
         });
         Assert.Equal(5m, await reserved());
@@ -451,6 +454,85 @@ public sealed class StockQueryTests
         Assert.Equal(7m, await reserved());
         Assert.Equal(2L, await ScalarAsync<long>(
             database, "SELECT count(*) FROM wms.reservations WHERE demand_id = @d AND status = 'Released'", ("d", order)));
+    }
+
+    // Tarjeta 945: sólo se reabre la línea cuya ÚLTIMA reserva quedó consumida; una que se consumió, se reabrió y se liberó ya no vuelve.
+    [Fact]
+    public async Task OnlyALineWhoseLastDemandWasConsumedReopens()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        var order = Guid.CreateVersion7();
+        var lineA = Guid.CreateVersion7();
+        var lineB = Guid.CreateVersion7();
+        await OpenDemandAsync(factory, s, 2, order, lineA);
+        await OpenDemandAsync(factory, s, 3, order, lineB);
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ConsumeAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct);
+            return true;
+        });
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineB], Ct);
+            return true;
+        });
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.CloseAllAsync(s.TenantId, InventoryDocumentTypes.Order, order, Ct);
+            return true;
+        });
+
+        await InDemandScopeAsync(factory, async (demands, _) =>
+        {
+            await demands.ReopenConsumedAsync(s.TenantId, InventoryDocumentTypes.Order, order, [lineA, lineB], Ct);
+            return true;
+        });
+
+        Assert.Equal(
+            $"{lineA}:2",
+            await ScalarAsync<string>(
+                database,
+                """
+                SELECT string_agg(demand_line_id::text || ':' || trim_scale(quantity)::text, ',')
+                FROM wms.reservations WHERE demand_id = @d AND status = 'Open'
+                """,
+                ("d", order)));
+    }
+
+    // Tarjeta 945: lo que sube una línea se suma a lo que ya le faltaba; abrir otra chocaría con IX_reservations_open_demand.
+    [Fact]
+    public async Task RaisingAnOpenDemandAddsToIt()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        var order = Guid.CreateVersion7();
+        var lineA = Guid.CreateVersion7();
+        var lineB = Guid.CreateVersion7();
+        await OpenDemandAsync(factory, s, 3, order, lineA);
+
+        foreach (var line in new[] { lineA, lineB })
+        {
+            await InDemandScopeAsync(factory, async (demands, _) =>
+            {
+                await demands.RaiseAsync(
+                    new DemandLine(s.TenantId, s.OwnerId, s.VariantId, 2, InventoryDocumentTypes.Order, order, line), s.WarehouseId, Ct);
+                return true;
+            });
+        }
+
+        Func<Guid, Task<string>> rows = line => ScalarAsync<string>(
+            database,
+            """
+            SELECT string_agg(status || ':' || trim_scale(quantity)::text, ',' ORDER BY created_at, id)
+            FROM wms.reservations WHERE demand_id = @d AND demand_line_id = @l
+            """,
+            ("d", order),
+            ("l", line));
+        Assert.Equal("Released:3,Open:5", await rows(lineA));
+        Assert.Equal("Open:2", await rows(lineB));
     }
 
     [Fact]

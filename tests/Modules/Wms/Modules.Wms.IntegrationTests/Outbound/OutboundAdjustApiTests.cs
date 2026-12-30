@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Inventory;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPackingApiTests;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPickingApiTests;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -60,6 +62,47 @@ public sealed class OutboundAdjustApiTests
             (await ScalarAsync<string>(f.Database, "SELECT status FROM wms.incidents WHERE id = @i", ("i", incidentId)),
              await ScalarAsync<string>(f.Database, "SELECT resolution FROM wms.incidents WHERE id = @i", ("i", incidentId))));
         Assert.Equal("InProgress", (await Tasks.TaskApiSupport.GetAsync(f.Manager, pack.Id)).Status);
+    }
+
+    // Tarjeta 945: la línea que sube todavía tiene demanda abierta (un faltante sin reponer): Adjust suma a ésa en vez de abrir otra.
+    [Fact]
+    public async Task AdjustRaisesALineWithOpenDemand()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pack, packer, _) = await PackedAsync(f, 5);
+        using var _p = packer;
+        f.Orders.Update(order.Id, current => current with
+        {
+            Version = current.Version + 1,
+            Lines = [.. current.Lines.Select(line => line with { Quantity = 7 })],
+        });
+        var incidentId = (await ProblemOfAsync(await FinishRawAsync(packer, pack))).GetProperty("incidentId").GetGuid();
+        // El faltante sin reponer, por el puerto: finish sólo crea la novedad con todo empacado.
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+        {
+            var demands = scope.ServiceProvider.GetRequiredService<IDemandReservations>();
+            await demands.OpenAsync(
+                new DemandLine(
+                    Guid.Parse(TenantId), f.Setup.OwnerId, f.Variant, 1, InventoryDocumentTypes.Order, order.Id, order.Lines[0].LineId),
+                f.WarehouseId,
+                TestContext.Current.CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var resolved = await f.Manager.PostAsJsonAsync(
+            $"{WmsUrl()}/incidents/{incidentId}/resolve", new { version = 1, resolution = "Adjust" }, TestContext.Current.CancellationToken);
+
+        Assert.True(resolved.IsSuccessStatusCode, await BodyAsync(resolved));
+        // Una sola abierta: lo que ya faltaba más lo que subió.
+        Assert.Equal(
+            "3",
+            await ScalarAsync<string>(
+                f.Database,
+                """
+                SELECT coalesce(string_agg(trim_scale(quantity)::text, ','), '')
+                FROM wms.reservations WHERE demand_id = @d AND status = 'Open' AND location_id IS NULL
+                """,
+                ("d", order.Id)));
     }
 
     // Revisión final T7 G1: lo que el Adjust suelta dentro de una placa queda libre en ella hasta que su Putaway de devolución lo saque. Mientras

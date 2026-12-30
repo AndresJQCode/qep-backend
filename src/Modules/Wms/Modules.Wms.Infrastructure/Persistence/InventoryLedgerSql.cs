@@ -133,6 +133,30 @@ internal static class InventoryLedgerSql
           LEFT JOIN demand d ON (d.tenant_id, d.owner_id, d.warehouse_id, d.variant_id) = (k.tenant_id, k.owner_id, k.warehouse_id, k.variant_id);
         """;
 
+    // Tarjeta 945: las mismas filas que CreateStockSummaryViewWithDemandReservations en una sola pasada (UNION ALL y un GROUP BY). Con
+    // los CTE, `physical` se materializa (se usa dos veces) y agrupa los saldos de todos los tenants antes de filtrar; así el filtro por
+    // tenant y variante baja a las dos tablas. Mismas siete columnas, orden y tipos.
+    public const string CreateStockSummaryViewInOnePass = """
+        CREATE OR REPLACE VIEW wms.v_stock_summary AS
+        SELECT x.tenant_id, x.owner_id, x.warehouse_id, x.variant_id,
+               sum(x.on_hand) AS on_hand, sum(x.received) AS received, sum(x.available) AS available, sum(x.pickable) AS pickable,
+               sum(x.reserved) AS reserved, sum(x.blocked) AS blocked, sum(x.in_transit) AS in_transit
+          FROM (
+            SELECT r.tenant_id, r.owner_id, r.warehouse_id, r.variant_id,
+                   CASE WHEN NOT r.is_virtual THEN r.on_hand ELSE 0 END                                                      AS on_hand,
+                   CASE WHEN NOT r.is_virtual AND r.status = 'Received' THEN r.on_hand ELSE 0 END                            AS received,
+                   r.available, r.pickable,
+                   CASE WHEN NOT r.is_virtual THEN r.reserved ELSE 0 END                                                     AS reserved,
+                   CASE WHEN NOT r.is_virtual AND r.status IN ('Blocked', 'Quarantine', 'Damaged') THEN r.on_hand ELSE 0 END AS blocked,
+                   CASE WHEN r.location_role = 'Transit' THEN r.on_hand ELSE 0 END                                           AS in_transit
+              FROM wms.v_stock_rows r
+            UNION ALL
+            SELECT d.tenant_id, d.owner_id, d.warehouse_id, d.variant_id, 0, 0, -d.quantity, 0, d.quantity, 0, 0
+              FROM wms.reservations d
+             WHERE d.status = 'Open' AND d.location_id IS NULL) x
+         GROUP BY x.tenant_id, x.owner_id, x.warehouse_id, x.variant_id;
+        """;
+
     // Spec §11.2: las FKs internas son ON DELETE RESTRICT (una ubicación con movimientos no se borra, se desactiva). Salen de una
     // tabla particionada hacia tablas normales, que PostgreSQL permite; ninguna apunta a stock_movements. Sin FKs a otros esquemas.
     public const string CreateInternalForeignKeys = """

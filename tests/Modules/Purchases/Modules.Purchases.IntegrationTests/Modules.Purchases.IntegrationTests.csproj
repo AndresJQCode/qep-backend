@@ -14,4 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\WmsStockSeeding.cs" Link="Shared\WmsStockSeeding.cs" />
+  </ItemGroup>
 </Project>

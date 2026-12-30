@@ -11,13 +11,17 @@ public static class PurchaseOrderEventOrigins
 }
 
 /// <summary>
-/// <c>purchases.order.received.v1</c> en el outbox de plataforma, en el mismo <c>SaveChanges</c> que el cambio de estado.
-/// El inventario básico del WMS lo consume para sumar lo recibido a la bodega principal.
+/// Los eventos de una orden de compra en el outbox de plataforma, cada uno en el mismo <c>SaveChanges</c> que el cambio de
+/// estado: <c>purchases.order.received.v1</c> (el inventario básico del WMS suma lo recibido a la bodega principal) y
+/// <c>purchases.order.wholesale-confirmed.v1</c> (la campana avisa a quien creó la orden, tarjeta 943).
 /// </summary>
 public interface IPurchaseOrderEventPublisher
 {
     /// <summary>Se llama justo después de <see cref="PurchaseOrder.Receive"/>: la versión del evento es la que dejó esa mutación.</summary>
     void PublishReceived(PurchaseOrder order, string origin, DateTimeOffset occurredAt);
+
+    /// <summary>Se llama sólo cuando <see cref="PurchaseOrder.ApplyWholesalerApproval"/> confirmó la orden.</summary>
+    void PublishWholesaleConfirmed(PurchaseOrder order, DateTimeOffset occurredAt);
 }
 
 /// <summary>
@@ -58,3 +62,34 @@ public sealed record PurchaseOrderReceivedEvent(
 }
 
 public sealed record PurchaseOrderReceivedLine(Guid lineId, Guid? variantId, decimal quantity);
+
+/// <summary>
+/// El contrato de <c>purchases.order.wholesale-confirmed.v1</c>: la aprobación del mayorista confirmó la orden. Los nombres en
+/// camelCase son el contrato con la campana. No lleva precios, líneas ni motivos.
+/// </summary>
+public sealed record PurchaseOrderWholesaleConfirmedEvent(
+    Guid tenantId,
+    Guid purchaseOrderId,
+    string purchaseOrderNumber,
+    Guid supplierId,
+    Guid createdByMemberId,
+    bool withChanges,
+    DateTimeOffset occurredAt)
+{
+    public const string EventName = "purchases.order.wholesale-confirmed.v1";
+
+    /// <summary><c>withChanges</c> es el dato que ya guarda la orden, el mismo que muestra su detalle.
+    /// <paramref name="occurredAt"/> es cuándo se confirmó, no cuándo aprobó el mayorista.</summary>
+    public static PurchaseOrderWholesaleConfirmedEvent From(PurchaseOrder order, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        return new PurchaseOrderWholesaleConfirmedEvent(
+            order.TenantId,
+            order.Id.Value,
+            order.Number,
+            order.SupplierId,
+            order.CreatedByMemberId,
+            order.ConfirmedWithChanges,
+            occurredAt);
+    }
+}

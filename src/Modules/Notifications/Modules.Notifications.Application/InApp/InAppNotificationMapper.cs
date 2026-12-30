@@ -24,6 +24,7 @@ internal static class InAppNotificationMapper
 
         var actorIds = new HashSet<Guid>();
         var conversationIds = new HashSet<Guid>();
+        var supplierIds = new HashSet<Guid>();
         for (var index = 0; index < entries.Count; index++)
         {
             if (IsTaskAssigned(entries[index].Kind))
@@ -31,6 +32,16 @@ internal static class InAppNotificationMapper
                 if (GuidOf(stored[index], "actorMemberId") is { } assigner)
                 {
                     actorIds.Add(assigner);
+                }
+
+                continue;
+            }
+
+            if (entries[index].Kind == InAppNotificationKind.WholesaleOrderApproved)
+            {
+                if (GuidOf(stored[index], "supplierId") is { } supplier)
+                {
+                    supplierIds.Add(supplier);
                 }
 
                 continue;
@@ -58,6 +69,9 @@ internal static class InAppNotificationMapper
         var contactNames = conversationIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await names.ConversationContactNamesAsync(tenantId, conversationIds, cancellationToken);
+        var supplierNames = supplierIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await names.SupplierNamesAsync(tenantId, supplierIds, cancellationToken);
 
         var dtos = new List<InAppNotificationDto>(entries.Count);
         for (var index = 0; index < entries.Count; index++)
@@ -69,7 +83,7 @@ internal static class InAppNotificationMapper
                 entry.CreatedAt,
                 entry.ReadAt,
                 entry.ResolvedAt,
-                DataOf(entry.Kind, stored[index], actorNames, contactNames, now)));
+                DataOf(entry.Kind, stored[index], actorNames, contactNames, supplierNames, now)));
         }
 
         return dtos;
@@ -80,6 +94,7 @@ internal static class InAppNotificationMapper
         JsonElement stored,
         IReadOnlyDictionary<Guid, string> actorNames,
         IReadOnlyDictionary<Guid, string> contactNames,
+        IReadOnlyDictionary<Guid, string> supplierNames,
         DateTimeOffset now)
     {
         var data = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -105,6 +120,11 @@ internal static class InAppNotificationMapper
                     ? JsonSerializer.SerializeToElement(assignerName)
                     : Null;
                 break;
+            case InAppNotificationKind.WholesaleOrderApproved:
+                data["supplierName"] = GuidOf(stored, "supplierId") is { } supplier && supplierNames.TryGetValue(supplier, out var supplierName)
+                    ? JsonSerializer.SerializeToElement(supplierName)
+                    : Null;
+                break;
             case InAppNotificationKind.ExportReady when !IsStillValid(stored, now):
                 data["downloadUrl"] = Null;
                 break;
@@ -122,6 +142,8 @@ internal static class InAppNotificationMapper
         InAppNotificationKind.SupportCustomerReplied => ["ticketId", "ticketNumber"],
         InAppNotificationKind.SupportTicketUnassigned => ["ticketId", "ticketNumber", "thresholdHours"],
         InAppNotificationKind.WholesaleOrderPendingApproval => ["orderId", "orderNumber", "resolution"],
+        // supplierName lo pone DataOf; el supplierId guardado no se sirve.
+        InAppNotificationKind.WholesaleOrderApproved => ["purchaseOrderId", "purchaseOrderNumber", "withChanges"],
         InAppNotificationKind.ServiceChargesOverdue => ["overdueCount", "runDate"],
         InAppNotificationKind.ServicePriceReviewsDue => ["dueCount", "heldCount", "runDate"],
         InAppNotificationKind.SupportTaskAssigned or InAppNotificationKind.SupportTicketAssigned => ["ticketId", "ticketNumber", "resolution"],

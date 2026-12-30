@@ -25,26 +25,32 @@ public interface IDemandReservations
     /// <c>IX_reservations_open_demand</c>.</summary>
     Task OpenAsync(DemandLine line, Guid warehouseId, CancellationToken ct);
 
+    /// <summary>Suma la cantidad a la demanda abierta de la línea: la cierra y abre una por la suma, en la bodega de esa fila. Sin abierta,
+    /// la abre en <paramref name="warehouseId"/>. Guarda antes de volver, como <see cref="RestoreAsync"/>: quien busque después la
+    /// abierta de la línea la encuentra.</summary>
+    Task RaiseAsync(DemandLine line, Guid warehouseId, CancellationToken ct);
+
     /// <summary>Libera todas las reservas de demanda abiertas del documento y las guarda antes de volver, para que una reserva nueva de
     /// la misma línea no choque con la vieja.</summary>
     Task CloseAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct);
 
-    /// <summary>Consume todas las reservas de demanda abiertas del documento (la mercancía salió) y devuelve lo consumido: de ahí sale la
-    /// reserva nueva si el asiento se deshace (<see cref="ReopenAsync"/>).</summary>
-    Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct);
+    /// <summary>Consume todas las reservas de demanda abiertas del documento (la mercancía salió). Si la entrega se deshace, las líneas que
+    /// el ledger no movió se reabren desde lo consumido (<see cref="ReopenConsumedAsync"/>).</summary>
+    Task ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct);
 
-    /// <summary>Vuelve a abrir una reserva por cada una de las consumidas, con su misma bodega, variante, línea y cantidad.</summary>
-    Task ReopenAsync(IReadOnlyList<Reservation> consumed, CancellationToken ct);
+    /// <summary>Reabre la demanda de cada línea cuya última reserva quedó Consumed, con su bodega, variante y cantidad. Sin filas, nada.</summary>
+    Task ReopenConsumedAsync(
+        Guid tenantId, string demandType, Guid demandId, IReadOnlyCollection<Guid> demandLineIds, CancellationToken ct);
 
     /// <summary>T5: lo apartado por ubicación de una línea (<paramref name="covered"/>) deja de contar como demanda. Cierra la reserva de demanda
     /// abierta de la línea y abre otra por el resto (<c>cantidad - covered</c>), si queda algo: <c>Quantity</c> es inmutable. Una línea sin
-    /// reserva de demanda (la que el inventario básico apartó por lote o serie) no hace nada. Guarda antes de volver, por el índice único
-    /// parcial de las abiertas.</summary>
+    /// reserva de demanda (la de lote o serie de un pedido reservado antes de la tarjeta 945) no hace nada. Guarda antes de volver, por el
+    /// índice único parcial de las abiertas.</summary>
     Task ShrinkAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal covered, CancellationToken ct);
 
     /// <summary>T5d: lo apartado por ubicación de una línea (<paramref name="released"/>) se soltó (la reposición quedó corta o se canceló) y vuelve a
     /// contar como demanda: cierra la reserva de demanda abierta de la línea, si la hay, y abre otra por la suma. Una línea que nunca tuvo
-    /// reserva de demanda (lote o serie en el inventario básico) no hace nada. Guarda antes de volver, como <see cref="ShrinkAsync"/>.</summary>
+    /// reserva de demanda (la de lote o serie de un pedido reservado antes de la tarjeta 945) no hace nada. Guarda antes de volver, como <see cref="ShrinkAsync"/>.</summary>
     Task RestoreAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal released, CancellationToken ct);
 
     /// <summary>Pasa a la cola de la unidad de trabajo los cambios de saldo anotados por las operaciones anteriores; ésta los encola con los
