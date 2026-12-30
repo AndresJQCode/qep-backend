@@ -2180,11 +2180,16 @@ la migración `AddOrderOwnData` desde su cotización.
 - Un elemento nulo en `items` o `gifts` (crear, guardar y sus vistas previas) o en `toAdd`
   (`POST /orders/{id}/items`) se marca en su posición: `items[0]`, `gifts[0]`, `toAdd[0]`. `toAdd` ausente
   o `null` responde en `toAdd`.
+- Lo mismo con `proofs.add`, `proofs.update` y `withholdingPercentages` (guardar y vista previa),
+  `paymentProofs` (crear, su vista previa, convertir y sumar comprobantes) y `updatedProofs` (sumar
+  comprobantes): `proofs.add[0]`, `paymentProofs[0]`, etc.
+- `paymentMethod` con el carácter NUL (crear y su vista previa) responde en `paymentMethod`.
 - Una nota con el carácter NUL responde en `notes`, en las rutas que la reciben: crear, guardar y sus vistas
   previas, convertir y sumar comprobantes.
 - Sólo en `PUT /orders/{id}` y `POST /orders/{id}/preview`: `items`, `gifts` y `wholesaleReasons` admiten
-  500 elementos cada una, o los que el pedido ya tiene de esa lista si son más; una lista que pasa da un solo
-  error, el suyo.
+  500 elementos cada una, o los que el pedido ya tiene de esa lista si son más (`wholesaleReasons` admite
+  además tantos como líneas pagadas); una lista que pasa da un solo error, el suyo. Al guardar, si alguna pasa
+  de 500 y la versión de `If-Match` es vieja, responde 412 `concurrency.conflict` antes que el tope.
 - Sólo en esas dos rutas: la nota admite 4.000 caracteres, medidos recortados, o el largo de la nota guardada
   si es mayor. Una nota larga guardada se puede reenviar y acortar, pero no crecer.
 

@@ -344,3 +344,16 @@ Ninguno está aprobado en la tarjeta. Los que ésta tienta:
 
 No queda a su criterio: los topes, contra qué se comparan, el orden de las comprobaciones, las claves de `errors`, los mensajes ni las decisiones de
 «Diseño».
+
+## Ajustes de la revisión
+
+La revisión amplió el alcance antes del merge (tarjeta `Deuda:`). Manda sobre lo que arriba diga otra cosa.
+
+- **Versión vieja y lista sobre 500:** al guardar responde 412 y no el tope; el pedido pudo encoger. Sólo se compara cuando ya
+  hubo que leer el pedido.
+- **Tope de motivos:** el mayor entre 500, `RequestedLines` y las líneas pagadas, porque un mayorista sin captura las captura en
+  el mismo guardado.
+- **Entran los elementos nulos** de `proofs.add`, `proofs.update`, `withholdingPercentages`, `paymentProofs` y `updatedProofs`
+  (antes en «Lo que queda fuera»).
+- **Entra el NUL en `paymentMethod`** (crear y su vista previa). Los demás textos libres siguen fuera.
+- **Un solo recorrido de duplicados y una sola condición de texto guardable**, en `OrderRequestRules`.
