@@ -480,6 +480,7 @@ app.MapCarrierEndpoints();
 app.MapReportingEndpoints();
 app.MapPlatformEndpoints();
 app.MapPosEndpoints();
+app.MapRestaurantEndpoints();
 app.MapIntegrationsEndpoints();
 // Spec 2026-10-15 §4.3: el inicio anónimo de la instalación de Shopify, con el limitador por IP de las superficies públicas.
 app.MapShopifyInstallEndpoints(RateLimiterPolicies.Public);

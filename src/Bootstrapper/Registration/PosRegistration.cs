@@ -63,6 +63,9 @@ internal static class PosRegistration
         services.AddScoped<
             ICommandHandler<CreatePosCustomerCommand, PosCustomerOptionResponse>,
             CreatePosCustomerHandler>();
+        // Restaurante (spec 2026-12-30): mismo módulo, mismos validadores por ensamblado.
+        services.AddScoped<IQueryHandler<GetFloorQuery, FloorDto>, GetFloorHandler>();
+        services.AddScoped<ICommandHandler<ReplaceFloorLayoutCommand, FloorDto>, ReplaceFloorLayoutHandler>();
         services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
         return services;
     }

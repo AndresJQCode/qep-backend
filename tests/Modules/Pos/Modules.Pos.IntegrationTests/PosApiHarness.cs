@@ -147,6 +147,17 @@ internal static class PosApiHarness
             """,
             ("tenantId", tenantId));
 
+    /// <summary>`restaurant` depende de `pos`: se prende después de <see cref="EnablePosAsync"/>.</summary>
+    public static Task EnableRestaurantAsync(PostgreSqlContainer database, Guid tenantId) =>
+        ExecuteSqlAsync(
+            database,
+            """
+            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
+            VALUES (@tenantId, 'restaurant', now(), 'manual')
+            ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
+            """,
+            ("tenantId", tenantId));
+
     // Spec 2026-10-08 §3: apagar ya no borra la fila, la deja inactiva (el SQL de respaldo del README).
     public static Task DisablePosAsync(PostgreSqlContainer database, Guid tenantId) =>
         DisableModuleAsync(database, tenantId, "pos");
@@ -339,8 +350,15 @@ internal static class PosApiHarness
     /// <summary>Copia de ReportingApiHarness.InviteActiveAdvisorAsync con el rol `cashier`. Prende `pos`
     /// antes de invitar: sin él Cajero no concede nada y la invitación responde 422
     /// `tenancy.membership.role_unavailable` (spec 2026-11-15).</summary>
-    public static async Task<InvitedCashier> InviteCashierAsync(
-        QepApiFactory factory, PostgreSqlContainer database, PosTenant tenant, params string[] permissions)
+    public static Task<InvitedCashier> InviteCashierAsync(
+        QepApiFactory factory, PostgreSqlContainer database, PosTenant tenant, params string[] permissions) =>
+        InviteMemberAsync(factory, database, tenant, permissions, CashierRole);
+
+    /// <summary>Un miembro activo con <paramref name="roles"/>. El stub toma los permisos del header, no del rol:
+    /// <paramref name="permissions"/> es lo que su cliente puede hacer. Los roles que se siembran al prender una capacidad no
+    /// existen si la fila se escribe por SQL, así que aquí se invita con un rol del alta.</summary>
+    public static async Task<InvitedCashier> InviteMemberAsync(
+        QepApiFactory factory, PostgreSqlContainer database, PosTenant tenant, string[] permissions, params string[] roles)
     {
         await EnablePosAsync(database, tenant.TenantId);
         // Quien invita tiene que tener lo que concede (techo de privilegios): el dueño declara los permisos de admin.
@@ -349,7 +367,7 @@ internal static class PosApiHarness
         var email = $"cashier-{Guid.CreateVersion7():N}@example.com";
         var invited = await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenant.TenantId}/memberships",
-            new { email, displayName = "Cajero Invitado", roles = CashierRole },
+            new { email, displayName = "Cajero Invitado", roles },
             TestContext.Current.CancellationToken);
         invited.EnsureSuccessStatusCode();
         var membership = await invited.Content.ReadFromJsonAsync<InvitedMembershipDto>(
