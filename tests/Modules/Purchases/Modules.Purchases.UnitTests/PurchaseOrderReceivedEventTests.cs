@@ -14,6 +14,11 @@ internal sealed class RecordingPurchaseOrderEvents : IPurchaseOrderEventPublishe
 
     public void PublishReceived(PurchaseOrder order, string origin, DateTimeOffset occurredAt) =>
         Received.Add(PurchaseOrderReceivedEvent.From(order, origin, occurredAt));
+
+    public List<PurchaseOrderWholesaleConfirmedEvent> WholesaleConfirmed { get; } = [];
+
+    public void PublishWholesaleConfirmed(PurchaseOrder order, DateTimeOffset occurredAt) =>
+        WholesaleConfirmed.Add(PurchaseOrderWholesaleConfirmedEvent.From(order, occurredAt));
 }
 
 /// <summary>
