@@ -180,6 +180,10 @@ internal static class HrRegistration
         services.AddScoped<
             ICommandHandler<Modules.Hr.Application.OpenHrUploadSessionCommand, Modules.Hr.Application.HrUploadSessionDto>,
             Modules.Hr.Application.OpenHrUploadSessionHandler>();
+        // La hoja de vida (spec 950): sus propias rutas, con permisos de empleado y no de contrato.
+        services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.OpenEmployeeResumeUploadSessionCommand, Modules.Hr.Application.HrUploadSessionDto>,
+            Modules.Hr.Application.OpenEmployeeResumeUploadSessionHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Hr.Application.GetHrFileDownloadUrlQuery, Modules.Hr.Application.HrDownloadUrlDto>,
             Modules.Hr.Application.GetHrFileDownloadUrlHandler>();

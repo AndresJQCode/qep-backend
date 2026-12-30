@@ -1,0 +1,33 @@
+using BuildingBlocks.Application;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Modules.Hr.Application;
+
+namespace Modules.Hr.Api;
+
+/// <summary>
+/// La hoja de vida del empleado (spec 950). Tiene rutas propias para que quien sólo gestiona empleados no necesite los permisos de
+/// contrato que piden las de <c>/files/*</c>. Abrir la subida y escribir piden <c>hr.employee.manage</c> (el handler exige además
+/// <c>hr.employee.read</c>).
+/// </summary>
+internal static class EmployeeResumeEndpoints
+{
+    public static void MapEmployeeResume(this RouteGroupBuilder group)
+    {
+        group.MapPost("/employees/resume/upload-session", OpenUploadSessionAsync)
+            .RequireAuthorization(HrPermissions.EmployeeRead, HrPermissions.EmployeeManage)
+            .Accepts<HrUploadSessionRequest>("application/json")
+            .Produces<HrUploadSessionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    // Un campo ausente es un archivo inválido: el handler lo rechaza con hr.file.invalid, nunca un 400 de binding.
+    private static async Task<IResult> OpenUploadSessionAsync(
+        Guid tenantId, HrUploadSessionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new OpenEmployeeResumeUploadSessionCommand(
+                tenantId, request.FileName ?? string.Empty, request.MimeType ?? string.Empty, request.SizeBytes ?? 0),
+            cancellationToken));
+}
