@@ -89,8 +89,8 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
 /// <summary>
 /// El conteo por RFID de una estantería (tarjetas 974 y 976): compara, propone un ajuste <c>CountVariance</c> por cada diferencia que cabe
 /// en una sola clave de saldo (<see cref="CountVarianceProposer"/>; el stock no se mueve hasta que otra persona lo apruebe y
-/// contabilice), abre un <c>Count</c> por slot de las que no caben (<see cref="RfidCountRules.SlotsToCount"/>) y guarda el conteo,
-/// todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
+/// contabilice), abre un <c>Count</c> por slot de las que no caben (<see cref="RfidCountRules.SlotsToCount"/>), propone la entrada de un
+/// producto no esperado con su slot (<c>placements</c>) y guarda el conteo, todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
 /// variantes; la segunda, bajo <see cref="RfidCountLock"/>, es la única que decide. Con el candado puesto no abre otra conexión, salvo
 /// la de Catalog si entre las dos lecturas apareció una variante que no se había pedido. Ruta IK.
 /// </summary>
@@ -106,6 +106,8 @@ public sealed class SubmitRfidCountHandler(
     IIncidentRepository incidents,
     CountVarianceProposer proposer,
     TaskIncidentRecorder recorder,
+    IOwnerRepository owners,
+    IWmsProvisioner provisioner,
     IRfidCountRepository rfidCounts,
     IOperationReceipts operationReceipts,
     IClock clock)
@@ -128,12 +130,16 @@ public sealed class SubmitRfidCountHandler(
 
         var scope = await RfidCountRack.ResolveAsync(
             warehouses, command.TenantId, command.WarehouseId, command.LocationId, cancellationToken);
+        RfidCountRack.EnsureSlots(scope, command.Placements.Select(item => item!.LocationId));
+        // Lo que se ajuste de un producto no esperado es del dueño propio. Va antes de la transacción, como el huso.
+        var self = await SelfAsync(command, cancellationToken);
         // El huso y Catalog se consultan por otra conexión. Pedirla con el candado puesto obliga a quien lo tiene a competir por el
         // pool del pod con los que esperan ese candado.
         var day = await numberingDay.OfAsync(command.TenantId, now, cancellationToken);
         RfidCountQuantity[] quantities =
             [.. command.Quantities.Select(item => new RfidCountQuantity(item!.VariantId, item.Quantity!.Value))];
         var variants = new RfidCountVariants();
+        var slotOf = command.Placements.ToDictionary(item => item!.VariantId, item => item!.LocationId);
         Guid[] placed = [.. command.Placements.Select(item => item!.VariantId)];
         Task<RfidCountReading> ReadAsync() => reader.ReadAsync(
             command.TenantId, scope.LocationIds, command.Epcs!, quantities, placed, variants, cancellationToken);
@@ -146,23 +152,7 @@ public sealed class SubmitRfidCountHandler(
         var reading = await ReadAsync();
 
         var submission = new Submission(command, scope, Guid.CreateVersion7(), member, day, occurredAt, now);
-        List<Difference> differences =
-        [
-            .. reading.Products
-                .Where(product => product.Result.AdjustableKey is not null)
-                .Select(product => new Difference(
-                    product.Variant.VariantId,
-                    product.Result.AdjustableKey!.Value,
-                    product.Result.ExpectedQty,
-                    product.Result.CountedQty)),
-        ];
-        List<StockKey> counts =
-        [
-            .. reading.Products.SelectMany(product => RfidCountRules.SlotsToCount(
-                product.Result,
-                product.Balances,
-                location => scope.Warehouse.IsReceiving(new LocationId(location)))),
-        ];
+        var (differences, counts) = Split(scope, reading, slotOf, self);
         // Los count-key y los Count abiertos van antes que cualquier numeración (adj-seq, incident-seq, task-seq).
         var targets = await recorder.LockCountTargetsAsync(command.TenantId, scope.Warehouse, counts, cancellationToken);
         var adjustments = await AdjustAsync(submission, differences, cancellationToken);
@@ -205,6 +195,54 @@ public sealed class SubmitRfidCountHandler(
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
+    }
+
+    private async Task<Guid?> SelfAsync(SubmitRfidCountCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Placements.Count == 0)
+        {
+            return null;
+        }
+
+        await provisioner.EnsureAsync(command.TenantId, cancellationToken);
+        return (await owners.GetSelfAsync(command.TenantId, cancellationToken)).Id.Value;
+    }
+
+    // Lo que se propone como ajuste y lo que se manda a contar, en el orden de los productos. Un no esperado con su slot entra al dueño
+    // propio, sin lote y Available; si el producto va por lote el ajuste no se podría contabilizar sin él, así que se cuenta el slot.
+    private static (List<Difference> Differences, List<StockKey> Counts) Split(
+        RfidCountRackScope scope, RfidCountReading reading, Dictionary<Guid, Guid> slotOf, Guid? self)
+    {
+        var differences = new List<Difference>();
+        var counts = new List<StockKey>();
+        foreach (var product in reading.Products)
+        {
+            var result = product.Result;
+            if (result.AdjustableKey is { } adjustable)
+            {
+                differences.Add(new Difference(result.VariantId, adjustable, result.ExpectedQty, result.CountedQty));
+            }
+
+            counts.AddRange(RfidCountRules.SlotsToCount(
+                result, product.Balances, location => scope.Warehouse.IsReceiving(new LocationId(location))));
+
+            if (result is { Status: RfidCountStatus.Unexpected, CountedQty: > 0m }
+                && self is { } owner
+                && slotOf.TryGetValue(result.VariantId, out var slot))
+            {
+                var key = new StockKey(owner, slot, result.VariantId, null, StockStatus.Available);
+                if (product.IsLotTracked)
+                {
+                    counts.Add(key);
+                }
+                else
+                {
+                    differences.Add(new Difference(result.VariantId, key, 0m, result.CountedQty));
+                }
+            }
+        }
+
+        return (differences, counts);
     }
 
     /// <summary>Lo que del envío acompaña a sus ajustes: quién, qué estantería, con qué id queda el conteo y cuándo.</summary>

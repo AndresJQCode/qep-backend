@@ -408,4 +408,203 @@ public sealed class RfidCountSlotTests
             approver, adjustment.Id, "approve", new { version = adjustment.Version });
         Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
     }
+
+    // 2 leídas de un producto que el sistema no tiene en la estantería.
+    private static async Task<(Plan Plan, Product Product)> ArrangeUnexpectedAsync(TestDatabase database, QepApiFactory factory)
+    {
+        var plan = await ArrangeRackAsync(database, factory);
+        return (plan, await ProductAsync(factory, plan, "No esperado", 2));
+    }
+
+    private static async Task AssertNothingCreatedAsync(TestDatabase database)
+    {
+        Assert.Equal(0L, await CountRowsAsync(database, "adjustments"));
+        Assert.Equal(0L, await CountRowsAsync(database, "incidents"));
+        Assert.Empty(await CountTasksAsync(database));
+    }
+
+    private static async Task<HttpClient> ApproverAsync(QepApiFactory factory) =>
+        (await SeedMemberAsync(
+            factory,
+            "01900000-0000-7000-8000-000000000034",
+            WmsPermissions.DocumentRead,
+            WmsPermissions.AdjustmentApprove)).Client;
+
+    [Fact]
+    public async Task AnUnexpectedProductWithItsSlotProposesItsEntry()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+
+        var count = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+
+        var item = Assert.Single(count.Items);
+        Assert.Equal("Unexpected", item.Status);
+        Assert.Empty(item.TaskNumbers);
+        var adjustment = Assert.Single((await AdjustmentsAsync(s.Manager)).Items);
+        Assert.Equal((item.AdjustmentNumber, s.OwnerId), (adjustment.Number, adjustment.OwnerId));
+        var line = Assert.Single(adjustment.Lines);
+        Assert.Equal(
+            (plan.Bin1A, product.Id, 2m, "Available", (Guid?)null),
+            (line.LocationId, line.VariantId, line.QuantityDelta, line.Status, line.LotId));
+        Assert.Equal(0m, await ScalarAsync<decimal>(database, "SELECT expected_qty FROM wms.incidents"));
+
+        using var approver = await ApproverAsync(factory);
+        var approved = await AdjustmentTestSupport.ActionRawAsync(
+            approver, adjustment.Id, "approve", new { version = adjustment.Version });
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
+        var posted = await AdjustmentTestSupport.PostRawAsync(
+            approver, adjustment.Id, (await Tasks.TaskApiSupport.ReadAsync<AdjustmentDto>(approved)).Version);
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await BodyAsync(posted));
+        Assert.Equal(2m, await OnHandAsync(database, plan.Bin1A, product.Id, StockStatus.Available));
+    }
+
+    [Fact]
+    public async Task WithoutItsSlotNothingChanges()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+
+        var count = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
+
+        var item = Assert.Single(count.Items);
+        Assert.Equal(("Unexpected", null), (item.Status, item.AdjustmentNumber));
+        Assert.Empty(item.TaskNumbers);
+        await AssertNothingCreatedAsync(database);
+    }
+
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(0, null)]
+    public async Task TheTypedQuantityOfAnUnexpectedProductIsTheOneProposed(int typed, int? proposed)
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+
+        await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, [(product.Id, typed)], [(product.Id, plan.Bin1A)]);
+
+        if (proposed is null)
+        {
+            await AssertNothingCreatedAsync(database);
+        }
+        else
+        {
+            var line = Assert.Single(Assert.Single((await AdjustmentsAsync(s.Manager)).Items).Lines);
+            Assert.Equal((decimal)proposed.Value, line.QuantityDelta);
+        }
+    }
+
+    [Fact]
+    public async Task ALotTrackedUnexpectedProductAsksForACountOfItsSlot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SetTrackingAsync(s.Manager, product.Id, "Lot");
+        var lot = await CreateLotAsync(factory, s, product.Id, "L1");
+
+        var count = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+
+        var item = Assert.Single(count.Items);
+        Assert.Null(item.AdjustmentNumber);
+        Assert.Equal(Assert.Single(await CountTasksAsync(database)).Number, Assert.Single(item.TaskNumbers));
+        Assert.Equal(0L, await CountRowsAsync(database, "adjustments"));
+        var (_, counter) = await SeedCounterAsync(factory);
+        using var _c = counter;
+        var task = await NextAsync(counter, s.WarehouseId);
+        var counted = await CountAsync(counter, task, 2m, lot);
+        Assert.True(counted.StatusCode == HttpStatusCode.OK, await BodyAsync(counted));
+        var line = Assert.Single(Assert.Single((await AdjustmentsAsync(s.Manager)).Items).Lines);
+        Assert.Equal((plan.Bin1A, 2m, (Guid?)lot), (line.LocationId, line.QuantityDelta, line.LotId));
+    }
+
+    [Fact]
+    public async Task ASlotForAProductThatIsNotUnexpectedHasNoEffect()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var matching = await StockedAsync(factory, plan, "A cuadra", 1, 1m, plan.Bin1A);
+        var serial = await ProductAsync(factory, plan, "B por serie", 1);
+        await SetTrackingAsync(s.Manager, serial.Id, "Serial");
+        var unread = await ProductAsync(factory, plan, "C sin leer", 1);
+
+        var count = await SubmitAsync(
+            s.Manager,
+            s.WarehouseId,
+            plan.Rack,
+            [.. matching.Epcs, .. serial.Epcs],
+            placements: [(matching.Id, plan.Bin2A), (serial.Id, plan.Bin2A), (unread.Id, plan.Bin2A)]);
+
+        Assert.Equal(
+            [(matching.Id, "Matches"), (serial.Id, "SerialTracked")],
+            count.Items.Select(item => (item.VariantId, item.Status)));
+        await AssertNothingCreatedAsync(database);
+    }
+
+    [Fact]
+    public async Task ReadingAgainTheSameUnexpectedProductReusesItsAdjustment()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+
+        var first = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        var again = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+
+        var number = Assert.Single(first.Items).AdjustmentNumber;
+        Assert.NotNull(number);
+        Assert.Equal(number, Assert.Single(again.Items).AdjustmentNumber);
+        Assert.Equal(1L, await CountRowsAsync(database, "adjustments"));
+    }
+
+    [Fact]
+    public async Task IfTheSlotReceivedStockTheEntryIsRejected()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        var adjustment = Assert.Single((await AdjustmentsAsync(s.Manager)).Items);
+        await StockAsync(factory, s, plan.Bin1A, 1m, variant: product.Id);
+        using var approver = await ApproverAsync(factory);
+
+        var response = await AdjustmentTestSupport.ActionRawAsync(
+            approver, adjustment.Id, "approve", new { version = adjustment.Version });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.adjustment.count_stale", await CodeOfAsync(response));
+        var task = Assert.Single(await CountTasksAsync(database));
+        Assert.Equal((plan.Bin1A, "Ready"), (task.Location, task.Status));
+    }
+
+    [Fact]
+    public async Task ABlockedSlotIsAccepted()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", plan.Bin1A));
+
+        var count = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+
+        Assert.NotNull(Assert.Single(count.Items).AdjustmentNumber);
+    }
 }

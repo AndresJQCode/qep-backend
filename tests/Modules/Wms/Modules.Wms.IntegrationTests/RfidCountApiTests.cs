@@ -195,6 +195,51 @@ public sealed class RfidCountApiTests
     }
 
     [Fact]
+    public async Task BadPlacementsAnswerTheirCode()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangePlanAsync(database, factory, withLayout: false);
+        var s = plan.Setup;
+        var product = await ProductAsync(factory, plan, "Cuido", 1);
+        var otherRack = await CreateLocationAsync(s.Manager, s.WarehouseId, plan.Aisle, "RK-9", "Rack");
+        var otherBin = await CreateLocationAsync(s.Manager, s.WarehouseId, otherRack, "RK-9-B1", "Bin", stores: true);
+        var otherWarehouse = await CreateWarehouseAsync(s.Manager, "MDE");
+        var warehouseRack = await CreateRackAsync(s.Manager, otherWarehouse.Id);
+        await SeedTenantAsync(factory, OtherTenantId);
+        await SeedCallerMembershipAsync(factory, OtherTenantId, OtherSubjectId);
+        using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
+        var theirWarehouse = (await CreateWarehouseAsync(other, "BOG", OtherTenantId)).Id;
+        var theirRack = await CreateRackAsync(other, theirWarehouse, OtherTenantId);
+        var theirVariant = await CreateVariantAsync(factory, "CX-21", null, [12], name: "Cuido ajeno", tenantId: OtherTenantId);
+        var before = await WrittenRowsAsync(database);
+
+        Task<HttpResponseMessage> PlaceAsync(params (Guid VariantId, Guid LocationId)[] placements) =>
+            SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, product.Epcs, placements: placements));
+
+        foreach (var missing in new[] { Guid.CreateVersion7(), warehouseRack, theirRack })
+        {
+            await AssertCodeAsync(await PlaceAsync((product.Id, missing)), HttpStatusCode.NotFound, "wms.location.not_found");
+        }
+
+        // Un bin de otra estantería, la estantería misma, un nivel y una virtual.
+        foreach (var notASlot in new[] { otherBin, plan.Rack, plan.Level1, s.Supplier })
+        {
+            await AssertCodeAsync(
+                await PlaceAsync((product.Id, notASlot)),
+                HttpStatusCode.UnprocessableEntity,
+                "wms.rfid_count.slot_not_in_rack");
+        }
+
+        await AssertFieldAsync(await PlaceAsync((Guid.CreateVersion7(), plan.Bin1A)), "placements[0].variantId");
+        await AssertFieldAsync(await PlaceAsync((theirVariant, plan.Bin1A)), "placements[0].variantId");
+        await AssertFieldAsync(await PlaceAsync((product.Id, plan.Bin1A), (product.Id, plan.Bin2A)), "placements");
+
+        Assert.Equal(before, await WrittenRowsAsync(database));
+        Assert.Equal(0L, await CountRowsAsync(database, "tasks"));
+    }
+
+    [Fact]
     public async Task OnlyCountPerformOpensTheRoutes()
     {
         await using var lease = await RentAsync();
