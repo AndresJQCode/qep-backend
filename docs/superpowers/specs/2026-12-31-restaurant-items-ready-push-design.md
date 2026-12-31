@@ -259,6 +259,13 @@ Decisión tomada: `nothing_ready` como motivo único de entregado, cancelado, li
 
 - `AFailedReadIsRetriedAndNotSent` pone detrás de `SwitchablePort` a `IReadyItemsReader` y no a `IPushRecipientGate`: la compuerta
   apagada fallaría ya en `SkipReasonAsync` y la prueba seguiría en verde aunque alguien atrapara la falla de la lectura de lo listo.
+- `CheckItemEvents.Ready` es una fábrica pública, como `PosSaleEvents.Created`: el publicador y el doble de las unitarias arman el
+  mismo payload, con la regla de qué mesero va en un solo sitio.
+- La ventana de agrupación cuenta desde `COALESCE(completed_at, created_at)` de las filas `Pending` o `Sent`, y no desde
+  `created_at`: una fila que esperó y salió tarde dejaba que la siguiente sonara casi de inmediato. Cambia la sentencia de «De evento
+  a envío» y la columna `since` se compara con esa misma expresión.
+- Antes del `INSERT` el consumidor toma `pg_advisory_xact_lock(AdvisoryLockNamespaces.RestaurantReadyPush, hashtext(tenantId:waiterId:checkId))`,
+  dentro de la transacción del gancho: sin él, dos réplicas con dos platos a la vez creaban dos avisos inmediatos.
 
 ## Código a imitar
 

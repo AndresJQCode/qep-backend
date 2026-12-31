@@ -3034,12 +3034,13 @@ pantalla relee. Sin permiso o sin la capacidad, `HubException` con `restaurant.r
 push en su celular ([spec 982](docs/superpowers/specs/2026-12-31-restaurant-items-ready-push-design.md)). El mensaje es sólo datos:
 `kind` = `RestaurantItemsReady`, `tenantId`, `checkId` y `tableName` (el nombre de hoy de la mesa, en una línea y hasta 40
 caracteres; vacío viaja como `Mesa`). Prioridad alta, `collapse_key` = `checkId` y TTL de 10 minutos; el `tag` de la notificación
-(`checkId`) lo pone la app. El primer aviso de una cuenta sale de inmediato; los siguientes del mismo mesero, dentro de los 15 s,
-se juntan en uno (puede tardar hasta unos 45 s). Antes de cada intento se revisa, en orden, y si no se cumple la entrega queda
+(`checkId`) lo pone la app. El primer aviso de una cuenta sale de inmediato; los siguientes del mismo mesero, dentro de los 15 s
+desde que salió el anterior, se juntan en uno (puede tardar hasta unos 45 s). Antes de cada intento se revisa, en orden, y si no se cumple la entrega queda
 `Skipped` con su motivo: membresía activa (`member_inactive`), módulo `restaurant` (`module_off`), `restaurant.table.serve`
 (`forbidden`), que a ese mesero le quede en esa cuenta abierta algo listo sin entregar (`nothing_ready`) y algún dispositivo
 (`no_device`). Tener QEP abierto no lo detiene. Sale del evento `pos.check-item.ready.v1` y sólo existe con
-`Notifications:Push:Provider` distinto de `off`.
+`Notifications:Push:Provider` distinto de `off`. Durante un rollout, un pod viejo puede tomar la fila nueva y descartarla
+(`module_off`) o reintentarla: con `restaurant` ya prendido, un aviso puede perderse hasta que termine.
 
 Las paredes, puertas y ventanas pueden asomarse hasta 0,20 m del local; todo lo demás, y el contacto entre piezas, tiene 1 mm de
 tolerancia. Prende `restaurant` **después de terminar el rollout**.
