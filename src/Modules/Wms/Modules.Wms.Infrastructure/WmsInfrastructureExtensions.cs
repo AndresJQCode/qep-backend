@@ -180,6 +180,7 @@ public static class WmsInfrastructureExtensions
         // Revisión final T7 G2: cancelar una Exchange o su línea suelta y re-asigna lo que no trajo y devuelve lo que no devolvió.
         services.AddScoped<ExchangeCancellationReleaser>();
         services.AddScoped<CountVarianceProposer>();
+        services.AddScoped<RfidCountReader>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
         // Libera a los dependientes de lo que cierra: el último gancho, después de los de proceso (spec T5 §5.7).
         services.AddScoped<ITaskClosedHook, UnblockDependentsHook>();

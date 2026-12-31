@@ -106,6 +106,11 @@ public interface IStockReadQueries
     /// (<c>lot_id IS NOT DISTINCT FROM</c>). Cero si no hay fila. Lo que el conteo ciego compara contra lo que el operario contó.</summary>
     Task<decimal> FindOnHandAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken);
 
+    /// <summary>Todas las filas de saldo con existencias (<c>on_hand &lt;&gt; 0</c>, con lo reservado) de esas ubicaciones, de cualquier
+    /// dueño, lote, estado y unidad logística, sin agrupar y sin bloqueo.</summary>
+    Task<IReadOnlyList<StockOnHand>> ListByLocationsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken cancellationToken);
+
     /// <summary>Lo de exactamente esa clave que no está apartado (<c>on_hand − reserved</c>), sin unidad logística ni bloqueo. Cero si no hay
     /// fila. Lo que se puede devolver con un <c>Putaway</c> sin que quede trabado por <c>wms.stock.reserved</c>.</summary>
     Task<decimal> FindUnreservedAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken);

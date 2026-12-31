@@ -81,6 +81,9 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
     public Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<IReadOnlySet<Guid>> FindTaggedVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IAsyncDisposable>(new Transaction(this));
 
