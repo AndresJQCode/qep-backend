@@ -10648,13 +10648,13 @@ para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, s
 
 - **EPC:** hexadecimal, de 4 a 124 caracteres y múltiplo de 4; se guarda y se responde en mayúsculas. De 1 a 500 por petición (se cuenta
   antes de quitar repetidos); un repetido cuenta una vez. `lookup` responde sólo las conocidas, en el orden pedido.
-- **`reassign`** (ausente es `false`): una etiqueta de otra variante sale en `conflicts` y no cambia; con `true` pasa a la nueva y
+- **`reassign`** (ausente es `false`): una etiqueta RFID de otra variante sale en `conflicts` y no cambia; con `true` pasa a la nueva y
   `conflicts` llega vacío. `assigned` cuenta las nuevas y las reasignadas; `assigned + unchanged + conflicts.length` es la cantidad de EPC
-  distintos. La etiqueta de una variante que ya no está en el catálogo cuenta como libre.
+  distintos. La etiqueta RFID de una variante que ya no está en el catálogo cuenta como libre.
 - **Tope de cuerpo:** 128 KB en las dos rutas (413); el lote válido más grande pesa unos 64 KB.
 - **Errores:** 422 `validation.failed` con `errors.epcs` (cantidad) o `errors["epcs[3]"]` (formato); 422 `wms.profile.variant_unknown`;
   403; 428 `wms.idempotency_key_required`; 409 `wms.idempotency_key_reused` si la llave se repite con otro cuerpo.
-- **Concurrencia:** un candado por tenant antes de leer; el segundo teléfono recibe la etiqueta en `conflicts` o en `unchanged`, nunca un 500.
+- **Concurrencia:** un candado por tenant antes de leer; el segundo teléfono recibe la etiqueta RFID en `conflicts` o en `unchanged`, nunca un 500.
 - **Auditoría** (`wms.rfid_tag`, el id del recurso es la variante destino): `wms.rfid_tag.assigned` una por petición y
   `wms.rfid_tag.reassigned` una por cada variante anterior, con los `epcs`.
 - **Migración:** `Wms` `AddRfidTags` (tabla `wms.rfid_tags`, única por `(tenant_id, epc)`), aditiva.
