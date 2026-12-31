@@ -277,6 +277,7 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
         position.HasKey(value => value.Id);
         position.Property(value => value.Id).HasColumnName("id").HasConversion(PositionIdConverter).ValueGeneratedNever();
         ConfigureSetting(position);
+        position.Ignore(value => value.ReportsToId);
         position.Property(value => value.ExamFrequencyMonths).HasColumnName("exam_frequency_months");
         position.HasIndex(value => new { value.TenantId, value.NormalizedName })
             .IsUnique()

@@ -28,6 +28,8 @@ public static class HrErrorCodes
 
     // 422
     public const string MemberInvalid = "hr.employee.member_invalid";
+    public const string PositionReportsToInvalid = "hr.position.reports_to_invalid";
+    public const string PositionReportsToCycle = "hr.position.reports_to_cycle";
     public const string EmployeeNotActive = "hr.employee.not_active";
     public const string EmployeeAlreadyActive = "hr.employee.already_active";
     public const string EmployeeNotDeletable = "hr.employee.not_deletable";

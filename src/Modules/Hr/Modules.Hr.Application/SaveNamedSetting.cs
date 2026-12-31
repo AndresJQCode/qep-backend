@@ -99,7 +99,7 @@ public sealed class UpdateNamedSettingHandler(
                 ?? throw HrNotFound.Position(command.Id);
             HrSettingsSupport.EnsureVersion(position.Version, expectedVersion);
             HrSettingsSupport.Diff(changed, "name", position.Name, name.Trim());
-            position.Rename(name, now);
+            position.Update(name, position.ReportsToId, position.ExamFrequencyMonths, now);
             (updated, resource) = (position, HrAuditActions.Resources.Position);
         }
 
