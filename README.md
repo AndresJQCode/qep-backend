@@ -10726,12 +10726,19 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
 - **Un `Count` por slot:** un producto que no cuadra y no cabe en una sola fila de saldo suelta deja una tarea `Count` por clave (dueño,
   slot, lote y estado), publicada, sin asignar, del sistema y con origen `RfidCount` (el id del conteo); en el muelle de recepción
   `Available` y `Received` son una sola. No se crea donde el producto está en placa ni para una clave con saldo negativo. Si la clave ya
-  tiene un `Count` abierto (de una novedad, un recuento u otro conteo) se devuelve el suyo. Hasta 200 tareas nuevas por envío; lo que no
-  cupo lo crea el siguiente. Quien contó por RFID puede contar esos slots, pero no aprobar el ajuste que salga de ellos.
+  tiene un `Count` abierto (de una novedad, un recuento u otro conteo) se devuelve el suyo. Hasta 200 tareas nuevas por envío: un producto
+  puede salir `Differs` con `taskNumbers` incompleto o vacío. Un siguiente envío crea lo que faltó sólo mientras las primeras sigan
+  abiertas; una que ya se cerró se vuelve a pedir y gasta el tope. Quien contó por RFID puede contar esos slots, pero no aprobar el ajuste
+  que salga de ellos.
 - **Producto no esperado con su slot:** si sigue `Unexpected` al enviar y lo contado es mayor que 0, propone un ajuste `CountVariance` de
   `+contado` (dueño propio, sin lote, `Available`); si el producto va por lote, abre un `Count` de ese slot, donde se escanea el lote. Sin
   slot, con cantidad 0, por serie o si ya no es inesperado, el slot no tiene efecto y no es un error. Un slot bloqueado se acepta (el ledger
   responde `wms.location.blocked` al contabilizar mientras siga así).
+- **La entrada de un no esperado vale mientras el producto siga sin existencias en toda la estantería:** al aprobar y al contabilizar, si
+  ya hay en cualquier ubicación física de ella (otro slot, otro ajuste igual, un movimiento), sea cual sea el dueño, lote o estado, se
+  rechaza como cualquier ajuste de conteo viejo (422 `wms.adjustment.count_stale`, con recuento del slot), sin decir cantidades.
+- **El `Count` de un no esperado por lote no se puede cerrar en 0 sin lote** (la acción `count` lo pide): si no hay nada en el slot, la
+  salida hoy es que el supervisor lo cancele.
 - **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
   `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
   `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `placements`, `placements[0]`,
@@ -10746,7 +10753,8 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
   estantería con conteos no se borra (422 `wms.location.has_stock`).
 - **Migración:** `Wms` `AddRfidCounts`, aditiva (las dos tablas y sus índices, más `IX_rfid_tags_tenant_variant` sobre `wms.rfid_tags`, que
   frena las escrituras de esa tabla mientras se crea), y `AddRfidCountTasks`, aditiva (`wms.rfid_count_tasks`, qué tareas dejó o reutilizó
-  cada producto, y su índice). El backend termina de desplegarse antes de publicar la app que manda `placements`.
+  cada producto, y su índice). El backend termina de desplegarse antes de publicar la app que manda `placements`. Durante el rollout, un pod viejo puede responder 500
+  al listar tareas si ya hay alguna de origen `RfidCount`, que nace también de un envío sin `placements`.
 
 ## Verificación
 

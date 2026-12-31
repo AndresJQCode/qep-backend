@@ -294,6 +294,12 @@ Sobre el flujo del spec de la 974; lo que no se nombra queda igual:
 
 - El handler se armó en tres pasos y no sólo en el 7, para ver fallar cada comportamiento antes de escribirlo: el paso 7 trae
   `taskNumbers`, el 8 los `Count` por slot y el 10 el producto no esperado (con `EnsureSlots`, el `provisioner` y el dueño propio).
+- **La frescura sí cambia** (corrección de la revisión), al revés de «No hay que tocarla» de «Un producto no esperado». Motivo: «no
+  esperado» se decide con toda la estantería y la frescura sólo miraba la clave del slot, así que dos envíos con slots distintos, o un
+  movimiento a otro slot, duplicaban la entrada. `CountVarianceFreshness` comprueba además que la variante siga sin existencias bajo la
+  estantería (la sabe por la línea `Unexpected` de `rfid_count_lines`), y `PostAdjustment` toma antes el candado de la estantería. Toca la
+  aprobación y la contabilización, que el contrato daba por fijas; rutas, cuerpos y códigos no cambian. El mensaje de este rechazo no
+  lleva cantidades.
 
 ## Código a imitar
 
