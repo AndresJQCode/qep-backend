@@ -51,11 +51,11 @@ internal static class HrRegistration
             ICommandHandler<Modules.Hr.Application.UpdateWorkplaceCommand, Modules.Hr.Application.WorkplaceDto>,
             Modules.Hr.Application.UpdateWorkplaceHandler>();
         services.AddScoped<
-            ICommandHandler<Modules.Hr.Application.CreateNamedSettingCommand, object>,
-            Modules.Hr.Application.CreateNamedSettingHandler>();
+            ICommandHandler<Modules.Hr.Application.CreateAreaCommand, Modules.Hr.Application.AreaDto>,
+            Modules.Hr.Application.CreateAreaHandler>();
         services.AddScoped<
-            ICommandHandler<Modules.Hr.Application.UpdateNamedSettingCommand, object>,
-            Modules.Hr.Application.UpdateNamedSettingHandler>();
+            ICommandHandler<Modules.Hr.Application.UpdateAreaCommand, Modules.Hr.Application.AreaDto>,
+            Modules.Hr.Application.UpdateAreaHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Hr.Application.CreatePositionCommand, Modules.Hr.Application.PositionDto>,
             Modules.Hr.Application.CreatePositionHandler>();

@@ -102,8 +102,7 @@ public static class HrEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
-        group.MapPost("/areas", (Guid tenantId, NamedSettingRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-                CreateNamedAsync(tenantId, NamedSettingKind.Area, "areas", request, dispatcher, cancellationToken))
+        group.MapPost("/areas", CreateAreaAsync)
             .RequireAuthorization(HrPermissions.SettingsManage)
             .Accepts<NamedSettingRequest>("application/json")
             .Produces<AreaDto>(StatusCodes.Status201Created)
@@ -111,8 +110,7 @@ public static class HrEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        group.MapPut("/areas/{id:guid}", (Guid tenantId, Guid id, NamedSettingRequest request, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-                UpdateNamedAsync(tenantId, NamedSettingKind.Area, id, request, httpContext, dispatcher, cancellationToken))
+        group.MapPut("/areas/{id:guid}", UpdateAreaAsync)
             .RequireAuthorization(HrPermissions.SettingsManage)
             .Accepts<NamedSettingRequest>("application/json")
             .Produces<AreaDto>()
@@ -717,37 +715,26 @@ public static class HrEndpoints
         return Results.Ok(workplace);
     }
 
-    private static async Task<IResult> CreateNamedAsync(
-        Guid tenantId,
-        NamedSettingKind kind,
-        string segment,
-        NamedSettingRequest request,
-        IRequestDispatcher dispatcher,
-        CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAreaAsync(
+        Guid tenantId, NamedSettingRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var setting = await dispatcher.SendAsync(new CreateNamedSettingCommand(tenantId, kind, request), cancellationToken);
-        var id = setting switch
-        {
-            AreaDto area => area.Id,
-            _ => throw new InvalidOperationException($"Unexpected setting response '{setting.GetType().Name}'."),
-        };
+        var area = await dispatcher.SendAsync(new CreateAreaCommand(tenantId, request), cancellationToken);
 
-        return Results.Created($"/api/v1/tenants/{tenantId}/hr/{segment}/{id}", setting);
+        return Results.Created($"/api/v1/tenants/{tenantId}/hr/areas/{area.Id}", area);
     }
 
-    private static async Task<IResult> UpdateNamedAsync(
+    private static async Task<IResult> UpdateAreaAsync(
         Guid tenantId,
-        NamedSettingKind kind,
         Guid id,
         NamedSettingRequest request,
         HttpContext httpContext,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var setting = await dispatcher.SendAsync(
-            new UpdateNamedSettingCommand(tenantId, kind, id, request, IfMatchOf(httpContext)), cancellationToken);
+        var area = await dispatcher.SendAsync(
+            new UpdateAreaCommand(tenantId, id, request, IfMatchOf(httpContext)), cancellationToken);
 
-        return Results.Ok(setting);
+        return Results.Ok(area);
     }
 
     private static async Task<IResult> CreatePositionAsync(

@@ -5,19 +5,12 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Hr.Application;
 
-public enum NamedSettingKind
-{
-    Area,
-}
-
-/// <summary>Responde <see cref="AreaDto"/>.</summary>
-public sealed record CreateNamedSettingCommand(Guid TenantId, NamedSettingKind Kind, NamedSettingRequest Request) : ICommand<object>;
+public sealed record CreateAreaCommand(Guid TenantId, NamedSettingRequest Request) : ICommand<AreaDto>;
 
 /// <param name="IfMatch">La versión que la pantalla cargó; llega por <c>If-Match</c>, crudo: el caso de uso lo lee ya autorizado.</param>
-public sealed record UpdateNamedSettingCommand(
-    Guid TenantId, NamedSettingKind Kind, Guid Id, NamedSettingRequest Request, string? IfMatch) : ICommand<object>;
+public sealed record UpdateAreaCommand(Guid TenantId, Guid Id, NamedSettingRequest Request, string? IfMatch) : ICommand<AreaDto>;
 
-public sealed class CreateNamedSettingHandler(
+public sealed class CreateAreaHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
@@ -26,29 +19,28 @@ public sealed class CreateNamedSettingHandler(
     IHrAuditPublisher auditPublisher,
     HrSettingsComposer composer,
     IValidator<NamedSettingRequest> validator)
-    : ICommandHandler<CreateNamedSettingCommand, object>
+    : ICommandHandler<CreateAreaCommand, AreaDto>
 {
-    public async Task<object> HandleAsync(CreateNamedSettingCommand command, CancellationToken cancellationToken)
+    public async Task<AreaDto> HandleAsync(CreateAreaCommand command, CancellationToken cancellationToken)
     {
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.EmployeeRead, HrPermissions.SettingsManage);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
-        var name = command.Request.Name!;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var created = Area.Create(AreaId.New(), command.TenantId, name, now);
-        settings.Add(created);
+        var area = Area.Create(AreaId.New(), command.TenantId, command.Request.Name!, now);
+        settings.Add(area);
 
         HrSettingsSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsCreated, HrAuditActions.Resources.Area,
-            created.Id.Value, ["name"], now);
+            area.Id.Value, ["name"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await composer.ComposeAsync(command.TenantId, created, cancellationToken);
+        return await composer.AreaAsync(command.TenantId, area, cancellationToken);
     }
 }
 
-public sealed class UpdateNamedSettingHandler(
+public sealed class UpdateAreaHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
@@ -57,9 +49,9 @@ public sealed class UpdateNamedSettingHandler(
     IHrAuditPublisher auditPublisher,
     HrSettingsComposer composer,
     IValidator<NamedSettingRequest> validator)
-    : ICommandHandler<UpdateNamedSettingCommand, object>
+    : ICommandHandler<UpdateAreaCommand, AreaDto>
 {
-    public async Task<object> HandleAsync(UpdateNamedSettingCommand command, CancellationToken cancellationToken)
+    public async Task<AreaDto> HandleAsync(UpdateAreaCommand command, CancellationToken cancellationToken)
     {
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.EmployeeRead, HrPermissions.SettingsManage);
@@ -68,18 +60,18 @@ public sealed class UpdateNamedSettingHandler(
 
         var name = command.Request.Name!;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var changed = new List<string>(1);
-        var updated = await settings.FindAreaAsync(command.TenantId, new AreaId(command.Id), cancellationToken)
+        var area = await settings.FindAreaAsync(command.TenantId, new AreaId(command.Id), cancellationToken)
             ?? throw HrNotFound.Area(command.Id);
-        HrSettingsSupport.EnsureVersion(updated.Version, expectedVersion);
-        HrSettingsSupport.Diff(changed, "name", updated.Name, name.Trim());
-        updated.Rename(name, now);
+        HrSettingsSupport.EnsureVersion(area.Version, expectedVersion);
+        var changed = new List<string>(1);
+        HrSettingsSupport.Diff(changed, "name", area.Name, name.Trim());
+        area.Rename(name, now);
 
         HrSettingsSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsUpdated, HrAuditActions.Resources.Area,
             command.Id, changed, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await composer.ComposeAsync(command.TenantId, updated, cancellationToken);
+        return await composer.AreaAsync(command.TenantId, area, cancellationToken);
     }
 }
