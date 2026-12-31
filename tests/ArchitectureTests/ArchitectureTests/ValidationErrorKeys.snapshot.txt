@@ -1148,6 +1148,7 @@ Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildR
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | reference
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
+Modules.Pos.Application.Restaurant.CreateRoundDraftValidator | . | text
 Modules.Pos.Application.Restaurant.MoveTableCheckValidator | . | tableId
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | guestCount
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | id
