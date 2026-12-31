@@ -106,6 +106,22 @@ public sealed class WmsUserReferenceProbeTests
         Assert.True(await HasReferencesAsync(factory, user));
     }
 
+    // Tarjeta 974: counted_by guarda la membresía.
+    [Fact]
+    public async Task ARfidCountByTheUserRetainsIt()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        var membershipId = await ScalarAsync<Guid>(database, "SELECT id FROM tenancy.memberships WHERE user_id = @user", ("user", user));
+        Assert.False(await HasReferencesAsync(factory, user));
+
+        await RfidCountTestSupport.InsertCountAsync(database, s.TenantId, s.WarehouseId, s.BinA, membershipId);
+
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+
     // Las cuatro columnas del motor de tareas guardan la membresía, como actor_id.
     [Fact]
     public async Task AMemberNamedByATaskRetainsTheUser()
