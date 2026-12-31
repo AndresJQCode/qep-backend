@@ -3,6 +3,7 @@ using FluentValidation;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
@@ -14,7 +15,8 @@ public sealed record SubmitRfidCountCommand(
     IReadOnlyList<string>? Epcs,
     IReadOnlyList<RfidCountQuantityRequest?> Quantities,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<RfidCountDto>
+    string DeviceId,
+    IReadOnlyList<RfidCountPlacementRequest?> Placements) : ICommand<RfidCountDto>
 {
     public static SubmitRfidCountCommand From(Guid tenantId, Guid warehouseId, SubmitRfidCountRequest request)
     {
@@ -28,7 +30,8 @@ public sealed record SubmitRfidCountCommand(
             request.Epcs,
             request.Quantities ?? [],
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            request.Placements ?? []);
     }
 }
 
@@ -37,6 +40,9 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
 {
     /// <summary>Como las líneas de un ajuste.</summary>
     private const int MaxQuantities = 500;
+
+    /// <summary>El tope de las cantidades: hay a lo sumo un slot por producto.</summary>
+    private const int MaxPlacements = 500;
 
     // La columna es numeric(18,6): desde este valor desborda en la base, así que queda fuera.
     private const decimal QuantityLimit = 1_000_000_000_000m;
@@ -49,28 +55,37 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
             .When(command => RfidEpcRules.HasValidCount(command.Epcs, 0, RfidEpcRules.MaxPerCount));
 
         RuleFor(command => command.Quantities)
-            .Must(quantities => quantities.Count <= MaxQuantities && HasNoRepeatedVariant(quantities))
+            .Must(quantities => quantities.Count <= MaxQuantities && HasNoRepeatedVariant(quantities.Select(item => item?.VariantId)))
             .WithMessage($"Up to {MaxQuantities} quantities are allowed, one per variant.");
         RuleForEach(command => command.Quantities)
             .NotNull()
             .ChildRules(item => item.RuleFor(value => value!.Quantity).NotNull().GreaterThanOrEqualTo(0m).LessThan(QuantityLimit))
             .When(command => command.Quantities.Count <= MaxQuantities);
 
+        RuleFor(command => command.Placements)
+            .Must(placements => placements.Count <= MaxPlacements && HasNoRepeatedVariant(placements.Select(item => item?.VariantId)))
+            .WithMessage($"Up to {MaxPlacements} placements are allowed, one per variant.");
+        RuleForEach(command => command.Placements)
+            .NotNull()
+            .When(command => command.Placements.Count <= MaxPlacements);
+
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.DeviceId).MustBeADeviceId();
     }
 
-    private static bool HasNoRepeatedVariant(IReadOnlyList<RfidCountQuantityRequest?> quantities)
+    // Un elemento nulo no cuenta: lo atrapa su propia regla.
+    private static bool HasNoRepeatedVariant(IEnumerable<Guid?> variantIds)
     {
         var seen = new HashSet<Guid>();
-        return quantities.All(item => item is null || seen.Add(item.VariantId));
+        return variantIds.All(id => id is not { } value || seen.Add(value));
     }
 }
 
 /// <summary>
-/// El conteo por RFID de una estantería (tarjeta 974): compara, propone un ajuste <c>CountVariance</c> por cada diferencia que cabe en
-/// una sola clave de saldo (<see cref="CountVarianceProposer"/>; el stock no se mueve hasta que otra persona lo apruebe y contabilice)
-/// y guarda el conteo, todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
+/// El conteo por RFID de una estantería (tarjetas 974 y 976): compara, propone un ajuste <c>CountVariance</c> por cada diferencia que cabe
+/// en una sola clave de saldo (<see cref="CountVarianceProposer"/>; el stock no se mueve hasta que otra persona lo apruebe y
+/// contabilice), abre un <c>Count</c> por slot de las que no caben (<see cref="RfidCountRules.SlotsToCount"/>), propone la entrada de un
+/// producto no esperado con su slot (<c>placements</c>) y guarda el conteo, todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
 /// variantes; la segunda, bajo <see cref="RfidCountLock"/>, es la única que decide. Con el candado puesto no abre otra conexión, salvo
 /// la de Catalog si entre las dos lecturas apareció una variante que no se había pedido. Ruta IK.
 /// </summary>
@@ -85,11 +100,19 @@ public sealed class SubmitRfidCountHandler(
     IWmsUnitOfWork unitOfWork,
     IIncidentRepository incidents,
     CountVarianceProposer proposer,
+    TaskIncidentRecorder recorder,
+    IOwnerRepository owners,
+    IWmsProvisioner provisioner,
     IRfidCountRepository rfidCounts,
     IOperationReceipts operationReceipts,
     IClock clock)
     : ICommandHandler<SubmitRfidCountCommand, RfidCountDto>
 {
+    /// <summary>Tareas nuevas que un envío crea como mucho: una lectura vacía de una estantería grande no inunda el pool. Un producto puede
+    /// salir <c>Differs</c> con <c>taskNumbers</c> incompleto o vacío; un siguiente envío crea lo que faltó sólo mientras las primeras sigan
+    /// abiertas, porque una ya cerrada se vuelve a pedir y gasta el tope.</summary>
+    private const int MaxNewCounts = 200;
+
     public async Task<RfidCountDto> HandleAsync(SubmitRfidCountCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -103,14 +126,19 @@ public sealed class SubmitRfidCountHandler(
 
         var scope = await RfidCountRack.ResolveAsync(
             warehouses, command.TenantId, command.WarehouseId, command.LocationId, cancellationToken);
+        RfidCountRack.EnsureSlots(scope, command.Placements.Select(item => item!.LocationId));
+        // Lo que se ajuste de un producto no esperado es del dueño propio. Va antes de la transacción, como el huso.
+        var self = await SelfAsync(command, cancellationToken);
         // El huso y Catalog se consultan por otra conexión. Pedirla con el candado puesto obliga a quien lo tiene a competir por el
         // pool del pod con los que esperan ese candado.
         var day = await numberingDay.OfAsync(command.TenantId, now, cancellationToken);
         RfidCountQuantity[] quantities =
             [.. command.Quantities.Select(item => new RfidCountQuantity(item!.VariantId, item.Quantity!.Value))];
         var variants = new RfidCountVariants();
+        var slotOf = command.Placements.ToDictionary(item => item!.VariantId, item => item!.LocationId);
+        Guid[] placed = [.. command.Placements.Select(item => item!.VariantId)];
         Task<RfidCountReading> ReadAsync() => reader.ReadAsync(
-            command.TenantId, scope.LocationIds, command.Epcs!, quantities, variants, cancellationToken);
+            command.TenantId, scope.LocationIds, command.Epcs!, quantities, placed, variants, cancellationToken);
         await ReadAsync();
 
         // S26: el await using deshace todo si SaveChangesAsync lanza OperationReplayedException (la perdedora de dos peticiones iguales).
@@ -120,7 +148,19 @@ public sealed class SubmitRfidCountHandler(
         var reading = await ReadAsync();
 
         var submission = new Submission(command, scope, Guid.CreateVersion7(), member, day, occurredAt, now);
-        var adjustments = await AdjustAsync(submission, reading, cancellationToken);
+        var (differences, counts) = Split(scope, reading, slotOf, self);
+        // Los count-key y los Count abiertos van antes que cualquier numeración (adj-seq, incident-seq, task-seq).
+        var targets = await recorder.LockCountTargetsAsync(command.TenantId, scope.Warehouse, counts, cancellationToken);
+        var adjustments = await AdjustAsync(submission, differences, cancellationToken);
+        var countTasks = await recorder.OpenCountsAsync(
+            command.TenantId,
+            targets,
+            TaskSourceType.RfidCount,
+            submission.CountId,
+            day,
+            MaxNewCounts,
+            now,
+            cancellationToken);
         rfidCounts.Add(RfidCount.Create(
             submission.CountId,
             command.TenantId,
@@ -134,14 +174,71 @@ public sealed class SubmitRfidCountHandler(
             [
                 .. reading.Products.Select(product => RfidCountLine.Create(
                     product.Result,
-                    adjustments.TryGetValue(product.Variant.VariantId, out var adjustment) ? adjustment.Id : null)),
+                    adjustments.TryGetValue(product.Variant.VariantId, out var adjustment) ? adjustment.Id : null,
+                    // Un Count de varias líneas puede cubrir dos claves del producto.
+                    [
+                        .. countTasks
+                            .Where(task => task.Target.VariantId == product.Variant.VariantId)
+                            .Select(task => task.TaskId)
+                            .Distinct(),
+                    ])),
             ]));
 
         var dto = RfidCountDtoMapper.ToDto(
-            reading, adjustments.ToDictionary(entry => entry.Key, entry => entry.Value.Number));
+            reading,
+            adjustments.ToDictionary(entry => entry.Key, entry => entry.Value.Number),
+            countTasks.ToLookup(task => task.Target.VariantId, task => task.Number));
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
+    }
+
+    private async Task<Guid?> SelfAsync(SubmitRfidCountCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Placements.Count == 0)
+        {
+            return null;
+        }
+
+        await provisioner.EnsureAsync(command.TenantId, cancellationToken);
+        return (await owners.GetSelfAsync(command.TenantId, cancellationToken)).Id.Value;
+    }
+
+    // Lo que se propone como ajuste y lo que se manda a contar, en el orden de los productos. Un no esperado con su slot entra al dueño
+    // propio, sin lote y Available; si el producto va por lote el ajuste no se podría contabilizar sin él, así que se cuenta el slot.
+    private static (List<Difference> Differences, List<StockKey> Counts) Split(
+        RfidCountRackScope scope, RfidCountReading reading, Dictionary<Guid, Guid> slotOf, Guid? self)
+    {
+        var differences = new List<Difference>();
+        var counts = new List<StockKey>();
+        foreach (var product in reading.Products)
+        {
+            var result = product.Result;
+            if (result.AdjustableKey is { } adjustable)
+            {
+                differences.Add(new Difference(result.VariantId, adjustable, result.ExpectedQty, result.CountedQty));
+            }
+
+            counts.AddRange(RfidCountRules.SlotsToCount(
+                result, product.Balances, location => scope.Warehouse.IsReceiving(new LocationId(location))));
+
+            if (result is { Status: RfidCountStatus.Unexpected, CountedQty: > 0m }
+                && self is { } owner
+                && slotOf.TryGetValue(result.VariantId, out var slot))
+            {
+                var key = new StockKey(owner, slot, result.VariantId, null, StockStatus.Available);
+                if (product.IsLotTracked)
+                {
+                    counts.Add(key);
+                }
+                else
+                {
+                    differences.Add(new Difference(result.VariantId, key, 0m, result.CountedQty));
+                }
+            }
+        }
+
+        return (differences, counts);
     }
 
     /// <summary>Lo que del envío acompaña a sus ajustes: quién, qué estantería, con qué id queda el conteo y cuándo.</summary>
@@ -155,35 +252,37 @@ public sealed class SubmitRfidCountHandler(
         DateTimeOffset OccurredAt,
         DateTimeOffset Now);
 
+    /// <summary>Una diferencia que cabe en una sola clave de saldo, y por eso se propone como ajuste.</summary>
+    private sealed record Difference(Guid VariantId, StockKey Key, decimal Expected, decimal Counted);
+
     // Un ajuste por producto: la frescura y la aprobación siguen una CountVariance por ajuste, con su clave y lo que esperaba. Si ya hay
     // una abierta con la misma clave y las mismas cantidades es la misma diferencia, y se reutiliza su ajuste.
     private async Task<Dictionary<Guid, (Guid Id, string Number)>> AdjustAsync(
-        Submission submission, RfidCountReading reading, CancellationToken cancellationToken)
+        Submission submission, IReadOnlyList<Difference> differences, CancellationToken cancellationToken)
     {
         var adjustments = new Dictionary<Guid, (Guid Id, string Number)>();
-        var adjustable = reading.Products.Where(product => product.Result.AdjustableKey is not null).ToList();
-        if (adjustable.Count == 0)
+        if (differences.Count == 0)
         {
             return adjustments;
         }
 
         var open = await incidents.ListOpenCountVariancesAsync(
-            submission.Command.TenantId, [.. adjustable.Select(product => product.Variant.VariantId)], cancellationToken);
-        var pending = new List<RfidCountResult>();
-        foreach (var result in adjustable.Select(product => product.Result))
+            submission.Command.TenantId, [.. differences.Select(difference => difference.VariantId)], cancellationToken);
+        var pending = new List<Difference>();
+        foreach (var difference in differences)
         {
             // La de un ajuste que ya salió de la ventana del ledger no se reutiliza: nadie lo podría contabilizar.
-            var same = open.FirstOrDefault(variance => variance.Key == result.AdjustableKey
-                && variance.ExpectedQty == result.ExpectedQty
-                && variance.ActualQty == result.CountedQty
+            var same = open.FirstOrDefault(variance => variance.Key == difference.Key
+                && variance.ExpectedQty == difference.Expected
+                && variance.ActualQty == difference.Counted
                 && (variance.AdjustmentOccurredAt is not { } at || LedgerEntryRules.IsOccurredAtInWindow(at, submission.Now)));
             if (same is null)
             {
-                pending.Add(result);
+                pending.Add(difference);
             }
             else
             {
-                adjustments[result.VariantId] = (same.AdjustmentId, same.AdjustmentNumber);
+                adjustments[difference.VariantId] = (same.AdjustmentId, same.AdjustmentNumber);
             }
         }
 
@@ -197,7 +296,7 @@ public sealed class SubmitRfidCountHandler(
         var proposed = await proposer.ProposeAsync(
             submission.Command.TenantId,
             submission.Day,
-            [.. pending.Select(result => Draft(submission, result, source))],
+            [.. pending.Select(difference => Draft(submission, difference, source))],
             submission.Now,
             cancellationToken);
         for (var index = 0; index < pending.Count; index++)
@@ -210,23 +309,23 @@ public sealed class SubmitRfidCountHandler(
     }
 
     private static CountVarianceDraft Draft(
-        Submission submission, RfidCountResult result, IReadOnlyDictionary<string, string?> source)
+        Submission submission, Difference difference, IReadOnlyDictionary<string, string?> source)
     {
         var scope = submission.Scope;
         var name = $"Conteo por RFID de {scope.Rack.Code}";
-        var key = result.AdjustableKey!.Value;
+        var key = difference.Key;
         var atDock = scope.Warehouse.IsReceiving(new LocationId(key.LocationId));
         // En el muelle la frescura suma los estados que un conteo ve juntos: los otros van en cero, porque una clave ajustable es la
         // única fila con existencias del producto en la estantería.
         var onHand = BlindCount.StatusesCountedWith(key.Status, atDock)
-            .ToDictionary(status => status, status => status == key.Status ? result.ExpectedQty : 0m);
+            .ToDictionary(status => status, status => status == key.Status ? difference.Expected : 0m);
 
         return new CountVarianceDraft(
             scope.Warehouse.Id,
             key,
             onHand,
             atDock,
-            result.CountedQty,
+            difference.Counted,
             name,
             name,
             null,

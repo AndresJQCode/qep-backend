@@ -9,8 +9,9 @@ namespace Modules.Wms.Application;
 /// <summary>Una cantidad escrita a mano, ya validada de forma.</summary>
 public sealed record RfidCountQuantity(Guid VariantId, decimal Quantity);
 
-/// <summary>Un producto ya evaluado con <see cref="RfidCountRules"/>.</summary>
-public sealed record RfidCountProduct(WmsVariantSnapshot Variant, RfidCountResult Result);
+/// <summary>Un producto ya evaluado con <see cref="RfidCountRules"/>, con sus saldos bajo la estantería y si va por lote.</summary>
+public sealed record RfidCountProduct(
+    WmsVariantSnapshot Variant, RfidCountResult Result, IReadOnlyList<StockOnHand> Balances, bool IsLotTracked);
 
 /// <summary>Los productos en el orden en que se muestran y los EPC distintos que no dicen ningún producto.</summary>
 public sealed record RfidCountReading(IReadOnlyList<RfidCountProduct> Products, int UnknownTags);
@@ -59,11 +60,13 @@ public sealed class RfidCountReader(
         IReadOnlyCollection<Guid> locationIds,
         IReadOnlyList<string> epcs,
         IReadOnlyList<RfidCountQuantity> quantities,
+        IReadOnlyList<Guid> placedVariantIds,
         RfidCountVariants variants,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(epcs);
         ArgumentNullException.ThrowIfNull(quantities);
+        ArgumentNullException.ThrowIfNull(placedVariantIds);
         ArgumentNullException.ThrowIfNull(variants);
 
         var distinct = RfidEpc.Distinct(epcs);
@@ -78,7 +81,8 @@ public sealed class RfidCountReader(
                 .Distinct(),
         ];
 
-        await variants.LoadAsync(catalog, tenantId, universe, cancellationToken);
+        // Las variantes de «placements» sólo se validan: no agregan productos al conteo.
+        await variants.LoadAsync(catalog, tenantId, universe.Concat(placedVariantIds), cancellationToken);
         var tagged = universe.Length == 0
             ? new HashSet<Guid>()
             : await tags.FindTaggedVariantsAsync(tenantId, universe, cancellationToken);
@@ -86,21 +90,28 @@ public sealed class RfidCountReader(
             ? []
             : (await profiles.ListAsync(tenantId, universe, cancellationToken)).ToDictionary(found => found.VariantId);
 
-        EnsureQuantitiesFit(quantities, variants.Known, profile);
+        EnsureInputsFit(quantities, placedVariantIds, variants.Known, profile);
 
         var tagsRead = read.CountBy(tag => tag.VariantId).ToDictionary();
         var manual = quantities.ToDictionary(quantity => quantity.VariantId, quantity => quantity.Quantity);
         var products = universe
             .Where(variants.Known.ContainsKey)
-            .Select(id => new RfidCountProduct(
-                variants.Known[id],
-                RfidCountRules.Evaluate(new RfidCountFacts(
-                    id,
-                    tagsRead.GetValueOrDefault(id),
-                    tagged.Contains(id),
-                    profile.GetValueOrDefault(id)?.Tracking == TrackingPolicy.Serial,
-                    manual.TryGetValue(id, out var quantity) ? quantity : null,
-                    [.. balances[id]]))))
+            .Select(id =>
+            {
+                StockOnHand[] rows = [.. balances[id]];
+                var tracking = profile.GetValueOrDefault(id)?.Tracking;
+                return new RfidCountProduct(
+                    variants.Known[id],
+                    RfidCountRules.Evaluate(new RfidCountFacts(
+                        id,
+                        tagsRead.GetValueOrDefault(id),
+                        tagged.Contains(id),
+                        tracking == TrackingPolicy.Serial,
+                        manual.TryGetValue(id, out var quantity) ? quantity : null,
+                        rows)),
+                    rows,
+                    tracking == TrackingPolicy.Lot);
+            })
             .OrderBy(product => product.Variant.ProductName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(product => product.Variant.VariantName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(product => product.Variant.Code, StringComparer.OrdinalIgnoreCase)
@@ -113,8 +124,9 @@ public sealed class RfidCountReader(
     }
 
     // Lo que sólo se sabe con Catalog y el perfil: que la variante exista y los decimales que admite su unidad.
-    private static void EnsureQuantitiesFit(
+    private static void EnsureInputsFit(
         IReadOnlyList<RfidCountQuantity> quantities,
+        IReadOnlyList<Guid> placedVariantIds,
         Dictionary<Guid, WmsVariantSnapshot> known,
         Dictionary<Guid, VariantLogisticsProfile> profiles)
     {
@@ -134,6 +146,14 @@ public sealed class RfidCountReader(
             if (decimal.Round(quantity, precision) != quantity)
             {
                 failures.Add(new($"quantities[{index}].quantity", $"The variant allows at most {precision} decimals."));
+            }
+        }
+
+        for (var index = 0; index < placedVariantIds.Count; index++)
+        {
+            if (!known.ContainsKey(placedVariantIds[index]))
+            {
+                failures.Add(new($"placements[{index}].variantId", "The variant does not exist in the catalog."));
             }
         }
 

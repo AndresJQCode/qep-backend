@@ -55,19 +55,29 @@ internal static class RfidCountTestSupport
         HttpClient client, Guid warehouseId, Guid locationId, string[] epcs, string tenantId = TenantId) =>
         await ReadAsync<RfidCountPreviewDto>(await PreviewRawAsync(client, warehouseId, locationId, epcs, tenantId));
 
+    /// <summary>Sin <paramref name="placements"/> el campo no se manda, como la app de la rebanada 1.</summary>
     public static object SubmitBody(
         Guid locationId,
         string[]? epcs,
         (Guid VariantId, decimal Quantity)[]? quantities = null,
-        DateTimeOffset? occurredAt = null) =>
-        new
+        DateTimeOffset? occurredAt = null,
+        (Guid VariantId, Guid LocationId)[]? placements = null)
+    {
+        var body = new Dictionary<string, object?>
         {
-            locationId,
-            epcs,
-            quantities = quantities?.Select(item => new { variantId = item.VariantId, quantity = item.Quantity }),
-            occurredAt = occurredAt ?? DateTimeOffset.UtcNow,
-            deviceId = "c72-01",
+            ["locationId"] = locationId,
+            ["epcs"] = epcs,
+            ["quantities"] = quantities?.Select(item => new { variantId = item.VariantId, quantity = item.Quantity }),
+            ["occurredAt"] = occurredAt ?? DateTimeOffset.UtcNow,
+            ["deviceId"] = "c72-01",
         };
+        if (placements is not null)
+        {
+            body["placements"] = placements.Select(item => new { variantId = item.VariantId, locationId = item.LocationId });
+        }
+
+        return body;
+    }
 
     public static async Task<HttpResponseMessage> SubmitRawAsync(
         HttpClient client, Guid warehouseId, object body, string? key = null, string tenantId = TenantId)
@@ -85,8 +95,10 @@ internal static class RfidCountTestSupport
         Guid warehouseId,
         Guid locationId,
         string[] epcs,
-        (Guid VariantId, decimal Quantity)[]? quantities = null) =>
-        await ReadAsync<RfidCountDto>(await SubmitRawAsync(client, warehouseId, SubmitBody(locationId, epcs, quantities)));
+        (Guid VariantId, decimal Quantity)[]? quantities = null,
+        (Guid VariantId, Guid LocationId)[]? placements = null) =>
+        await ReadAsync<RfidCountDto>(
+            await SubmitRawAsync(client, warehouseId, SubmitBody(locationId, epcs, quantities, placements: placements)));
 
     public static Task<long> CountRowsAsync(TestDatabase database, string table) =>
         ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table}");

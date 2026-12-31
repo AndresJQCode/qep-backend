@@ -18,6 +18,7 @@ internal static class RfidCountModel
     {
         ConfigureCount(modelBuilder);
         ConfigureLine(modelBuilder);
+        ConfigureLineTask(modelBuilder);
     }
 
     private static void ConfigureCount(ModelBuilder modelBuilder)
@@ -80,5 +81,28 @@ internal static class RfidCountModel
         line.HasIndex("RfidCountId", nameof(RfidCountLine.VariantId)).IsUnique().HasDatabaseName("IX_rfid_count_lines_count_variant");
         // Al aprobar un ajuste de conteo se busca quién lo contó por RFID.
         line.HasIndex(value => value.AdjustmentId, "IX_rfid_count_lines_adjustment").HasFilter("adjustment_id IS NOT NULL");
+        line.HasMany(value => value.Tasks)
+            .WithOne()
+            .HasForeignKey("RfidCountLineId")
+            .HasConstraintName("FK_rfid_count_tasks_line")
+            .OnDelete(DeleteBehavior.Cascade);
+        line.Navigation(value => value.Tasks).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    private static void ConfigureLineTask(ModelBuilder modelBuilder)
+    {
+        var task = modelBuilder.Entity<RfidCountLineTask>();
+        task.ToTable("rfid_count_tasks", WmsDbContext.Schema);
+        task.Property<Guid>("RfidCountLineId").HasColumnName("rfid_count_line_id");
+        task.Property(value => value.TaskId).HasColumnName("task_id").ValueGeneratedNever();
+        task.HasKey("RfidCountLineId", nameof(RfidCountLineTask.TaskId));
+        // Al aprobar un ajuste de conteo se busca quién contó por RFID lo que originó el Count.
+        task.HasIndex(value => value.TaskId, "IX_rfid_count_tasks_task");
+        // CASCADE a propósito: la purga de una empresa borra las tareas antes que los conteos, y un pod viejo también.
+        task.HasOne<WarehouseTask>()
+            .WithMany()
+            .HasForeignKey(value => value.TaskId)
+            .HasConstraintName("FK_rfid_count_tasks_task")
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

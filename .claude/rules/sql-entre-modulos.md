@@ -149,7 +149,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   dos `TheCatalogUsageQueryFindsTheBackfilledVariant` (`VariantLinesMigrationTests`, `SaleLinesVariantMigrationTests`),
   que resuelven el checker real del contenedor y lo corren contra el esquema de las migraciones.
 - **`LockNextCandidateAsync` (Wms, tareas) lee `wms.incidents.verification_task_id` y `reported_by` por nombre** para no ofrecerle a
-  quien reportó una novedad el `Count` que la verifica (DA-45), y `FindOpenCountAsync` y el barrido leen `wms.task_lines` y
+  quien reportó una novedad el `Count` que la verifica (DA-45), y `FindOpenCountsAsync` (recibe claves expandidas por quien llama) y el barrido leen `wms.task_lines` y
   `wms.tasks` por nombre de columna. Es SQL crudo dentro del mismo módulo: renombrar una de esas columnas compila y rompe el filtro
   o el barrido en ejecución. Las amarran `TaskCandidateQueryTests` y `TaskForwardCompatibilityTests`.
 - **`CustomerMergeReferences` escribe en once esquemas por nombre.** La fusión de clientes conoce por nombre las tablas de

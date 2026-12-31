@@ -49,8 +49,8 @@ public sealed record PutawayTaskLineRequest(Guid VariantId, Guid? LotId, decimal
 /// con esto lo que está en la mano de alguien.</para>
 /// <para>BFF: <c>SourceNumber</c> es el número legible del documento de origen: el del pedido de salida (<c>OutboundOrder</c>) o el del
 /// documento de entrada de la recepción (<c>Receipt</c>), para dibujar «Pedido 10233» sin que la app pida la ficha del documento por cada
-/// fila (con permisos que el operario no tiene). <c>null</c> si la tarea no viene de un documento (<c>Manual</c>, <c>Incident</c>) o si el
-/// documento no existe.</para></summary>
+/// fila (con permisos que el operario no tiene). <c>null</c> si la tarea no viene de un documento (<c>Manual</c>, <c>Incident</c>,
+/// <c>RfidCount</c>) o si el documento no existe.</para></summary>
 public sealed record TaskSummaryDto(
     Guid Id,
     string Number,

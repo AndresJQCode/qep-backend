@@ -80,6 +80,37 @@ public sealed class WmsDbContextMappingTests
         Assert.Equal(DeleteBehavior.Cascade, keys["FK_rfid_count_lines_count"]);
     }
 
+    // Tarjeta 976: qué tareas dejó o reutilizó cada línea. CASCADE hacia la tarea: la purga borra las tareas antes que los conteos.
+    [Fact]
+    public void ARfidCountLineKeepsItsTasks()
+    {
+        using var context = new WmsDbContext(
+            new DbContextOptionsBuilder<WmsDbContext>()
+                .UseNpgsql("Host=localhost;Database=none", npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", WmsDbContext.Schema))
+                .Options);
+        var task = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(RfidCountLineTask))!;
+
+        Assert.Equal("rfid_count_tasks", task.GetTableName());
+        Assert.Equal(
+            ["rfid_count_line_id", "task_id"],
+            task.FindPrimaryKey()!.Properties.Select(property => property.GetColumnName()));
+        var keys = task.GetForeignKeys().ToDictionary(key => key.GetConstraintName()!, key => key.DeleteBehavior);
+        Assert.Equal(DeleteBehavior.Cascade, keys["FK_rfid_count_tasks_line"]);
+        Assert.Equal(DeleteBehavior.Cascade, keys["FK_rfid_count_tasks_task"]);
+        var index = task.GetIndexes().Single(found => found.GetDatabaseName() == "IX_rfid_count_tasks_task");
+        Assert.Equal(["task_id"], index.Properties.Select(property => property.GetColumnName()));
+    }
+
+    [Fact]
+    public void AddRfidCountTasksOnlyAddsItsTable()
+    {
+        var operations = new AddRfidCountTasks().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        Assert.Equal("rfid_count_tasks", Assert.Single(operations.OfType<CreateTableOperation>()).Name);
+        Assert.Equal("rfid_count_tasks", Assert.Single(operations.OfType<CreateIndexOperation>()).Table);
+    }
+
     // Aditiva: un pod viejo no conoce las tablas nuevas y no se borra ni se transforma nada.
     [Fact]
     public void AddRfidCountsOnlyAddsTablesAndIndexes()

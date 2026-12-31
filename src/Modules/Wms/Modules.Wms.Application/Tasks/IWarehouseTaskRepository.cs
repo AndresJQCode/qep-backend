@@ -52,6 +52,9 @@ public sealed record CrossDockWaitingRef(Guid OutboundOrderId, string OrderNumbe
 /// <summary>Spec T4b §6.3: el <c>Putaway</c> de placa abierto de una placa (<c>putawayTaskId</c>, <c>putawayTaskNumber</c>).</summary>
 public sealed record HandlingUnitPutawayRef(Guid TaskId, string Number);
 
+/// <summary>Un <c>Count</c> abierto y la clave de saldo que cuenta.</summary>
+public sealed record OpenCountRef(Guid TaskId, StockKey Key);
+
 /// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
 /// no se cuelan en un <c>SaveChangesAsync</c> ni se quedan viejas en el contexto si después se bloquea y se recarga la misma
@@ -199,18 +202,12 @@ public interface IWarehouseTaskRepository
     Task<IReadOnlyDictionary<Guid, TaskLineFacts>> FindLineFactsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> lineIds, CancellationToken cancellationToken);
 
-    /// <summary>El id del <c>Count</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) que verifica esa clave con alguno de esos estados; <c>null</c>
-    /// si no hay (DA-44). En el muelle se le pasan <c>Available</c> y <c>Received</c> juntos (riesgo T8 #3, <c>BlindCount</c>): un solo conteo
-    /// por bin. Sin bloqueo: quien lo va a enlazar lo bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
-    Task<Guid?> FindOpenCountAsync(
-        Guid tenantId,
-        Guid warehouseId,
-        Guid ownerId,
-        Guid locationId,
-        Guid variantId,
-        Guid? lotId,
-        IReadOnlyCollection<StockStatus> stockStatuses,
-        CancellationToken cancellationToken);
+    /// <summary>Los <c>Count</c> abiertos (ni <c>Done</c> ni <c>Cancelled</c>) que tienen una línea abierta sobre alguna de esas claves de
+    /// saldo suelto, en orden de creación e id (DA-44): uno por cada par de tarea y clave. En el muelle quien llama pasa las claves de
+    /// <c>Available</c> y <c>Received</c> (riesgo T8 #3, <c>BlindCount</c>): un solo conteo por bin. Sin bloqueo: quien los va a enlazar
+    /// los bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
+    Task<IReadOnlyList<OpenCountRef>> FindOpenCountsAsync(
+        Guid tenantId, Guid warehouseId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken);
 
     /// <summary>Sin rastreo.</summary>
     Task<IReadOnlyList<WarehouseTask>> ListInProgressAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);

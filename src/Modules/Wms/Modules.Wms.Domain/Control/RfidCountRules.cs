@@ -36,6 +36,43 @@ public static class RfidCountRules
         return new RfidCountResult(facts.VariantId, facts.TagsRead, facts.ManualQty, counted, expected, status, adjustable);
     }
 
+    /// <summary>Las claves de saldo que hay que contar a ciegas cuando un producto no cuadra y la diferencia no cabe en una sola clave
+    /// (tarjeta 976): una por dueño, ubicación, lote y estado, en orden de <see cref="StockKeyComparer"/>. Se dejan fuera las
+    /// ubicaciones donde el producto está en placa (un <c>Count</c> sólo compara lo suelto) y las claves con suma negativa (una novedad
+    /// no admite un esperado negativo). En un muelle de recepción, <c>Available</c> y <c>Received</c> son una sola clave
+    /// (<see cref="BlindCount.CountKeyStatus"/>). Vacío si el producto cuadra o tiene clave ajustable.</summary>
+    /// <param name="balances">Los saldos del producto bajo la estantería.</param>
+    /// <param name="isReceiving">Si una ubicación es el muelle de recepción de su bodega.</param>
+    public static IReadOnlyList<StockKey> SlotsToCount(
+        RfidCountResult result, IReadOnlyList<StockOnHand> balances, Func<Guid, bool> isReceiving)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(balances);
+        ArgumentNullException.ThrowIfNull(isReceiving);
+        if (result is not { Status: RfidCountStatus.Differs, AdjustableKey: null })
+        {
+            return [];
+        }
+
+        var onHandlingUnit = balances
+            .Where(balance => balance.Key.HandlingUnitId is not null)
+            .Select(balance => balance.Key.LocationId)
+            .ToHashSet();
+
+        return
+        [
+            .. balances
+                .Where(balance => !onHandlingUnit.Contains(balance.Key.LocationId))
+                .GroupBy(balance => balance.Key with
+                {
+                    Status = BlindCount.CountKeyStatus(balance.Key.Status, isReceiving(balance.Key.LocationId)),
+                })
+                .Where(group => group.Sum(balance => balance.OnHand) >= 0m)
+                .Select(group => group.Key with { Status = group.Min(balance => balance.Key.Status) })
+                .Order(StockKeyComparer.Instance),
+        ];
+    }
+
     // El orden importa: por serie gana a todo, y «no debería estar aquí» a «sin etiquetar».
     private static RfidCountStatus StatusOf(RfidCountFacts facts, decimal counted, decimal expected)
     {

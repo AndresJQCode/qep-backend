@@ -15,12 +15,13 @@ public sealed class RfidCountValidatorTests
         IReadOnlyList<RfidCountQuantityRequest?>? quantities = null,
         DateTimeOffset? occurredAt = null,
         string? deviceId = "c72-01",
-        bool noDate = false) =>
+        bool noDate = false,
+        IReadOnlyList<RfidCountPlacementRequest?>? placements = null) =>
         new SubmitRfidCountValidator().Validate(SubmitRfidCountCommand.From(
             Tenant,
             Warehouse,
             new SubmitRfidCountRequest(
-                Guid.CreateVersion7(), epcs ?? [], quantities, noDate ? null : occurredAt ?? Now, deviceId)));
+                Guid.CreateVersion7(), epcs ?? [], quantities, noDate ? null : occurredAt ?? Now, deviceId, placements)));
 
     private static IReadOnlyList<ValidationResult> Both(IReadOnlyList<string>? epcs) =>
     [
@@ -95,5 +96,37 @@ public sealed class RfidCountValidatorTests
         Assert.Equal(["DeviceId"], Fields(Submit(deviceId: null)));
         Assert.Equal(["DeviceId"], Fields(Submit(deviceId: new string('d', 65))));
         Assert.True(Submit(deviceId: new string('d', 64)).IsValid);
+    }
+
+    [Fact]
+    public void PlacementsAreOptionalAndOnePerVariant()
+    {
+        var variant = Guid.CreateVersion7();
+        var slot = Guid.CreateVersion7();
+        RfidCountPlacementRequest Placement(Guid? of = null) => new(of ?? Guid.CreateVersion7(), slot);
+
+        Assert.True(Submit().IsValid);
+        Assert.True(Submit(placements: []).IsValid);
+        // Dos productos pueden ir al mismo slot.
+        Assert.True(Submit(placements: [Placement(), Placement()]).IsValid);
+        Assert.True(Submit(placements: [.. Enumerable.Range(0, 500).Select(_ => Placement())]).IsValid);
+        Assert.Equal(["Placements"], Fields(Submit(placements: [Placement(variant), Placement(variant)])));
+        Assert.Equal(["Placements"], Fields(Submit(placements: [.. Enumerable.Range(0, 501).Select(_ => Placement())])));
+        Assert.Equal(["Placements[0]"], Fields(Submit(placements: [null])));
+    }
+
+    // El recibo guarda este hash: si un envío sin «placements» cambiara de hash, un reintento que cruce el despliegue recibiría 409.
+    // El literal se calculó con el cuerpo de la rebanada 1.
+    [Fact]
+    public void ABodyWithoutPlacementsKeepsItsHash()
+    {
+        var body = new SubmitRfidCountRequest(
+            Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            ["ABCD"],
+            [new RfidCountQuantityRequest(Guid.Parse("22222222-2222-2222-2222-222222222222"), 2.5m)],
+            Now,
+            "c72-01");
+
+        Assert.Equal("993e7a7b6578d1e4df88afba190dd69e2163c65196ad0e8c906e6e62ad8d1260", RequestHasher.Hash("POST", "/wms/rfid-counts", body));
     }
 }

@@ -453,7 +453,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ajuste `CountVariance` lleva una línea por estado y `CountVarianceFreshness` mira la clave del **sujeto de la novedad** (no la primera línea) con
   la misma suma (`BlindCountOnHand`). Fuera del muelle nada cambia: sólo su clave y el sobrante a la clave verificada (un `Received +2` en un bin de
   almacenamiento nunca se pickea). En el muelle hay **un solo `Count` abierto por bin**: el `count-key` usa `BlindCount.CountKeyStatus` y
-  `FindOpenCountAsync` recibe los dos estados; si separas las claves, dos conteos del mismo bin ven cada uno la diferencia del otro. Un pod viejo
+  `FindOpenCountsAsync` recibe las claves ya expandidas por quien llama (`BlindCountOnHand.KeysOf`); si separas las claves, dos conteos del mismo bin ven cada uno la diferencia del otro. Un pod viejo
   durante el despliegue arma su `count-key` con el estado y su frescura mira la primera línea: enciende el cambio con todos los pods en el build.
 - **Lo que una línea corta de un `CrossDock` declaró y su `Count` encontró sin diferencia vuelve con un `Putaway` de devolución** (riesgo T8 #3, M1):
   si la tarea ya cerró lo crea `CountVerificationHook` con `CrossDockShortReturns` (tope: `on_hand − reserved`, `FindUnreservedAsync`); si sigue
@@ -584,4 +584,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (huso, Catalog: se piden antes); lo cuida `RfidCountPoolTests`. La excepción es Catalog cuando entre la lectura sin candado y la de
   adentro aparece una variante que no se había pedido: se pide con el candado puesto.
 - **Quien contó por RFID no aprueba:** `ApproveAdjustmentHandler` suma a los reportantes las membresías de todo `RfidCount` con una línea en
-  ese ajuste (`ListCountersOfAdjustmentAsync`): un conteo repetido reutiliza el ajuste de otro y sin eso su autor lo aprobaba.
+  ese ajuste (`ListCountersOfAdjustmentAsync`): un conteo repetido reutiliza el ajuste de otro y sin eso su autor lo aprobaba. Y las de
+  todo `RfidCount` que dejó o reutilizó el `Count` del que salió (`rfid_count_tasks`, `ListCountersOfTaskAsync`), lo haya contado quien lo
+  haya contado. Sí puede contar ese `Count`: DA-45 es de quien reportó una novedad, y la respuesta del RFID no le dice qué falta.
+- **El conteo por RFID resuelve por slot (976):** lo que difiere y no cabe en una clave deja un `Count` por clave
+  (`RfidCountRules.SlotsToCount`: sin ubicaciones con placa, sin claves negativas, `Available`+`Received` juntos en el muelle), con origen
+  `RfidCount` y hasta 200 nuevos por envío (lo que no cupo entra en otro envío sólo mientras los primeros sigan abiertos); un no esperado con slot propone la entrada (por lote, un `Count`). Candados: `rfid-count` →
+  todos los `count-key` (orden de `StockKeyComparer`) → los `Count` abiertos por id → `adj-seq` → `incident-seq` → `task-seq`, nunca saldos.
+  Para varias claves usa `LockCountTargetsAsync` y `OpenCountsAsync`, no el singular en un ciclo. `rfid_count_tasks` cae en `CASCADE` con la
+  tarea porque la purga borra `tasks` antes que `rfid_counts`. `SubmitRfidCountRequest.Placements` lleva `JsonIgnore` si es nulo: sin eso
+  cambiaría el hash de un envío sin él y un reintento que cruce el despliegue recibiría 409. Durante el rollout un pod viejo puede dar 500
+  al listar tareas de origen `RfidCount`, también las de envíos sin `placements`: no conoce el valor.
+- **La entrada de un no esperado por RFID mira toda la estantería** (`CountVarianceFreshness`, por la línea `Unexpected` de
+  `rfid_count_lines` que apunta al ajuste): `approve` y `post` la rechazan como vieja si la variante ya tiene existencias bajo la estantería.
+  `post` toma antes `LockRackAsync` (`RfidCountLock`, el mismo del envío): documento del ajuste (`try`, no espera) → `rfid-count` →
+  `count-key` → `Count` → numeraciones → saldos. `approve` no toma el candado: aprobar no mueve stock. Dos entradas en slots distintos
+  bloquean saldos distintos y sin él se contabilizan las dos. Un movimiento común no toma el candado, así que uno que confirme entre la
+  relectura y el movimiento del ajuste no se ve.

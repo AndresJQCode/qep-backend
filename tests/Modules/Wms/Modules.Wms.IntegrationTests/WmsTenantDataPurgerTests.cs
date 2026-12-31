@@ -344,6 +344,16 @@ public sealed class WmsTenantDataPurgerTests
 
         await InsertRfidTagAsync(outbound.Database, Tenant);
         await RfidCountTestSupport.InsertCountAsync(outbound.Database, Tenant, setup.WarehouseId, setup.BinA, Guid.CreateVersion7());
+        // Tarjeta 976: el conteo apunta a una tarea, y la purga borra las tareas antes que los conteos.
+        await ExecuteAsync(
+            outbound.Database,
+            """
+            INSERT INTO wms.rfid_count_tasks (rfid_count_line_id, task_id)
+            SELECT l.id, (SELECT id FROM wms.tasks WHERE tenant_id = @t ORDER BY id LIMIT 1)
+            FROM wms.rfid_count_lines l JOIN wms.rfid_counts c ON c.id = l.rfid_count_id
+            WHERE c.tenant_id = @t
+            """,
+            ("t", Tenant));
     }
 
     // El mismo EPC en las dos empresas: la purga de una no puede llevarse el de la otra.

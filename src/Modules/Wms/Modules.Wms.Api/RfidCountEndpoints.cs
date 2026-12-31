@@ -11,7 +11,7 @@ namespace Modules.Wms.Api;
 /// <c>/wms</c> de <see cref="WmsEndpoints"/>.</summary>
 internal static class RfidCountEndpoints
 {
-    // El envío válido más grande (2.000 EPC de 124 caracteres y 500 cantidades) pesa unos 300 KB.
+    // El envío válido más grande (2.000 EPC de 124 caracteres, 500 cantidades y 500 «placements») pesa unos 360 KB.
     private const long CountBodyMaxBytes = 512 * 1024;
 
     public static void Map(RouteGroupBuilder group)

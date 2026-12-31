@@ -72,6 +72,8 @@ public sealed class PostAdjustmentHandler(
         var variance = await incidents.FindByAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken);
         if (variance is not null)
         {
+            // Antes que count-key, el Count, las numeraciones y los saldos (orden del envío del conteo por RFID).
+            await freshness.LockRackAsync(adjustment, cancellationToken);
             await freshness.EnsureFreshAsync(adjustment, variance, now, cancellationToken);
             // task-seq antes que los saldos: la devolución se numera aquí, con lo que el ajuste va a dejar.
             await ReturnWhatSurvivesTheCountAsync(adjustment, variance, now, cancellationToken);

@@ -895,6 +895,23 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLineTask", b =>
+                {
+                    b.Property<Guid>("RfidCountLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rfid_count_line_id");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.HasKey("RfidCountLineId", "TaskId");
+
+                    b.HasIndex(new[] { "TaskId" }, "IX_rfid_count_tasks_task");
+
+                    b.ToTable("rfid_count_tasks", "wms");
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.InboundDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4459,6 +4476,23 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_rfid_count_lines_count");
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLineTask", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Control.RfidCountLine", null)
+                        .WithMany("Tasks")
+                        .HasForeignKey("RfidCountLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_count_tasks_line");
+
+                    b.HasOne("Modules.Wms.Domain.Tasks.WarehouseTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_count_tasks_task");
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.InboundDocumentLine", b =>
                 {
                     b.HasOne("Modules.Wms.Domain.Inbound.InboundDocument", null)
@@ -4718,6 +4752,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCount", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLine", b =>
+                {
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.InboundDocument", b =>

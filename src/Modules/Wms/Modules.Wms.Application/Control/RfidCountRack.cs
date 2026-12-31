@@ -26,4 +26,23 @@ public static class RfidCountRack
         return new RfidCountRackScope(
             warehouse, rack, [.. warehouse.PhysicalSubtreeOf(rack.Id).Select(location => location.Id.Value)]);
     }
+
+    /// <summary>Cada ubicación de <c>placements</c>, en el orden del cuerpo y cortando en la primera que falle: tiene que ser un slot
+    /// (<c>Bin</c>) de la estantería. La que no existe en la bodega es el mismo 404 que una inventada.</summary>
+    public static void EnsureSlots(RfidCountRackScope scope, IEnumerable<Guid> locationIds)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(locationIds);
+
+        foreach (var locationId in locationIds)
+        {
+            var location = scope.Warehouse.FindLocation(new LocationId(locationId)) ?? throw WmsNotFound.Location(locationId);
+            if (location.Kind != LocationKind.Bin || !scope.LocationIds.Contains(locationId))
+            {
+                throw new WmsDomainException(
+                    WmsErrorCodes.RfidCountSlotNotInRack,
+                    $"La ubicación {location.Code} no es un slot de la estantería {scope.Rack.Code}.");
+            }
+        }
+    }
 }

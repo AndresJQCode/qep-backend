@@ -32,6 +32,9 @@ public sealed class TaskIncidentRecorder(
         Guid? OpenCountId,
         string? OpenCountNumber);
 
+    /// <summary>El <c>Count</c> de un destino, el que ya estaba abierto o el recién creado, con su número.</summary>
+    public sealed record OpenedCount(VerificationTarget Target, Guid TaskId, string Number);
+
     /// <summary>Primera mitad de la verificación (DA-44), que va <b>antes de numerar la novedad</b>: si la novedad pide un conteo
     /// ciego de su ubicación y la variante no es de series (a una de series no se le genera <c>Count</c>: el supervisor acepta),
     /// toma el <c>count-key</c> de la clave, busca el <c>Count</c> abierto sobre ella y, si hay uno, lo bloquea y confirma que sigue
@@ -77,31 +80,92 @@ public sealed class TaskIncidentRecorder(
             return null;
         }
 
-        // Riesgo T8 #3, revisión M2: en el muelle de recepción un conteo cuenta el bin entero (Available y Received juntos, BlindCount), así que
-        // los dos estados comparten count-key y un solo Count abierto: si no, habría dos conteos del mismo bin y cada uno vería la diferencia del
-        // otro. Fuera del muelle cada estado sigue con su clave. La bodega se lee sin bloquear, antes del count-key.
+        // La bodega se lee sin bloquear, antes del count-key.
         var atDock = await BlindCountOnHand.AtReceivingDockAsync(warehouses, tenantId, warehouseId, location, cancellationToken);
-        await unitOfWork.LockAsync(
-            $"count-key:{tenantId:D}:{ownerId:D}:{location:D}:{variant:D}:{lot?.ToString("D") ?? "none"}:{BlindCount.CountKeyStatus(status, atDock)}",
-            cancellationToken);
+        var targets = await LockKeysAsync(
+            tenantId, warehouseId, [(new StockKey(ownerId, location, variant, lot, status), atDock)], cancellationToken);
+        return targets[0];
+    }
 
-        Guid? openId = null;
-        string? openNumber = null;
-        if (await tasks.FindOpenCountAsync(
-                tenantId, warehouseId, ownerId, location, variant, lot, BlindCount.StatusesCountedWith(status, atDock), cancellationToken)
-            is { } candidate
-            && await tasks.LockAsync(tenantId, candidate, cancellationToken))
+    /// <summary>Como <see cref="LockCountTargetAsync"/> para varias claves de una bodega ya cargada, sin mirar si la variante es de
+    /// series (eso lo decide quien llama): devuelve un destino por clave, en el orden recibido, y sin claves no toma nada.</summary>
+    public Task<IReadOnlyList<VerificationTarget>> LockCountTargetsAsync(
+        Guid tenantId, Warehouse warehouse, IReadOnlyList<StockKey> keys, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(warehouse);
+        ArgumentNullException.ThrowIfNull(keys);
+        return LockKeysAsync(
+            tenantId,
+            warehouse.Id.Value,
+            [.. keys.Select(key => (key, warehouse.IsReceiving(new LocationId(key.LocationId))))],
+            cancellationToken);
+    }
+
+    // Todos los count-key (en orden de StockKeyComparer), después las filas de los Count abiertos (en orden de id) y después se vuelven a
+    // mirar: si un conteo se cerró entre la búsqueda y el bloqueo, cuenta como que no hay. Riesgo T8 #3, revisión M2: en el muelle de
+    // recepción un conteo cuenta el bin entero (Available y Received juntos, BlindCount), así que los dos estados comparten count-key y un
+    // solo Count abierto: si no, habría dos conteos del mismo bin y cada uno vería la diferencia del otro. Fuera del muelle cada estado
+    // sigue con su clave.
+    private async Task<IReadOnlyList<VerificationTarget>> LockKeysAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        IReadOnlyList<(StockKey Key, bool AtDock)> counts,
+        CancellationToken cancellationToken)
+    {
+        if (counts.Count == 0)
         {
-            // Con la fila bloqueada se vuelve a mirar: si el conteo se cerró entre la búsqueda y el bloqueo, se crea otro.
-            var open = await tasks.GetAsync(tenantId, candidate, cancellationToken);
-            if (open is { Status: not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled) })
+            return [];
+        }
+
+        var lockKeys = counts
+            .Select(count => count.Key with { Status = BlindCount.CountKeyStatus(count.Key.Status, count.AtDock) })
+            .Distinct()
+            .Order(StockKeyComparer.Instance);
+        foreach (var key in lockKeys)
+        {
+            await unitOfWork.LockAsync(CountKey(tenantId, key), cancellationToken);
+        }
+
+        var open = await tasks.FindOpenCountsAsync(
+            tenantId,
+            warehouseId,
+            [.. counts.SelectMany(count => BlindCountOnHand.KeysOf(count.Key, count.AtDock)).Distinct()],
+            cancellationToken);
+        var locked = new List<Guid>();
+        foreach (var taskId in open.Select(found => found.TaskId).Distinct().Order())
+        {
+            if (await tasks.LockAsync(tenantId, taskId, cancellationToken))
             {
-                (openId, openNumber) = (open.Id, open.Number);
+                locked.Add(taskId);
             }
         }
 
-        return new VerificationTarget(warehouseId, ownerId, location, variant, lot, status, openId, openNumber);
+        // Con las filas bloqueadas se vuelve a mirar el estado.
+        var refs = locked.Count == 0
+            ? new Dictionary<Guid, TaskRef>()
+            : await tasks.FindRefsAsync(tenantId, locked, cancellationToken);
+        var stillOpen = open
+            .Where(found => refs.TryGetValue(found.TaskId, out var task)
+                && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+            .ToList();
+
+        return
+        [
+            .. counts.Select(count =>
+            {
+                var key = count.Key;
+                var seen = BlindCountOnHand.KeysOf(key, count.AtDock);
+                // El más antiguo de los que ven la clave.
+                var found = stillOpen.FirstOrDefault(candidate => seen.Contains(candidate.Key));
+                return new VerificationTarget(
+                    warehouseId, key.OwnerId, key.LocationId, key.VariantId, key.LotId, key.Status, found?.TaskId,
+                    found is null ? null : refs[found.TaskId].Number);
+            }),
+        ];
     }
+
+    private static string CountKey(Guid tenantId, StockKey key) =>
+        $"count-key:{tenantId:D}:{key.OwnerId:D}:{key.LocationId:D}:{key.VariantId:D}:{key.LotId?.ToString("D") ?? "none"}:{key.Status}";
 
     /// <summary>El <c>Count</c> que sustituye a uno cuyo ajuste quedó viejo: el que ya estaba abierto sobre la clave, o uno nuevo de una
     /// línea, publicado, del sistema y con <paramref name="source"/> (la <c>CountVariance</c> rechazada) como origen. Devuelve su id y
@@ -117,8 +181,52 @@ public sealed class TaskIncidentRecorder(
         }
 
         var number = await tasks.NextNumberAsync(source.TenantId, await numberingDay.OfAsync(source.TenantId, now, cancellationToken), cancellationToken);
+        var count = AddCount(source.TenantId, number, target, TaskSourceType.Incident, source.Id, now);
+        return (count.Id, count.Number);
+    }
+
+    /// <summary>Los <c>Count</c> de varios destinos ya bloqueados (<see cref="LockCountTargetsAsync"/>): reutiliza el abierto y crea los
+    /// que faltan, en el orden recibido y a lo sumo <paramref name="maxNew"/> nuevos; los que no caben no vienen en el resultado. Numera
+    /// con una sola llamada, y sólo si falta alguno, así que <c>task-seq</c> va después de todos los candados de conteo.</summary>
+    public async Task<IReadOnlyList<OpenedCount>> OpenCountsAsync(
+        Guid tenantId,
+        IReadOnlyList<VerificationTarget> targets,
+        TaskSourceType sourceType,
+        Guid sourceId,
+        DateOnly numberingDay,
+        int maxNew,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var missing = Math.Min(maxNew, targets.Count(target => target.OpenCountId is null));
+        var numbers = missing > 0
+            ? await tasks.NextNumbersAsync(tenantId, numberingDay, missing, cancellationToken)
+            : [];
+
+        var opened = new List<OpenedCount>();
+        var created = 0;
+        foreach (var target in targets)
+        {
+            if (target.OpenCountId is { } openId)
+            {
+                opened.Add(new OpenedCount(target, openId, target.OpenCountNumber ?? string.Empty));
+            }
+            else if (created < missing)
+            {
+                var count = AddCount(tenantId, numbers[created++], target, sourceType, sourceId, now);
+                opened.Add(new OpenedCount(target, count.Id, count.Number));
+            }
+        }
+
+        return opened;
+    }
+
+    private WarehouseTask AddCount(
+        Guid tenantId, string number, VerificationTarget target, TaskSourceType sourceType, Guid sourceId, DateTimeOffset now)
+    {
         var count = WarehouseTask.CreateCount(
-            source.TenantId,
+            tenantId,
             number,
             new WarehouseId(target.WarehouseId),
             new OwnerId(target.OwnerId),
@@ -127,11 +235,11 @@ public sealed class TaskIncidentRecorder(
                 target.LotId is { } lot ? new LotId(lot) : null,
                 target.Status,
                 new LocationId(target.LocationId))],
-            TaskSourceType.Incident,
-            source.Id,
+            sourceType,
+            sourceId,
             now);
         tasks.Add(count);
-        return (count.Id, count.Number);
+        return count;
     }
 
     /// <summary>Segunda mitad: con la novedad ya armada, la enlaza al <c>Count</c> abierto o genera uno nuevo, de una línea, publicado,
@@ -152,20 +260,7 @@ public sealed class TaskIncidentRecorder(
         }
 
         var number = await tasks.NextNumberAsync(incident.TenantId, await numberingDay.OfAsync(incident.TenantId, now, cancellationToken), cancellationToken);
-        var count = WarehouseTask.CreateCount(
-            incident.TenantId,
-            number,
-            new WarehouseId(target.WarehouseId),
-            new OwnerId(target.OwnerId),
-            [WarehouseTaskLine.CreateCount(
-                target.VariantId,
-                target.LotId is { } lot ? new LotId(lot) : null,
-                target.Status,
-                new LocationId(target.LocationId))],
-            TaskSourceType.Incident,
-            incident.Id,
-            now);
-        tasks.Add(count);
+        var count = AddCount(incident.TenantId, number, target, TaskSourceType.Incident, incident.Id, now);
         incident.LinkVerification(count.Id, now, count.Number);
     }
 

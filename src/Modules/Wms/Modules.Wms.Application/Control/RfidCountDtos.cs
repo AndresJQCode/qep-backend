@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Modules.Wms.Application;
 
 /// <summary>Cuerpo de <c>POST …/rfid-counts/preview</c>. No escribe, así que no lleva <c>Idempotency-Key</c>. <c>[]</c> vale («no se
@@ -11,7 +13,14 @@ public sealed record SubmitRfidCountRequest(
     IReadOnlyList<string>? Epcs,
     IReadOnlyList<RfidCountQuantityRequest?>? Quantities,
     DateTimeOffset? OccurredAt,
-    string? DeviceId) : IIdempotentRequest;
+    string? DeviceId,
+    // Ausente cuando no viene, para que el hash de un envío sin «placements» sea el de antes del campo.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RfidCountPlacementRequest?>? Placements = null) : IIdempotentRequest;
+
+/// <summary>Dónde está un producto que se leyó y que el sistema no esperaba en la estantería: <c>LocationId</c> es un slot
+/// (<c>Bin</c>) de ella. No lleva cantidad: es la contada.</summary>
+public sealed record RfidCountPlacementRequest(Guid VariantId, Guid LocationId);
 
 /// <summary>Una cantidad escrita a mano, que reemplaza a lo leído de esa variante. <c>Quantity</c> es nulable para que la ausente no
 /// llegue como 0 y proponga dar de baja todo.</summary>
@@ -25,7 +34,8 @@ public sealed record RfidCountPreviewItemDto(
 public sealed record RfidCountPreviewDto(IReadOnlyList<RfidCountPreviewItemDto> Items, int UnknownTags);
 
 /// <summary>Como <see cref="RfidCountPreviewItemDto"/>, con el número del ajuste propuesto o reutilizado; nulo si no hay. Nunca dice
-/// por qué no se propuso.</summary>
+/// por qué no se propuso. <c>TaskNumbers</c> son los <c>Count</c> creados o ya abiertos para contar el producto slot por slot, sin
+/// repetir y en orden de número; nunca es nulo, y no viene lleno a la vez que <c>AdjustmentNumber</c>.</summary>
 public sealed record RfidCountItemDto(
     Guid VariantId,
     string ProductName,
@@ -33,7 +43,8 @@ public sealed record RfidCountItemDto(
     string Code,
     int TagsRead,
     string Status,
-    string? AdjustmentNumber);
+    string? AdjustmentNumber,
+    IReadOnlyList<string> TaskNumbers);
 
 public sealed record RfidCountDto(IReadOnlyList<RfidCountItemDto> Items, int UnknownTags);
 
@@ -54,7 +65,11 @@ internal static class RfidCountDtoMapper
             reading.UnknownTags);
 
     /// <param name="adjustmentNumbers">Por variante, el número del ajuste propuesto o reutilizado.</param>
-    public static RfidCountDto ToDto(RfidCountReading reading, IReadOnlyDictionary<Guid, string> adjustmentNumbers) =>
+    /// <param name="taskNumbers">Por variante, los números de sus <c>Count</c>.</param>
+    public static RfidCountDto ToDto(
+        RfidCountReading reading,
+        IReadOnlyDictionary<Guid, string> adjustmentNumbers,
+        ILookup<Guid, string> taskNumbers) =>
         new(
             [
                 .. reading.Products.Select(product => new RfidCountItemDto(
@@ -64,7 +79,8 @@ internal static class RfidCountDtoMapper
                     product.Variant.Code,
                     product.Result.TagsRead,
                     product.Result.Status.ToString(),
-                    adjustmentNumbers.GetValueOrDefault(product.Variant.VariantId))),
+                    adjustmentNumbers.GetValueOrDefault(product.Variant.VariantId),
+                    [.. taskNumbers[product.Variant.VariantId].Distinct().Order(StringComparer.Ordinal)])),
             ],
             reading.UnknownTags);
 }

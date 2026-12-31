@@ -49,7 +49,7 @@ public sealed class PreviewRfidCountHandler(
         var rack = await RfidCountRack.ResolveAsync(
             warehouses, query.TenantId, query.WarehouseId, query.LocationId, cancellationToken);
         var reading = await reader.ReadAsync(
-            query.TenantId, rack.LocationIds, query.Epcs!, [], new RfidCountVariants(), cancellationToken);
+            query.TenantId, rack.LocationIds, query.Epcs!, [], [], new RfidCountVariants(), cancellationToken);
         return RfidCountDtoMapper.ToPreview(reading);
     }
 }

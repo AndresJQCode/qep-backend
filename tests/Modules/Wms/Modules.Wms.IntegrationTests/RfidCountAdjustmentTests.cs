@@ -110,43 +110,24 @@ public sealed class RfidCountAdjustmentTests
         Assert.Equal(3L, await CountRowsAsync(database, "rfid_count_lines"));
     }
 
-    [Theory]
-    [InlineData("two slots")]
-    [InlineData("two lots")]
-    [InlineData("two statuses")]
-    [InlineData("a handling unit")]
-    public async Task SeveralSlotsLotsOrStatusesAreOnlyReported(string shape)
+    // Varios slots, lotes o estados se cuentan por slot (RfidCountSlotTests); en placa no hay ni ajuste ni conteo.
+    [Fact]
+    public async Task AHandlingUnitIsOnlyReported()
     {
         await using var lease = await RentAsync();
         var (database, factory) = lease;
         var plan = await ArrangeRackAsync(database, factory);
         var s = plan.Setup;
         var product = await ProductAsync(factory, plan, "Cuido", 3);
-        var key = new StockKey(s.OwnerId, plan.Bin2A, product.Id, null, StockStatus.Available);
-        switch (shape)
-        {
-            case "two slots":
-                await SeedBalanceAsync(database, s, key, 5m);
-                await SeedBalanceAsync(database, s, key with { LocationId = plan.Bin1A }, 5m);
-                break;
-            case "two lots":
-                await SeedBalanceAsync(database, s, key with { LotId = await CreateLotAsync(factory, s, product.Id, "L1") }, 5m);
-                await SeedBalanceAsync(database, s, key with { LotId = await CreateLotAsync(factory, s, product.Id, "L2") }, 5m);
-                break;
-            case "two statuses":
-                await SeedBalanceAsync(database, s, key, 5m);
-                await SeedBalanceAsync(database, s, key with { Status = StockStatus.Blocked }, 5m);
-                break;
-            default:
-                var unit = await SeedHandlingUnitAsync(database, s, plan.Bin2A);
-                await SeedBalanceAsync(database, s, key with { HandlingUnitId = unit }, 5m);
-                break;
-        }
+        var unit = await SeedHandlingUnitAsync(database, s, plan.Bin2A);
+        await SeedBalanceAsync(
+            database, s, new StockKey(s.OwnerId, plan.Bin2A, product.Id, null, StockStatus.Available, unit), 5m);
 
         var count = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
 
         var item = Assert.Single(count.Items);
         Assert.Equal(("Differs", null), (item.Status, item.AdjustmentNumber));
+        Assert.Empty(item.TaskNumbers);
         Assert.Equal(0L, await CountRowsAsync(database, "adjustments"));
     }
 

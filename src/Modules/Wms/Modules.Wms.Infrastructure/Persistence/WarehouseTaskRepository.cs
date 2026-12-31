@@ -596,36 +596,48 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .ToListAsync(cancellationToken);
     }
 
-    // Sólo cuenta el Count con una línea abierta sobre exactamente esa clave, con alguno de los estados (el muelle pasa Available y Received). Lote
-    // nulo es «sin lote» (IS NOT DISTINCT FROM; el cast a uuid tipa el parámetro nulo). Sin FOR UPDATE: quien enlaza bloquea la fila después y
+    // Sólo cuenta el Count con una línea abierta sobre exactamente una de las claves. La base filtra por bodega, ubicaciones y variantes, y
+    // la clave exacta (dueño, lote nulo es «sin lote», estado) se cruza en memoria. Sin FOR UPDATE: quien enlaza bloquea la fila después y
     // vuelve a mirar su estado.
-    public async Task<Guid?> FindOpenCountAsync(
-        Guid tenantId,
-        Guid warehouseId,
-        Guid ownerId,
-        Guid locationId,
-        Guid variantId,
-        Guid? lotId,
-        IReadOnlyCollection<StockStatus> stockStatuses,
-        CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<OpenCountRef>> FindOpenCountsAsync(
+        Guid tenantId, Guid warehouseId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(stockStatuses);
-        var statuses = stockStatuses.Select(value => value.ToString()).ToArray();
-        var found = await dbContext.Database
-            .SqlQuery<Guid>(
+        ArgumentNullException.ThrowIfNull(keys);
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        var wanted = keys.ToHashSet();
+        var locations = wanted.Select(key => key.LocationId).Distinct().ToArray();
+        var variants = wanted.Select(key => key.VariantId).Distinct().ToArray();
+        var rows = await dbContext.Database
+            .SqlQuery<OpenCountRow>(
                 $"""
-                SELECT t.id AS "Value" FROM wms.tasks t
+                SELECT t.id AS "TaskId", t.owner_id AS "OwnerId", l.from_location_id AS "LocationId", l.variant_id AS "VariantId",
+                       l.lot_id AS "LotId", l.stock_status AS "StockStatus"
+                FROM wms.tasks t
                 JOIN wms.task_lines l ON l.task_id = t.id
-                WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId} AND t.owner_id = {ownerId}
+                WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId}
                   AND t.type = 'Count' AND t.status NOT IN ('Done','Cancelled')
-                  AND l.line_status = 'Open' AND l.from_location_id = {locationId} AND l.variant_id = {variantId}
-                  AND l.lot_id IS NOT DISTINCT FROM {lotId}::uuid AND l.stock_status = ANY({statuses})
+                  AND l.line_status = 'Open' AND l.from_location_id = ANY({locations}) AND l.variant_id = ANY({variants})
                 ORDER BY t.created_at, t.id
-                LIMIT 1
                 """)
             .ToListAsync(cancellationToken);
-        return found.Count == 0 ? null : found[0];
+
+        return
+        [
+            .. rows
+                .Where(row => Enum.TryParse<StockStatus>(row.StockStatus, out _))
+                .Select(row => new OpenCountRef(
+                    row.TaskId,
+                    new StockKey(row.OwnerId, row.LocationId, row.VariantId, row.LotId, Enum.Parse<StockStatus>(row.StockStatus))))
+                .Where(found => wanted.Contains(found.Key))
+                .Distinct(),
+        ];
     }
+
+    private sealed record OpenCountRow(Guid TaskId, Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus);
 
     public Task<WarehouseTask?> FindInProgressOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         WithLines(OfTenant(tenantId))
