@@ -2625,6 +2625,8 @@ Modules.Wms.Application.PackTaskLineValidator | . | deviceId
 Modules.Wms.Application.PackTaskLineValidator | . | occurredAt
 Modules.Wms.Application.PackTaskLineValidator | . | quantity
 Modules.Wms.Application.PackTaskLineValidator | . | serials
+Modules.Wms.Application.PreviewRfidCountValidator | . | epcs
+Modules.Wms.Application.PreviewRfidCountValidator | . | epcs[]
 Modules.Wms.Application.ProposeAdjustmentValidator | . | lines
 Modules.Wms.Application.ProposeAdjustmentValidator | . | lines[]
 Modules.Wms.Application.ProposeAdjustmentValidator | . | note
@@ -2709,6 +2711,13 @@ Modules.Wms.Application.SimulateOperatingProfileValidator | . | groupSizes
 Modules.Wms.Application.SimulateOperatingProfileValidator | . | grouping
 Modules.Wms.Application.SimulateOperatingProfileValidator | . | mode
 Modules.Wms.Application.SimulateOperatingProfileValidator | . | route
+Modules.Wms.Application.SubmitRfidCountValidator | . | deviceId
+Modules.Wms.Application.SubmitRfidCountValidator | . | epcs
+Modules.Wms.Application.SubmitRfidCountValidator | . | epcs[]
+Modules.Wms.Application.SubmitRfidCountValidator | . | occurredAt
+Modules.Wms.Application.SubmitRfidCountValidator | . | quantities
+Modules.Wms.Application.SubmitRfidCountValidator | . | quantities[]
+Modules.Wms.Application.SubmitRfidCountValidator | quantities[] ChildRules | quantity
 Modules.Wms.Application.TakeTaskLineValidator | . | deviceId
 Modules.Wms.Application.TakeTaskLineValidator | . | occurredAt
 Modules.Wms.Application.TakeTaskLineValidator | . | quantity
