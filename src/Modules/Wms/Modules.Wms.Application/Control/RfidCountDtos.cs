@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Modules.Wms.Application;
 
 /// <summary>Cuerpo de <c>POST …/rfid-counts/preview</c>. No escribe, así que no lleva <c>Idempotency-Key</c>. <c>[]</c> vale («no se
@@ -11,7 +13,14 @@ public sealed record SubmitRfidCountRequest(
     IReadOnlyList<string>? Epcs,
     IReadOnlyList<RfidCountQuantityRequest?>? Quantities,
     DateTimeOffset? OccurredAt,
-    string? DeviceId) : IIdempotentRequest;
+    string? DeviceId,
+    // Ausente cuando no viene, para que el hash de un envío sin «placements» sea el de antes del campo.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RfidCountPlacementRequest?>? Placements = null) : IIdempotentRequest;
+
+/// <summary>Dónde está un producto que se leyó y que el sistema no esperaba en la estantería: <c>LocationId</c> es un slot
+/// (<c>Bin</c>) de ella. No lleva cantidad: es la contada.</summary>
+public sealed record RfidCountPlacementRequest(Guid VariantId, Guid LocationId);
 
 /// <summary>Una cantidad escrita a mano, que reemplaza a lo leído de esa variante. <c>Quantity</c> es nulable para que la ausente no
 /// llegue como 0 y proponga dar de baja todo.</summary>

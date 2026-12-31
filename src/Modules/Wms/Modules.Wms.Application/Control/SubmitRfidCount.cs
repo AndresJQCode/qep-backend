@@ -14,7 +14,8 @@ public sealed record SubmitRfidCountCommand(
     IReadOnlyList<string>? Epcs,
     IReadOnlyList<RfidCountQuantityRequest?> Quantities,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<RfidCountDto>
+    string DeviceId,
+    IReadOnlyList<RfidCountPlacementRequest?> Placements) : ICommand<RfidCountDto>
 {
     public static SubmitRfidCountCommand From(Guid tenantId, Guid warehouseId, SubmitRfidCountRequest request)
     {
@@ -28,7 +29,8 @@ public sealed record SubmitRfidCountCommand(
             request.Epcs,
             request.Quantities ?? [],
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            request.Placements ?? []);
     }
 }
 
@@ -37,6 +39,9 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
 {
     /// <summary>Como las líneas de un ajuste.</summary>
     private const int MaxQuantities = 500;
+
+    /// <summary>El tope de las cantidades: hay a lo sumo un slot por producto.</summary>
+    private const int MaxPlacements = 500;
 
     // La columna es numeric(18,6): desde este valor desborda en la base, así que queda fuera.
     private const decimal QuantityLimit = 1_000_000_000_000m;
@@ -56,6 +61,13 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
             .ChildRules(item => item.RuleFor(value => value!.Quantity).NotNull().GreaterThanOrEqualTo(0m).LessThan(QuantityLimit))
             .When(command => command.Quantities.Count <= MaxQuantities);
 
+        RuleFor(command => command.Placements)
+            .Must(placements => placements.Count <= MaxPlacements && HasNoRepeatedPlacement(placements))
+            .WithMessage($"Up to {MaxPlacements} placements are allowed, one per variant.");
+        RuleForEach(command => command.Placements)
+            .NotNull()
+            .When(command => command.Placements.Count <= MaxPlacements);
+
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.DeviceId).MustBeADeviceId();
     }
@@ -64,6 +76,12 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
     {
         var seen = new HashSet<Guid>();
         return quantities.All(item => item is null || seen.Add(item.VariantId));
+    }
+
+    private static bool HasNoRepeatedPlacement(IReadOnlyList<RfidCountPlacementRequest?> placements)
+    {
+        var seen = new HashSet<Guid>();
+        return placements.All(item => item is null || seen.Add(item.VariantId));
     }
 }
 

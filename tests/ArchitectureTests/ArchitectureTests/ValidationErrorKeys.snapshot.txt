@@ -2716,6 +2716,8 @@ Modules.Wms.Application.SubmitRfidCountValidator | . | deviceId
 Modules.Wms.Application.SubmitRfidCountValidator | . | epcs
 Modules.Wms.Application.SubmitRfidCountValidator | . | epcs[]
 Modules.Wms.Application.SubmitRfidCountValidator | . | occurredAt
+Modules.Wms.Application.SubmitRfidCountValidator | . | placements
+Modules.Wms.Application.SubmitRfidCountValidator | . | placements[]
 Modules.Wms.Application.SubmitRfidCountValidator | . | quantities
 Modules.Wms.Application.SubmitRfidCountValidator | . | quantities[]
 Modules.Wms.Application.SubmitRfidCountValidator | quantities[] ChildRules | quantity
