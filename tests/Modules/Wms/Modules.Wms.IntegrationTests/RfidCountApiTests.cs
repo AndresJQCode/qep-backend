@@ -112,7 +112,8 @@ public sealed class RfidCountApiTests
             database, "SELECT response_json::text FROM wms.operation_receipts WHERE idempotency_key = @key", ("key", key)))!;
 
         string[] previewItem = ["code", "productName", "status", "tagsRead", "variantId", "variantName"];
-        string[] submitItem = ["adjustmentNumber", "code", "productName", "status", "tagsRead", "variantId", "variantName"];
+        string[] submitItem =
+            ["adjustmentNumber", "code", "productName", "status", "tagsRead", "taskNumbers", "variantId", "variantName"];
         foreach (var (answer, item) in new[] { (preview, previewItem), (submit, submitItem), (receipt, submitItem) })
         {
             Assert.Equal(["items", "unknownTags"], Properties(answer));

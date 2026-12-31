@@ -139,7 +139,18 @@ public sealed class SubmitRfidCountHandler(
         var reading = await ReadAsync();
 
         var submission = new Submission(command, scope, Guid.CreateVersion7(), member, day, occurredAt, now);
-        var adjustments = await AdjustAsync(submission, reading, cancellationToken);
+        List<Difference> differences =
+        [
+            .. reading.Products
+                .Where(product => product.Result.AdjustableKey is not null)
+                .Select(product => new Difference(
+                    product.Variant.VariantId,
+                    product.Result.AdjustableKey!.Value,
+                    product.Result.ExpectedQty,
+                    product.Result.CountedQty)),
+        ];
+        var adjustments = await AdjustAsync(submission, differences, cancellationToken);
+        var countTasks = Array.Empty<(Guid VariantId, Guid TaskId, string Number)>();
         rfidCounts.Add(RfidCount.Create(
             submission.CountId,
             command.TenantId,
@@ -153,11 +164,14 @@ public sealed class SubmitRfidCountHandler(
             [
                 .. reading.Products.Select(product => RfidCountLine.Create(
                     product.Result,
-                    adjustments.TryGetValue(product.Variant.VariantId, out var adjustment) ? adjustment.Id : null)),
+                    adjustments.TryGetValue(product.Variant.VariantId, out var adjustment) ? adjustment.Id : null,
+                    [.. countTasks.Where(task => task.VariantId == product.Variant.VariantId).Select(task => task.TaskId)])),
             ]));
 
         var dto = RfidCountDtoMapper.ToDto(
-            reading, adjustments.ToDictionary(entry => entry.Key, entry => entry.Value.Number));
+            reading,
+            adjustments.ToDictionary(entry => entry.Key, entry => entry.Value.Number),
+            countTasks.ToLookup(task => task.VariantId, task => task.Number));
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
@@ -174,35 +188,37 @@ public sealed class SubmitRfidCountHandler(
         DateTimeOffset OccurredAt,
         DateTimeOffset Now);
 
+    /// <summary>Una diferencia que cabe en una sola clave de saldo, y por eso se propone como ajuste.</summary>
+    private sealed record Difference(Guid VariantId, StockKey Key, decimal Expected, decimal Counted);
+
     // Un ajuste por producto: la frescura y la aprobación siguen una CountVariance por ajuste, con su clave y lo que esperaba. Si ya hay
     // una abierta con la misma clave y las mismas cantidades es la misma diferencia, y se reutiliza su ajuste.
     private async Task<Dictionary<Guid, (Guid Id, string Number)>> AdjustAsync(
-        Submission submission, RfidCountReading reading, CancellationToken cancellationToken)
+        Submission submission, IReadOnlyList<Difference> differences, CancellationToken cancellationToken)
     {
         var adjustments = new Dictionary<Guid, (Guid Id, string Number)>();
-        var adjustable = reading.Products.Where(product => product.Result.AdjustableKey is not null).ToList();
-        if (adjustable.Count == 0)
+        if (differences.Count == 0)
         {
             return adjustments;
         }
 
         var open = await incidents.ListOpenCountVariancesAsync(
-            submission.Command.TenantId, [.. adjustable.Select(product => product.Variant.VariantId)], cancellationToken);
-        var pending = new List<RfidCountResult>();
-        foreach (var result in adjustable.Select(product => product.Result))
+            submission.Command.TenantId, [.. differences.Select(difference => difference.VariantId)], cancellationToken);
+        var pending = new List<Difference>();
+        foreach (var difference in differences)
         {
             // La de un ajuste que ya salió de la ventana del ledger no se reutiliza: nadie lo podría contabilizar.
-            var same = open.FirstOrDefault(variance => variance.Key == result.AdjustableKey
-                && variance.ExpectedQty == result.ExpectedQty
-                && variance.ActualQty == result.CountedQty
+            var same = open.FirstOrDefault(variance => variance.Key == difference.Key
+                && variance.ExpectedQty == difference.Expected
+                && variance.ActualQty == difference.Counted
                 && (variance.AdjustmentOccurredAt is not { } at || LedgerEntryRules.IsOccurredAtInWindow(at, submission.Now)));
             if (same is null)
             {
-                pending.Add(result);
+                pending.Add(difference);
             }
             else
             {
-                adjustments[result.VariantId] = (same.AdjustmentId, same.AdjustmentNumber);
+                adjustments[difference.VariantId] = (same.AdjustmentId, same.AdjustmentNumber);
             }
         }
 
@@ -216,7 +232,7 @@ public sealed class SubmitRfidCountHandler(
         var proposed = await proposer.ProposeAsync(
             submission.Command.TenantId,
             submission.Day,
-            [.. pending.Select(result => Draft(submission, result, source))],
+            [.. pending.Select(difference => Draft(submission, difference, source))],
             submission.Now,
             cancellationToken);
         for (var index = 0; index < pending.Count; index++)
@@ -229,23 +245,23 @@ public sealed class SubmitRfidCountHandler(
     }
 
     private static CountVarianceDraft Draft(
-        Submission submission, RfidCountResult result, IReadOnlyDictionary<string, string?> source)
+        Submission submission, Difference difference, IReadOnlyDictionary<string, string?> source)
     {
         var scope = submission.Scope;
         var name = $"Conteo por RFID de {scope.Rack.Code}";
-        var key = result.AdjustableKey!.Value;
+        var key = difference.Key;
         var atDock = scope.Warehouse.IsReceiving(new LocationId(key.LocationId));
         // En el muelle la frescura suma los estados que un conteo ve juntos: los otros van en cero, porque una clave ajustable es la
         // única fila con existencias del producto en la estantería.
         var onHand = BlindCount.StatusesCountedWith(key.Status, atDock)
-            .ToDictionary(status => status, status => status == key.Status ? result.ExpectedQty : 0m);
+            .ToDictionary(status => status, status => status == key.Status ? difference.Expected : 0m);
 
         return new CountVarianceDraft(
             scope.Warehouse.Id,
             key,
             onHand,
             atDock,
-            result.CountedQty,
+            difference.Counted,
             name,
             name,
             null,

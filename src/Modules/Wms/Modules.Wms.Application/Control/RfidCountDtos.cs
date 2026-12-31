@@ -34,7 +34,8 @@ public sealed record RfidCountPreviewItemDto(
 public sealed record RfidCountPreviewDto(IReadOnlyList<RfidCountPreviewItemDto> Items, int UnknownTags);
 
 /// <summary>Como <see cref="RfidCountPreviewItemDto"/>, con el número del ajuste propuesto o reutilizado; nulo si no hay. Nunca dice
-/// por qué no se propuso.</summary>
+/// por qué no se propuso. <c>TaskNumbers</c> son los <c>Count</c> creados o ya abiertos para contar el producto slot por slot, sin
+/// repetir y en orden de número; nunca es nulo, y no viene lleno a la vez que <c>AdjustmentNumber</c>.</summary>
 public sealed record RfidCountItemDto(
     Guid VariantId,
     string ProductName,
@@ -42,7 +43,8 @@ public sealed record RfidCountItemDto(
     string Code,
     int TagsRead,
     string Status,
-    string? AdjustmentNumber);
+    string? AdjustmentNumber,
+    IReadOnlyList<string> TaskNumbers);
 
 public sealed record RfidCountDto(IReadOnlyList<RfidCountItemDto> Items, int UnknownTags);
 
@@ -63,7 +65,11 @@ internal static class RfidCountDtoMapper
             reading.UnknownTags);
 
     /// <param name="adjustmentNumbers">Por variante, el número del ajuste propuesto o reutilizado.</param>
-    public static RfidCountDto ToDto(RfidCountReading reading, IReadOnlyDictionary<Guid, string> adjustmentNumbers) =>
+    /// <param name="taskNumbers">Por variante, los números de sus <c>Count</c>.</param>
+    public static RfidCountDto ToDto(
+        RfidCountReading reading,
+        IReadOnlyDictionary<Guid, string> adjustmentNumbers,
+        ILookup<Guid, string> taskNumbers) =>
         new(
             [
                 .. reading.Products.Select(product => new RfidCountItemDto(
@@ -73,7 +79,8 @@ internal static class RfidCountDtoMapper
                     product.Variant.Code,
                     product.Result.TagsRead,
                     product.Result.Status.ToString(),
-                    adjustmentNumbers.GetValueOrDefault(product.Variant.VariantId))),
+                    adjustmentNumbers.GetValueOrDefault(product.Variant.VariantId),
+                    [.. taskNumbers[product.Variant.VariantId].Distinct().Order(StringComparer.Ordinal)])),
             ],
             reading.UnknownTags);
 }
