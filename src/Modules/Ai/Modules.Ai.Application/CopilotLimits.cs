@@ -15,27 +15,8 @@ public sealed record CopilotLimits(int MessagesPerHour, int MessagesPerDay)
     /// <summary>Cuánto falta para que el miembro pueda preguntar otra vez, o <c>null</c> si puede ya. Ventanas móviles: una pregunta deja de
     /// contar una hora (o un día) después de hecha, así que la espera es hasta que salga la más vieja de la ventana llena.</summary>
     /// <param name="questions">Los instantes de las preguntas del miembro en las últimas 24 horas, en cualquier orden.</param>
-    public TimeSpan? RetryAfter(IReadOnlyList<DateTimeOffset> questions, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(questions);
-        var waits = new[] { WaitFor(questions, now, Hour, MessagesPerHour), WaitFor(questions, now, Day, MessagesPerDay) }
-            .OfType<TimeSpan>()
-            .ToArray();
-        return waits.Length == 0 ? null : waits.Max();
-    }
-
-    private static TimeSpan? WaitFor(IReadOnlyList<DateTimeOffset> questions, DateTimeOffset now, TimeSpan window, int limit)
-    {
-        var inWindow = questions.Where(at => at > now - window).OrderByDescending(at => at).ToArray();
-        if (inWindow.Length < limit)
-        {
-            return null;
-        }
-
-        // La que tiene que salir de la ventana para que quepa una más: la número «limit» contando desde la más reciente.
-        var wait = inWindow[limit - 1] + window - now;
-        return wait > TimeSpan.Zero ? wait : TimeSpan.FromSeconds(1);
-    }
+    public TimeSpan? RetryAfter(IReadOnlyList<DateTimeOffset> questions, DateTimeOffset now) =>
+        RollingRequestLimit.RetryAfter(questions, now, MessagesPerHour, MessagesPerDay);
 }
 
 /// <summary>Adenda D-7 del plan fase 2: todo 429 del copiloto lleva <c>retryAfterSeconds</c> en el ProblemDetails, además del header
