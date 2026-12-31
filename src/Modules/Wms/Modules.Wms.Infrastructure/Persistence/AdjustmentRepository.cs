@@ -13,6 +13,12 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
             .Include(adjustment => adjustment.Lines)
             .FirstOrDefaultAsync(adjustment => adjustment.TenantId == tenantId && adjustment.Id == id, cancellationToken);
 
+    public Task<Adjustment?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        dbContext.Set<Adjustment>()
+            .AsNoTracking()
+            .Include(adjustment => adjustment.Lines)
+            .FirstOrDefaultAsync(adjustment => adjustment.TenantId == tenantId && adjustment.Id == id, cancellationToken);
+
     public async Task<AdjustmentRef?> FindRefAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
     {
         var row = await dbContext.Set<Adjustment>()

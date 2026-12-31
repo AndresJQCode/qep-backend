@@ -73,6 +73,30 @@ public static class RfidCountRules
         ];
     }
 
+    /// <summary>A cuáles de las claves sin <c>Count</c> abierto pedirles conteo cuando no caben todas (tarjeta 991): primero las que
+    /// nunca se pidieron y después las de último <c>Count</c> más viejo, con desempate por <see cref="StockKeyComparer"/>. Lo elegido
+    /// pasa al final de la fila en cuanto se pide, así que envíos sucesivos llegan a todas.
+    /// <para>Una clave sin lote cuenta como pedida si hubo un <c>Count</c> suyo con cualquier lote, porque al cerrar la línea guarda el
+    /// lote escaneado. En un muelle de recepción <c>Available</c> y <c>Received</c> comparten historia.</para></summary>
+    /// <param name="isReceiving">Si una ubicación es el muelle de recepción de su bodega.</param>
+    public static IReadOnlySet<StockKey> NextToCount(
+        IReadOnlyList<StockKey> keys, IReadOnlyList<AskedCount> history, Func<Guid, bool> isReceiving, int max)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(isReceiving);
+
+        StockKey AnyLot(StockKey key) =>
+            key with { LotId = null, Status = BlindCount.CountKeyStatus(key.Status, isReceiving(key.LocationId)) };
+        var asked = history.ToLookup(item => AnyLot(item.Key));
+        DateTimeOffset? LastAsked(StockKey key) => asked[AnyLot(key)]
+            .Where(item => key.LotId is null || item.Key.LotId == key.LotId)
+            .Max(item => (DateTimeOffset?)item.LastAskedAt);
+
+        // Nulo ordena primero: lo que nunca se pidió.
+        return keys.OrderBy(LastAsked).ThenBy(key => key, StockKeyComparer.Instance).Take(max).ToHashSet();
+    }
+
     // El orden importa: por serie gana a todo, y «no debería estar aquí» a «sin etiquetar».
     private static RfidCountStatus StatusOf(RfidCountFacts facts, decimal counted, decimal expected)
     {

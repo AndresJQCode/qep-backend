@@ -1,6 +1,5 @@
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
@@ -23,7 +22,7 @@ internal sealed class InventoryLedger(
     ILotRepository lots,
     IBalanceChangeQueue balanceChanges,
     WmsStockMovedBuffer stockMoved,
-    IServiceScopeFactory scopeFactory,
+    IDefaultVariantProfiles defaultProfiles,
     WmsMetrics metrics,
     IClock clock) : IInventoryLedger
 {
@@ -69,6 +68,10 @@ internal sealed class InventoryLedger(
         // Spec serie §5.3 y §5.4: las series del lote, por id, después de las placas y antes que reservas y saldos; verificadas contra el
         // origen de su entrada, con las de una placa que viaja entera ya asignadas. Sin series en el lote no se toca serial_units.
         var serials = await LockAndResolveSerialsAsync(batch, variants, locations, cancellationToken);
+
+        // Tarjeta 991: el candado de cada producto, compartido, antes que los saldos (StockVariantLock). Quien contabiliza la entrada de un
+        // no esperado lo toma exclusivo y así ningún movimiento confirma entre su última comprobación y su asiento.
+        await unitOfWork.LockAllSharedAsync(StockVariantLock.KeysFor(tenantId, variants.Keys), cancellationToken);
 
         if (carried.Count > 0)
         {
@@ -282,26 +285,9 @@ internal sealed class InventoryLedger(
         return rules;
     }
 
-    // En un scope y una transacción propios, como IWmsProvisioner: el perfil por defecto no depende del movimiento, y guardarlo aparte
-    // es lo que permite recargar. Dentro de la transacción del lote, perder la carrera (412) sólo se vería al confirmar, con los saldos
-    // ya escritos y nada que reintentar. Aquí la perdedora relee y encuentra el perfil de la otra petición, que ya commiteó.
-    // Invariante: quien llama no puede tener sin confirmar una escritura de perfil o identificador antes de PostAsync. Este scope
-    // esperaría esa fila mientras quien llama espera a este scope, y PostgreSQL no ve ese ciclo: termina en el timeout del comando.
     private async Task<VariantLogisticsProfile> CreateDefaultProfileAsync(Guid tenantId, Guid variantId, CancellationToken ct)
     {
-        await using (var scope = scopeFactory.CreateAsyncScope())
-        {
-            try
-            {
-                await scope.ServiceProvider.GetRequiredService<IVariantProfileRepository>().GetOrCreateDefaultAsync(tenantId, variantId, ct);
-                await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(ct);
-            }
-            catch (RequestConcurrencyException)
-            {
-                // Otra petición lo creó primero: se relee abajo.
-            }
-        }
-
+        await defaultProfiles.EnsureAsync(tenantId, [variantId], ct);
         return await profiles.FindAsync(tenantId, variantId, ct)
             ?? throw new InvalidOperationException($"The default profile of variant '{variantId}' was saved but cannot be read.");
     }

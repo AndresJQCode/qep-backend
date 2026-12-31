@@ -12,7 +12,7 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// en las vistas y no se repiten acá. Un filtro opcional que no viene se omite del texto: PostgreSQL no tipa un parámetro <c>NULL</c>
 /// suelto (<c>could not determine data type of parameter</c>), así que nunca se manda como nulo.
 /// </summary>
-internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueries, IMovementReader
+internal sealed class StockReadQueries(WmsDbContext dbContext, IWmsUnitOfWork unitOfWork) : IStockReadQueries, IMovementReader
 {
     private sealed record TotalsRow(int Total, decimal OnHand, decimal Reserved, decimal Available, decimal Pickable);
 
@@ -177,6 +177,11 @@ internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueri
         }
 
         var ordered = keys.Distinct().Order(StockKeyComparer.Instance).ToList();
+
+        // Antes que los saldos, como el ledger (StockVariantLock): la asignación los bloquea antes de llamarlo.
+        await unitOfWork.LockAllSharedAsync(
+            StockVariantLock.KeysFor(tenantId, ordered.Select(key => key.VariantId)), cancellationToken);
+
         foreach (var key in ordered)
         {
             var status = key.Status.ToString();

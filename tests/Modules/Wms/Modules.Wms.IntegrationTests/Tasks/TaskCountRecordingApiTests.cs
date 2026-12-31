@@ -211,6 +211,32 @@ public sealed class TaskCountRecordingApiTests
         Assert.Equal(0L, await LongAsync(database, "SELECT count(*) FROM wms.adjustments"));
     }
 
+    // Un Count sin lote que nació de un faltante: aceptar el 0 compararía contra «sin lote» y cerraría la novedad escondiendo el L1.
+    [Fact]
+    public async Task AZeroWithoutLotIs422IfTheSlotHasStockOfALot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (c, lot) = await ArrangeLotCountingAsync(database, factory);
+        using var _r = c.Shortage.ReporterClient;
+        using var _c = c.Client;
+
+        var response = await CountAsync(c, 0);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
+        Assert.Equal("wms.lot.required", await CodeOfAsync(response));
+        Assert.DoesNotContain(lot.ToString(), body.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(body["detail"]!.GetValue<string>(), char.IsAsciiDigit);
+        Assert.Equal("InProgress", await TaskStatusAsync(database, c.Count.Id));
+        Assert.Equal(
+            1L,
+            await LongAsync(
+                database,
+                "SELECT count(*) FROM wms.incidents WHERE id = @id AND status IN ('Open','InReview')",
+                ("id", c.Shortage.IncidentId)));
+    }
+
     [Fact]
     public async Task CountingASerialVariantIs422SerialRequired()
     {

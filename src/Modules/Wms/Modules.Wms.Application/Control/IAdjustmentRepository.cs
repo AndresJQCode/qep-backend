@@ -12,6 +12,10 @@ public interface IAdjustmentRepository
     /// <summary>Con sus líneas y rastreado: el agregado cambia de estado.</summary>
     Task<Adjustment?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary>Con sus líneas y sin rastreo: para leer antes de abrir la transacción. Con esta lectura no se decide nada; quien va a cambiar
+    /// el agregado lo vuelve a pedir con <see cref="GetAsync"/>.</summary>
+    Task<Adjustment?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
     /// <summary>El número y el estado del ajuste, sin cargar sus líneas ni rastrearlo; <c>null</c> si no existe en el tenant.</summary>
     Task<AdjustmentRef?> FindRefAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 

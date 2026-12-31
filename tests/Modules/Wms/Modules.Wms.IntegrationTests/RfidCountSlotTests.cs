@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -328,7 +329,7 @@ public sealed class RfidCountSlotTests
         var holder = (NpgsqlConnection)scope.ServiceProvider.GetRequiredService<WmsDbContext>().Database.GetDbConnection();
         await AdvisoryLockQueue.WaitBehindAsync(holder, submit, TimeSpan.FromSeconds(30));
         var opened = await recorder.OpenCountsAsync(
-            s.TenantId, [target!], TaskSourceType.Manual, Guid.CreateVersion7(), DateOnly.FromDateTime(DateTime.UtcNow), 1,
+            s.TenantId, [target!], TaskSourceType.Manual, Guid.CreateVersion7(), DateOnly.FromDateTime(DateTime.UtcNow),
             DateTimeOffset.UtcNow, Ct);
         await unitOfWork.SaveChangesAsync(Ct);
         var response = await submit;
@@ -533,6 +534,48 @@ public sealed class RfidCountSlotTests
         Assert.True(counted.StatusCode == HttpStatusCode.OK, await BodyAsync(counted));
         var line = Assert.Single(Assert.Single((await AdjustmentsAsync(s.Manager)).Items).Lines);
         Assert.Equal((plan.Bin1A, 2m, (Guid?)lot), (line.LocationId, line.QuantityDelta, line.LotId));
+    }
+
+    // El Count que deja el envío para un producto por lote no esperado, ya en manos de quien lo cuenta.
+    private static async Task<HttpClient> CountingTheUnexpectedLotAsync(TestDatabase database, QepApiFactory factory)
+    {
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SetTrackingAsync(s.Manager, product.Id, "Lot");
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        return (await SeedCounterAsync(factory)).Client;
+    }
+
+    [Fact]
+    public async Task AnEmptySlotOfALotTrackedUnexpectedProductClosesInZeroWithoutLot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        using var counter = await CountingTheUnexpectedLotAsync(database, factory);
+        var task = await NextAsync(counter, await ScalarAsync<Guid>(database, "SELECT warehouse_id FROM wms.rfid_counts"));
+
+        var response = await CountAsync(counter, task, 0m);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var closed = await Tasks.TaskApiSupport.ReadAsync<TaskDto>(response);
+        Assert.Equal(("Done", null), (closed.Status, Assert.Single(closed.Lines).LotId));
+        Assert.Equal(0L, await CountRowsAsync(database, "adjustments"));
+        Assert.Equal(0L, await CountRowsAsync(database, "incidents"));
+    }
+
+    [Fact]
+    public async Task WithoutLotOnlyZeroIsAccepted()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        using var counter = await CountingTheUnexpectedLotAsync(database, factory);
+        var task = await NextAsync(counter, await ScalarAsync<Guid>(database, "SELECT warehouse_id FROM wms.rfid_counts"));
+
+        var response = await CountAsync(counter, task, 2m);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.lot.required", await CodeOfAsync(response));
+        Assert.Equal("InProgress", Assert.Single(await CountTasksAsync(database)).Status);
     }
 
     [Fact]
@@ -755,6 +798,68 @@ public sealed class RfidCountSlotTests
         Assert.Equal(3m, await OnHandOfAsync(database, product.Id));
     }
 
+    // Un movimiento común no toma el candado de la estantería: sin el del producto confirmaría entre la última comprobación y el asiento.
+    [Fact]
+    public async Task AMovementInFlightIsSeenBeforePostingTheEntry()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        using var approver = await ApproverAsync(factory);
+        var approved = await ApproveAsync(approver, Assert.Single((await AdjustmentsAsync(s.Manager)).Items));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<IInventoryLedger>().PostAsync(
+            Batch(s, Entry(
+                s, s.Supplier, StockStatus.Available, plan.Bin2A, StockStatus.Available, 2m, variant: product.Id)),
+            Ct);
+        var holder = (NpgsqlConnection)scope.ServiceProvider.GetRequiredService<WmsDbContext>().Database.GetDbConnection();
+
+        var posting = AdjustmentTestSupport.PostRawAsync(approver, approved.Id, approved.Version);
+        await AdvisoryLockQueue.WaitBehindAsync(holder, posting, TimeSpan.FromSeconds(30));
+        await unitOfWork.SaveChangesAsync(Ct);
+        var response = await posting;
+
+        Assert.True(response.StatusCode == HttpStatusCode.PreconditionFailed, await BodyAsync(response));
+        Assert.Equal("concurrency.conflict", await CodeOfAsync(response));
+        await AssertStaleAsync(
+            database, await AdjustmentTestSupport.PostRawAsync(approver, approved.Id, approved.Version), approved.Id);
+        Assert.Equal(2m, await OnHandOfAsync(database, product.Id));
+        Assert.Equal(2m, await OnHandAsync(database, plan.Bin2A, product.Id, StockStatus.Available));
+        Assert.Equal(plan.Bin1A, Assert.Single(await CountTasksAsync(database)).Location);
+    }
+
+    // Sólo la entrada de un no esperado exige el producto quieto: los demás ajustes conviven con sus movimientos.
+    [Fact]
+    public async Task AShortageIsPostedWithoutWaitingForItsProduct()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await StockedAsync(factory, plan, "Cuido", 20, 20m, plan.Bin1A);
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
+        using var approver = await ApproverAsync(factory);
+        var approved = await ApproveAsync(approver, Assert.Single((await AdjustmentsAsync(s.Manager)).Items));
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        await QueryAsync<object>(
+            holder,
+            "SELECT pg_advisory_xact_lock_shared(@space, hashtext(@key))",
+            ("space", AdvisoryLockNamespaces.Wms),
+            ("key", StockVariantLock.KeyFor(s.TenantId, product.Id)));
+
+        var response = await AdjustmentTestSupport.PostRawAsync(approver, approved.Id, approved.Version)
+            .WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
     // Un ajuste que esperaba existencias sólo mira su clave, como siempre.
     [Fact]
     public async Task AShortageIsPostedEvenIfTheProductShowsUpInAnotherSlot()
@@ -798,5 +903,179 @@ public sealed class RfidCountSlotTests
         Assert.Equal(200, tasksAfterTheFirst);
         Assert.Equal(201, Assert.Single(second.Items).TaskNumbers.Count);
         Assert.Equal(201, (await CountTasksAsync(database)).Count);
+    }
+
+    // Un producto con 250 saldos en RK-1-L1-B1, uno por lote: leída una etiqueta, los 250 piden su propio Count.
+    private static async Task<(Plan Plan, Product Product)> ArrangeManyLotsAsync(TestDatabase database, QepApiFactory factory)
+    {
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await ProductAsync(factory, plan, "Cuido", 1);
+        var key = new StockKey(s.OwnerId, plan.Bin1A, product.Id, null, StockStatus.Available);
+        foreach (var number in Enumerable.Range(1, 250))
+        {
+            var lot = await CreateLotAsync(factory, s, product.Id, $"L{number:D3}");
+            await SeedBalanceAsync(database, s, key with { LotId = lot }, 1m);
+        }
+
+        return (plan, product);
+    }
+
+    // Con las primeras 200 ya cerradas y sin ajuste aprobado, los 250 siguen sin cuadrar.
+    [Fact]
+    public async Task SuccessiveCountsAskForEverySlotEvenIfTheFirstOnesClosed()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeManyLotsAsync(database, factory);
+        var s = plan.Setup;
+
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
+        await ExecuteAsync(
+            database,
+            """
+            UPDATE wms.task_lines SET line_status = 'Done', quantity_counted = 1
+            WHERE task_id IN (SELECT id FROM wms.tasks WHERE type = 'Count');
+            UPDATE wms.tasks SET status = 'Done', completed_at = now() WHERE type = 'Count'
+            """);
+        var second = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
+
+        Assert.Equal(200, Assert.Single(second.Items).TaskNumbers.Count);
+        Assert.Equal(250, (await CountTasksAsync(database)).Select(task => task.LotId).Distinct().Count());
+    }
+
+    private static async Task<T> QueryAsync<T>(
+        NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return (T)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    // El envío queda detenido justo antes de numerar sus tareas, con todos sus candados de conteo puestos.
+    [Fact]
+    public async Task ASubmitLocksOnlyWhatItCanAskFor()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeManyLotsAsync(database, factory);
+        var s = plan.Setup;
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        await QueryAsync<object>(
+            holder,
+            "SELECT pg_advisory_xact_lock(@space, hashtext(@key))",
+            ("space", AdvisoryLockNamespaces.Wms),
+            ("key", $"task-seq:{s.TenantId:D}"));
+
+        var submit = SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, product.Epcs));
+        await AdvisoryLockQueue.WaitBehindAsync(holder, submit, TimeSpan.FromSeconds(60));
+        var locks = await QueryAsync<long>(
+            holder,
+            """
+            SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND granted AND pid = (
+                SELECT waiting.pid FROM pg_locks waiting
+                  JOIN pg_locks held USING (locktype, database, classid, objid, objsubid)
+                 WHERE held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.granted AND NOT waiting.granted)
+            """);
+        await hold.RollbackAsync(Ct);
+        var response = await submit;
+
+        Assert.InRange(locks, 201L, 205L);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
+    // Quien cierra un Count tiene su fila y después numera su ajuste: si el envío numerara antes de pedirla, se trabarían.
+    [Fact]
+    public async Task TheOpenCountsAreLockedBeforeNumbering()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, split) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, [.. split.Epcs.Take(18)]);
+        var shortage = await StockedAsync(factory, plan, "Otro", 20, 20m, plan.Bin1A);
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        await QueryAsync<Guid>(holder, "SELECT id FROM wms.tasks WHERE type = 'Count' ORDER BY id LIMIT 1 FOR UPDATE");
+
+        var submit = SubmitRawAsync(
+            s.Manager, s.WarehouseId, SubmitBody(plan.Rack, [.. split.Epcs.Take(18), .. shortage.Epcs.Take(18)]));
+        await WaitForTheRowAsync(database, holder, submit);
+
+        var numbering = await QueryAsync<bool>(
+            holder,
+            "SELECT pg_try_advisory_xact_lock(@space, hashtext(@key))",
+            ("space", AdvisoryLockNamespaces.Wms),
+            ("key", $"adj-seq:{s.TenantId:D}"));
+        await hold.CommitAsync(Ct);
+        var response = await submit;
+
+        Assert.True(numbering, "The request numbered an adjustment before locking the open count.");
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
+    // Su count-key no se tomó: con la fila ya en la mano no se puede pedir, así que la clave queda para el envío siguiente.
+    [Fact]
+    public async Task ACountThatClosedWhileTheSubmitWaitedForItIsAskedAgainByTheNextOne()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, split) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        string[] epcs = [.. split.Epcs.Take(18)];
+        var first = Assert.Single((await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs)).Items).TaskNumbers;
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        var held = await QueryAsync<Guid>(holder, "SELECT id FROM wms.tasks WHERE type = 'Count' ORDER BY id LIMIT 1 FOR UPDATE");
+        var closed = await QueryAsync<string>(holder, "SELECT number FROM wms.tasks WHERE id = @id", ("id", held));
+
+        var submit = SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, epcs));
+        await WaitForTheRowAsync(database, holder, submit);
+        await QueryAsync<long>(
+            holder,
+            """
+            WITH lines AS (
+                UPDATE wms.task_lines SET line_status = 'Done', quantity_counted = 1 WHERE task_id = @id RETURNING 1),
+            closed AS (
+                UPDATE wms.tasks SET status = 'Done', completed_at = now() WHERE id = @id RETURNING 1)
+            SELECT count(*) FROM lines, closed
+            """,
+            ("id", held));
+        await hold.CommitAsync(Ct);
+        var response = await submit;
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var waited = Assert.Single((await Tasks.TaskApiSupport.ReadAsync<RfidCountDto>(response)).Items).TaskNumbers;
+        Assert.Equal(first.Except([closed]), waited);
+        var next = Assert.Single((await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs)).Items).TaskNumbers;
+        Assert.Equal(2, next.Count);
+        Assert.DoesNotContain(closed, next);
+        Assert.Equal(3, (await CountTasksAsync(database)).Count);
+    }
+
+    // Hasta que la petición espera una fila que holder tiene bloqueada.
+    private static async Task WaitForTheRowAsync(TestDatabase database, NpgsqlConnection holder, Task request)
+    {
+        await using var observer = new NpgsqlConnection(database.GetConnectionString());
+        await observer.OpenAsync(Ct);
+        var clock = Stopwatch.StartNew();
+        while (await QueryAsync<long>(
+            observer,
+            "SELECT count(*) FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))",
+            ("holder", holder.ProcessID)) == 0)
+        {
+            Assert.False(request.IsCompleted, "The request finished without waiting for the open count.");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never waited for the open count.");
+            await Task.Delay(50, Ct);
+        }
     }
 }

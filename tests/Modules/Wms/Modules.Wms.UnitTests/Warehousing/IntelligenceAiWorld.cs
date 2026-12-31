@@ -120,6 +120,10 @@ internal sealed class IntelligenceAiWorld : IWarehouseAiAnalyst, IIntelligenceAi
         return Task.CompletedTask;
     }
 
+    public Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -40,6 +40,8 @@ public sealed class IncidentReferenceReaderTests
 
         public Task<Adjustment?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<Adjustment?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public void Add(Adjustment adjustment) => throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<AdjustmentStatus, int>> CountByStatusAsync(

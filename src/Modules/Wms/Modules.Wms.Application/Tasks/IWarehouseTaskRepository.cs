@@ -1,3 +1,4 @@
+using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 
@@ -69,6 +70,9 @@ public interface IWarehouseTaskRepository
     /// <summary><c>SELECT … FOR UPDATE</c> de la fila, bloqueante; exige la transacción abierta. Devuelve <c>false</c> si no existe en
     /// el tenant. Se llama antes de <see cref="GetAsync"/> y antes de tocar saldos.</summary>
     Task<bool> LockAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary><see cref="LockAsync"/> de varias tareas en una sentencia, en orden de id. Devuelve las que existen en el tenant.</summary>
+    Task<IReadOnlyList<Guid>> LockManyAsync(Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
 
     /// <summary>El tipo y el origen de la tarea, sin rastreo ni bloqueo; <c>null</c> si no existe en el tenant.</summary>
     Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
@@ -207,6 +211,12 @@ public interface IWarehouseTaskRepository
     /// <c>Available</c> y <c>Received</c> (riesgo T8 #3, <c>BlindCount</c>): un solo conteo por bin. Sin bloqueo: quien los va a enlazar
     /// los bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
     Task<IReadOnlyList<OpenCountRef>> FindOpenCountsAsync(
+        Guid tenantId, Guid warehouseId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken);
+
+    /// <summary>Cuándo se creó el último <c>Count</c> de cada dueño, ubicación, variante, lote y estado, en cualquier estado de la
+    /// tarea (también <c>Cancelled</c>: se pidió) y de cualquier origen. Mira las ubicaciones y variantes de
+    /// <paramref name="keys"/>, no la clave exacta: el lote y el muelle los resuelve <c>RfidCountRules.NextToCount</c>.</summary>
+    Task<IReadOnlyList<AskedCount>> FindLastCountsAsync(
         Guid tenantId, Guid warehouseId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken);
 
     /// <summary>Sin rastreo.</summary>
