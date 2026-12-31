@@ -9,6 +9,9 @@ namespace Modules.Notifications.Application;
 /// <paramref name="WarehouseId"/>) or a conversation (<paramref name="ConversationId"/>); the FCM adapter rejects any other shape.
 /// <paramref name="ContactName"/> is the only free text a push carries (the title of an inbound message's notice), resolved when sending
 /// and never stored nor logged.</para>
+///
+/// <para>Spec 982: or a restaurant check (<paramref name="CheckId"/>), with the table's current name in <paramref name="TableName"/>,
+/// under the same rule as the contact's name. Its <c>ToString</c> carries both, so a whole message is never logged.</para>
 /// </summary>
 public sealed record PushMessage(
     string Kind,
@@ -17,7 +20,9 @@ public sealed record PushMessage(
     Guid? WarehouseId,
     Guid? NotificationId,
     Guid? ConversationId = null,
-    string? ContactName = null);
+    string? ContactName = null,
+    Guid? CheckId = null,
+    string? TableName = null);
 
 /// <summary>What the provider said about one device token.</summary>
 public enum PushTokenResult
