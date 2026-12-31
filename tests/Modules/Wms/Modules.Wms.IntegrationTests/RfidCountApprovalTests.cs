@@ -36,7 +36,8 @@ public sealed class RfidCountApprovalTests
     private static Task<HttpClient> ThirdAsync(QepApiFactory factory) =>
         MemberAsync(factory, 69, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove);
 
-    private static async Task<Guid> ReportMismatchAsync(HttpClient reporter, Guid warehouseId, Guid location, Guid variant)
+    private static async Task<Guid> ReportMismatchAsync(
+        HttpClient reporter, Guid warehouseId, Guid location, Guid variant, Guid? lot = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{WmsUrl()}/incidents")
         {
@@ -46,6 +47,7 @@ public sealed class RfidCountApprovalTests
                 type = "LocationMismatch",
                 locationId = location,
                 variantId = variant,
+                lotId = lot,
                 note = "No está donde debería",
                 occurredAt = DateTimeOffset.UtcNow,
                 deviceId = "zebra-01",
@@ -162,6 +164,92 @@ public sealed class RfidCountApprovalTests
         await SubmitAsync(counter, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
 
         await AssertApprovedAsync(reporter, await ProposedAsync(s.Manager));
+    }
+
+    // Con dos slots la diferencia la encuentra un Count que no verifica la novedad de A, ya resuelta: a A sólo lo excluye la clave.
+    [Fact]
+    public async Task AResolvedReportCountsWhenRfidLeftTheSlotToBeCounted()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await StockedAsync(factory, plan, "Cuido", 20, 12m, plan.Bin1A);
+        await StockAsync(factory, s, plan.Bin2A, 8m, variant: product.Id);
+        using var reporter = await ReporterAsync(factory, 61);
+        using var verifier = await CounterAsync(factory, 62);
+        using var rfid = await CounterAsync(factory, 63);
+        using var slot = await CounterAsync(factory, 64);
+        using var third = await ThirdAsync(factory);
+        var incident = await ReportMismatchAsync(reporter, s.WarehouseId, plan.Bin1A, product.Id);
+        await CountNextAsync(verifier, s.WarehouseId, _ => 12m);
+        Assert.Equal(
+            "Resolved",
+            await ScalarAsync<string>(database, "SELECT status FROM wms.incidents WHERE id = @id", ("id", incident)));
+        await SubmitAsync(rfid, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
+        await CountNextAsync(slot, s.WarehouseId, location => location == plan.Bin1A ? 10m : 8m);
+        await CountNextAsync(slot, s.WarehouseId, location => location == plan.Bin1A ? 10m : 8m);
+        var adjustment = await ProposedAsync(s.Manager);
+
+        await AssertSelfResolutionAsync(reporter, adjustment);
+        await AssertApprovedAsync(third, adjustment);
+    }
+
+    // La misma clave: el lote de la clave o ninguno y, en el muelle, Received junto con Available (lo que se reporta sin estado).
+    [Theory]
+    [InlineData("same lot", false)]
+    [InlineData("no lot", false)]
+    [InlineData("other lot", true)]
+    [InlineData("received at the dock", false)]
+    public async Task AReportOfTheSameKeyExcludesItsReporter(string reported, bool reporterApproves)
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await ProductAsync(factory, plan, "Cuido", 20);
+        var location = plan.Bin2A;
+        Guid? stockLot = null;
+        Guid? reportedLot = null;
+        var status = StockStatus.Available;
+        if (reported == "received at the dock")
+        {
+            var created = await s.Manager.PostAsJsonAsync(
+                $"{WmsUrl()}/warehouses/{s.WarehouseId}/locations",
+                new LocationRequest(plan.Level1, "RK-1-L1-R", "Bin", "Receiving", true, false, null, null, null, 0, null),
+                Ct);
+            Assert.True(created.StatusCode == HttpStatusCode.Created, await BodyAsync(created));
+            location = (await created.Content.ReadFromJsonAsync<LocationDto>(Ct))!.Id;
+            status = StockStatus.Received;
+        }
+        else
+        {
+            await SetTrackingAsync(s.Manager, product.Id, "Lot");
+            stockLot = await CreateLotAsync(factory, s, product.Id, "L1");
+            reportedLot = reported switch
+            {
+                "same lot" => stockLot,
+                "other lot" => await CreateLotAsync(factory, s, product.Id, "L2"),
+                _ => null,
+            };
+        }
+
+        await SeedBalanceAsync(database, s, new StockKey(s.OwnerId, location, product.Id, stockLot, status), 20m);
+        using var reporter = await ReporterAsync(factory, 61);
+        using var counter = await CounterAsync(factory, 62);
+        await ReportMismatchAsync(reporter, s.WarehouseId, location, product.Id, reportedLot);
+
+        await SubmitAsync(counter, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
+        var adjustment = await ProposedAsync(s.Manager);
+
+        if (reporterApproves)
+        {
+            await AssertApprovedAsync(reporter, adjustment);
+        }
+        else
+        {
+            await AssertSelfResolutionAsync(reporter, adjustment);
+        }
     }
 
     // El caso de la tarjeta: RFID en dos slots, un Count por slot, el saldo cambia, se rechaza y otra persona recuenta.
