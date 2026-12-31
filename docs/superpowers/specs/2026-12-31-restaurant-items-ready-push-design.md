@@ -255,6 +255,11 @@ Decisión tomada: `nothing_ready` como motivo único de entregado, cancelado, li
 - **SQL crudo desde Bootstrapper sobre `pos.check_items`:** un renombre compilaría y rompería; el lector de Pos es EF tipado.
 - **Entrada en la campana:** fuera de la rebanada.
 
+### Desviaciones al implementar
+
+- `AFailedReadIsRetriedAndNotSent` pone detrás de `SwitchablePort` a `IReadyItemsReader` y no a `IPushRecipientGate`: la compuerta
+  apagada fallaría ya en `SkipReasonAsync` y la prueba seguiría en verde aunque alguien atrapara la falla de la lectura de lo listo.
+
 ## Código a imitar
 
 | Pieza nueva | Imita |
