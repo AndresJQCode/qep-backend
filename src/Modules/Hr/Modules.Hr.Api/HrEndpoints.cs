@@ -48,6 +48,13 @@ public static class HrEndpoints
             .Produces<HrSettingsDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Organigrama (tarjeta 963): una sola lectura con los cargos, su jefe y quién los ocupa. Los nombres sólo viajan con
+        // `hr.contract.read`; el handler los enmascara.
+        group.MapGet("/org-chart", GetOrgChartAsync)
+            .RequireAuthorization(HrPermissions.EmployeeRead)
+            .Produces<OrgChartDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         // Birthday notices (spec 2026-11-26 §5.1): who receives the daily digest. The PUT is an upsert: the first one carries no
         // If-Match, the following ones must.
         group.MapGet("/birthday-notices", GetBirthdayNoticesAsync)
@@ -648,6 +655,14 @@ public static class HrEndpoints
         var settings = await dispatcher.QueryAsync(new GetHrSettingsQuery(tenantId), cancellationToken);
 
         return Results.Ok(settings);
+    }
+
+    private static async Task<IResult> GetOrgChartAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var chart = await dispatcher.QueryAsync(new GetOrgChartQuery(tenantId), cancellationToken);
+
+        return Results.Ok(chart);
     }
 
     private static async Task<IResult> GetBirthdayNoticesAsync(

@@ -1,6 +1,10 @@
+using BuildingBlocks.Application;
 using Modules.Hr.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Hr.Application;
+
+public sealed record GetOrgChartQuery(Guid TenantId) : IQuery<OrgChartDto>;
 
 public sealed record OrgChartHolderDto(Guid EmployeeId, string Name, string Site);
 
@@ -25,3 +29,28 @@ public sealed record OrgChartAssignment(
 
 /// <summary>Lo que se lee de la base: todos los cargos del tenant, archivados incluidos, y los registros de quienes los ocupan.</summary>
 public sealed record OrgChartSnapshot(IReadOnlyList<Position> Positions, IReadOnlyList<OrgChartAssignment> Assignments);
+
+/// <summary>Lee el organigrama con un número fijo de consultas: no depende de cuántos cargos o personas haya.</summary>
+public interface IOrgChartReader
+{
+    Task<OrgChartSnapshot> ReadAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+public sealed class GetOrgChartHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    ITenantClock tenantClock,
+    IOrgChartReader reader)
+    : IQueryHandler<GetOrgChartQuery, OrgChartDto>
+{
+    public async Task<OrgChartDto> HandleAsync(GetOrgChartQuery query, CancellationToken cancellationToken)
+    {
+        await HrAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, cancellationToken, HrPermissions.EmployeeRead);
+
+        var today = (await tenantClock.GetAsync(query.TenantId, cancellationToken)).Today;
+        var snapshot = await reader.ReadAsync(query.TenantId, cancellationToken);
+
+        return OrgChartComposer.Compose(snapshot, today, executionContext.HasPermission(HrPermissions.ContractRead));
+    }
+}

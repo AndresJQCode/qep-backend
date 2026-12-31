@@ -30,6 +30,10 @@ internal static class HrRegistration
         services.AddScoped<
             IQueryHandler<Modules.Hr.Application.GetHrSettingsQuery, Modules.Hr.Application.HrSettingsDto>,
             Modules.Hr.Application.GetHrSettingsHandler>();
+        // Hr, organigrama (tarjeta 963): los cargos, a cuál reporta cada uno y quién los ocupa, en una sola lectura.
+        services.AddScoped<
+            IQueryHandler<Modules.Hr.Application.GetOrgChartQuery, Modules.Hr.Application.OrgChartDto>,
+            Modules.Hr.Application.GetOrgChartHandler>();
         // Hr, birthday notices (spec 2026-11-26): the setting of who receives the daily digest.
         services.AddScoped<Modules.Hr.Application.BirthdayNotices.BirthdayNoticesComposer>();
         services.AddScoped<
