@@ -2632,6 +2632,7 @@ Modules.Wms.Application.ProposeAdjustmentValidator | . | lines
 Modules.Wms.Application.ProposeAdjustmentValidator | . | lines[]
 Modules.Wms.Application.ProposeAdjustmentValidator | . | note
 Modules.Wms.Application.ProposeAdjustmentValidator | . | reason
+Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | capturedQty
 Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | capturedUom
 Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | lotCode
 Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | quantityDelta
