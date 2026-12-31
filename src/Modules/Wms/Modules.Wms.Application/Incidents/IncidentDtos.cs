@@ -6,6 +6,8 @@ namespace Modules.Wms.Application;
 /// <c>ReportedByName</c> de una novedad del sistema (<c>ReportedBy = Guid.Empty</c>) es «Sistema». Los enums viajan con su nombre.
 /// <c>InboundDocumentId</c> (nulo si la novedad no es de recepción) viaja en la fila para que la pantalla de recepción, que filtra la
 /// bandeja por documento, enlace cada novedad con su documento sin pedir la ficha de cada una.
+/// <c>ExpectedQty</c> de una <c>CountVariance</c> es nulo para quien no tiene <c>wms.stock.read</c>: el conteo es a ciegas y la pantalla
+/// muestra «—». <c>ActualQty</c>, que es lo contado, se ve siempre.
 /// </summary>
 public sealed record IncidentSummaryDto(
     Guid Id,
@@ -49,6 +51,8 @@ public sealed record IncidentEventDto(string Kind, Guid? MemberId, string? Membe
 /// no se encuentra. <c>AcceptIntoStock</c> sólo se ofrece si lo encontrado es
 /// mayor que cero y la línea de origen tiene destino (un conflicto de un conteo o de un faltante con cero encontrado no tiene nada que
 /// aplicar: sólo se rechaza). Una novedad ya cerrada no ofrece nada. La historia viene en el orden del servidor.
+/// En una <c>CountVariance</c>, quien no tiene <c>wms.stock.read</c> recibe nulos <c>ExpectedQty</c>, <c>Note</c> y
+/// <c>ResolutionNote</c>: las notas repiten lo esperado, las haya escrito el sistema o una persona.
 /// </summary>
 public sealed record IncidentDto(
     Guid Id,

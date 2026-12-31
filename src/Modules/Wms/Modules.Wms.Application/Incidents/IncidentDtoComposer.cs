@@ -1,3 +1,4 @@
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
@@ -107,6 +108,7 @@ internal static class IncidentResolutionRules
 /// nombres de las personas salen del servidor (como <see cref="WarehouseTaskDtoComposer"/>). Las lecturas van a la base: lo que la
 /// transacción acaba de crear tiene que estar enviado (<see cref="IWmsUnitOfWork.FlushAsync"/>) antes de componer.</summary>
 public sealed class IncidentDtoComposer(
+    IExecutionContext executionContext,
     IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     ILotRepository lots,
@@ -188,13 +190,13 @@ public sealed class IncidentDtoComposer(
             incident.StockStatus?.ToString(),
             incident.RawCode,
             incident.RawPayload,
-            incident.Note,
+            Hides(incident) ? null : incident.Note,
             incident.DeviceId,
             incident.Resolution?.ToString(),
             incident.ResolvedBy,
             incident.ResolvedBy is { } by ? NameOf(lookups.Names, by) : null,
             incident.ResolvedAt,
-            incident.ResolutionNote,
+            Hides(incident) ? null : incident.ResolutionNote,
             incident.BatchId,
             incident.ParentIncidentId,
             IncidentResolutionRules.Allowed(incident, facts, inboundClosed),
@@ -269,7 +271,12 @@ public sealed class IncidentDtoComposer(
         return new Lookups(codes, variants, taskNumbers, names);
     }
 
-    private static IncidentSummaryDto ToSummary(Incident incident, Lookups lookups)
+    // Un conteo es a ciegas: sin wms.stock.read, la diferencia de un conteo no dice lo esperado, ni en la cifra ni en las notas (la de
+    // la novedad y la del rechazo lo repiten). Lo contado sí se ve. Las demás novedades esperan lo planeado, no el saldo.
+    private bool Hides(Incident incident) =>
+        incident.Type == IncidentType.CountVariance && !executionContext.HasPermission(WmsPermissions.StockRead);
+
+    private IncidentSummaryDto ToSummary(Incident incident, Lookups lookups)
     {
         var variant = incident.VariantId is { } variantId ? lookups.Variants.GetValueOrDefault(variantId) : null;
         return new IncidentSummaryDto(
@@ -284,7 +291,7 @@ public sealed class IncidentDtoComposer(
             incident.VariantId,
             variant?.Code,
             variant?.ProductName,
-            incident.ExpectedQty,
+            Hides(incident) ? null : incident.ExpectedQty,
             incident.ActualQty,
             incident.ReportedBy,
             NameOf(lookups.Names, incident.ReportedBy),
