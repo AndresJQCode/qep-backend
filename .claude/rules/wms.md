@@ -573,3 +573,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   La etiqueta RFID de una variante que ya no está en Catalog cuenta como libre
   (`lookup` no la devuelve y asociarla la reasigna sin `reassign`), no hay ruta para desasociar y por eso tener etiquetas RFID **no**
   impide borrar el producto (no van en `WmsUsageSql`). La auditoría va por lote: una fila por petición y por variante anterior.
+- **El conteo por RFID (`RfidCount`, spec 2026-12-31, 974) es a ciegas:** lo esperado se guarda en `rfid_count_lines.expected_qty` y nunca
+  sale en un DTO, un mensaje ni un log; los DTO se arman campo a campo desde `RfidCountResult`. La regla de estados vive sólo en
+  `RfidCountRules`. Propone **un ajuste y una `CountVariance` por producto** (`CountVarianceProposer`, el mismo del `Count`), y sólo si todo
+  está en una fila de saldo suelta: **placa, varios dueños y saldo negativo no proponen** (`Incident.Report` rechaza cantidades negativas y
+  un solo producto tumbaría el conteo de la estantería). Un ajuste abierto se reutiliza sólo si su `OccurredAt` sigue en la ventana de
+  `LedgerEntryRules`: fuera de ella nadie lo puede contabilizar. Sus novedades llevan `OperationKey` nulo (es única por tenant y un
+  conteo deja varias; la repetición la cubre el recibo). Para varias a la vez usa `NextNumbersAsync`: `NextNumberAsync` en un ciclo repite
+  el número. **Un candado por estantería** (`RfidCountLock`, antes de `adj-seq` e `incident-seq`) y nada de otra conexión con él puesto
+  (huso, Catalog: se piden antes); lo cuida `RfidCountPoolTests`. La excepción es Catalog cuando entre la lectura sin candado y la de
+  adentro aparece una variante que no se había pedido: se pide con el candado puesto.
+- **Quien contó por RFID no aprueba:** `ApproveAdjustmentHandler` suma a los reportantes las membresías de todo `RfidCount` con una línea en
+  ese ajuste (`ListCountersOfAdjustmentAsync`): un conteo repetido reutiliza el ajuste de otro y sin eso su autor lo aprobaba.

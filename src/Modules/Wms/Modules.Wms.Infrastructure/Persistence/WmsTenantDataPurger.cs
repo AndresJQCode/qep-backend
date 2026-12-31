@@ -85,6 +85,7 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
         new("wms", "receipts"),
         new("wms", "relocation_proposals"),
         new("wms", "reservations"),
+        new("wms", "rfid_counts"),
         new("wms", "rfid_tags"),
         new("wms", "serial_units"),
         new("wms", "settings"),
@@ -174,6 +175,9 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
         rows += await DeleteInBatchesAsync("equipment_type_seeds", tenantId, ["tenant_id"], cancellationToken);
         rows += await DeleteInBatchesAsync("intelligence_ai_requests", tenantId, ["id"], cancellationToken);
         rows += await DeleteInBatchesAsync("operating_profile_versions", tenantId, ["id"], cancellationToken);
+
+        // Los conteos por RFID (sus líneas caen en cascada) antes de las ubicaciones y las bodegas, que referencian con RESTRICT.
+        rows += await DeleteInBatchesAsync("rfid_counts", tenantId, ["id"], cancellationToken);
 
         // 9. Ubicaciones hojas primero (parent_id) → bodegas.
         rows += await DeleteLeavesFirstAsync("locations", "parent_id", tenantId, cancellationToken);

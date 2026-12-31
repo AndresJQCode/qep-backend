@@ -136,6 +136,14 @@ internal static class WmsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.AssignRfidTagsCommand, Modules.Wms.Application.RfidTagAssignmentDto>,
             Modules.Wms.Application.AssignRfidTagsHandler>();
+
+        // Tarjeta 974 (conteo por RFID). Sin permiso ni política nuevos: wms.count.perform ya existe.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.PreviewRfidCountQuery, Modules.Wms.Application.RfidCountPreviewDto>,
+            Modules.Wms.Application.PreviewRfidCountHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.SubmitRfidCountCommand, Modules.Wms.Application.RfidCountDto>,
+            Modules.Wms.Application.SubmitRfidCountHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateVariantProfileCommand, Modules.Wms.Application.VariantProfileDto>,
             Modules.Wms.Application.UpdateVariantProfileHandler>();

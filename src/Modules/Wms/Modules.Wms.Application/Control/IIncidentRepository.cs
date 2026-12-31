@@ -1,8 +1,19 @@
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inventory;
 
 namespace Modules.Wms.Application;
 
 public sealed record IncidentPage(IReadOnlyList<Incident> Items, int TotalCount);
+
+/// <summary>Una diferencia de conteo todavía sin cerrar: la clave contada, lo que vio, el ajuste que la sigue y la fecha física con
+/// la que ese ajuste se contabilizaría.</summary>
+public sealed record OpenCountVariance(
+    StockKey Key,
+    decimal ExpectedQty,
+    decimal ActualQty,
+    Guid AdjustmentId,
+    string AdjustmentNumber,
+    DateTimeOffset? AdjustmentOccurredAt);
 
 public interface IIncidentRepository
 {
@@ -58,6 +69,11 @@ public interface IIncidentRepository
     /// conteo.</summary>
     Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken);
 
+    /// <summary>Las <c>CountVariance</c> <c>Open</c> o <c>InReview</c> de esas variantes que tienen ajuste, con su número, sin rastreo:
+    /// el conteo por RFID no propone otra vez la misma diferencia.</summary>
+    Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
     /// <summary>Las membresías (sin repetir) que reportaron una novedad que ese <c>Count</c> verifica (<c>verification_task_id</c>), en
     /// cualquier estado y con o sin padre: ninguna puede aprobar el ajuste de su <c>CountVariance</c> (DA-47). No se deriva de las
     /// hijas de la <c>CountVariance</c>: una novedad que el supervisor aceptó a mano antes de que el conteo cerrara no es hija de nadie,
@@ -81,4 +97,8 @@ public interface IIncidentRepository
     /// <summary><c>NOV-{yyyyMMdd}-{NNNN}</c> por tenant y día, con lock bloqueante <c>incident-seq:{tenant}</c> de transacción; exige la
     /// transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Los siguientes <paramref name="count"/> números, con un solo lock: <see cref="NextNumberAsync"/> cuenta filas de la
+    /// base, así que dos llamadas sin guardar en medio darían el mismo. Exige la misma transacción.</summary>
+    Task<IReadOnlyList<string>> NextNumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken);
 }

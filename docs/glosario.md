@@ -69,6 +69,9 @@ _Evitar:_ bono de incapacidad.
 **Consumo de horas** (`HoursStatus`):
 Horas registradas dentro del alcance contra las estimadas en la cotización.
 
+**Conteo por RFID** (`RfidCount`):
+Lectura de las etiquetas de una **Estantería** para comparar lo que hay con las existencias.
+
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 
@@ -137,6 +140,9 @@ Personas de un **Proyecto** con el **Rol** que cumplen en él.
 
 **Espacio de trabajo** (`Tenant`):
 Cuenta de QEP con sus propios datos y usuarios.
+
+**Estantería** (`Rack`):
+Mueble de la bodega con niveles, y cada nivel con **Slots**.
 
 **Estimador** (`Estimator`):
 Quien arma el alcance y las horas de una cotización de proyecto, sin ver precios.
@@ -295,6 +301,9 @@ Conjunto de zonas y mesas del restaurante.
 
 **Secuencia de lote** (`BatchSequence`):
 Carácter que distingue los envíos de un mismo día.
+
+**Slot** (`Bin`):
+Puesto de un nivel de la **Estantería** donde se guarda la mercancía.
 
 **Solicitud** (`LeaveRequest`):
 Petición de un **Empleado** de vacaciones, licencia o reporte de incapacidad, que se aprueba o rechaza.

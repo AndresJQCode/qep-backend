@@ -372,6 +372,9 @@ public interface IRfidTagRepository
 
     /// <summary>Las mismas, sin rastreo: para consultar.</summary>
     Task<IReadOnlyList<RfidTag>> ListAsync(Guid tenantId, IReadOnlyCollection<string> epcs, CancellationToken ct);
+
+    /// <summary>De esas variantes, las que tienen al menos una etiqueta RFID registrada en el tenant, en una sola consulta.</summary>
+    Task<IReadOnlySet<Guid>> FindTaggedVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct);
 }
 
 /// <summary>
