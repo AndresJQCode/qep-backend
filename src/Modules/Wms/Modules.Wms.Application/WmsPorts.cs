@@ -104,11 +104,11 @@ public static class WmsAuditActions
         public const string RfidTag = "wms.rfid_tag";
     }
 
-    // Perfil operativo (spec 2026-12-07 §10). El perfil no va en la auditoría: ya está guardado, inmutable, en la fila de la versión.
     // Etiquetas RFID (967). Una fila por petición con las nuevas y una por cada variante anterior con las reasignadas.
     public const string RfidTagAssigned = "wms.rfid_tag.assigned";
     public const string RfidTagReassigned = "wms.rfid_tag.reassigned";
 
+    // Perfil operativo (spec 2026-12-07 §10). El perfil no va en la auditoría: ya está guardado, inmutable, en la fila de la versión.
     public const string OperatingProfileSaved = "wms.operating_profile.saved";
     public const string OperatingProfileActivated = "wms.operating_profile.activated";
 

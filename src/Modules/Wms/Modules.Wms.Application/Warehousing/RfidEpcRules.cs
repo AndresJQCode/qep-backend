@@ -15,5 +15,5 @@ public static class RfidEpcRules
         rule.Must(HasValidCount).WithMessage($"Between 1 and {MaxPerRequest} EPCs are required.");
 
     public static IRuleBuilderOptions<T, string> EpcFormat<T>(this IRuleBuilder<T, string> rule) =>
-        rule.Must(RfidEpc.IsValid).WithMessage("The EPC must be 4 to 124 hexadecimal characters, in groups of 4.");
+        rule.Must(RfidEpc.IsValid).WithMessage(RfidEpc.FormatMessage);
 }

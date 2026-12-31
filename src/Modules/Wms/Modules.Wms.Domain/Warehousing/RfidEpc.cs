@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Modules.Wms.Domain.Warehousing;
 
 /// <summary>
@@ -10,6 +12,11 @@ public static class RfidEpc
     public const int MaxLength = 124;
     public const int GroupLength = 4;
 
+    /// <summary>Lo que se le dice a quien manda un EPC mal formado: la entidad y el validador usan el mismo texto.</summary>
+    public static readonly string FormatMessage = string.Create(
+        CultureInfo.InvariantCulture,
+        $"The EPC must be {MinLength} to {MaxLength} hexadecimal characters, in groups of {GroupLength}.");
+
     // Sin Trim y sólo dígitos ASCII: un lector no manda espacios, y aceptarlos escondería un envío roto.
     public static bool IsValid(string? value) =>
         value is { Length: >= MinLength and <= MaxLength }
@@ -19,7 +26,7 @@ public static class RfidEpc
     public static string Normalize(string value) =>
         IsValid(value)
             ? value.ToUpperInvariant()
-            : throw new ArgumentException("The EPC must be 4 to 124 hexadecimal characters, in groups of 4.", nameof(value));
+            : throw new ArgumentException(FormatMessage, nameof(value));
 
     /// <summary>Los EPC distintos, normalizados y en el orden de su primera aparición.</summary>
     public static IReadOnlyList<string> Distinct(IEnumerable<string> values)
