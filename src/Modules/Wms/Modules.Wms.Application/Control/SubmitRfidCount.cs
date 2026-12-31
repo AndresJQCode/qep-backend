@@ -3,6 +3,7 @@ using FluentValidation;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
@@ -86,9 +87,10 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
 }
 
 /// <summary>
-/// El conteo por RFID de una estantería (tarjeta 974): compara, propone un ajuste <c>CountVariance</c> por cada diferencia que cabe en
-/// una sola clave de saldo (<see cref="CountVarianceProposer"/>; el stock no se mueve hasta que otra persona lo apruebe y contabilice)
-/// y guarda el conteo, todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
+/// El conteo por RFID de una estantería (tarjetas 974 y 976): compara, propone un ajuste <c>CountVariance</c> por cada diferencia que cabe
+/// en una sola clave de saldo (<see cref="CountVarianceProposer"/>; el stock no se mueve hasta que otra persona lo apruebe y
+/// contabilice), abre un <c>Count</c> por slot de las que no caben (<see cref="RfidCountRules.SlotsToCount"/>) y guarda el conteo,
+/// todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
 /// variantes; la segunda, bajo <see cref="RfidCountLock"/>, es la única que decide. Con el candado puesto no abre otra conexión, salvo
 /// la de Catalog si entre las dos lecturas apareció una variante que no se había pedido. Ruta IK.
 /// </summary>
@@ -103,11 +105,16 @@ public sealed class SubmitRfidCountHandler(
     IWmsUnitOfWork unitOfWork,
     IIncidentRepository incidents,
     CountVarianceProposer proposer,
+    TaskIncidentRecorder recorder,
     IRfidCountRepository rfidCounts,
     IOperationReceipts operationReceipts,
     IClock clock)
     : ICommandHandler<SubmitRfidCountCommand, RfidCountDto>
 {
+    /// <summary>Tareas nuevas que un envío crea como mucho: una lectura vacía de una estantería grande no inunda el pool, y lo que no
+    /// cupo lo crea el siguiente envío, porque las primeras ya están abiertas.</summary>
+    private const int MaxNewCounts = 200;
+
     public async Task<RfidCountDto> HandleAsync(SubmitRfidCountCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -149,8 +156,25 @@ public sealed class SubmitRfidCountHandler(
                     product.Result.ExpectedQty,
                     product.Result.CountedQty)),
         ];
+        List<StockKey> counts =
+        [
+            .. reading.Products.SelectMany(product => RfidCountRules.SlotsToCount(
+                product.Result,
+                product.Balances,
+                location => scope.Warehouse.IsReceiving(new LocationId(location)))),
+        ];
+        // Los count-key y los Count abiertos van antes que cualquier numeración (adj-seq, incident-seq, task-seq).
+        var targets = await recorder.LockCountTargetsAsync(command.TenantId, scope.Warehouse, counts, cancellationToken);
         var adjustments = await AdjustAsync(submission, differences, cancellationToken);
-        var countTasks = Array.Empty<(Guid VariantId, Guid TaskId, string Number)>();
+        var countTasks = await recorder.OpenCountsAsync(
+            command.TenantId,
+            targets,
+            TaskSourceType.RfidCount,
+            submission.CountId,
+            day,
+            MaxNewCounts,
+            now,
+            cancellationToken);
         rfidCounts.Add(RfidCount.Create(
             submission.CountId,
             command.TenantId,
@@ -165,13 +189,19 @@ public sealed class SubmitRfidCountHandler(
                 .. reading.Products.Select(product => RfidCountLine.Create(
                     product.Result,
                     adjustments.TryGetValue(product.Variant.VariantId, out var adjustment) ? adjustment.Id : null,
-                    [.. countTasks.Where(task => task.VariantId == product.Variant.VariantId).Select(task => task.TaskId)])),
+                    // Un Count de varias líneas puede cubrir dos claves del producto.
+                    [
+                        .. countTasks
+                            .Where(task => task.Target.VariantId == product.Variant.VariantId)
+                            .Select(task => task.TaskId)
+                            .Distinct(),
+                    ])),
             ]));
 
         var dto = RfidCountDtoMapper.ToDto(
             reading,
             adjustments.ToDictionary(entry => entry.Key, entry => entry.Value.Number),
-            countTasks.ToLookup(task => task.VariantId, task => task.Number));
+            countTasks.ToLookup(task => task.Target.VariantId, task => task.Number));
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
