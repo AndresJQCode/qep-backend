@@ -7,7 +7,9 @@ public sealed record IncidentPage(IReadOnlyList<Incident> Items, int TotalCount)
 
 /// <summary>Lo que hace falta de una novedad para saber quién participó en ella.</summary>
 /// <param name="WasRecounted">Su conteo quedó viejo y otro <c>Count</c> lo rehízo.</param>
-public sealed record CountTrace(Guid ReportedBy, Guid? AdjustmentId, Guid? SourceTaskId, bool WasRecounted);
+/// <param name="RecountWasCancelled">Ese <c>Count</c> se canceló: el que se abra después no la trae enlazada.</param>
+public sealed record CountTrace(
+    Guid ReportedBy, Guid? AdjustmentId, Guid? SourceTaskId, bool WasRecounted, bool RecountWasCancelled);
 
 /// <summary>Una diferencia de conteo todavía sin cerrar: la clave contada, lo que vio, el ajuste que la sigue y la fecha física con
 /// la que ese ajuste se contabilizaría.</summary>

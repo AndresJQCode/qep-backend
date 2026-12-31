@@ -165,6 +165,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
     public async Task<IReadOnlyList<CountTrace>> ListTracesOfRecountAsync(
         Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
         await TracesAsync(
+            tenantId,
             dbContext.Set<Incident>().Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId),
             cancellationToken);
 
@@ -186,14 +187,21 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             query = query.Where(incident => incident.LotId == null || incident.LotId == lot);
         }
 
-        return await TracesAsync(query, cancellationToken);
+        return await TracesAsync(tenantId, query, cancellationToken);
     }
 
-    private static async Task<IReadOnlyList<CountTrace>> TracesAsync(IQueryable<Incident> query, CancellationToken cancellationToken) =>
+    private async Task<IReadOnlyList<CountTrace>> TracesAsync(
+        Guid tenantId, IQueryable<Incident> query, CancellationToken cancellationToken) =>
         await query
             .AsNoTracking()
             .Select(incident => new CountTrace(
-                incident.ReportedBy, incident.AdjustmentId, incident.SourceTaskId, incident.RecountTaskId != null))
+                incident.ReportedBy,
+                incident.AdjustmentId,
+                incident.SourceTaskId,
+                incident.RecountTaskId != null,
+                dbContext.Set<Modules.Wms.Domain.Tasks.WarehouseTask>().Any(task => task.TenantId == tenantId
+                    && task.Id == incident.RecountTaskId
+                    && task.Status == Modules.Wms.Domain.Tasks.WarehouseTaskStatus.Cancelled)))
             .ToListAsync(cancellationToken);
 
     public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>

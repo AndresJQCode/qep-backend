@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Modules.Wms.Application;
 using static Modules.Wms.IntegrationTests.Incidents.CountVarianceStaleApiTests;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
@@ -172,6 +173,40 @@ public sealed class CountVarianceRecountApprovalTests
 
         await AssertSelfResolutionAsync(first, database, recounted);
         await AssertApprovedAsync(third, database, recounted);
+    }
+
+    // El recuento se cancela y el conteo que sigue lo abre otra novedad: la diferencia vieja sigue apuntando al cancelado.
+    [Fact]
+    public async Task WhoeverWasRecountedByACancelledCountCannotApproveTheNextOne()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var shortage = await ArrangeShortageAsync(database, factory);
+        using var _r = shortage.ReporterClient;
+        using var first = await MemberAsync(factory, 41);
+        using var second = await MemberAsync(factory, 42);
+        using var third = await MemberAsync(factory, 43);
+        using var fourth = await MemberAsync(factory, 44);
+        await CountNextAsync(first, shortage, 5);
+        var adjustment = await ProposedAsync(database);
+        await ConfirmOneUnitAsync(shortage);
+        await AssertStaleAsync(fourth, database, adjustment);
+        await CountNextAsync(second, shortage, 4);
+        var recounted = await ProposedAsync(database);
+        await ConfirmOneUnitAsync(shortage);
+        await AssertStaleAsync(fourth, database, recounted);
+        var cancelled = await ScalarAsync<Guid>(database, "SELECT id FROM wms.tasks WHERE type = 'Count' AND status = 'Ready'");
+        var version = await ScalarAsync<long>(database, "SELECT version FROM wms.tasks WHERE id = @id", ("id", cancelled));
+        var cancel = await shortage.Setup.Manager.PostAsJsonAsync(
+            $"{TasksUrl()}/{cancelled}/cancel", new { reason = "No hay quién cuente", version }, TestContext.Current.CancellationToken);
+        Assert.True(cancel.StatusCode == HttpStatusCode.OK, await BodyAsync(cancel));
+        await OpenAnotherCountAsync(shortage);
+        await CountNextAsync(third, shortage, 3);
+        var last = await ProposedAsync(database);
+
+        await AssertSelfResolutionAsync(first, database, last);
+        await AssertSelfResolutionAsync(second, database, last);
+        await AssertApprovedAsync(fourth, database, last);
     }
 
     // DA-45 no se amplió: la regla nueva es sólo para aprobar.
