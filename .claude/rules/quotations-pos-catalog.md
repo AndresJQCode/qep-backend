@@ -428,7 +428,8 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   respuesta: ni en log, excepción, auditoría o tabla). Al modelo van referencias cortas (`p1`), nunca `variantId`, y la comanda
   dictada viaja sólo como `Question`. Lo que elige se comprueba después de la llamada con `FindManyAsync` y `UnsellableReason`, la
   regla de `POST /rounds`, y el nombre es el del catálogo. Lo que no se resuelve va a `unmatched` o es `invalid_answer`, nunca se
-  descarta. Todo intento que llega al proveedor gasta cupo, también si falla.
+  descarta. Todo intento que llega al proveedor gasta cupo, también si falla. Se leen como máximo 5.000 productos vendibles
+  (`RoundDraftMenu.MaxRead`), por nombre: con más, los últimos no llegan a la IA.
 - **Los avisos en vivo del restaurante van justo después del `CommitAsync`** (`IRestaurantRealtime`), sólo con el `checkId`; nunca
   antes, dentro de la transacción ni desde el endpoint.
 - **No declares un índice de EF sobre las columnas de una FK** (`(TenantId, RoundId)` en `check_items`): EF quita o vuelve parcial

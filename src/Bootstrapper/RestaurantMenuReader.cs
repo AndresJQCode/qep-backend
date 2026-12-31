@@ -38,11 +38,13 @@ internal sealed partial class RestaurantMenuReader(
                         .Select(value => value.OptionValueId)
                         .ToList(),
                 })
-            .Take(limit)
+            // Uno de más: así se sabe si el menú se cortó o si cabía justo.
+            .Take(limit + 1)
             .ToListAsync(cancellationToken);
-        if (rows.Count == limit)
+        if (rows.Count > limit)
         {
             LogMenuTruncated(tenantId, limit);
+            rows.RemoveAt(limit);
         }
 
         var valueNames = rows.Any(row => row.ValueIds.Count > 0)

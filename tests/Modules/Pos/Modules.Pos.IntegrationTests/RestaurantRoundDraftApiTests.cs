@@ -2,12 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Modules.Pos.Api;
 using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
 using Modules.Pos.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 using static Modules.Pos.IntegrationTests.RestaurantScene;
@@ -77,6 +79,28 @@ public sealed class RestaurantRoundDraftApiTests
             {"menu":[{"category":null,"products":{"p1":"Hamburguesa","p2":"Limonada"}},{"category":"Bebidas","products":{"p3":"Jugo – Grande","p4":"Jugo – Pequeño"}}]}
             """,
             ask.InputJson);
+    }
+
+    [Fact]
+    public async Task TheMenuWarnsOnlyWhenItWasCut()
+    {
+        await using var database = await StartDatabaseAsync();
+        var logs = new CapturingLoggerProvider();
+        using var factory = new QepApiFactory(database.GetConnectionString())
+        {
+            ConfigureTestServices = services => services.AddSingleton<ILoggerProvider>(logs),
+        };
+        // Dos productos vendibles: Hamburguesa y Limonada.
+        var scene = await ArrangeSceneAsync(factory, database);
+        using var scope = factory.Services.CreateScope();
+        var reader = scope.ServiceProvider.GetRequiredService<IRestaurantMenuReader>();
+        bool Warned() => logs.Entries.Any(entry => entry.Contains("reached the read limit", StringComparison.Ordinal));
+
+        Assert.Equal(2, (await reader.ListAsync(scene.TenantId, "COP", 2, Ct)).Count);
+        Assert.False(Warned());
+
+        Assert.Equal("Hamburguesa", Assert.Single(await reader.ListAsync(scene.TenantId, "COP", 1, Ct)).Name);
+        Assert.True(Warned());
     }
 
     [Fact]

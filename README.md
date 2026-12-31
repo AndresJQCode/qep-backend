@@ -2979,7 +2979,9 @@ vacías son un 200. No toca la cuenta: el mesero revisa y confirma con `POST /ch
 `restaurant.ai.rate_limited` con `retryAfterSeconds`, y 502 `restaurant.ai.provider_failed` o `restaurant.ai.invalid_answer`.
 Puede tardar hasta `Ai:Model:CallTimeoutSeconds` (45 s): la app tiene que esperar más. El tope por miembro y cuántos productos del
 menú se le mandan al modelo van en `Pos:RoundDraft` (`RequestsPerHour` 120, `RequestsPerDay` 600, `MaxMenuProducts` 300, de 1 a
-1.000). Lo dictado, el menú y la respuesta no se guardan ni se escriben en el log; `pos.round_draft_requests` sólo tiene quién, en
+1.000). Se leen como máximo 5.000
+productos vendibles, ordenados por nombre: con más, los últimos por nombre no llegan a la IA (salen en `unmatched`) y queda un
+`Warning` en el log. Lo dictado, el menú y la respuesta no se guardan ni se escriben en el log; `pos.round_draft_requests` sólo tiene quién, en
 qué cuenta, qué salió y cuánto consumió.
 
 **Cobrar** recibe `id`, `cashSessionId`, `customerId` opcional, `expectedTotal` (el total que vio el cajero, sin propina),
