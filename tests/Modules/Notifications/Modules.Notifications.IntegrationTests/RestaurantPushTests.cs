@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.Push;
+using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
 using Modules.Pos.Infrastructure.Persistence;
@@ -199,6 +201,163 @@ public sealed class RestaurantPushTests
         Assert.Null((await FindInboxAsync(rig.ConnectionString, Consumer, broken))!.ProcessedAt);
     }
 
+    [Fact]
+    public async Task TheWaiterGetsTheCheckAndTheCurrentTableName()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        var other = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        await rig.AddDeviceAsync(waiter, "token-b");
+        await rig.AddDeviceAsync(other, "token-other");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.InsertDeliveryAsync(waiter, check.Id.Value, DateTimeOffset.UtcNow);
+        await rig.ChangeAsync(check.Id, loaded => loaded.MoveTo(check.OtherTable));
+
+        await rig.RunAsync();
+
+        Assert.Equal(["token-a", "token-b"], rig.Sender.Sent.Select(sent => sent.Token).Order(StringComparer.Ordinal));
+        Assert.All(rig.Sender.Sent, sent => Assert.Equal(
+            ("RestaurantItemsReady", rig.TenantId, (Guid?)check.Id.Value, "Mesa 2", (Guid?)null, (Guid?)null, (Guid?)null),
+            (sent.Message.Kind, sent.Message.TenantId, sent.Message.CheckId, sent.Message.TableName, sent.Message.TaskId,
+                sent.Message.ConversationId, sent.Message.NotificationId)));
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NothingReadyIsSkippedWithItsReason(bool served)
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.InsertDeliveryAsync(waiter, check.Id.Value, DateTimeOffset.UtcNow);
+        await rig.ChangeAsync(check.Id, loaded =>
+        {
+            if (served)
+            {
+                loaded.MarkItemServed(check.ItemId, new MemberId(waiter), DateTimeOffset.UtcNow);
+            }
+            else
+            {
+                loaded.CancelItem(check.ItemId, "cambió", new MemberId(waiter), DateTimeOffset.UtcNow);
+            }
+        });
+
+        await rig.RunAsync();
+
+        Assert.Empty(rig.Sender.Sent);
+        var delivery = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Skipped", "nothing_ready"), (delivery.Status, delivery.SkipReason));
+    }
+
+    [Fact]
+    public async Task ATenantWithoutWmsStillGetsRestaurantPushes()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.ExecuteAsync(
+            $"UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = '{rig.TenantId}' AND module_key = 'wms'");
+        await rig.InsertDeliveryAsync(waiter, check.Id.Value, DateTimeOffset.UtcNow);
+
+        await rig.RunAsync();
+
+        Assert.Single(rig.Sender.Sent);
+    }
+
+    [Fact]
+    public async Task AnotherWaitersReadyItemDoesNotCount()
+    {
+        await using var rig = await Rig.StartAsync();
+        var laura = await rig.NewWaiterAsync();
+        var andres = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(laura, "token-laura");
+        var check = await rig.SeedCheckAsync(laura);
+        await rig.ChangeAsync(check.Id, loaded =>
+        {
+            loaded.MarkItemServed(check.ItemId, new MemberId(laura), DateTimeOffset.UtcNow);
+            var round = Rig.Send(loaded, andres);
+            loaded.MarkItemReady(round.Items[0].Id, new MemberId(andres), DateTimeOffset.UtcNow);
+        });
+        await rig.InsertDeliveryAsync(laura, check.Id.Value, DateTimeOffset.UtcNow);
+
+        await rig.RunAsync();
+
+        Assert.Empty(rig.Sender.Sent);
+        Assert.Equal("nothing_ready", Assert.Single(await rig.DeliveriesAsync()).SkipReason);
+    }
+
+    [Fact]
+    public async Task AnActiveWaiterIsPushedAnyway()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.InsertDeliveryAsync(waiter, check.Id.Value, DateTimeOffset.UtcNow);
+
+        await rig.RunAsync();
+
+        Assert.Single(rig.Sender.Sent);
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ALateRetryAsksAgain()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Sender.Result = PushTokenResult.Retry;
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        var now = DateTimeOffset.UtcNow;
+        await rig.InsertDeliveryAsync(waiter, check.Id.Value, now);
+        await rig.RunAsync(now);
+        await rig.ChangeAsync(
+            check.Id, loaded => loaded.MarkItemServed(check.ItemId, new MemberId(waiter), DateTimeOffset.UtcNow));
+
+        await rig.RunAsync(now.AddSeconds(31));
+
+        Assert.Single(rig.Sender.Sent);
+        var delivery = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Skipped", "nothing_ready"), (delivery.Status, delivery.SkipReason));
+    }
+
+    // Without the read nobody knows whether the notice is still true: nothing goes out and the row waits for its lease.
+    [Fact]
+    public async Task AFailedReadIsRetriedAndNotSent()
+    {
+        var failure = new PortFailure { Fails = true };
+        await using var rig = await Rig.StartAsync(configure: services =>
+        {
+            var real = services.Single(descriptor => descriptor.ServiceType == typeof(IReadyItemsReader));
+            services.Remove(real);
+            services.AddScoped(provider => SwitchablePort.Around(
+                (IReadyItemsReader)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
+        });
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        var now = DateTimeOffset.UtcNow;
+        await rig.InsertDeliveryAsync(waiter, check.Id.Value, now);
+
+        await rig.RunAsync(now);
+
+        Assert.Empty(rig.Sender.Sent);
+        Assert.Equal("Pending", Assert.Single(await rig.DeliveriesAsync()).Status);
+
+        failure.Fails = false;
+        await rig.RunAsync(now.AddMinutes(3));
+
+        Assert.Single(rig.Sender.Sent);
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
     /// <summary>Un plato de una comanda: su id y la cuenta.</summary>
     private sealed record Seeded(TableCheck Check, DiningTable OtherTable)
     {
@@ -323,6 +482,20 @@ public sealed class RestaurantPushTests
             db.TableChecks.Add(check);
             await db.SaveChangesAsync(Ct);
             return new Seeded(check, floor.Tables.Single(table => table.Name == "Mesa 2"));
+        }
+
+        /// <summary>Como un caso de uso: transacción, cuenta con candado y platos, cambio y guardado.</summary>
+        public async Task ChangeAsync(TableCheckId id, Action<TableCheck> change)
+        {
+            using var scope = Factory.Services.CreateScope();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IPosUnitOfWork>();
+            await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+            var loaded = await scope.ServiceProvider.GetRequiredService<ITableCheckRepository>()
+                .FindWithRoundsAsync(TenantId, id, forUpdate: true, Ct);
+            Assert.NotNull(loaded);
+            change(loaded);
+            await unitOfWork.SaveChangesAsync(Ct);
+            await transaction.CommitAsync(Ct);
         }
 
         public static KitchenRound Send(TableCheck check, Guid waiter) =>
