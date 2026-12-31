@@ -58,6 +58,9 @@ public sealed class ChangeQuotationClientHandler(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
         ProjectQuotationGuard.EnsureNotProject(quotation);
 
+        // El candado del cliente nuevo antes de leerlo, y hasta el commit (spec 902).
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.HoldCustomerReferenceAsync(command.TenantId, command.ClientId, cancellationToken);
         var customer = await customerLookup.FindAsync(
             command.TenantId, command.ClientId, cancellationToken);
         QuotationCustomerEligibility.Ensure(customer, command.TenantId, command.ClientId);
@@ -72,28 +75,17 @@ public sealed class ChangeQuotationClientHandler(
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
 
-        // Las tasas del cliente nuevo, de todos sus países, con la UVT de la fecha de la cotización (su CreatedAt en
-        // la zona del tenant), no la de hoy: el documento es el mismo (spec impuestos por tipo §7.3, §7.6).
-        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
-        var documentDate = DocumentDates.LocalDate(calendar, quotation.CreatedAt);
-        var customerWithholdings = await withholdingLookup.ForCustomerAsync(
-            command.TenantId,
-            command.ClientId,
-            country: null,
-            documentDate,
-            cancellationToken);
-        // Tercer disparador de la re-resolución (spec ReteICA por empresa §7.6): la misma empresa y el mismo municipio,
-        // con la lista de agentes del cliente nuevo. El municipio guardado ya existe: no hay nada que comprobar.
-        var municipal = await MunicipalContexts.ForCityAsync(
-            withholdingLookup, command.TenantId, command.ClientId, quotation.BillingAccount, quotation.OperationCityId,
-            documentDate, cancellationToken);
+        // Las tasas del cliente nuevo. Tercer disparador de la re-resolución (spec ReteICA por empresa §7.6): la misma
+        // empresa y el mismo municipio, con la lista de agentes del cliente nuevo.
+        var taxes = await CustomerTaxSnapshot.ReadAsync(
+            withholdingLookup, tenantClock, quotation, command.ClientId, cancellationToken);
 
         var now = clock.UtcNow;
         var reResolution = quotation.ChangeClient(
             command.ClientId,
             customer.VatSurplus,
-            customerWithholdings,
-            municipal,
+            taxes.Withholdings,
+            taxes.Municipal,
             updatedBy,
             now);
 
@@ -121,6 +113,7 @@ public sealed class ChangeQuotationClientHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return quotation.ToDto();
     }

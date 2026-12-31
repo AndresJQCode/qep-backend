@@ -486,7 +486,8 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
         CancellationToken cancellationToken)
     {
         var pattern = LikePattern(term);
-        if (pattern is null)
+        // Postgres no puede guardar el carácter NUL: ningún CUC lo tiene y mandarlo como parámetro daría un 500.
+        if (pattern is null || pattern.Contains('\0'))
         {
             return new HashSet<Guid>();
         }
@@ -501,6 +502,25 @@ internal sealed class CustomerRepository(CustomersDbContext dbContext) : ICustom
             .ToListAsync(cancellationToken);
 
         return WithSurvivors(rows.Select(row => (row.Id, row.MergedIntoId)));
+    }
+
+    public async Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId,
+        string term,
+        CancellationToken cancellationToken)
+    {
+        var trimmed = term.Trim();
+        // Postgres no puede guardar el carácter NUL: ningún nombre lo tiene y mandarlo como parámetro daría un 500.
+        if (trimmed.Length == 0 || trimmed.Contains('\0'))
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = await dbContext.Database
+            .SqlQueryRaw<Guid>(CustomerNameSearchSql.MatchingIds, tenantId, trimmed)
+            .ToListAsync(cancellationToken);
+
+        return ids.ToHashSet();
     }
 
     // Spec 2026-10-24 §3.3 (desvío F7): el filtro de cotizaciones (por documento) y el de pedidos (por CUC) siguen trayendo lo

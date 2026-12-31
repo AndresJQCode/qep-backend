@@ -18,7 +18,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -3780,6 +3780,46 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_relocation_proposals_scope", "scope IN ('ClassA','ClassAB','All')");
 
                             t.HasCheckConstraint("CK_relocation_proposals_status", "status IN ('Draft','Approved','Discarded','Stale')");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.RfidTag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<string>("Epc")
+                        .IsRequired()
+                        .HasMaxLength(124)
+                        .HasColumnType("character varying(124)")
+                        .HasColumnName("epc");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Epc")
+                        .IsUnique()
+                        .HasDatabaseName("IX_rfid_tags_tenant_epc");
+
+                    b.ToTable("rfid_tags", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_rfid_tags_epc", "epc ~ '^([0-9A-F]{4}){1,31}$'");
                         });
                 });
 

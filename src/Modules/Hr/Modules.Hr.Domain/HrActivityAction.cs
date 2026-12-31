@@ -22,4 +22,5 @@ public enum HrActivityAction
     ExitExamNotAttended,
     AssignmentRewritten,
     AssignmentDeleted,
+    ResumeUpdated,
 }

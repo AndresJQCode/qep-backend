@@ -23,6 +23,7 @@ public sealed class WholesaleOrderEventApplierTests
     private readonly FakeSupplierProductRepository _links = new();
     private readonly FakeCatalogLookup _catalog = new();
     private readonly FakeWholesaleCatalog _wholesale = new();
+    private readonly RecordingPurchaseOrderEvents _events = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -36,6 +37,7 @@ public sealed class WholesaleOrderEventApplierTests
             new OwnCodeSuggester(_catalog, _links),
             new SupplierProductPreference(_links),
             _audit,
+            _events,
             _unitOfWork,
             NullLogger<WholesaleOrderEventApplier>.Instance);
 
@@ -312,6 +314,130 @@ public sealed class WholesaleOrderEventApplierTests
         await repeated.CopyPendingImagesAsync(Later, Ct);
 
         Assert.Empty(_images.Copies);
+    }
+
+    // Tarjeta 943 (CA-1): la confirmación se publica con lo que la campana necesita, en el tenant de quien creó la orden.
+    [Fact]
+    public async Task AnApprovalPublishesTheConfirmationToTheCreatorsTenant()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        var published = Assert.Single(_events.WholesaleConfirmed);
+        Assert.Equal(
+            new PurchaseOrderWholesaleConfirmedEvent(
+                TenantId, order.Id.Value, "OC-0007", PurchaseOrderTestData.SupplierId, PurchaseOrderTestData.MemberId, false, Later),
+            published);
+    }
+
+    // Tarjeta 943 (CA-3): cambiada, quitada o agregada; las demás líneas van iguales.
+    [Theory]
+    [InlineData("same", false)]
+    [InlineData("quantity", true)]
+    [InlineData("price", true)]
+    [InlineData("removed", true)]
+    [InlineData("added", true)]
+    public async Task TheConfirmationSaysWhetherAnyLineChanged(string change, bool withChanges)
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
+        var first = order.Lines[0];
+        var second = order.Lines[1];
+        WholesaleApprovedLine[] lines = change switch
+        {
+            "same" => [Final(first, 2m), Final(second, 2m)],
+            "quantity" => [Final(first, 1m), Final(second, 2m)],
+            "price" => [Final(first, 2m, 9999.99m), Final(second, 2m)],
+            "removed" => [Final(first, 2m)],
+            "added" =>
+                [Final(first, 2m), Final(second, 2m), new(null, Guid.CreateVersion7(), "NEW-1", "Agregado", 1m, 1190m, 19m)],
+            _ => throw new ArgumentOutOfRangeException(nameof(change)),
+        };
+
+        await Applier().ApplyApprovedAsync(Approval(order, lines), Later, Ct);
+
+        Assert.Equal(withChanges, Assert.Single(_events.WholesaleConfirmed).withChanges);
+    }
+
+    // Tarjeta 954 (CA-1): con IVA de 19 %, 100,00 y 99,99 dan el mismo costo redondeado (84,03); la línea igual cambió.
+    [Fact]
+    public async Task AOneCentPriceChangeConfirmsTheOrderWithChanges()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+        [
+            PurchaseOrderTestData.LinkedLine(quantity: 2m, unitCost: 84.03m, code: "SKU-1", unitPrice: 100m),
+            PurchaseOrderTestData.LinkedLine(quantity: 2m, unitCost: 84.03m, code: "SKU-2", unitPrice: 100m),
+        ]));
+        var first = order.Lines[0];
+        var second = order.Lines[1];
+
+        await Applier().ApplyApprovedAsync(
+            Approval(order, Final(first, 2m, 99.99m) with { ChangeReason = "Ajuste de lista" }, Final(second, 2m, 100m)),
+            Later,
+            Ct);
+
+        Assert.Equal((PurchaseOrderLineStatus.Changed, "Ajuste de lista"), (first.Status, first.ChangeReason));
+        Assert.Equal(PurchaseOrderLineStatus.Unchanged, second.Status);
+        Assert.Equal((84.03m, 84.03m), (first.ConfirmedUnitCost, second.ConfirmedUnitCost));
+        Assert.True(order.ConfirmedWithChanges);
+        Assert.True(Assert.Single(_events.WholesaleConfirmed).withChanges);
+    }
+
+    [Fact]
+    public async Task ARepeatedApprovalPublishesNothingElse()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Single(_events.WholesaleConfirmed);
+    }
+
+    // Tarjeta 943 (CA-2): lo que se ignora o se reintenta no confirma, así que no avisa.
+    [Fact]
+    public async Task AnIgnoredOrRetriedApprovalPublishesNothing()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var cancelled = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        cancelled.Cancel(PurchaseOrderTestData.MemberId, PurchaseOrderTestData.Now);
+        var draft = _orders.Seed(PurchaseOrderTestData.LinkedOrder());
+        var line = Final(order.Lines[0], 2m);
+
+        await Applier().ApplyApprovedAsync(Approval(order, line) with { Currency = "USD" }, Later, Ct);
+        await Applier().ApplyApprovedAsync(Approval(order, line) with { OrderId = Guid.CreateVersion7() }, Later, Ct);
+        await Applier().ApplyApprovedAsync(Approval(order, line) with { WholesalerTenantId = Guid.CreateVersion7() }, Later, Ct);
+        await Applier().ApplyApprovedAsync(Approval(cancelled, Final(cancelled.Lines[0], 2m)), Later, Ct);
+        var retried = await Applier().ApplyApprovedAsync(Approval(draft, Final(draft.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.RetryLater, retried);
+        Assert.Empty(_events.WholesaleConfirmed);
+    }
+
+    [Fact]
+    public async Task ACancellationPublishesNoConfirmation()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+
+        var outcome = await Applier().ApplyCancelledAsync(Cancellation(order), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Empty(_events.WholesaleConfirmed);
+    }
+
+    // Tarjeta 943 con el ruling X2: la orden queda confirmada aunque el producto no se cree, así que avisa.
+    [Fact]
+    public async Task AFailedProductCreationStillPublishesTheConfirmation()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        SeedPending(order, order.Lines[0], "001");
+        _writer.Failing.Add("001");
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        Assert.Single(_events.WholesaleConfirmed);
     }
 
     private static WholesaleApprovedLine Final(PurchaseOrderLine line, decimal quantity, decimal unitPrice = 11900m) =>
@@ -594,5 +720,23 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.False(order.VatSurplus);
         Assert.Equal(0m, order.RetentionAmount);
         Assert.Empty(order.Withholdings);
+    }
+
+    [Fact]
+    public async Task TheReasonsOfTheApprovalAreSaved()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "A"), PurchaseOrderTestData.LinkedLine(code: "B")]));
+        var kept = order.Lines[0];
+        var dropped = order.Lines[1];
+        var approval = Approval(order, Final(kept, 1m) with { ChangeReason = "Sin existencias" }) with
+        {
+            RemovedReasons = new Dictionary<Guid, string> { [dropped.Id] = "Descontinuado" },
+        };
+
+        await Applier().ApplyApprovedAsync(approval, Later, Ct);
+
+        Assert.Equal(("Sin existencias", "Descontinuado"), (kept.ChangeReason, dropped.ChangeReason));
+        Assert.Equal(1, _unitOfWork.Saves);
     }
 }

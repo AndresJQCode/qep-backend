@@ -37,10 +37,15 @@ public sealed record WorkplaceDto(
 public sealed record AreaDto(Guid Id, string Name, bool Archived, bool InUse, long Version);
 
 /// <param name="ExamFrequencyMonths">
-/// Months between periodic medical exams for this position (1 to 36), <c>null</c> when it carries none. Last on purpose: an older
-/// frontend that does not read it keeps working, and the new one tolerates its absence (backend first).
+/// Months between periodic medical exams for this position (1 to 36), <c>null</c> when it carries none. Added after <c>Version</c> on
+/// purpose: an older frontend that does not read it keeps working, and the new one tolerates its absence (backend first).
 /// </param>
-public sealed record PositionDto(Guid Id, string Name, bool Archived, bool InUse, long Version, int? ExamFrequencyMonths = null);
+/// <param name="ReportsToId">
+/// El cargo al que reporta, o <c>null</c>. Es el guardado, aunque ese cargo esté archivado: la pantalla de configuración ya los tiene
+/// todos. Al final, por lo mismo que la periodicidad.
+/// </param>
+public sealed record PositionDto(
+    Guid Id, string Name, bool Archived, bool InUse, long Version, int? ExamFrequencyMonths = null, Guid? ReportsToId = null);
 
 /// <summary>
 /// <c>GET /hr/settings</c>: todo lo que las pantallas necesitan en una sola llamada. <c>Companies</c> son las empresas

@@ -14,9 +14,8 @@ public sealed class QepApiFactoryTests
     [Fact]
     public async Task TheHostDoesNotWatchItsConfigurationFiles()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var configuration = (IConfigurationRoot)factory.Services.GetRequiredService<IConfiguration>();
         var files = configuration.Providers.OfType<FileConfigurationProvider>().ToList();

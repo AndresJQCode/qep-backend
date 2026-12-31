@@ -24,6 +24,18 @@ public sealed class PosCashierLookupTests
     }
 
     [Fact]
+    public async Task WithoutDisplayNameTheTableCheckShowsMesero()
+    {
+        var membership = Cashier(Tenant, displayName: null);
+        var lookup = new PosCashierLookup(new InMemoryMembershipRepository(membership));
+
+        var name = await lookup.FindWaiterNameAsync(
+            Tenant.Value, membership.Id.Value, TestContext.Current.CancellationToken);
+
+        Assert.Equal("Mesero", name);
+    }
+
+    [Fact]
     public async Task TheDisplayNameWinsOverTheEmail()
     {
         var membership = Cashier(Tenant, displayName: "Ana Pérez");

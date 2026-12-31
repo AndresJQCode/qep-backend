@@ -16,9 +16,8 @@ public sealed class ShortAndCountConcurrencyApiTests
     [Fact]
     public async Task AShortAndTheCountOfTheSameKeyAtTheSameTimeNeverDeadlockOrFail500()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (_, counter) = await SeedCounterAsync(factory);

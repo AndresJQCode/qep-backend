@@ -85,7 +85,7 @@ internal static class MessagingTestPool
         CancellationToken cancellationToken)
     {
         // La base la borra el pool al descartar el par: el TestDatabase no se dispone (OwnedByPool).
-        var database = await MessagingApiHarness.StartDatabaseAsync();
+        var database = await MessagingApiHarness.StartPooledDatabaseAsync();
         database.OwnedByPool = true;
         var connectionString = database.GetConnectionString();
         var factory = new MessagingApiHarness.QepApiFactory(connectionString, pooled: true);

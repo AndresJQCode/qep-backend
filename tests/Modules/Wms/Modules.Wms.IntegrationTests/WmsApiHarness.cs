@@ -3,15 +3,17 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Wms.Application;
 using Npgsql;
 using Qep.Testing;
-using Testcontainers.PostgreSql;
 
 namespace Modules.Wms.IntegrationTests;
 
@@ -57,29 +59,12 @@ internal static partial class WmsApiHarness
 
     public static string WmsUrl(string tenantId = TenantId) => $"/api/v1/tenants/{tenantId}/wms";
 
-    public static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        return await MigratedPostgres.StartAsync(
-            async connectionString =>
-            {
-                await using var factory = new QepApiFactory(connectionString);
-                _ = factory.Services;
-            },
-            TestContext.Current.CancellationToken);
-    }
+    /// <summary>Una base clonada de la plantilla para un host propio (<see cref="WmsTestDatabase"/>).</summary>
+    public static Task<TestDatabase> StartDatabaseAsync() => WmsTestDatabase.StartDatabaseAsync();
 
-    /// <summary>Un Postgres sin migrar, para las pruebas que suben sólo Wms migración por migración: la imagen migrada ya trae la
+    /// <summary>Una base sin migrar, para las pruebas que suben sólo Wms migración por migración: la plantilla ya trae la
     /// última versión.</summary>
-    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
-        return database;
-    }
+    public static Task<TestDatabase> StartEmptyDatabaseAsync() => WmsTestDatabase.StartEmptyDatabaseAsync();
 
     /// <summary>Siembra la fila del tenant y sus módulos. Inserta únicamente las claves que faltan, por lo que se puede llamar dos
     /// veces sobre el mismo tenant.</summary>
@@ -124,7 +109,8 @@ internal static partial class WmsApiHarness
     // 403 queda atribuible al permiso o al tenant.
     public static HttpClient CreateClient(QepApiFactory factory, string subjectId, string tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        // Sin guardarlo en la fábrica: un host del pool vive todo el ensamblado.
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -141,15 +127,74 @@ internal static partial class WmsApiHarness
     public static HttpClient CreateReader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, WmsPermissions.DocumentRead);
 
-    /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas.</summary>
-    public static async Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAsync(
+    /// <summary>Un par prestado del pool con el tenant sembrado: la forma normal de una prueba. Su host no corre
+    /// <c>IHostedService</c>; el préstamo se dispone solo y la fábrica nunca.</summary>
+    public static async Task<PooledLease> RentAsync(IEnumerable<TenantModuleKey>? modules = null)
+    {
+        var lease = await WmsTestPool.RentAsync();
+        try
+        {
+            await SeedTenantAsync(lease.Factory, modules: modules);
+        }
+        catch
+        {
+            await lease.DisposeAsync();
+            throw;
+        }
+
+        return lease;
+    }
+
+    /// <summary>Abre base, fábrica y tenant sembrado con host propio: para lo que no puede usar el pool.</summary>
+    /// <param name="withoutWorkers">El host no corre <c>IHostedService</c>, como los del pool.</param>
+    /// <param name="kestrel">El host escucha en un puerto libre con Kestrel en vez de <c>TestServer</c>.</param>
+    public static async Task<(TestDatabase Database, QepApiFactory Factory)> OpenAsync(
         IEnumerable<TenantModuleKey>? modules = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        bool withoutWorkers = false,
+        bool kestrel = false)
     {
         var database = await StartDatabaseAsync();
-        var factory = new QepApiFactory(database.GetConnectionString(), configureServices);
-        await SeedTenantAsync(factory, modules: modules);
-        return (database, factory);
+        var factory = new QepApiFactory(database.GetConnectionString(), configureServices, pooled: withoutWorkers);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            if (kestrel)
+            {
+                // Antes de usar la fábrica: después ya no tiene efecto.
+                factory.UseKestrel(0);
+            }
+
+            await SeedTenantAsync(factory, modules: modules);
+            return (database, factory);
+        });
+    }
+
+    /// <summary>Prepara sobre algo recién tomado (un par del pool, un host, una fixture): si la preparación lanza, nadie más lo va a
+    /// disponer y su cupo o su par no volvería.</summary>
+    public static async Task<T> DisposeOnFailureAsync<T>(Func<ValueTask> dispose, Func<Task<T>> prepare)
+    {
+        try
+        {
+            return await prepare();
+        }
+        catch
+        {
+            await dispose();
+            throw;
+        }
+    }
+
+    /// <summary>La fábrica y la base de un host propio. La base se borra, y suelta su cupo, aunque cerrar el host lance.</summary>
+    public static async ValueTask DisposeHostAsync(QepApiFactory factory, TestDatabase database)
+    {
+        try
+        {
+            await factory.DisposeAsync();
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
     }
 
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>
@@ -296,9 +341,14 @@ internal static partial class WmsApiHarness
     private sealed record GeographyCityDto(Guid Id, string DivipolaCode, string Name, Guid DepartmentId);
 
     /// <param name="configureServices">Sustituciones de servicios para la prueba; corre después del registro de la aplicación.</param>
-    public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
+    /// <param name="pooled">El host de un par del pool: sin <c>IHostedService</c> y con los lectores por préstamo
+    /// (<see cref="WmsReaderDoubles"/>).</param>
+    public sealed class QepApiFactory(
+        string connectionString, Action<IServiceCollection>? configureServices = null, bool pooled = false)
         : WebApplicationFactory<Program>
     {
+        internal WmsReaderDoubles Doubles { get; } = new();
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -329,6 +379,15 @@ internal static partial class WmsApiHarness
             if (configureServices is not null)
             {
                 builder.ConfigureServices(configureServices);
+            }
+
+            if (pooled)
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IHostedService>();
+                    Doubles.Install(services);
+                });
             }
         }
     }

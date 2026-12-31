@@ -145,7 +145,7 @@ local y por variable de entorno en k8s
 | `Storage:ClamAv:Enabled`                               | `false`                                                                                                                                               | Escaneo de malware. Con `true`, `Host` no puede estar vacío                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Storage:ClamAv:Host` / `Port` / `TimeoutSeconds`      | `clamav` / `3310` / `30`                                                                                                                              | Destino del escaneo. `Port` entre 1 y 65535                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Quotations:PaymentProofs:PublicLinks`                 | `false` en `appsettings.json`                                                                                                                         | Con `true`, cada comprobante de pago nuevo se copia al bucket público al adjuntarse y el Excel de pedidos lo enlaza. **Exige `Storage:R2:PublicBucket` y `Storage:R2:PublicBaseUrl` en cualquier ambiente**: sin ellos la API no arranca. Apagarla no despublica lo ya copiado                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `Projects:PreInvoices:PublicLinks`                     | `false` en `appsettings.json`                                                                                                                         | Con `true`, el correo de la prefactura lleva el enlace a la página pública. Se enciende cuando la página esté en producción (tarjetas 662 y 663): `Projects__PreInvoices__PublicLinks: "true"` en `k8s/prod-configMap.yaml` (literal, no es secreto). Las ya enviadas no ganan enlace: se reenvían                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Projects:PreInvoices:PublicLinks`                     | `false` en `appsettings.json`; `true` en `k8s/prod-configMap.yaml`                                                                                    | Con `true`, el correo de la prefactura lleva el enlace a la página pública, que sale de `Notifications:AppBaseUrl`. Es global: vale para todas las empresas. Las ya enviadas no ganan enlace: se reenvían. Apagarla no rompe los enlaces ya enviados                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Integrations:SecretProtection:ActiveKeyId`            | ausente (user-secrets en local)                                                                                                                       | Id de la llave con la que se cifran las credenciales de las conexiones (`^[a-z0-9]{1,32}$`). **En `Production` es obligatoria**, y su llave tiene que existir y ser de 32 bytes en base64: sin ella la API no arranca. Fuera de producción, sin ella la API arranca y crear o editar una conexión responde `503 integrations.secret_protection.unavailable`. Ver [Integraciones](#integraciones-conexiones-del-tenant)                                                                                                                                                                                                                                                                                            |
 | `Integrations:SecretProtection:Keys:<id>`              | user-secrets                                                                                                                                          | Llave AES-256 (32 bytes en base64). Es un secreto: en k8s va en el Secret, nunca en el ConfigMap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `Integrations:SecretProtection:RekeyIntervalMinutes`   | `60`                                                                                                                                                  | Cada cuánto el worker re-cifra con la llave activa, además de al arrancar. Entre 1 y 1440                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -1019,9 +1019,9 @@ por unidad.
 Cada tenant tiene prendidos los módulos comerciales que contrató, en `tenancy.tenant_modules`: la
 fila **activa** (`status = 'active'`) es el módulo. Una fila `inactive` es un módulo apagado que
 conserva quién lo prendió y desde cuándo (`source`, `enabled_at`, `status_changed_at`). Las claves son
-`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `hr`, `payroll`, `scheduling`, `projects`, `coordinadora` e `invoicing`; `quotations` exige
+`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `hr`, `payroll`, `scheduling`, `projects`, `coordinadora`, `invoicing` y `restaurant`; `quotations` exige
 `catalog`, `customers` y `companies`, `orders` exige lo mismo (no `quotations`: un pedido nace sin cotización, así que la consola de plataforma puede ocultar cotizaciones y el tenant sigue vendiendo por pedidos; la configuración de envíos, el contenido del PDF, los canales de WhatsApp y Zenvia los comparten ambos módulos y quedan disponibles con cualquiera de los dos), `pos` exige `catalog` y
-`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging`, `coordinadora` exige `orders` e `invoicing` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
+`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging`, `coordinadora` exige `orders`, `invoicing` exige `orders` y `restaurant` exige `pos`. `restaurant` (el salón y las cuentas de mesa, ver [Restaurante](#restaurante-salón-y-mesas)) no viene con el signup y se prende por tenant, **después de terminar el rollout** que la trae: un pod anterior no sabe leer la clave. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
 Storage, Platform, Geography, Audit, Notifications e Integrations son núcleo y no se apagan;
 Integrations filtra su catálogo de proveedores por los módulos activos del tenant.
 
@@ -1554,9 +1554,10 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/files`                                                    | `GET`, `POST`, y `complete`, `metadata`, `download-url`, `publication`, borrado por archivo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `storage.file.read` / `.upload` / `.publish` / `.delete`                                                                                                           |
 | `/api/v1/tenants/{tenantId}/customers`                                                | `identification-matches` (`GET`) y `anomalies` (`GET`); el resto del módulo está en sus secciones (ver [Clientes: filtros](#clientes-filtros-de-la-lista-y-de-la-exportación) y [Clientes: documento repetido](#clientes-documento-repetido-coincidencias-y-anomalías))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `customers.customer.read`                                                                                                                                          |
 | `/api/v1/tenants/{tenantId}/customers/{customerId}`                                   | `merge-preview` (`GET`) y `merge` (`POST`, `If-Match`); ver [Clientes: fusión](#clientes-fusión)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `customers.customer.merge`                                                                                                                                         |
-| `/api/v1/tenants/{tenantId}/orders`                                                   | `GET` (filtros, entre ellos `source` y `timeZone`), `POST` (pedido manual), `preview` (`POST`), `export` (`POST`, mismos filtros), y por pedido `GET`, `PUT` (`If-Match`), `preview`, `mark-paid`, `unmark-paid`, `prepare`, `unprepare`, `archive`, `unarchive`, `approve` (pedido `Wholesale`), `cancel`, `invoice`, `uninvoice`, `proofs` (`POST`, `DELETE`), `items` (`POST`), `send` (`POST`, cuerpo opcional); el `GET` de la lista acepta `wholesaleApproval`=`Pending`\|`Approved` y responde `pendingWholesaleApprovals` (ver [Pedidos](#pedidos-datos-propios-y-pedido-manual), [Enviar el pedido por WhatsApp](#enviar-el-pedido-por-whatsapp) y [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `quotations.order.read` / `.manage` (`prepare`, `unprepare`, `archive`, `unarchive`, `approve`) / `.approve` (`mark-paid`, `unmark-paid`) / `.cancel` / `.invoice` |
+| `/api/v1/tenants/{tenantId}/orders`                                                   | `GET` (filtros, entre ellos `source` y `timeZone`), `POST` (pedido manual), `preview` (`POST`), `export` (`POST`, mismos filtros), y por pedido `GET`, `PUT` (`If-Match`), `preview`, `mark-paid`, `unmark-paid`, `prepare`, `unprepare`, `archive`, `unarchive`, `approve` (pedido `Wholesale`), `cancel`, `invoice`, `uninvoice`, `proofs` (`POST`, `DELETE`), `items` (`POST`), `send` (`POST`, cuerpo opcional); el `GET` de la lista y `export` aceptan `clientName` (nombre o razón social del cliente, ver abajo); el `GET` de la lista acepta `wholesaleApproval`=`Pending`\|`Approved` y responde `pendingWholesaleApprovals` (ver [Pedidos](#pedidos-datos-propios-y-pedido-manual), [Enviar el pedido por WhatsApp](#enviar-el-pedido-por-whatsapp) y [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `quotations.order.read` / `.manage` (`prepare`, `unprepare`, `archive`, `unarchive`, `approve`) / `.approve` (`mark-paid`, `unmark-paid`) / `.cancel` / `.invoice` |
 | `/api/v1/tenants/{tenantId}/orders-settings`                                          | `GET`, `PUT` (los tres ajustes del pedido; ver [Pedidos](#pedidos-datos-propios-y-pedido-manual))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/pos`                                                      | 14 operaciones: caja y ventas del punto de venta (ver [POS](#pos-caja-y-ventas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `pos.register.operate` / `pos.sale.read` / `.create` / `.void` / `.customer`                                                                                       |
+| `/api/v1/tenants/{tenantId}/restaurant`                                               | 18 operaciones: salón, cuentas de mesa, comandas, cocina y cobro (ver [Restaurante](#restaurante-salón-y-mesas)) | `restaurant.table.read` / `.serve` / `restaurant.layout.manage` / `restaurant.item.cancel` / `restaurant.kitchen.operate` / `pos.sale.create` |
 | `/api/v1/tenants/{tenantId}/suppliers`                                                | `GET` (`search`, `status`=`active`\|`inactive`, `category`, `page`, `pageSize` por defecto 50, tope 200; orden por nombre), `POST` (201 + `Location`), `categories` (`GET`, distintas y ordenadas, máx. 200), `export` (`POST`, mismos filtros sin paginación; 202 `{ fileName, supplierCount, expiresAt }` y el archivo llega por correo), y por proveedor `GET`, `PUT` (las listas `bankAccounts` y `contacts` que llegan son las que quedan), `activate` y `deactivate` (`POST`) y `DELETE` (204, sin `If-Match`; borra también sus cuentas y contactos). El detalle trae `canDelete`: `true` sólo sin mayorista vinculado y sin órdenes de compra de ningún estado. Módulo `suppliers` (apagado por defecto). Errores propios: `suppliers.supplier.identification_taken`, `.city_not_found`, `.status_filter_invalid`, `.already_active`, `.already_inactive`, `.not_found`, `.in_use` y `.linked` (409, del `DELETE`), `suppliers.export.empty`, `suppliers.export.too_many_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `suppliers.supplier.read` (`GET`, `categories`, `export`) / `suppliers.supplier.manage` (`POST`, `PUT`, `activate`, `deactivate`, `DELETE`)                                |
 | `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`), y `lines/{lineId}/link` (`POST`, `If-Match`, tarjeta 613: ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). Costos sin IVA; en una orden externa el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Una orden **externa** acepta además, en `POST`, `PUT` y `preview`, `freight` `{ subtotal, tax }` y `withholdings[]` `{ name, ratePercent, base, amount }` (opcionales, escritos a mano; el sistema sólo suma; ver [Orden externa con envío y retenciones](#orden-de-compra-externa-envío-y-retenciones-a-mano)). Una orden vinculada a un mayorista calcula como el pedido del mayorista: total de línea = cantidad × precio con IVA y el IVA se extrae de ese total (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch`, `.lines_unlinked` (422), `.line_not_found` (404), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`, `lines/{lineId}/link`)                      |
 | `/api/v1/tenants/{tenantId}/purchases/suppliers/{supplierId}/catalog`                 | `GET` (`search`, `page`, `pageSize` por defecto 50, tope 200): el catálogo del mayorista de un proveedor vinculado en su moneda, con `priceList { name, discountPercent }` y, por variante, base, descuento y precio de lista con IVA más `unitCost` sin IVA y `ownProduct` (el producto propio vinculado, siempre presente y `null` sin vincular; ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)) y `otherSupplierCount` (tarjeta 617: cuántos **otros** proveedores le venden ese producto propio, siempre presente, `0` sin vincular, pendiente o huérfano; se resuelve con una sola lectura por página). `404 suppliers.supplier.not_found`, `422 purchases.order.supplier_not_linked`, `403 wholesale.relationship.inactive`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `purchases.order.manage`                                                                                                                                           |
@@ -2106,9 +2107,9 @@ Spec 901 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-tax-901-design
   o consumidor final los totales no cambian, pero la foto del cliente se actualiza, así que volver a «datos del cliente» usa los
   vigentes. Este evento no toca el precio, el descuento ni la tasa de IVA de las líneas (eso lo hace el del catálogo, abajo), y el
   porcentaje municipal que editó el asesor se conserva mientras la retención siga aplicando.
-- **Tampoco siguen:** (a) un borrador creado, o cambiado de cliente, en el mismo instante en que se edita la ficha puede quedarse
-  con los datos viejos hasta el siguiente cambio tributario; (b) un borrador cuyo total nuevo no cabe se registra en el log y se
-  salta, sin reintento.
+- **Tampoco siguen:** un borrador cuyo total nuevo no cabe se registra en el log y se salta, sin reintento.
+- **Fusión a mitad de un guardado:** si una fusión le cambia el cliente a la cotización mientras se guarda, el guardado responde
+  `412 concurrency.conflict` y hay que recargar.
 - **El editor abierto recibe `412 concurrency.conflict`:** la sincronización sube la `version` del borrador, así que el guardado con
   la anterior choca y hay que recargar.
 - **Borradores que ya estaban viejos:** `ops/2026-12-28-refresh-draft-customer-tax.sql` deja el evento de cada cliente con borradores.
@@ -2117,8 +2118,10 @@ Spec 901 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-tax-901-design
 
 ### Los borradores siguen el precio y el impuesto del catálogo
 
-Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-design.md`). No hay contrato HTTP nuevo. La migración
-`AddDraftCatalogRefreshes` sólo crea la tabla `quotations.draft_catalog_refreshes` y su índice.
+Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-design.md`) y spec 917
+(`docs/superpowers/specs/2026-12-30-draft-catalog-debt-917-design.md`). No hay contrato HTTP nuevo. La migración
+`AddDraftCatalogRefreshes` sólo crea la tabla `quotations.draft_catalog_refreshes` y su índice, y
+`AddDraftCatalogRefreshTenantIndex` sólo crea el índice `IX_draft_catalog_refreshes_tenant_due`.
 
 - **Qué sigue al catálogo:** el precio de cada línea (precio base, lista del canal Cotizaciones y precio propio en la lista), la tasa
   de IVA del producto, las escalas y las unidades por empaque, en las cotizaciones **en borrador** que nunca se enviaron, sin
@@ -2129,6 +2132,9 @@ Spec 903 (`docs/superpowers/specs/2026-12-28-draft-quotation-live-prices-903-des
   `quotations.draft_catalog_refreshes`, y el mismo worker actualiza cada borrador en su propia transacción, máximo 10 por empresa y
   50 por lote. Deja una entrada `Edited` sin miembro en el historial (con el precio, el IVA y el descuento de antes y de ahora) y la
   auditoría `quotation.quotation.catalog_pricing_synced`. Si nada cambia, el borrador no se toca.
+- **Reparto de los mensajes:** cada pasada del consumidor toma primero el mensaje más viejo de cada espacio de trabajo, después el
+  segundo de cada uno, así que una sincronización grande no demora a los demás. Un mensaje de todo el espacio de trabajo termina de una
+  vez, en su misma transacción, hasta 500 mensajes pendientes suyos que ningún otro pod haya tomado.
 - **Qué no sigue:** las enviadas, convertidas, anuladas, vencidas, eliminadas, las de proyecto y los pedidos; el flete; y una línea
   cuyo producto quedó inactivo, sin precio en la moneda o ya no existe, que conserva el precio y el impuesto hasta que se reactive.
   Cambiar **sólo** la regla de redondeo o la compra mínima de la empresa no dispara nada.
@@ -2168,6 +2174,24 @@ Todos nacen `Open` y publican `quotations.order.created.v1` con `source` y `quot
 del cliente o crea uno ganado (`pipeline.deal_orders`). La lista (`GET /orders?source=`), el
 detalle, el Excel y el reporte de pedidos leen del pedido. Los pedidos que existían antes los copió
 la migración `AddOrderOwnData` desde su cotización.
+
+**Cuerpos inválidos y topes (tarjeta 947).** Todos responden 422 `validation.failed` con el campo en `errors`:
+
+- Un elemento nulo en `items` o `gifts` (crear, guardar y sus vistas previas) o en `toAdd`
+  (`POST /orders/{id}/items`) se marca en su posición: `items[0]`, `gifts[0]`, `toAdd[0]`. `toAdd` ausente
+  o `null` responde en `toAdd`.
+- Lo mismo con `proofs.add`, `proofs.update` y `withholdingPercentages` (guardar y vista previa),
+  `paymentProofs` (crear, su vista previa, convertir y sumar comprobantes) y `updatedProofs` (sumar
+  comprobantes): `proofs.add[0]`, `paymentProofs[0]`, etc.
+- `paymentMethod` con el carácter NUL (crear y su vista previa) responde en `paymentMethod`.
+- Una nota con el carácter NUL responde en `notes`, en las rutas que la reciben: crear, guardar y sus vistas
+  previas, convertir y sumar comprobantes.
+- Sólo en `PUT /orders/{id}` y `POST /orders/{id}/preview`: `items`, `gifts` y `wholesaleReasons` admiten
+  500 elementos cada una, o los que el pedido ya tiene de esa lista si son más (`wholesaleReasons` admite
+  además tantos como líneas pagadas); una lista que pasa da un solo error, el suyo. Al guardar, si alguna pasa
+  de 500 y la versión de `If-Match` es vieja, responde 412 `concurrency.conflict` antes que el tope.
+- Sólo en esas dos rutas: la nota admite 4.000 caracteres, medidos recortados, o el largo de la nota guardada
+  si es mayor. Una nota larga guardada se puede reenviar y acortar, pero no crecer.
 
 #### Empresa sin cuenta e IVA por empresa
 
@@ -2269,6 +2293,11 @@ la API con su nombre:
   (`order.order.not_paid`); no exige preparado.
 - **El listado oculta los archivados** si no se pide `status`. Filtros nuevos: `fulfillmentStatus` e
   `invoiced` (`true`/`false`), también en la exportación.
+- **Filtro por nombre del cliente** (tarjeta 934): `clientName` en `GET /orders` y `POST /orders/export` busca por «contiene», sin
+  distinguir mayúsculas ni tildes, en el nombre o la razón social del cliente, con `%`, `_` y `\` literales; ausente o en blanco no
+  filtra. Se combina con «y» con los demás filtros (con `clientCuc` sólo salen los clientes que cumplen los dos) y, sin
+  coincidencias, la lista responde vacía. El nombre de un cliente fusionado no trae al que quedó. Con `clientName` la exportación no
+  exige `convertedFrom`/`convertedTo`, y sin coincidencias sigue respondiendo `422 order.export.empty`.
 - **Sin tipo de documento** (tarjeta 756): los pedidos no tienen `kind` ni `project`, y `GET /orders` y `export` ignoran
   un `kind` que llegue. Las columnas `orders.kind` y `orders.project_scope` siguen en la base como propiedades sombra, para
   no borrar datos ni romper un pod anterior; un pedido guardado como `Project` se atiende como cualquier otro.
@@ -2875,8 +2904,8 @@ teléfono del catálogo —`phone`, `customer_phone`, `billing_phone` y `shippin
 El número se parte con `libphonenumber` (`IPhoneNumberSplitter` de Customers, detrás del puerto `IQuotationPhoneNumbers`); lo que
 no es un número válido no se puede partir.
 
-`Observaciones` (`notes`) sale de las notas del pedido (`Order.Notes`, spec 2026-10-15), sin tope de
-largo. Al convertir, las notas del pedido son un solo campo, nunca una concatenación: el `notes` del
+`Observaciones` (`notes`) sale de las notas del pedido (`Order.Notes`, spec 2026-10-15), que no tienen tope de
+largo al crear ni al convertir: el tope sólo rige al editar el pedido (tarjeta 947). Al convertir, las notas del pedido son un solo campo, nunca una concatenación: el `notes` del
 cuerpo la reemplaza tal cual, `null` (o ausente) hereda las de la cotización y `""` la deja sin notas.
 
 Un layout guardado se aplica en la siguiente exportación de pedidos; el de cotizaciones no cambia.
@@ -2903,6 +2932,94 @@ el spec del slice; esta tabla es el inventario.
 | `GET /sales/{saleId}`              | `pos.sale.read`        | Detalle de una venta                                                                                                                                                                                                         |
 | `GET /sales`                       | `pos.sale.read`        | Lista paginada de ventas; `number` y `customerDocument` buscan por un pedazo                                                                                                                                                 |
 | `POST /sales/{saleId}/void`        | `pos.sale.void`        | Anula una venta, con motivo; sólo si su caja sigue abierta                                                                                                                                                                   |
+
+**Propina** (spec del [cobro de mesa](docs/superpowers/specs/2026-12-30-restaurant-charge-911-design.md)): la venta trae
+`tipAmount` (0 en mostrador) y cada `payments[].amount` ya la incluye. La sesión y el arqueo suman `tipTotals` por medio
+(`voidedAfterCloseTipTotals` para lo anulado después del cierre); `salesTotal` y `paymentTotals` son sólo ventas, y
+`expectedCash` incluye la propina en efectivo.
+
+### Restaurante: salón y mesas
+
+Capacidad `restaurant` (depende de `pos`; el código vive en el módulo Pos). Con ella apagada, ninguna ruta responde datos (403).
+Todo bajo `/api/v1/tenants/{tenantId}/restaurant`; el contrato completo está en
+[el spec](docs/superpowers/specs/2026-12-30-restaurant-floor-design.md), el de las comandas en
+[su spec](docs/superpowers/specs/2026-12-30-restaurant-rounds-907-design.md), el de la cocina y el salón en vivo en
+[el suyo](docs/superpowers/specs/2026-12-30-restaurant-kitchen-909-design.md) y el del cobro con propina en
+[el de la rebanada 4](docs/superpowers/specs/2026-12-30-restaurant-charge-911-design.md) y el de dividir la cuenta en
+[el de la rebanada 5](docs/superpowers/specs/2026-12-30-restaurant-split-913-design.md).
+
+| Ruta                             | Permiso                    | Para qué                                                                                       |
+| -------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /floor`                     | `restaurant.table.read`    | El salón entero con la zona, el estado y la cuenta de cada mesa; sin guardado, 18 × 12 en `version` 0 |
+| `PUT /layout`                    | `restaurant.layout.manage` | Reemplaza el salón entero, con `If-Match` (`"0"` la primera vez; 412 si alguien guardó antes)    |
+| `POST /checks`                   | `restaurant.table.serve`   | Abre la cuenta de una mesa; idempotente por el `id` del cliente (201 la primera vez, 200 al repetir) |
+| `POST /checks/{id}/move`         | `restaurant.table.serve`   | Mueve la cuenta a una mesa libre                                                               |
+| `POST /checks/{id}/release`      | `restaurant.table.serve`   | Libera la mesa si no hubo consumo                                                              |
+| `GET /products`                  | `restaurant.table.serve`   | La cuadrícula de `/pos/products` para el mesero, en la moneda del tenant                       |
+| `GET /categories`                | `restaurant.table.serve`   | Las categorías de `/pos/categories` para el mesero                                             |
+| `GET /checks/{id}`               | `restaurant.table.read`    | La cuenta con sus comandas, platos y total                                                     |
+| `POST /checks/{id}/rounds`       | `restaurant.table.serve`   | Envía una comanda; idempotente por el `id` del cliente (201 la primera vez, 200 al repetir)    |
+| `POST /items/{id}/cancel`        | `restaurant.item.cancel`   | Cancela un plato ya enviado, con motivo; se conserva en la cuenta y sale del total             |
+| `GET /kitchen`                   | `restaurant.kitchen.operate` | Las comandas por preparar, de la más antigua a la más nueva, sin precios                     |
+| `POST /items/{id}/ready`         | `restaurant.kitchen.operate` | Marca un plato listo y devuelve su comanda; repetirlo, incluso ya entregado, es 200 sin efecto |
+| `POST /items/{id}/served`        | `restaurant.table.serve`   | Marca un plato entregado y devuelve la cuenta; repetirlo responde 200 sin efecto               |
+| `GET /settings`                  | `restaurant.layout.manage` | `kitchenExcludedCategoryIds` (las categorías que no pasan por cocina) y `suggestedTipPercentage` |
+| `PUT /settings`                  | `restaurant.layout.manage` | Reemplaza la lista entera (una categoría que no existe es 422 `validation.failed`); `suggestedTipPercentage` va de 0 a 10 y, si falta, conserva el guardado |
+| `POST /checks/{id}/request-bill` | `restaurant.table.serve`   | Marca que pidieron la cuenta (`billRequested`); repetirlo es 200 sin efecto y otra comanda quita la marca |
+| `POST /checks/{id}/charge`       | `pos.sale.create`          | Cobra la cuenta, o los platos elegidos, con la caja abierta: nace una venta del POS; la mesa queda libre con el último pago; idempotente por el `id` de la venta (201 la primera vez, 200 al repetir) |
+| `GET /checks/{id}/split?parts=n` | `pos.sale.create`          | Reparte lo que falta por pagar y la propina sugerida en `n` partes iguales (2 a 99); sólo calcula, no guarda nada |
+
+**Cobrar** recibe `id`, `cashSessionId`, `customerId` opcional, `expectedTotal` (el total que vio el cajero, sin propina),
+`tipAmount` (obligatorio; sin propina, `0`) y `payments` como en `POST /pos/sales`, que cubren total más propina. Responde el
+tiquete (`PosSaleResponse`), y la venta y el pago de la cuenta van en una sola transacción. Se cobra el precio fijado al enviar
+cada plato, sin consultar el catálogo, y el inventario se descuenta ahí, con el evento `pos.sale.created.v1`. Con platos sin
+entregar es 422 `restaurant.check.pending_items`; si el total cambió, `restaurant.check.total_changed`; con la caja en otra moneda,
+`restaurant.check.currency_mismatch`; una propina inválida, `restaurant.tip.invalid` (campo `tipAmount`). Además exige la
+capacidad `restaurant`.
+
+**Dividir la cuenta.** `items: [{ "itemId", "quantity" }]` cobra sólo esos platos (`itemId` es el `id` del plato en
+`GET /checks/{id}`); sin `items` se cobra todo lo que falte, y `[]` es 422 `validation.failed`. `expectedTotal` es el total de lo
+que se cobra en esa venta. Cada persona recibe su venta y su tiquete, y la mesa se libera cuando ya no queda nada por pagar. Pedir
+más de lo que falta de un plato es 422 `restaurant.split.item_already_paid`; uno cancelado, `restaurant.item.already_cancelled`;
+uno de otra cuenta, 404 `restaurant.check.not_found`; y sólo se exige entregado lo que se cobra. `GET /checks/{id}` trae
+`paidTotal`, `remainingTotal` y por plato `paidQuantity`, `remainingQuantity`, `remainingTotal` y `suggestedTipPerUnit`
+(el salón trae `paidTotal` y `remainingTotal`). En partes iguales es una sola venta con varios pagos: `split` da el monto de cada
+persona sin propina, y con `parts` fuera de rango, o si alguna parte quedaría en cero, responde 422
+`restaurant.split.parts_invalid`.
+
+`split` admite hasta 99 partes, pero una venta sigue teniendo **máximo 5 pagos y un solo pago en efectivo**: los que pagan en
+efectivo van sumados en ese único pago. Si más de 5 personas pagan con medios que no se pueden juntar (por ejemplo, 6 tarjetas),
+el cobro responde 422 `validation.failed` en `payments`; hay que cobrarles por platos o juntar pagos.
+
+El tope del consumidor final (`pos.sale.final_consumer_over_limit`) se mira **por venta**: una cuenta dividida lo mide en cada
+tiquete, no sobre el total de la mesa.
+
+Si la cuenta ya tiene algo pagado y todo lo que falta vale 0 (una cortesía, o un resto que redondea a 0), esa venta de total 0 la
+cierra sin pedir `pos.sale.discount`. Una cuenta entera en 0, o cobrar sólo la cortesía cuando todavía falta algo de valor, sí lo
+pide.
+
+Con una parte pagada, la cuenta no se libera (`restaurant.check.has_items`), el plato pagado, entero o a medias, no se cancela
+(`restaurant.split.item_already_paid`) y cancelar lo último que faltaba la cierra como cobrada. **Anular** una venta de una cuenta
+abierta devuelve sus platos a «por pagar»; con la cuenta cerrada no la toca, porque anular no reabre la mesa.
+
+La propina sugerida (10 % por defecto) se calcula sobre el valor sin impuestos, hacia abajo, y viaja en
+`GET /checks/{id}` (`suggestedTipPercentage`, `suggestedTipAmount`): el cajero la puede cambiar o quitar. No suma a ventas ni a
+impuestos, y no es una línea, así que tampoco entra en los reportes ni en el inventario.
+
+Un plato de una categoría excluida (o de una de sus hijas) no llega a cocina y aun así se entrega y se cobra. Se decide al
+**enviar** la comanda. Un plato cancelado no se marca listo ni entregado (422 `restaurant.item.invalid_status`). Una comanda está
+en cocina mientras tenga un plato por preparar, o uno cancelado sin entregar en los últimos 10 minutos.
+
+**En vivo,** por el hub de la app (`/api/v1/hubs/app`, ver [Tiempo real](#tiempo-real-y-notas-internas-de-soporte)): los tópicos
+`restaurant:floor` (`restaurant.table.read`) y `restaurant:kitchen` (`restaurant.kitchen.operate`), con los eventos
+`restaurantFloorChanged` y `restaurantKitchenChanged`, cuerpo `{ checkId }` (nulo si cambió el salón entero). Sólo avisan: la
+pantalla relee. Sin permiso o sin la capacidad, `HubException` con `restaurant.realtime.topic_forbidden`.
+
+Las paredes, puertas y ventanas pueden asomarse hasta 0,20 m del local; todo lo demás, y el contacto entre piezas, tiene 1 mm de
+tolerancia. Prende `restaurant` **después de terminar el rollout**.
+
+El precio de un plato queda fijo al enviarlo y el inventario no se mueve hasta cobrar. `restaurant.item.cancel` sólo lo trae
+`admin`: el tenant se lo da a quien quiera desde la pantalla de roles.
 
 ### Clientes: filtros de la lista y de la exportación
 
@@ -3281,17 +3398,50 @@ enviarla, crea el pedido en el tenant mayorista (`source: "Wholesale"`, `externa
 - **Enviar** es idempotente por la clave `purchase-order:{comprador}:{orden}`: un reintento adopta el pedido que ya existe con sus
   líneas, sin revalidar. Si el motor de pedidos del mayorista lo rechaza, o su moneda ya no es la de la orden, `409
 purchases.order.wholesaler_rejected` (el código interno queda en el log).
+- **Disponible por línea** (tarjeta 939): `GET /orders/{id}` y `POST /orders/{id}/preview` traen en cada línea
+  `availableQuantity`, las existencias propias del producto (todas las bodegas, sin la consignación de un cliente) que no están
+  reservadas por otros pedidos, para que veas antes de aprobar qué no puedes despachar. Las demás respuestas con el detalle del
+  pedido (como la de `PUT /orders/{id}`) traen el mismo valor. Es `null` cuando no aplica: el pedido no es mayorista por aprobar
+  (manual, ya aprobado o anulado), el módulo `wms` está apagado, el producto no maneja inventario (o es un servicio, o la
+  variante ya no existe) o la línea es un regalo. En las cotizaciones siempre es `null`. Un producto sin saldo, o con más
+  reservado que existencias, responde `0`. No pide `wms.stock.read` y no bloquea guardar ni aprobar.
+- **Motivo del ajuste** (tarjeta 941): el mayorista puede explicar por qué cambió o quitó una línea. `PUT /orders/{id}` y
+  `POST /orders/{id}/preview` aceptan `wholesaleReasons: [{ variantId, reason }]`: ausente o `null` conserva los motivos; presente
+  (también `[]`) es la lista entera, y la línea ajustada que no venga queda sin motivo. El motivo se recorta, admite hasta 200
+  caracteres (`422 validation.failed` en `wholesaleReasons[i].reason`; una variante repetida, en `wholesaleReasons`) y vacío es sin
+  motivo; el de una línea sin cambio, agregada por ti o ajena al pedido se ignora. En un pedido que no es mayorista es
+  `422 order.wholesale.source_invalid`. El detalle trae en la raíz
+  `wholesaleAdjustments: [{ variantId, name, requestedQuantity, reason }]`, con las líneas quitadas incluidas y `[]` si no hay.
+  Si una línea vuelve a lo pedido, su motivo se borra. Un pedido creado antes del cambio y ya editado no trae ajustes.
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
   `Added`), creando en el catálogo propio, en la misma transacción, **sólo** el producto de un vínculo pendiente (tarjeta 613: nunca se empareja
-  por código). El evento trae
+  por código). Una línea es `Changed` si cambió la cantidad, el costo sin IVA o, cuando se conocen los dos, el precio con IVA
+  (tarjeta 954): con 19 %, 100,00 y 99,99 dan el mismo costo 84,03 y la línea igual cambió. En una orden enviada sin precio
+  sólo se compara la cantidad; en una externa, o aprobada antes de que se guardara el precio confirmado, la cantidad y el costo.
+  El estado se calcula al leer, así que una orden confirmada antes del cambio con ese caso muestra la línea `Changed`, pero su
+  `confirmedWithChanges` sigue en `false`: es lo que se guardó y lo que dijo el aviso (lo mismo si la aprobación la aplica un
+  pod viejo durante el rollout). Nada se reescribe. El evento trae
   también la foto de los totales del pedido (spec 2026-12-17, rama 1; campos opcionales): `freightSubtotal`, `freightTaxAmount`,
   `vatSurplus`, `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`).
   La orden los guarda (migración aditiva `AddWholesalerFreightAndWithholdings`) y su `totals` suma, como campos opcionales,
   `freightSubtotal`, `freightTax`, `vatSurplus`, `retentionAmount`, `netTotal` y `withholdings[]`; `total` sigue siendo lo
   facturado y `netTotal` lo que se paga después de retenciones. El PDF y el correo imprimen el envío, la nota de excedente, el
   desglose por tasa y el neto. Una orden aprobada antes del cambio queda con envío y retenciones en 0.
+  El evento lleva además el motivo de cada ajuste (tarjeta 941; campos opcionales al final): `lines[].changeReason` y
+  `removedLines: [{ sourcePurchaseOrderLineId, changeReason }]` con las líneas quitadas. `GET /purchases/orders/{id}` trae en cada
+  línea `changeReason` (`null` sin motivo, en una orden externa, sin aprobar o aprobada antes del cambio).
+- **Aviso al distribuidor** (tarjeta 943): cuando la aprobación confirma la orden, Compras publica
+  `purchases.order.wholesale-confirmed.v1` en la misma transacción, con `tenantId`, `purchaseOrderId`, `purchaseOrderNumber`,
+  `supplierId`, `createdByMemberId`, `withChanges` (alguna línea cambió, se quitó o se agregó) y `occurredAt`. Una aprobación que
+  Compras ignora o reintenta no publica nada. La campana crea una entrada `WholesaleOrderApproved` por orden, sólo para quien la
+  creó, con `data` = `purchaseOrderId`, `purchaseOrderNumber`, `supplierName` (el nombre de hoy; `null` si el proveedor ya no está)
+  y `withChanges`. La recibe si al crearla su membresía está activa, algún rol le da `purchases.order.read` y el módulo
+  `purchases` está prendido; si no, nadie toma su lugar. No sale push, correo ni WhatsApp. Una anulación posterior no cambia el
+  aviso. **Al desplegar:** una orden que confirme un pod viejo durante el rollout no avisa (tampoco las confirmadas antes); el
+  evento de un pod nuevo lo toma otro pod nuevo dentro de las 24 horas; y un pod viejo no sabe leer el tipo nuevo, así que la
+  lista de la campana de quien lo tenga falla en él hasta retirarlo, también en un rollback posterior al primer aviso.
 - **Cancelar** una orden vinculada en `Sent` anula primero el pedido; aprobado o tocado, `409 purchases.order.not_cancellable`.
   Cancelar o borrar un borrador vinculado también anula el pedido que haya dejado un envío que no terminó de guardarse. La
   anulación del mayorista (`quotations.order.wholesale-cancelled.v1`) cancela la orden salvo si ya se recibió.
@@ -3506,6 +3656,78 @@ whatsAppConnectionId, emailEnabled }` y la misma respuesta. El `PUT` reemplaza t
   `403` si el tenant de la ruta no es el activo o falta un permiso. Sin teléfono o sin correo **no** es error: el `GET` lo avisa con
   `hasPhone` / `hasEmail`.
 - **Auditoría:** `hr.birthday_notices.saved` (recurso `birthday_notices`, id = el tenant), sólo nombres de campo.
+
+### RRHH: hoja de vida del empleado
+
+Spec [`2026-12-30-employee-resume-950-design.md`](docs/superpowers/specs/2026-12-30-employee-resume-950-design.md). Cada empleado
+puede tener un PDF (de 1 byte a 10 MB) con su hoja de vida. Las rutas cuelgan de `/api/v1/tenants/{tenantId}/hr` y sólo piden
+permisos de empleado: las de `/files/*` exigen permisos de contrato.
+
+| Ruta                                    | Permisos                                    | Qué hace                                                                                  |
+| --------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /employees/resume/upload-session` | `hr.employee.read` y `hr.employee.manage`   | Recibe `{ fileName, mimeType, sizeBytes }`; responde `{ fileId, uploadUrl, headers }`      |
+| `PUT /employees/{employeeId}/resume`    | `hr.employee.read` y `hr.employee.manage`   | Recibe `{ fileId }` (`null` la quita); responde la ficha completa (`EmployeeDetailDto`)    |
+| `GET /employees/{employeeId}/resume`    | `hr.employee.read`                          | Responde `{ url }`, el enlace firmado, válido 5 minutos                                    |
+
+- **En la ficha,** `employee.resume` es `{ fileId, fileName }`, o `null` si no tiene. No se enmascara por los permisos de contrato.
+- **El `PUT` no pide `If-Match`** y siempre sube `employee.version`, también si reenvías el mismo archivo. Se puede usar en empleados
+  retirados o desactivados, y tener hoja de vida no impide eliminar un alta recién hecha. Si otra escritura del mismo empleado gana
+  la carrera, responde `412 concurrency.conflict`.
+- **Errores:** `422 hr.file.invalid` (la subida no es un PDF de hasta 10 MB, o su nombre trae una ruta o pasa de 260
+  caracteres), `422 hr.file.not_found` (no existe, es de otro tenant,
+  no se terminó de subir o ya lo usa otro registro de RRHH) y `422 hr.file.rejected`; en los tres la hoja de vida anterior se
+  conserva. `404 hr.employee.not_found`, `404 hr.file.not_found` al pedir una que no hay y `403` sin permiso o con otro tenant en
+  la ruta.
+- **Historial y auditoría:** acción `ResumeUpdated`, categoría `Personal` (la ve quien sólo tiene `hr.employee.read`), con el nombre
+  del archivo anterior y el nuevo; auditoría `hr.employee.resume_updated`, sólo con nombres de campo. Reenviar el mismo archivo no
+  escribe historial.
+- **Borrado del PDF:** reemplazarla, quitarla o eliminar el empleado avisa a Storage, que borra el archivo sólo si ningún registro de
+  RRHH lo usa (ver [PDF de RRHH liberados](#biblioteca-de-archivos-cloudflare-r2)).
+- **Al crear al empleado** (spec [`2026-12-30-employee-create-resume-952-design.md`](docs/superpowers/specs/2026-12-30-employee-create-resume-952-design.md)),
+  `POST /employees` acepta `resumeFileId`, el id de un PDF ya subido con la sesión de arriba; `null` o ausente significa sin hoja
+  de vida. Sigue exigiendo los cuatro permisos de empleados y contratos, y la ficha nace en la versión 1 con `employee.resume`.
+  - **Errores:** `422 hr.file.not_found` (no existe, es de otro tenant, no se terminó de subir, ya lo usa otro registro de RRHH o
+    es el mismo PDF del contrato de la petición) y `422 hr.file.rejected`, los dos con `errors.resumeFileId`; no se crea ni el
+    empleado ni el contrato. Un error del PDF del contrato no trae esa clave, y es el que se responde si fallan los dos.
+  - **Historial y auditoría:** la entrada `EmployeeCreated` suma el cambio `resume`, visible con `hr.employee.read`; la auditoría
+    `hr.employee.created` suma `resume` a los nombres de campo. La importación por Excel no cambia.
+  - **Orden de despliegue:** backend primero y después el frontend. Un pod con la versión anterior ignora `resumeFileId` y crea
+    al empleado sin hoja de vida.
+- **Durante el rollout,** un pod con la versión anterior falla con `500` al leer el historial de un empleado que ya tiene una
+  entrada `ResumeUpdated`, hasta que ese pod muere.
+- **Si hay que volver atrás de versión,** nunca a una anterior al commit `feat(hr): keep the resume of an employee out of the purge
+  (950)`: una versión que no mira `employees.resume_file_id` trata las hojas de vida de más de 24 horas como archivos huérfanos y las
+  borra de R2 sin recuperación.
+
+### RRHH: organigrama
+
+Spec [`2026-12-30-hr-org-chart-963-design.md`](docs/superpowers/specs/2026-12-30-hr-org-chart-963-design.md). Cada cargo puede
+reportar a otro del mismo tenant, y el organigrama se lee completo en una sola petición. Las rutas cuelgan de
+`/api/v1/tenants/{tenantId}/hr`.
+
+| Ruta                     | Permisos                                    | Qué hace                                                                                    |
+| ------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /org-chart`         | `hr.employee.read`                          | Responde `{ canReadContract, positions }`: los cargos, a cuál reporta cada uno y quién lo ocupa |
+| `POST /positions`        | `hr.employee.read` y `hr.settings.manage`   | Recibe `{ name, reportsToId, examFrequencyMonths }`; los dos últimos son opcionales           |
+| `PUT /positions/{id}`    | `hr.employee.read` y `hr.settings.manage`   | El mismo cuerpo, con `If-Match`                                                             |
+| `DELETE /positions/{id}` | `hr.employee.read` y `hr.settings.manage`   | `409 hr.settings.in_use` también si otro cargo le reporta                                    |
+
+- **Cada cargo del organigrama:** `id`, `name`, `reportsToId`, `examFrequencyMonths`, `archived`, `version` y `holders`
+  (`[{ employeeId, name, site }]`). `positions` y `holders` van ordenados por nombre, sin paginar.
+- **Ocupantes:** los empleados activos cuyo cargo vigente es ése, el mismo que muestra `GET /employees`. `[]` es que nadie lo ocupa.
+  Sin `hr.contract.read`, `canReadContract` es `false` y `holders` va en `null` en todos los cargos.
+- **Archivados:** uno que todavía ocupa alguien va con `archived: true`; uno sin ocupantes no va, y los que le reportaban responden
+  como `reportsToId` el ancestro visible más cercano, o `null`.
+- **En el `PUT`,** un campo ausente conserva lo guardado, `null` lo borra y un valor lo guarda. En el `POST`, ausente y `null` son lo
+  mismo.
+- **`PositionDto`** (en `GET /settings` y en las escrituras) trae `reportsToId`, e `inUse` va en `true` si otro cargo le reporta.
+- **Errores,** con su mapa `errors`: `422 hr.position.reports_to_invalid` (no existe, es de otro tenant, o está archivado y no es el
+  que ya tenía; clave `reportsToId`), `422 hr.position.reports_to_cycle` (es él mismo o depende de él; clave `reportsToId`) y
+  `422 hr.settings.exam_frequency_invalid` (la periodicidad va de 1 a 36 meses; clave `examFrequencyMonths`).
+- **Auditoría:** cambiar el jefe queda en `hr.settings.updated` con el campo `reportsToId`, sin valores.
+- **Despliegue:** backend primero y después el frontend, cuando termine el rollout: un pod con la versión anterior ignora
+  `reportsToId` y `examFrequencyMonths` y responde sin ellos, y responde `500` en vez de `409` al eliminar un cargo con otros debajo.
+  Volver atrás de versión no pierde datos.
 
 ### Nómina: saldo de vacaciones
 
@@ -4317,14 +4539,14 @@ el `FileResource` como `Purged`, auditado como `storage.file.purged` / `product_
 la copia pública reutiliza la despublicación, así que una foto publicada pierde `PublicStorageKey` y
 `PublishedAt`; es a propósito.
 
-**PDF de RRHH liberados.** Eliminar un registro de cargo y lugar con PDF (ver [RRHH: editar y eliminar cargo y lugar de
-trabajo](#rrhh-editar-y-eliminar-cargo-y-lugar-de-trabajo)) escribe `hr.employee.documents-released.v1` (`{ tenantId, fileIds }`)
+**PDF de RRHH liberados.** Soltar un PDF de RRHH (por ejemplo, eliminar un registro de cargo y lugar, ver [RRHH: editar y eliminar
+cargo y lugar de trabajo](#rrhh-editar-y-eliminar-cargo-y-lugar-de-trabajo), o reemplazar una hoja de vida) escribe `hr.employee.documents-released.v1` (`{ tenantId, fileIds }`)
 en el outbox, en la misma transacción. `HrDocumentReleaseWorker` (Storage) lo consume con el consumidor
 `storage.hr-document-release`: reclama cada mensaje en `storage.inbox_messages` sumando `attempts` y fijando `claimed_until`, y
 una falla lo deja sin marcar y vuelve tras la espera de la curva (5 s, 30 s y 5 min, y desde ahí 5 min; nunca se abandona; `Error`
 en el log desde el intento 3). Las referencias no salen de las `IFileReferenceProbe` sino de un puerto obligatorio,
-`IHrDocumentReferences` (adaptador `HrDocumentReferences` en Bootstrapper sobre `IHrDocumentUsage` de Hr, que mira las cinco
-tablas con `document_file_id`): sin él el procesador no se resuelve y no se borra nada. Por cada archivo, sólo `HrDocument` del
+`IHrDocumentReferences` (adaptador `HrDocumentReferences` en Bootstrapper sobre `IHrDocumentUsage` de Hr, que mira las seis
+tablas que nombran un PDF: cinco con `document_file_id` y `employees` con `resume_file_id`): sin él el procesador no se resuelve y no se borra nada. Por cada archivo, sólo `HrDocument` del
 tenant del aviso:
 
 1. Bajo el candado de la fila (`FOR UPDATE`), la primera pregunta: si Hr lo usa, se queda como está.
@@ -7884,7 +8106,7 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, overdue, dependsOnStoryIds[], dependencyConflict, baselineStartDate?, baselineDueDate?, delayBusinessDays? }], milestones[{ id, name, date }], baseline?: { setAt, setByName, endsOn }, delayBusinessDays?, allowedActions[] }`, sin `ETag` y sin dinero. `baseline` (tarjeta 788) es la línea base: `null` sin ella, y `baseline.endsOn` es el último día de las historias al fijarla, sin los hitos de pago. `delayBusinessDays` de cada historia compara su fecha objetivo de hoy contra `baselineDueDate`, y el de la raíz, el último día de las historias de hoy contra `baseline.endsOn` (no contra el `endsOn` de la raíz), en días hábiles después de la fecha acordada: positivo es atraso, negativo adelanto y `null` si no se puede medir (falta una de las fechas, o son distintas y alguna queda a más de cinco años). Con línea base, `nonWorkingDays` cubre también sus fechas. `dependsOnStoryIds` (tarjeta 786) va por número de historia; `dependencyConflict` es `true` si la historia empieza antes de que termine alguna de la que depende (terminar el día X ocupa ese día; las hechas y las sin fechas no cuentan como anteriores). `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `allowedActions`: `EditSchedule` y `SetBaseline` (haya o no fechas) con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
+| `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, storiesEndOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, criteriaDone, criteriaTotal, overdue, dependsOnStoryIds[], dependencyConflict, baselineStartDate?, baselineDueDate?, delayBusinessDays? }], milestones[{ id, name, date }], baseline?: { setAt, setByName, endsOn }, delayBusinessDays?, allowedActions[] }`, sin `ETag` y sin dinero. `baseline` (tarjeta 788) es la línea base: `null` sin ella, y `baseline.endsOn` es el último día de las historias al fijarla, sin los hitos de pago. `delayBusinessDays` de cada historia compara su fecha objetivo de hoy contra `baselineDueDate`, y el de la raíz, el último día de las historias de hoy contra `baseline.endsOn` (no contra el `endsOn` de la raíz), en días hábiles después de la fecha acordada: positivo es atraso, negativo adelanto y `null` si no se puede medir (falta una de las fechas, o son distintas y alguna queda a más de cinco años). Con línea base, `nonWorkingDays` cubre también sus fechas. `dependsOnStoryIds` (tarjeta 786) va por número de historia; `dependencyConflict` es `true` si la historia empieza antes de que termine alguna de la que depende (terminar el día X ocupa ese día; las hechas y las sin fechas no cuentan como anteriores). `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `criteriaDone` y `criteriaTotal` (tarjeta 924) son los criterios de aceptación cumplidos y todos, los mismos conteos del tablero (`0` sin criterios); `storiesEndOn` es el último día de las historias, sin los hitos de pago (`null` si ninguna tiene fecha), y es el que se compara contra `baseline.endsOn`. `allowedActions`: `EditSchedule` y `SetBaseline` (haya o no fechas) con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
 | `PUT /{id}/schedule` (tarjeta 784) | `projects.manage` | Guarda varias fechas, todo o nada, con `If-Match`. Cuerpo `{ changes: [{ storyId, startDate?, dueDate? }] }`, de 1 a 500; cada fila es el par completo: la fecha ausente o `null` se borra. Responde el cronograma completo (como el `GET`), sin `ETag`; `version` sube en 1, y no sube si nada cambia. Audita `projects.story.updated` por historia que cambió. `422 validation.failed` en `changes` (vacío, más de 500 o repetidos), `changes[i]`, `changes[i].storyId` (ausente o que no es del proyecto) o `changes[i].startDate` (posterior a la fecha objetivo); `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` |
 | `POST /{id}/schedule/suggest` (tarjeta 784) | `projects.manage` | No escribe. Cuerpo `{ startsOn, hoursPerDay? }` (`hoursPerDay` de 1 a 24; 8 si falta). Responde `{ changes: [{ storyId, startDate, dueDate }], withoutEstimate: [storyId], conflicts: [{ storyId, dependsOnStoryId }] }`, con `changes` en la forma del cuerpo del `PUT` (puede pasar de 500: se mandan en tandas, cada una con la `version` de la anterior). Sólo propone para historias sin ninguna fecha y no hechas, en días hábiles; dura el estimado entre `hoursPerDay`, hacia arriba, y sin estimado (o 0) un día. Respeta las dependencias (tarjeta 872) con la regla de `dependencyConflict`: una historia empieza después de que terminan aquellas de las que depende, propuestas o ya fechadas (las hechas no cuentan). El orden es el de dependencias y, dentro de él, épica y número, así que en `changes` una anterior sale antes que la que depende de ella. Las de un responsable van una tras otra; sin responsable, una tras otra dentro de su épica; el hueco que deja una espera no se rellena. Las historias que ya tienen fechas no se mueven: `conflicts` nombra las que quedarían en choque con lo propuesto (siempre viaja, `[]` sin ninguna). Responde también con el proyecto pausado. Cubre cinco años desde `startsOn`: lo que no cabe es `422 validation.failed` en `hoursPerDay` (si sin las fechas guardadas sí cabía, el texto nombra la historia que no cabe y la fechada de la que viene la espera); `422` en `startsOn` si falta; `404 projects.project.not_found` |
 | `PUT /{id}/stories/{storyId}/dependencies` (tarjeta 786) | `projects.manage` | Reemplaza las historias de las que depende una: una historia empieza cuando otra termina. Cuerpo `{ dependsOnStoryIds: [] }`, hasta 20; `[]` las quita todas. No mueve fechas. Con `If-Match`; responde el cronograma, sin `ETag`; `version` sube en 1, y no sube si el conjunto no cambia. Audita `projects.story.updated` con `dependsOnStoryIds`. `422 validation.failed` en `dependsOnStoryIds` (ausente o `null`, más de 20 o repetidos) o `dependsOnStoryIds[i]` (vacío o que no es del proyecto); `422 projects.schedule.dependency_cycle`, con `errors["dependsOnStoryIds[i]"]`, si depende de sí misma o cierra un ciclo, directo o indirecto; `422 projects.project.paused`; `412 concurrency.conflict`; `428` sin `If-Match`; `404 projects.project.not_found` o `projects.story.not_found`. Borrar una historia borra sus dependencias en los dos sentidos |
@@ -8205,7 +8427,7 @@ demás; `Projects:Workers:Enabled` lo apaga junto con los otros procesos de Proy
 apagado o que no esté activa: al volver, avisa si el plazo sigue activo.
 
 El evento es `projects.support.ending.v1` (`{ tenantId, projectId, projectName, responsibleMemberId, closingId, endsOn, occurredAt }`).
-`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` (el último valor del enum) con `resourceId` = el proyecto,
+`ProjectsInAppConsumer` crea el aviso `ProjectSupportEnding` con `resourceId` = el proyecto,
 `data { projectId, projectName, endsOn }` y la clave `project-support-ending:{closingId}`. Sólo lo crea si, en ese momento, Proyectos está
 encendido, la membresía del responsable está activa y alguno de sus roles concede `projects.read`; si no, no se le avisa a nadie más. Reabrir no
 retira el aviso ya entregado.
@@ -8397,7 +8619,7 @@ cruce hacia arriba escribe `projects.hours.threshold-reached.v1` (`{ tenantId, p
 estimatedMinutes, notice, occurredAt }`). Saltar los dos umbrales de una vez manda sólo `Over`; bajar no avisa y volver a cruzar avisa otra vez. Pasar el
 estimado no rechaza ningún registro.
 
-**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
+**La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver`
 con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
 Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
 roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. Desde la tarjeta
@@ -8843,8 +9065,8 @@ registrar la entrega de una fase (tarjeta 802), con `dueOn` igual a la fecha de 
 **El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
 `ProjectMilestoneDue` (sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
 `projects.billing.manage`**, sin tope. Los destinatarios salen del puerto `IProjectBillingNoticeRecipients`, que adapta Bootstrapper
-(`ProjectBillingNoticeRecipients`) con el algoritmo compartido `ActiveMembersWithPermission` (membresías `Active` del tenant del evento más
-`IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
+(`ProjectBillingNoticeRecipients`) con `ModuleNoticeRecipients` (módulo prendido y `ActiveMembersWithPermission`: membresías `Active` del
+tenant del evento más `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
 consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
 módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
 `chargeId` y `dueOn` (`yyyy-MM-dd`: la fecha del hito o, al entregar una fase, la de aceptación; no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
@@ -10063,8 +10285,8 @@ pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fi
 **Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddWmsModulePolicies` (`WmsRegistration`) y
 `RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
-`wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`. El resto es de fases
-posteriores.
+`wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`; las de etiquetas RFID,
+`wms.document.read` para consultar y `wms.receipt.perform` para asociar. El resto es de fases posteriores.
 
 **Lo que nace solo.**
 
@@ -10414,6 +10636,31 @@ definición de cada cifra en §5). Las tres son lecturas por bodega, con una sol
 - **Despliegue:** sin migración. El permiso llega a `admin` y al «Supervisor de bodega» de los tenants a los que se les prenda `wms` desde ahora; en
   los que ya lo tienen se agrega a mano en la consola de roles, con todos los pods en el build nuevo.
 
+#### Etiquetas RFID
+
+Spec `docs/superpowers/specs/2026-12-31-wms-rfid-tags-967-design.md`. Registro de qué variante lleva cada etiqueta RFID (una por bulto),
+para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, series, placas ni identificadores.
+
+| Ruta (bajo `/wms`) | Permiso | Cuerpo y respuesta |
+| --- | --- | --- |
+| `POST /rfid-tags/lookup` | `wms.document.read` | `{ epcs }` → `{ items: [{ epc, variantId, productName, variantName, code }] }`. No escribe y no pide `Idempotency-Key` |
+| `POST /rfid-tags` | `wms.receipt.perform` | Con `Idempotency-Key` (UUID). `{ variantId, epcs, reassign }` → `{ assigned, unchanged, conflicts: [...] }`, con la forma de `items` en `conflicts` |
+
+- **EPC:** hexadecimal, de 4 a 124 caracteres y múltiplo de 4; se guarda y se responde en mayúsculas. De 1 a 500 por petición (se cuenta
+  antes de quitar repetidos); un repetido cuenta una vez. `lookup` responde sólo las conocidas, en el orden pedido.
+- **`reassign`** (ausente es `false`): una etiqueta RFID de otra variante sale en `conflicts` y no cambia; con `true` pasa a la nueva y
+  `conflicts` llega vacío. `assigned` cuenta las nuevas y las reasignadas; `assigned + unchanged + conflicts.length` es la cantidad de EPC
+  distintos. La etiqueta RFID de una variante que ya no está en el catálogo cuenta como libre.
+- **Tope de cuerpo:** 128 KB en las dos rutas; el lote válido más grande (500 EPC de 124 caracteres) pesa unos 64 KB. Pasarlo
+  responde **413 con el cuerpo vacío**, sin `code` ni problem+json, tanto con `Content-Length` como por trozos (`chunked`): lo corta
+  Kestrel al leer el cuerpo. El 403 se revisa antes (sin permiso responde 403), y el 413 llega antes que el 428 de `Idempotency-Key`.
+- **Errores:** 422 `validation.failed` con `errors.epcs` (cantidad) o `errors["epcs[3]"]` (formato); 422 `wms.profile.variant_unknown`;
+  403; 428 `wms.idempotency_key_required`; 409 `wms.idempotency_key_reused` si la llave se repite con otro cuerpo.
+- **Concurrencia:** un candado por tenant antes de leer; el segundo teléfono recibe la etiqueta RFID en `conflicts` o en `unchanged`, nunca un 500.
+- **Auditoría** (`wms.rfid_tag`, el id del recurso es la variante destino): `wms.rfid_tag.assigned` una por petición y
+  `wms.rfid_tag.reassigned` una por cada variante anterior, con los `epcs`.
+- **Migración:** `Wms` `AddRfidTags` (tabla `wms.rfid_tags`, única por `(tenant_id, epc)`), aditiva.
+
 ## Verificación
 
 ```powershell
@@ -10427,8 +10674,8 @@ dotnet test --no-build
 
 | Nivel                              | Comando                       | Cuándo                                         |
 | ---------------------------------- | ----------------------------- | ---------------------------------------------- |
-| Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | Antes de mergear a `develop`                   |
-| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, a mano; siempre antes de llevarlo a `main` |
+| Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | De noche, sobre `develop` (`-DryRun` antes de mergear) |
+| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, de noche o a mano; siempre antes de llevarlo a `main` |
 
 La suite completa **no se lanza en el PC de desarrollo en horas de trabajo** (decisión del owner, 2026-12-01). El Mac necesita
 PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin
@@ -10455,7 +10702,7 @@ la variable es `DOCKER_HOST=unix://$HOME/.kiri/run/docker.sock` (verificado el 2
 Docker Desktop, al que apuntan el contexto activo y `/var/run/docker.sock`.
 
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
-compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
+restauración (`--locked-mode`) y compilación, `ArchitectureTests`, las unitarias de cada módulo
 tocado, `Bootstrapper.UnitTests` si tocaste `Bootstrapper` o `Api`, y **sólo las clases de integración nuevas o
 modificadas**; un proyecto de integración que no declara `MaxParallelThreads` corre con 4 hilos, y el que lo declara,
 con el suyo. No corre las demás clases de integración que tu cambio pueda romper; esas aparecen en la corrida

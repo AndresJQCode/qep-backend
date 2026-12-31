@@ -109,6 +109,53 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
+    public async Task RenewingExtendsTheClaimFromNow()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = await AddEventAsync(factory, EventName, 1);
+        var consumer = ConsumerFor(factory);
+        var renewed = false;
+        InboxRow? before = null;
+        InboxRow? after = null;
+
+        await consumer.ProcessBatchAsync(
+            async (message, token) =>
+            {
+                before = await FindAsync(database.GetConnectionString(), messageId);
+                renewed = await consumer.RenewClaimAsync(message, token);
+                after = await FindAsync(database.GetConnectionString(), messageId);
+            },
+            (_, _, _) => { },
+            Ct);
+
+        Assert.True(renewed);
+        Assert.True(after!.ClaimedUntil > before!.ClaimedUntil);
+        Assert.Equal(1, after.Attempts);
+    }
+
+    [Fact]
+    public async Task RenewingFailsWhenAnotherReplicaReclaimedTheMessage()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = await AddEventAsync(factory, EventName, 1);
+        var consumer = ConsumerFor(factory);
+        bool? renewed = null;
+
+        await consumer.ProcessBatchAsync(
+            async (message, token) =>
+            {
+                await ReclaimAsync(factory, messageId);
+                renewed = await consumer.RenewClaimAsync(message, token);
+            },
+            (_, _, _) => { },
+            Ct);
+
+        Assert.False(renewed);
+    }
+
+    [Fact]
     public async Task TheMarkThrowsWhenAnotherReplicaAlreadyFinished()
     {
         await using var database = await StartDatabaseAsync();
@@ -159,6 +206,29 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
+    public async Task FinishingOthersWithoutTheCallersTransactionThrows()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        await AddEventAsync(factory, EventName, 1);
+        var other = await AddEventAsync(factory, OtherEventName, 2);
+        var consumer = ConsumerFor(factory);
+        var failures = new List<Exception>();
+
+        await consumer.ProcessBatchAsync(
+            (message, token) => consumer.FinishUnclaimedAsync(message, [other], token),
+            (exception, _, _) => failures.Add(exception),
+            Ct);
+
+        Assert.IsType<InvalidOperationException>(Assert.Single(failures));
+        // El otro sigue sin terminar: se puede reclamar.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+        Assert.Equal(1, await InboxClaims.TryClaimAsync<StorageInboxMessage>(
+            dbContext, Consumer, other, DateTimeOffset.UtcNow, Curve, Ct));
+    }
+
+    [Fact]
     public async Task AFullBatchReportsThatThereIsMore()
     {
         await using var database = await StartDatabaseAsync();
@@ -185,11 +255,68 @@ public sealed class GenericClaimedOutboxConsumerTests
         Assert.Equal(21, processed);
     }
 
-    private static ClaimedOutboxConsumer<StorageDbContext, StorageInboxMessage, StorageOutboxMessage> ConsumerFor(
-        StorageApiFactory factory) =>
-        new(factory.Services.GetRequiredService<IServiceScopeFactory>(), new ClaimedOutboxOptions(Consumer, [EventName], Curve));
+    // Spec 917 (CA-1a): veinticinco mensajes viejos de una correlación no dejan por fuera del lote al de otra.
+    [Fact]
+    public async Task AFairBatchStartsWithTheOldestOfEachCorrelation()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        for (var index = 1; index <= 25; index++)
+        {
+            await AddEventAsync(factory, EventName, index, "busy");
+        }
 
-    private static StorageOutboxMessage NewOutboxMessage(string eventName, DateTimeOffset occurredAt)
+        var quiet = await AddEventAsync(factory, EventName, 26, "quiet");
+        var seen = new List<Guid>();
+
+        var full = await ConsumerFor(factory, fairByCorrelation: true).ProcessBatchAsync(
+            (message, _) =>
+            {
+                seen.Add(message.Record.Id);
+                return Task.CompletedTask;
+            },
+            (_, _, _) => { },
+            Ct);
+
+        Assert.True(full);
+        Assert.Equal(20, seen.Count);
+        Assert.Contains(quiet, seen);
+    }
+
+    [Fact]
+    public async Task ADefaultBatchKeepsTheArrivalOrder()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var oldest = new List<Guid>();
+        for (var index = 1; index <= 25; index++)
+        {
+            oldest.Add(await AddEventAsync(factory, EventName, index, "busy"));
+        }
+
+        await AddEventAsync(factory, EventName, 26, "quiet");
+        var seen = new List<Guid>();
+
+        await ConsumerFor(factory).ProcessBatchAsync(
+            (message, _) =>
+            {
+                seen.Add(message.Record.Id);
+                return Task.CompletedTask;
+            },
+            (_, _, _) => { },
+            Ct);
+
+        Assert.Equal(oldest.Take(20), seen);
+    }
+
+    private static ClaimedOutboxConsumer<StorageDbContext, StorageInboxMessage, StorageOutboxMessage> ConsumerFor(
+        StorageApiFactory factory, bool fairByCorrelation = false) =>
+        new(
+            factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            new ClaimedOutboxOptions(Consumer, [EventName], Curve, fairByCorrelation: fairByCorrelation));
+
+    private static StorageOutboxMessage NewOutboxMessage(
+        string eventName, DateTimeOffset occurredAt, string? correlationId = null)
     {
         var id = Guid.CreateVersion7();
         return new StorageOutboxMessage
@@ -197,16 +324,18 @@ public sealed class GenericClaimedOutboxConsumerTests
             Id = id,
             EventName = eventName,
             PayloadJson = "{}",
-            CorrelationId = id.ToString(),
+            CorrelationId = correlationId ?? id.ToString(),
             OccurredAt = occurredAt,
         };
     }
 
     /// <summary>Un evento del outbox de plataforma; <paramref name="order"/> son los segundos desde un instante fijo, para que el lote
     /// los tome en ese orden.</summary>
-    private static async Task<Guid> AddEventAsync(StorageApiFactory factory, string eventName, int order)
+    private static async Task<Guid> AddEventAsync(
+        StorageApiFactory factory, string eventName, int order, string? correlationId = null)
     {
-        var message = NewOutboxMessage(eventName, new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero).AddSeconds(order));
+        var message = NewOutboxMessage(
+            eventName, new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero).AddSeconds(order), correlationId);
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
         dbContext.Outbox.Add(message);
@@ -222,6 +351,15 @@ public sealed class GenericClaimedOutboxConsumerTests
         var now = DateTimeOffset.UtcNow;
         await InboxClaims.TryClaimAsync<StorageInboxMessage>(dbContext, Consumer, messageId, now, Curve, Ct);
         Assert.True(await InboxClaims.TryMarkProcessedAsync<StorageInboxMessage>(dbContext, Consumer, messageId, now, Ct));
+    }
+
+    /// <summary>Otra réplica retoma el mensaje como si el reclamo de ésta ya hubiera vencido.</summary>
+    private static async Task ReclaimAsync(StorageApiFactory factory, Guid messageId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+        Assert.Equal(2, await InboxClaims.TryClaimAsync<StorageInboxMessage>(
+            dbContext, Consumer, messageId, DateTimeOffset.UtcNow.AddHours(1), Curve, Ct));
     }
 
     private sealed record InboxRow(DateTimeOffset? ProcessedAt, DateTimeOffset? ClaimedUntil, int Attempts);

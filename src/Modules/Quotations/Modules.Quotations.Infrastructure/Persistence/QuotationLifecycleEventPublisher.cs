@@ -93,7 +93,7 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             order.WholesaleApprovedAt ?? occurredAt,
             [.. WholesaleOrderEvents.ApprovedLines(order).Select(line => new WholesaleApprovedLinePayload(
                 line.SourcePurchaseOrderLineId, line.VariantId, line.Code, line.Name, line.Quantity, line.UnitPrice,
-                line.TaxPercentage, line.LineId, line.ProductKind))],
+                line.TaxPercentage, line.LineId, line.ProductKind, line.ChangeReason))],
             order.Version, occurredAt,
             // La foto de los totales del pedido aprobado (spec 2026-12-17 rama 1 R1): Compras la guarda y no recalcula.
             order.FreightSubtotal, order.FreightTaxAmount, order.AppliesVatSurplus, order.TaxAmount, order.Total,
@@ -101,7 +101,10 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             // DECISIÓN: el desglose sale de lo guardado en el pedido (AppliedWithholdings), la misma foto de la que sale
             // RetentionAmount, no de un veredicto recalculado: así el desglose suma exactamente lo que viaja como retención.
             [.. order.AppliedWithholdings.Select(withholding => new WholesaleApprovedWithholdingPayload(
-                withholding.Name, withholding.Percentage, withholding.BaseAmount, withholding.Amount))]), occurredAt);
+                withholding.Name, withholding.Percentage, withholding.BaseAmount, withholding.Amount))],
+            // Tarjeta 941: aparte de las finales, para que quien no las conozca no lea una línea de más.
+            [.. WholesaleOrderEvents.RemovedLines(order).Select(line => new WholesaleRemovedLinePayload(
+                line.SourcePurchaseOrderLineId, line.ChangeReason))]), occurredAt);
     }
 
     public void PublishWholesaleCancelled(Order order, bool byBuyer, DateTimeOffset occurredAt)
@@ -282,11 +285,14 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
         Guid tenantId, Guid orderId, string orderNumber, Guid buyerTenantId, Guid purchaseOrderId, string currency,
         DateTimeOffset approvedAt, IReadOnlyList<WholesaleApprovedLinePayload> lines, long version, DateTimeOffset occurredAt,
         decimal freightSubtotal, decimal freightTaxAmount, bool vatSurplus, decimal taxAmount, decimal total,
-        decimal retentionAmount, decimal netTotal, IReadOnlyList<WholesaleApprovedWithholdingPayload> withholdings);
+        decimal retentionAmount, decimal netTotal, IReadOnlyList<WholesaleApprovedWithholdingPayload> withholdings,
+        IReadOnlyList<WholesaleRemovedLinePayload> removedLines);
 
     private sealed record WholesaleApprovedLinePayload(
         Guid? sourcePurchaseOrderLineId, Guid variantId, string code, string name, decimal quantity, decimal unitPrice,
-        decimal taxPercentage, Guid lineId, string productKind);
+        decimal taxPercentage, Guid lineId, string productKind, string? changeReason);
+
+    private sealed record WholesaleRemovedLinePayload(Guid sourcePurchaseOrderLineId, string? changeReason);
 
     // Una retención que aplicó al pedido, con la base sobre la que se calculó y su monto (spec 2026-12-17 rama 1 R1).
     private sealed record WholesaleApprovedWithholdingPayload(string name, decimal ratePercent, decimal @base, decimal amount);

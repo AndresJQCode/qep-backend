@@ -21,6 +21,8 @@ public sealed record PurchaseOrderLinkedDto(string OrderNumber);
 /// <summary>
 /// Mayorista fase 3 (adenda): los conteos del banner «2 líneas cambiaron… · 2 productos no estaban en tu catálogo», calculados
 /// acá para que la pantalla no recorra las líneas.
+/// <para>Una orden confirmada antes de la tarjeta 954 puede traer <c>confirmedWithChanges = false</c> con <c>ChangedLines</c> mayor
+/// que 0: la bandera se guarda al confirmar y las líneas se calculan al leer.</para>
 /// </summary>
 public sealed record PurchaseOrderChangesDto(int ChangedLines, int AddedLines, int RejectedLines, int CreatedProducts);
 
@@ -84,7 +86,12 @@ public sealed record PurchaseOrderLineDto(
     /// borrador o una enviada todavía no hay nada que vincular en la orden, y una línea rechazada no se compra. La pantalla no
     /// decide «por vincular» por esto: lo cuenta el backend en <c>unlinkedLineCount</c>.
     /// </summary>
-    PurchaseOrderLineOwnProductDto? OwnProduct = null);
+    PurchaseOrderLineOwnProductDto? OwnProduct = null,
+    /// <summary>
+    /// Tarjeta 941: por qué el mayorista cambió o quitó la línea. Lo escribió el mayorista y llega con la aprobación; <c>null</c>
+    /// es sin motivo, una orden externa, una sin aprobar o una aprobada antes del cambio.
+    /// </summary>
+    string? ChangeReason = null);
 
 /// <summary>
 /// Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.

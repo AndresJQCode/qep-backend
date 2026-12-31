@@ -21,9 +21,8 @@ public sealed class WarehouseIntelligenceReaderTests
     [Fact]
     public async Task TheReaderReadsTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var now = DateTimeOffset.UtcNow;
         var (measured, bare) = (Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -69,9 +68,8 @@ public sealed class WarehouseIntelligenceReaderTests
     [Fact]
     public async Task OrdersAreCountedByLocalDay()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         static DateTimeOffset At(int day, int hour) => new(2026, 3, day, hour, 0, 0, TimeSpan.Zero);
         // 04:00 y 06:00 UTC del 10 son el 9 a las 23:00 y el 10 a la 01:00 en Bogotá.
@@ -92,9 +90,8 @@ public sealed class WarehouseIntelligenceReaderTests
     [Fact]
     public async Task CancelledOrdersLinesAndTasksDoNotCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var now = DateTimeOffset.UtcNow;
         var variants = Enumerable.Range(0, 4).Select(_ => Guid.CreateVersion7()).ToArray();
@@ -121,9 +118,8 @@ public sealed class WarehouseIntelligenceReaderTests
     [Fact]
     public async Task ThePeakDayIsCountedInTheWarehouseZone()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         static DateTimeOffset At(int day, int hour) => new(2026, 3, day, hour, 0, 0, TimeSpan.Zero);
 

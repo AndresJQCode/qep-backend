@@ -5,8 +5,10 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Hr.Application;
 using Modules.Hr.Application.BirthdayNotices;
 using Modules.Hr.Application.MedicalExams;
+using Modules.Hr.Domain;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
@@ -70,6 +72,7 @@ public sealed class HrTenantDataPurgerTests : IClassFixture<HrApiFixture>
         await SeedCallerMembershipAsync(_fixture.Factory, "Quien configura", tenantId: tenant.IdText);
         var manager = await SeedMemberAsync(_fixture.Factory, $"m-{tenant.Id:N}@example.com", "Gerente", "admin", tenantId: tenant.IdText);
         var setup = await SeedSetupAsync(tenant);
+        await SeedReportingPositionAsync(tenant, setup.PositionId);
 
         // Ana: contrato con PDF, renovado, examen periódico; cumple años hoy (2026-11-20 en el reloj de la clase).
         var anaBody = HireBody(setup, documentNumber: "6300000001", documentFileId: _fixture.Documents.Seed());
@@ -105,6 +108,15 @@ public sealed class HrTenantDataPurgerTests : IClassFixture<HrApiFixture>
         }
 
         return tenant;
+    }
+
+    // Un cargo que reporta a «Analista»: los cargos se apuntan entre sí con RESTRICT y la purga tiene que poder borrarlos.
+    private async Task SeedReportingPositionAsync(HrTenant tenant, Guid bossId)
+    {
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<IHrSettingsRepository>();
+        settings.Add(Position.Create(PositionId.New(), tenant.Id, "Auxiliar", DateTimeOffset.UtcNow, new PositionId(bossId)));
+        await scope.ServiceProvider.GetRequiredService<IHrUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     private static string ContractUrl(HrTenant tenant, JsonElement detail) =>

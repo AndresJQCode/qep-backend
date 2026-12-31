@@ -144,6 +144,7 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
             tenantId,
             Profile(document, first, last, memberId, "VE"),
             payment,
+            null,
             Contract(settings, companyId ?? _world.CompanyId, duration, end, start: start),
             Floor,
             Now);
@@ -414,6 +415,53 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
     }
 
     [Fact]
+    public async Task TheResumeRoundTrips()
+    {
+        var tenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+        var employee = Hire(tenant, settings, "1");
+        var resume = new DocumentRef(Guid.NewGuid(), new string('h', 256) + ".pdf");
+        employee.SetResume(resume, Now);
+        await AddAsync(employee);
+        var entry = new EmployeeActivityEntry(
+            Guid.NewGuid(), tenant, employee.Id, Now, Guid.NewGuid(), "Laura Gómez", HrActivityAction.ResumeUpdated,
+            HrActivityCategory.Personal, null,
+            [new ActivityChange("resume", null, JsonSerializer.SerializeToElement("hoja.pdf"), false)]);
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IEmployeeActivityLog>().Append(entry);
+            await SaveAsync(provider);
+        });
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeRepository>()
+            .FindAsync(tenant, employee.Id, Ct));
+        var activity = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeActivityLog>().ListAsync(
+            tenant, employee.Id, new HashSet<HrActivityCategory> { HrActivityCategory.Personal }, 1, 25, Ct));
+
+        Assert.Equal(260, found!.ResumeFileName!.Length);
+        Assert.Equal(resume, found.Resume);
+        Assert.Equal(HrActivityAction.ResumeUpdated, Assert.Single(activity.Items).Action);
+    }
+
+    [Fact]
+    public async Task TwoEmployeesCannotShareAResumeFile()
+    {
+        var tenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+        var resume = new DocumentRef(Guid.NewGuid(), "hoja.pdf");
+        var first = Hire(tenant, settings, "1");
+        first.SetResume(resume, Now);
+        await AddAsync(first);
+        await AddAsync(Hire(tenant, settings, "2"), Hire(tenant, settings, "3"));
+        var second = Hire(tenant, settings, "4");
+        second.SetResume(resume, Now);
+
+        var exception = await Assert.ThrowsAsync<HrDomainException>(() => AddAsync(second));
+
+        Assert.Equal("hr.file.not_found", exception.Code);
+    }
+
+    [Fact]
     public async Task TwoEmployeesCannotLinkTheSameMember()
     {
         var tenant = Guid.NewGuid();
@@ -558,6 +606,66 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
         });
 
         await Assert.ThrowsAsync<DbUpdateException>(() => AddAsync(Hire(tenant, settings, "9002")));
+    }
+
+    [Fact]
+    public async Task APositionKeepsItsBoss()
+    {
+        var tenant = Guid.NewGuid();
+        var boss = Position.Create(PositionId.New(), tenant, "Coordinador", Now);
+        var position = Position.Create(PositionId.New(), tenant, "Analista", Now, boss.Id);
+        await InScopeAsync(async provider =>
+        {
+            var settings = provider.GetRequiredService<IHrSettingsRepository>();
+            settings.Add(boss);
+            settings.Add(position);
+            await SaveAsync(provider);
+        });
+
+        var read = await InScopeAsync(provider =>
+            provider.GetRequiredService<IHrSettingsRepository>().FindPositionAsync(tenant, position.Id, Ct));
+
+        Assert.Equal(boss.Id, read!.ReportsToId);
+    }
+
+    // La misma carrera que la de arriba, con la FK del cargo a su jefe: entre la revisión de «en uso» y el borrado, otro cargo
+    // empieza a reportarle.
+    [Fact]
+    public async Task DeletingAPositionThatAnotherJustStartedReportingToIsTheInUseConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+
+        await using var deleting = _world.Factory.Services.CreateAsyncScope();
+        var repository = deleting.ServiceProvider.GetRequiredService<IHrSettingsRepository>();
+        repository.Remove((await repository.FindPositionAsync(tenant, settings.Position.Id, Ct))!);
+
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IHrSettingsRepository>().Add(
+                Position.Create(PositionId.New(), tenant, "Auxiliar", Now, settings.Position.Id));
+            await SaveAsync(provider);
+        });
+
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(() => SaveAsync(deleting.ServiceProvider));
+        Assert.Equal("hr.settings.in_use", exception.Code);
+    }
+
+    // La otra causa de la misma FK: el jefe se eliminó después de elegirlo. No es «en uso», es un jefe que ya no existe.
+    [Fact]
+    public async Task ReportingToAPositionThatWasJustDeletedIsInvalid()
+    {
+        var tenant = Guid.NewGuid();
+        var orphan = Position.Create(PositionId.New(), tenant, "Auxiliar", Now, PositionId.New());
+
+        var exception = await Assert.ThrowsAsync<HrDomainException>(() => InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IHrSettingsRepository>().Add(orphan);
+            await SaveAsync(provider);
+        }));
+
+        Assert.Equal("hr.position.reports_to_invalid", exception.Code);
+        Assert.Equal("reportsToId", Assert.Single(exception.FieldErrors).Key);
     }
 
     [Fact]

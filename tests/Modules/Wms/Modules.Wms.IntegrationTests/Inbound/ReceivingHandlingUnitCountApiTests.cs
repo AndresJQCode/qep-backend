@@ -16,10 +16,13 @@ public sealed class ReceivingHandlingUnitCountApiTests
     private static async Task<Setup> ArrangeAsync(string code, decimal expected = 10)
     {
         var f = await CreateAsync();
-        var variant = await f.VariantAsync(code);
-        var line = Line(variant, expected);
-        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(line).Id);
-        return new Setup(f, variant, line.LineId, document, await f.StartReceiptAsync(document.Id));
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var variant = await f.VariantAsync(code);
+            var line = Line(variant, expected);
+            var document = await f.OpenDocumentAsync(f.ConfirmedOrder(line).Id);
+            return new Setup(f, variant, line.LineId, document, await f.StartReceiptAsync(document.Id));
+        });
     }
 
     private static Task<long> PutawayTasksAsync(ReceivingFixture f, Guid receiptId) =>

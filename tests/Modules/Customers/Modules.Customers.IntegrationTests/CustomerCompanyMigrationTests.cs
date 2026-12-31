@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Modules.Customers.Infrastructure.Persistence;
-using Modules.Geography.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
@@ -14,20 +13,6 @@ public sealed class CustomerCompanyMigrationTests
 {
     private const string LastMigrationBeforeCompany = "20261110002205_RelaxCustomerCompleteFields";
     private const string ExistingCustomerId = "01900000-0000-7000-8000-00000000f001";
-
-    private static async Task MigrateGeographyToLatestAsync(string connectionString)
-    {
-        await using var geography = new GeographyDbContext(
-            new DbContextOptionsBuilder<GeographyDbContext>()
-                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "geography"))
-                .Options);
-        await geography.Database.MigrateAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static CustomersDbContext NewCustomersContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<CustomersDbContext>()
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "customers"))
-            .Options);
 
     private static async Task ExecuteAsync(string connectionString, string sql)
     {

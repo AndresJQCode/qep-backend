@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
@@ -16,6 +15,7 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests.Realtime;
 
+// Host propio en todas: usa el hub o la presencia.
 /// <summary>Spec 2026-11-28 §4.1 a §4.3 contra el hub real: <c>wmsTaskChanged</c> al miembro afectado y
 /// <c>wmsWarehouseTasksChanged</c> al tópico de la bodega, publicados por <c>WmsUnitOfWork</c> después del commit.</summary>
 public sealed class WmsRealtimeTests
@@ -306,7 +306,7 @@ public sealed class WmsRealtimeTests
         await using var _c = console;
         await LetTheWindowCloseAsync();
         received.Clear();
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
 
         var expired = await sweeper.RunOnceAsync(claimedAt.AddMinutes(16), Ct);
 

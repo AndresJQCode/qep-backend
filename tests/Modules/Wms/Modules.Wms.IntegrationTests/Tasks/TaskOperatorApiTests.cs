@@ -1,11 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -24,7 +22,7 @@ public sealed class TaskOperatorApiTests
     private sealed record Floor(LedgerSetup Setup, Guid Destination, TaskDto Task, Guid Worker, HttpClient Client);
 
     private static async Task<Floor> ArrangeFloorAsync(
-        PostgreSqlContainer database, QepApiFactory factory, decimal quantity = 4)
+        TestDatabase database, QepApiFactory factory, decimal quantity = 4)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -74,22 +72,21 @@ public sealed class TaskOperatorApiTests
         return await client.SendAsync(request, Ct);
     }
 
-    private static Task<long> TaskMovementsAsync(PostgreSqlContainer database) =>
+    private static Task<long> TaskMovementsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_type = 'Task'");
 
     // B3: la historia va en el orden del servidor y la confirmación tardía conserva su hora de escaneo.
     [Fact]
     public async Task TheHistoryFollowsTheServerOrderAndKeepsTheScanTime()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
         var scanned = DateTimeOffset.UtcNow;
         await ExecuteAsync(database, "UPDATE wms.tasks SET lease_expires_at = now() - interval '1 minute' WHERE id = @id", ("id", task.Id));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         await sweeper.RunOnceAsync(DateTimeOffset.UtcNow, Ct);
 
         var response = await ConfirmRawAsync(
@@ -106,9 +103,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task NextReturnsTheTaskClaimedWithALeaseTokenAndRepeatingItIsTheSame()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -127,9 +123,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task NextWithoutEligibleTasksIs204()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (_, client) = await SeedOperatorAsync(factory);
         using var _c = client;
@@ -142,9 +137,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task NextWithoutAnyTypePermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         using var reader = CreateClient(factory, OperatorSubject, TenantId, WmsPermissions.DocumentRead);
@@ -157,9 +151,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ConfirmingMovesTheStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -186,9 +179,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task RepeatingAConfirmationReturnsTheSavedResponse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -207,9 +199,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task AConfirmationWithAStaleTokenIs409LeaseLost()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var (second, secondClient) = await SeedOperatorAsync(factory, SecondOperatorSubject);
@@ -230,9 +221,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task TheSameKeyWithAnotherBodyOnConfirmIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -253,13 +243,12 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task AHeldAndRepublishedTaskRejectsALateConfirmation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct);
         var held = await ActionAsync(
             floor.Setup.Manager, task.Id, "hold", new { version = (await GetAsync(floor.Setup.Manager, task.Id)).Version });
@@ -282,9 +271,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task NextAfterTheLeaseExpiredWithoutASweepRenewsItWithTheSameToken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -299,9 +287,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ClaimingMyOwnExpiredTaskWithoutASweepRenewsTheLease()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -319,9 +306,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task TheHeartbeatRouteIsGoneAfterR2()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -335,14 +321,13 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task AnUnclaimAfterTheSweepIs409Resumable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
         await ExecuteAsync(database, ExpireLeaseSql, ("id", first.Id));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         await sweeper.RunOnceAsync(DateTimeOffset.UtcNow, Ct);
 
         var response = await ActionRawAsync(
@@ -360,14 +345,13 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ALateConfirmationResumesTheTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
         var scanned = DateTimeOffset.UtcNow;
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         Assert.Equal(1, await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct));
 
         var response = await ConfirmRawAsync(
@@ -386,13 +370,12 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ALateConfirmationWithAnotherTaskInProgressIsApplied()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var old = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         Assert.Equal(1, await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct));
         // M3: por id sólo se reclama lo que se le ofreció: la otra tarea nace asignada a este operario.
         var other = await CreateAsync(
@@ -413,9 +396,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task AWrongSourceIs422LocationMismatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -433,9 +415,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task AnotherDestinationWithReasonIsAccepted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var third = await CreateDestinationAsync(floor.Setup, "C-01-01");
@@ -458,9 +439,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ConfirmingMoreThanTheStockIs422AndLeavesTheTaskAsItWas()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory, quantity: 12);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -478,9 +458,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task UnclaimReturnsTheTaskToThePool()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -495,9 +474,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ClaimingATaskTakenBySomeoneElseIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var (_, secondClient) = await SeedOperatorAsync(factory, SecondOperatorSubject);
@@ -513,9 +491,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ClaimingASecondTaskIs409MemberBusyWithTheCurrentOne()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var other = await CreateAsync(
@@ -537,9 +514,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task NextFromAnotherDeviceMovesTheTaskAndTheFirstDeviceGets409NotResumable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
@@ -565,9 +541,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task ClaimingAPoolTaskByIdIs422NotOffered()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -581,9 +556,8 @@ public sealed class TaskOperatorApiTests
     [Fact]
     public async Task MineShowsTheCurrentAndTheAssigned()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var current = await NextAsync(floor.Client, floor.Setup.WarehouseId);

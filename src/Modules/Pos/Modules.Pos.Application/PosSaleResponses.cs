@@ -56,11 +56,12 @@ internal static class PosSaleResponses
             sale.Payments
                 .OrderBy(payment => payment.Position)
                 .Select(payment => new PosPaymentResponse(
-                    payment.Method.ToString(), payment.Amount, payment.Tendered, payment.Reference))
+                    payment.Method.ToString(), payment.PaidAmount, payment.Tendered, payment.Reference))
                 .ToArray(),
             sale.ChangeAmount,
             voidInfo,
             voidable,
-            blockedReason);
+            blockedReason,
+            sale.TipAmount);
     }
 }

@@ -32,6 +32,7 @@ public sealed record PaymentDto(
 
 /// <param name="Country">La nacionalidad (ISO 3166-1 alfa-2): siempre presente, nunca nula.</param>
 /// <param name="Payment">Nulo sin <c>hr.contract.read</c> o si nunca se cargó.</param>
+/// <param name="Resume">La hoja de vida, o nulo si no tiene. No es dato del contrato: la ve quien lee la ficha.</param>
 public sealed record EmployeeDto(
     Guid Id,
     string FirstName,
@@ -54,6 +55,7 @@ public sealed record EmployeeDto(
     bool ForeignPensionExempt,
     IReadOnlyList<string> RestDays,
     PaymentDto? Payment,
+    FileRefDto? Resume,
     string Status,
     long Version,
     DateTimeOffset CreatedAt,

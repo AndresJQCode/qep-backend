@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Pricing;
 using Modules.Pos.Application;
 using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -118,6 +119,9 @@ internal sealed class InMemoryPosSaleRepository(InMemoryCashSessionRepository se
         calls?.Add($"find:{id}");
         return Task.FromResult(Stored.SingleOrDefault(sale => sale.TenantId == tenantId && sale.Id == id));
     }
+
+    public Task<TableCheckId?> FindTableCheckIdAsync(Guid tenantId, PosSaleId id, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.SingleOrDefault(sale => sale.TenantId == tenantId && sale.Id == id)?.TableCheckId);
 
     public void Add(PosSale sale) => Added.Add(sale);
 
@@ -300,6 +304,9 @@ internal sealed class FakeCashierLookup : IPosCashierLookup
 
     public Task<string?> FindNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
         Task.FromResult(Names.TryGetValue(membershipId, out var name) ? name : null);
+
+    public Task<string?> FindWaiterNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
+        FindNameAsync(tenantId, membershipId, cancellationToken);
 }
 
 /// <summary>Costos por moneda y variante; registra cada consulta para probar que una repetición no consulta.</summary>
@@ -425,6 +432,23 @@ internal sealed class FakeCategoryLookup : IPosCategoryLookup
         Task.FromResult(new PosCategoryList(
             Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category).ToList(),
             Totals.GetValueOrDefault(tenantId)));
+
+    /// <summary>Las descendientes de cada categoría, dichas por la prueba: expandirlas es del adaptador.</summary>
+    public Dictionary<Guid, Guid[]> Descendants { get; } = [];
+
+    /// <summary>Cuántas veces se pidió expandir.</summary>
+    public int Expansions { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ExpandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken)
+    {
+        Expansions++;
+        var existing = Categories.Where(entry => entry.TenantId == tenantId).Select(entry => entry.Category.Id).ToHashSet();
+        return Task.FromResult<IReadOnlySet<Guid>>(categoryIds
+            .Where(existing.Contains)
+            .SelectMany(id => Descendants.GetValueOrDefault(id, []).Append(id))
+            .ToHashSet());
+    }
 }
 
 /// <summary>El tenant que lee la venta para saber si exige el documento al facturar: sólo
@@ -597,6 +621,10 @@ internal sealed class PosTestBed
 
     public FakeExecutionContext Context(params string[] permissions) =>
         new(PosFixtures.TenantId, SubjectId, permissions);
+
+    public PosSaleCheckout Checkout(params string[] permissions) =>
+        new(Sessions, Sales, Numbers, UnitOfWork, SaleIdLock, Audit, Events, Cashiers, Customers, TenantDirectory,
+            Context(permissions), Clock, TenantClock);
 
     public CashSession OpenSessionInStore(decimal openingFloat = 100_000m, string currency = "COP", bool chargesVat = true)
     {

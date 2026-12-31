@@ -77,7 +77,7 @@ internal sealed partial class QuotationRepository(QuotationsDbContext dbContext,
         Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
-            .Select(quotation => new QuotationHeader(quotation.Kind))
+            .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ClientId))
             .SingleOrDefaultAsync(cancellationToken);
 
     private const string LikeEscapeCharacter = "\\";

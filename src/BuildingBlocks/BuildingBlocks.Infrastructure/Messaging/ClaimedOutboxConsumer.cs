@@ -12,7 +12,8 @@ namespace BuildingBlocks.Infrastructure.Messaging;
 /// </summary>
 /// <remarks>
 /// <para><b>Lote.</b> Los mensajes de sus eventos sin fila en el inbox, o reclamados y sin terminar con el reclamo vencido, en orden de
-/// llegada. Uno que espera su reintento no entra, así que no le quita lugar a otro. Son <see cref="BatchSize"/> por pasada;
+/// llegada; con <see cref="ClaimedOutboxOptions.FairByCorrelation"/>, repartidos entre los <c>correlation_id</c>
+/// (<see cref="InboxClaims.FairBatch{TInbox}"/>). Uno que espera su reintento no entra, así que no le quita lugar a otro. Son <see cref="BatchSize"/> por pasada;
 /// <see cref="ProcessBatchAsync"/> devuelve <c>true</c> si el lote vino lleno (puede haber más).</para>
 /// <para><b>Reclamo.</b> <see cref="InboxClaims.TryClaimAsync{TInbox}"/> antes de procesar: una sentencia que se commitea sola y suma el
 /// intento. Dura <see cref="ClaimedOutboxOptions.ClaimLease"/> y tras una falla el mensaje se reprograma con la curva. Nunca se
@@ -52,16 +53,21 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
             var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-            pending = await dbContext.Set<TRecord>()
-                .AsNoTracking()
-                .Where(record => eventNames.Contains(record.EventName))
-                .Where(record => !dbContext.Set<TInbox>().Any(entry =>
-                    entry.Consumer == consumer
-                    && entry.MessageId == record.Id
-                    && (entry.ProcessedAt != null || entry.ClaimedUntil >= now)))
-                .OrderBy(record => record.OccurredAt)
-                .Take(BatchSize)
-                .ToListAsync(cancellationToken);
+            var batch = options.FairByCorrelation
+                // Sin componer nada encima: el orden del reparto es el de la consulta.
+                ? dbContext.Set<TRecord>()
+                    .FromSql(InboxClaims.FairBatch<TInbox>(dbContext, consumer, eventNames, now, BatchSize))
+                    .AsNoTracking()
+                : dbContext.Set<TRecord>()
+                    .AsNoTracking()
+                    .Where(record => eventNames.Contains(record.EventName))
+                    .Where(record => !dbContext.Set<TInbox>().Any(entry =>
+                        entry.Consumer == consumer
+                        && entry.MessageId == record.Id
+                        && (entry.ProcessedAt != null || entry.ClaimedUntil >= now)))
+                    .OrderBy(record => record.OccurredAt)
+                    .Take(BatchSize);
+            pending = await batch.ToListAsync(cancellationToken);
         }
 
         foreach (var record in pending)
@@ -114,16 +120,40 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
         ArgumentNullException.ThrowIfNull(message);
         var consumer = options.Consumer;
         var messageId = message.Record.Id;
-        if (message.DbContext.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException(
-                "The processed mark needs the caller's transaction: begin it on the message DbContext before marking.");
-        }
+        RequireTransaction(message);
 
         if (!await InboxClaims.TryMarkProcessedAsync<TInbox>(message.DbContext, consumer, messageId, message.Now, cancellationToken))
         {
             throw new InvalidOperationException($"Outbox message '{messageId}' was already processed by another replica.");
         }
+    }
+
+    /// <summary>
+    /// Deja terminados otros mensajes que el efecto de <paramref name="message"/> ya cubre y que este consumidor no tiene en el inbox
+    /// (<see cref="InboxClaims.FinishUnclaimedAsync{TInbox}"/>). Va dentro de la transacción de quien llama, como
+    /// <see cref="MarkProcessedAsync"/>: sin ella lanza <see cref="InvalidOperationException"/> antes de escribir.
+    /// </summary>
+    public Task FinishUnclaimedAsync(
+        ClaimedMessage<TContext, TRecord> message, IReadOnlyList<Guid> messageIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(messageIds);
+        RequireTransaction(message);
+        return InboxClaims.FinishUnclaimedAsync<TInbox>(
+            message.DbContext, options.Consumer, messageIds, message.Now, cancellationToken);
+    }
+
+    /// <summary>Vuelve a dar al mensaje un reclamo entero (<see cref="ClaimedOutboxOptions.ClaimLease"/>) desde ahora, en su propio scope:
+    /// se commitea solo, aunque quien llama tenga una transacción abierta.</summary>
+    /// <returns><c>false</c> si otra réplica ya lo reclamó o lo terminó: quien llama lo deja, sin marcarlo.</returns>
+    public async Task<bool> RenewClaimAsync(ClaimedMessage<TContext, TRecord> message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
+        var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
+        return await InboxClaims.RenewAsync<TInbox>(
+            dbContext, options.Consumer, message.Record.Id, message.Attempts, now, options.ClaimLease, cancellationToken);
     }
 
     /// <summary>Un «todavía no» sin excepción: el mensaje vuelve tras la espera de la curva, como un fallo, no cuando venza el reclamo
@@ -132,6 +162,15 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
     {
         ArgumentNullException.ThrowIfNull(message);
         return ScheduleRetryAsync(message.Record.Id, message.Attempts, cancellationToken);
+    }
+
+    private static void RequireTransaction(ClaimedMessage<TContext, TRecord> message)
+    {
+        if (message.DbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "The processed mark needs the caller's transaction: begin it on the message DbContext before marking.");
+        }
     }
 
     private async Task ScheduleRetryAsync(Guid messageId, int attempt, CancellationToken cancellationToken)

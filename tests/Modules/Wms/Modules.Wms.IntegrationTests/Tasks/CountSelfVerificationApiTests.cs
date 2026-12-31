@@ -17,9 +17,8 @@ public sealed class CountSelfVerificationApiTests
     [Fact]
     public async Task TheReporterCannotClaimTheirCountById()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory, reporterCounts: true);
         using var _r = shortage.ReporterClient;
 
@@ -33,9 +32,8 @@ public sealed class CountSelfVerificationApiTests
     [Fact]
     public async Task AnotherCounterStillClaimsItById()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (counterId, counter) = await SeedCounterAsync(factory);
@@ -53,9 +51,8 @@ public sealed class CountSelfVerificationApiTests
     [Fact]
     public async Task TheSupervisorCannotAssignTheCountToTheReporter()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory, reporterCounts: true);
         using var _r = shortage.ReporterClient;
         var count = await GetAsync(shortage.Setup.Manager, shortage.CountId);
@@ -71,9 +68,8 @@ public sealed class CountSelfVerificationApiTests
     [Fact]
     public async Task TheSupervisorCanAssignTheCountToSomeoneElse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (counterId, counter) = await SeedCounterAsync(factory);
@@ -89,9 +85,8 @@ public sealed class CountSelfVerificationApiTests
     [Fact]
     public async Task TheCountActionRefusesTheReporterEvenIfTheyHoldTheCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var shortage = await ArrangeShortageAsync(database, factory);
         using var _r = shortage.ReporterClient;
         var (_, counter) = await SeedCounterAsync(factory);

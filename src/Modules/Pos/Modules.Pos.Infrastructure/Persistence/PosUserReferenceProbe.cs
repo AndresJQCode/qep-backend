@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
 using Modules.Tenancy.Application;
 
 namespace Modules.Pos.Infrastructure.Persistence;
@@ -24,7 +25,15 @@ internal sealed class PosUserReferenceProbe(
             var member = new MemberId(membershipId);
             if (await dbContext.CashSessions.AnyAsync(session => session.CashierId == member, cancellationToken)
                 || await dbContext.Sales.IgnoreAutoIncludes().AnyAsync(
-                    sale => sale.CashierId == member || sale.VoidedBy == member, cancellationToken))
+                    sale => sale.CashierId == member || sale.VoidedBy == member, cancellationToken)
+                // Spec 905: la cuenta de mesa también es historia de quien la atendió o la liberó.
+                || await dbContext.TableChecks.AnyAsync(
+                    check => check.WaiterId == member || check.ClosedBy == member, cancellationToken)
+                // Specs 907 y 909: quien envió una comanda, canceló un plato o lo marcó listo o entregado.
+                || await dbContext.Set<KitchenRound>().AnyAsync(round => round.WaiterId == member, cancellationToken)
+                || await dbContext.Set<CheckItem>().AnyAsync(
+                    item => item.CancelledBy == member || item.ReadyBy == member || item.ServedBy == member,
+                    cancellationToken))
             {
                 return true;
             }

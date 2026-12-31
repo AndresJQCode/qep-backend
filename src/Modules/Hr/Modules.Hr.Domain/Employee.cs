@@ -72,6 +72,13 @@ public sealed class Employee
         ? new PaymentDetails(method, BankName, BankAccountType, BankAccountNumber, BankCode)
         : null;
 
+    // La hoja de vida son dos columnas propias; `Resume` las junta (nulo si no tiene).
+    public Guid? ResumeFileId { get; private set; }
+
+    public string? ResumeFileName { get; private set; }
+
+    public DocumentRef? Resume => ResumeFileId is { } id ? new DocumentRef(id, ResumeFileName ?? string.Empty) : null;
+
     public EmployeeStatus Status { get; private set; }
 
     public long Version { get; private set; }
@@ -93,6 +100,7 @@ public sealed class Employee
         Guid tenantId,
         EmployeeProfile profile,
         PaymentDetails? payment,
+        DocumentRef? resume,
         NewContract contract,
         SalaryFloor floorAtStart,
         DateTimeOffset now)
@@ -100,6 +108,7 @@ public sealed class Employee
         var employee = new Employee { Id = id, TenantId = tenantId, CreatedAt = now };
         employee.ApplyProfile(profile);
         employee.ApplyPayment(payment);
+        employee.ApplyResume(resume);
         employee.AddContract(contract, null, floorAtStart, now);
         employee.Touch(now);
         employee.Version = 1;
@@ -115,6 +124,13 @@ public sealed class Employee
     public void SetPayment(PaymentDetails? payment, DateTimeOffset now)
     {
         ApplyPayment(payment);
+        Touch(now);
+    }
+
+    /// <summary>Adjunta, reemplaza o quita (<c>null</c>) la hoja de vida. No depende del estado del empleado.</summary>
+    public void SetResume(DocumentRef? resume, DateTimeOffset now)
+    {
+        ApplyResume(resume);
         Touch(now);
     }
 
@@ -377,6 +393,12 @@ public sealed class Employee
         BankCode = payment?.BankCode;
         BankAccountType = payment?.BankAccountType;
         BankAccountNumber = payment?.BankAccountNumber;
+    }
+
+    private void ApplyResume(DocumentRef? resume)
+    {
+        ResumeFileId = resume?.FileId;
+        ResumeFileName = resume?.FileName;
     }
 
     // Toda mutación termina acá: sube la versión (token de concurrencia) y recalcula el estado, que se guarda para filtrar la lista.

@@ -76,7 +76,7 @@ public static class QuotationChangeSummary
         parts.AddRange(sync.Removed.Select(rate => rate.Overridden
             ? $"se quitó {rate.Name} (se descartó la tarifa editada: {format.Percentage(rate.Percentage)})"
             : $"se quitó {rate.Name}"));
-        return Trim($"Cambiaron los datos tributarios del cliente: {string.Join("; ", parts)}.");
+        return Trim($"Se actualizó con los datos tributarios vigentes del cliente: {string.Join("; ", parts)}.");
     }
 
     /// <summary>Con <paramref name="contactName"/> el texto nombra a la persona (spec 2026-11-10 §4.6); sin él, es el de siempre.</summary>

@@ -4,7 +4,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
@@ -25,7 +24,7 @@ public sealed class AcceptIntoStockRulesApiTests
     /// <summary>10 en A-01-02, un movimiento de 5 hacia B-01-01 y un <c>SyncConflict</c> por <paramref name="found"/> con el cuerpo
     /// crudo que se indique.</summary>
     private static async Task<Floor> ArrangeAsync(
-        PostgreSqlContainer database, QepApiFactory factory, decimal found = 3, Func<Guid, string?>? payload = null, string? tracking = null)
+        TestDatabase database, QepApiFactory factory, decimal found = 3, Func<Guid, string?>? payload = null, string? tracking = null)
     {
         var s = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -80,7 +79,7 @@ public sealed class AcceptIntoStockRulesApiTests
     private static Task<HttpResponseMessage> AcceptIntoStockAsync(HttpClient client, Guid id) =>
         client.PostAsJsonAsync($"{WmsUrl()}/incidents/{id}/resolve", new { version = 1, resolution = "AcceptIntoStock" }, Ct);
 
-    private static async Task AssertNotOfferedNorAcceptedAsync(PostgreSqlContainer database, Floor floor)
+    private static async Task AssertNotOfferedNorAcceptedAsync(TestDatabase database, Floor floor)
     {
         var dto = await GetIncidentAsync(floor.Setup.Manager, floor.Incident.Id);
         Assert.DoesNotContain("AcceptIntoStock", dto.AllowedResolutions);
@@ -97,9 +96,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task ARejectedActionThatTargetedAnotherDestinationCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(
             database, factory, payload: _ => $$"""{"action":"confirm","toLocationId":"{{Guid.NewGuid()}}","quantity":3}""");
 
@@ -109,9 +107,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task ARejectedActionThatTargetedTheLineDestinationIsStillAccepted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(
             database, factory, payload: destination => $$"""{"action":"confirm","toLocationId":"{{destination}}","quantity":3}""");
 
@@ -125,9 +122,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task AConflictOfALotTrackedVariantWithoutLotCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, tracking: "Lot");
 
         await AssertNotOfferedNorAcceptedAsync(database, floor);
@@ -136,9 +132,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task AQuantityBeyondWhatTheLineStillMissesCannotBeAcceptedIntoStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 6);
 
         await AssertNotOfferedNorAcceptedAsync(database, floor);
@@ -147,9 +142,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task ConflictsOnOneLineCannotTogetherMoveMoreThanItMisses()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 3);
         var second = await AnotherConflictAsync(factory, floor, 3);
 
@@ -168,9 +162,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task TwoConcurrentResolvesOnOneLineMoveStockOnlyOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 3);
         var second = await AnotherConflictAsync(factory, floor, 3);
 
@@ -185,9 +178,8 @@ public sealed class AcceptIntoStockRulesApiTests
     [Fact]
     public async Task AQuantityEqualToWhatTheLineStillMissesIsAccepted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeAsync(database, factory, found: 5);
 
         var dto = await GetIncidentAsync(floor.Setup.Manager, floor.Incident.Id);
@@ -216,13 +208,16 @@ public sealed class AcceptIntoStockRulesApiTests
     private static async Task<(Outbound.OutboundFixture F, Guid Reserve, TaskDto Replenish, Guid OutboundId)> ReplenishingOrderAsync()
     {
         var f = await Outbound.OutboundFixture.CreateAsync();
-        var reserve = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
-        await f.StockAsync(reserve.Id, 5);
-        var order = await f.ReservedOrderAsync([f.Line(5)]);
-        var released = await f.ReleaseAsync(order.Id);
-        await f.AllocateAsync(released.Id, released.Version);
-        var replenishId = await Outbound.OutboundPickingApiTests.ReplenishIdAsync(f, released.Id);
-        return (f, reserve.Id, await GetAsync(f.Manager, replenishId), released.Id);
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var reserve = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
+            await f.StockAsync(reserve.Id, 5);
+            var order = await f.ReservedOrderAsync([f.Line(5)]);
+            var released = await f.ReleaseAsync(order.Id);
+            await f.AllocateAsync(released.Id, released.Version);
+            var replenishId = await Outbound.OutboundPickingApiTests.ReplenishIdAsync(f, released.Id);
+            return (f, reserve.Id, await GetAsync(f.Manager, replenishId), released.Id);
+        });
     }
 
     [Fact]

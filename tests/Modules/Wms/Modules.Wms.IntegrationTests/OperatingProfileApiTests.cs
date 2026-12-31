@@ -12,9 +12,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AWarehouseWithoutVersionsReadsNullActiveEmptyVersionsAndTheCatalogs()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -60,9 +59,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task AnotherTenantsRouteOrWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         await SeedTenantAsync(factory, OtherTenantId);
@@ -88,9 +86,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task WithWmsOffItIs403()
     {
-        var (database, factory) = await OpenAsync(TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms));
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync(TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms));
+        var (database, factory) = lease;
         using var client = CreateIntelligence(factory);
 
         // Con el módulo apagado la máscara de entitlements quita el permiso antes de que llegue el handler.
@@ -104,9 +101,8 @@ public sealed partial class OperatingProfileApiTests
     [Fact]
     public async Task WithoutTheReadPermissionNothingIsReadable()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         // Con el permiso de gestionar equipos y bodegas pero sin wms.intelligence.read: la política frena antes del handler.

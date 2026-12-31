@@ -51,9 +51,8 @@ public sealed class WarehouseCountryApiTests
     [Fact]
     public async Task AnAbsentCountryCreatesAColombianWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var absent = await CreatedAsync(client, new { code = "BOG", name = "Bogotá" });
@@ -78,9 +77,8 @@ public sealed class WarehouseCountryApiTests
     [InlineData("ES")]
     public async Task EachLaneRejectsTheFieldThatDoesNotBelongWithItsKey(string lane)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var cityId = await AnyCityIdAsync(factory);
         var regionId = await MadridRegionIdAsync(client);
@@ -132,9 +130,8 @@ public sealed class WarehouseCountryApiTests
     [Fact]
     public async Task ARegionOfAnotherCountryIsRegionUnknown()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var madrid = await MadridRegionIdAsync(client);
 
@@ -157,9 +154,8 @@ public sealed class WarehouseCountryApiTests
     [Fact]
     public async Task AColombianDepartmentAsRegionIsRegionUnknown()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var department = await ColombianDepartmentRegionIdAsync(client);
 
@@ -175,9 +171,8 @@ public sealed class WarehouseCountryApiTests
     [Fact]
     public async Task ASpanishWarehouseComesBackWithCountryCityNameAndRegion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var madrid = await MadridRegionIdAsync(client);
         var cityId = await AnyCityIdAsync(factory);
@@ -221,9 +216,8 @@ public sealed class WarehouseCountryApiTests
     [Fact]
     public async Task UpdatingToColombiaClearsTheForeignFields()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var madrid = await MadridRegionIdAsync(client);
         var cityId = await AnyCityIdAsync(factory);
@@ -255,9 +249,8 @@ public sealed class WarehouseCountryApiTests
     [Fact]
     public async Task CreateAndUpdateAuditTheLocality()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var madrid = await MadridRegionIdAsync(client);
         var created = await CreatedAsync(client, new { code = "MAD", name = "Madrid", country = "ES", cityName = "Madrid", regionId = madrid });

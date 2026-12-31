@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using Equipment = Modules.Wms.IntegrationTests.EquipmentTestSupport;
 using static Modules.Wms.IntegrationTests.IntelligenceTestSupport;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
@@ -18,7 +17,7 @@ public sealed class OperatingProfileDiagnosisApiTests
     /// <summary>Un perfil completo y coherente sobre el plano: equipo de lote, zona de clasificación, quien recoge en todas las zonas y un
     /// historial con medidas y transportadora.</summary>
     private static async Task<(Plan Plan, Dictionary<string, object?> Profile)> ArrangeCoherentAsync(
-        PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var plan = await ArrangePlanAsync(database, factory);
         var s = plan.Setup;
@@ -61,9 +60,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task ACompleteAndCoherentProfileAnswersNoFindings()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeCoherentAsync(database, factory);
         using var client = CreateIntelligenceReader(factory);
 
@@ -76,9 +74,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task SortingWithoutZoneIsBlockingOnStepFive()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeCoherentAsync(database, factory);
         profile["sorting"] = Sorting(null);
         using var client = CreateIntelligenceReader(factory);
@@ -96,9 +93,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task TheDiagnosisCarriesGroupSummaryStepsAndUsableModes()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeCoherentAsync(database, factory);
         profile["sorting"] = Sorting(null);
         using var client = CreateIntelligenceReader(factory);
@@ -118,9 +114,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task TheDiagnosisAcceptsAStrategyAndIgnoresIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeCoherentAsync(database, factory);
         using var client = CreateIntelligenceReader(factory);
         var withStrategy = new Dictionary<string, object?>(profile) { ["strategy"] = StrategyFor(profile) };
@@ -135,9 +130,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task PickLocationsOutsideTheLayoutAreAWarning()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeCoherentAsync(database, factory);
         // La zona B no tiene elemento en el plano: su bin queda fuera de ruta.
         await CreateBinAsync(plan.Setup.Manager, plan.Setup.WarehouseId, "B", "B-01-01");
@@ -160,9 +154,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task AnInvalidDraftIs422InvalidWithItsPath()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -190,9 +183,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task WithoutReadPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         using var client = CreateClient(
@@ -206,9 +198,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task AnotherTenantsWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         await SeedTenantAsync(factory, OtherTenantId);
@@ -231,9 +222,8 @@ public sealed class OperatingProfileDiagnosisApiTests
     [Fact]
     public async Task DiagnosisWritesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeCoherentAsync(database, factory);
         profile["sorting"] = Sorting(null);
         using var client = CreateIntelligenceReader(factory);

@@ -18,7 +18,7 @@ public sealed class StockExportDownloadTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory, InMemoryObjectStorage Bucket, LedgerSetup S, StockExportAcceptedDto Export)>
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, InMemoryObjectStorage Bucket, LedgerSetup S, StockExportAcceptedDto Export)>
         ExportedAsync()
     {
         var bucket = new InMemoryObjectStorage();
@@ -27,12 +27,15 @@ public sealed class StockExportDownloadTests
             services.RemoveAll<IObjectStorage>();
             services.AddSingleton<IObjectStorage>(bucket);
         });
-        var s = await ArrangeAsync(database, factory);
-        await StockAsync(factory, s, s.BinA, 10m);
-        var response = await s.Manager.PostAsync($"{WmsUrl()}/stock/export", content: null, Ct);
-        Assert.True(response.StatusCode == HttpStatusCode.Accepted, await BodyAsync(response));
-        var export = (await response.Content.ReadFromJsonAsync<StockExportAcceptedDto>(Ct))!;
-        return (database, factory, bucket, s, export);
+        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
+        {
+            var s = await ArrangeAsync(database, factory);
+            await StockAsync(factory, s, s.BinA, 10m);
+            var response = await s.Manager.PostAsync($"{WmsUrl()}/stock/export", content: null, Ct);
+            Assert.True(response.StatusCode == HttpStatusCode.Accepted, await BodyAsync(response));
+            var export = (await response.Content.ReadFromJsonAsync<StockExportAcceptedDto>(Ct))!;
+            return (database, factory, bucket, s, export);
+        });
     }
 
     private static Task<HttpResponseMessage> DownloadUrlAsync(HttpClient client, Guid fileId) =>

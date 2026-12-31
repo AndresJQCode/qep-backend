@@ -30,6 +30,8 @@ public interface IOrderDraft
 
     string? PaymentMethod { get; }
 
+    string? Notes { get; }
+
     int? GlobalScaleFloor { get; }
 
     QuotationPartiesRequest? Parties { get; }
@@ -67,7 +69,10 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleFor(draft => draft.ClientId).NotEmpty();
         RuleFor(draft => draft.PaymentMethod)
             .MaximumLength(Order.PaymentMethodMaxLength)
+            .Must(OrderRequestRules.IsStorableText)
+            .WithMessage("La forma de pago tiene un carácter no permitido.")
             .When(draft => draft.PaymentMethod is not null);
+        RuleFor(draft => draft.Notes).IsStorableNote();
         RuleFor(draft => draft.GlobalScaleFloor)
             .GreaterThan(0)
             .When(draft => draft.GlobalScaleFloor is not null);
@@ -76,26 +81,26 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
             .NotNull()
             .Must(items => items.Count > 0)
             .WithMessage("At least one product is required.");
-        RuleForEach(draft => draft.Items).ChildRules(item =>
+        RuleForEach(draft => draft.Items).NotNull().WithMessage(OrderRequestRules.EmptyLineMessage).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
             item.RuleFor(line => line.Quantity).IsLineQuantity();
         });
         RuleFor(draft => draft.Items)
-            .Must(items => items.Select(line => line.VariantId).Distinct().Count() == items.Count)
+            .Must(items => !OrderRequestRules.HasRepeatedVariant(items))
             .WithMessage("La misma variante no puede aparecer más de una vez.")
             .When(draft => draft.Items is not null);
-        RuleForEach(draft => draft.Gifts).ChildRules(gift =>
+        RuleForEach(draft => draft.Gifts).NotNull().WithMessage(OrderRequestRules.EmptyGiftMessage).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
             gift.RuleFor(line => line.Quantity).IsLineQuantity();
         }).When(draft => draft.Gifts is not null);
         RuleFor(draft => draft.Gifts)
-            .Must(gifts => gifts!.Select(line => line.VariantId).Distinct().Count() == gifts!.Count)
+            .Must(gifts => !OrderRequestRules.HasRepeatedVariant(gifts!))
             .WithMessage("La misma variante no puede ir más de una vez como regalo.")
             .When(draft => draft.Gifts is not null);
         RuleFor(draft => draft.PaymentProofs).NotNull();
-        RuleForEach(draft => draft.PaymentProofs).ChildRules(proof =>
+        RuleForEach(draft => draft.PaymentProofs).NotNull().WithMessage(OrderRequestRules.EmptyProofMessage).ChildRules(proof =>
         {
             proof.RuleFor(value => value.FileId).NotEmpty().When(_ => requireFileIds);
             proof.RuleFor(value => value.Amount).IsPaymentProofAmount();
@@ -103,7 +108,8 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         // Un archivo, un adjunto (spec 2026-09-15, D16): dos copias públicas del mismo archivo y Storage
         // sólo registra una.
         RuleFor(draft => draft.PaymentProofs)
-            .Must(proofs => proofs.Select(proof => proof.FileId).Distinct().Count() == proofs.Count)
+            .Must(proofs => !OrderRequestRules.HasDuplicates(
+                proofs.Where(proof => proof is not null).Select(proof => proof.FileId)))
             .WithMessage("The same file cannot be attached more than once in a request.")
             .When(draft => requireFileIds && draft.PaymentProofs is not null);
         RuleFor(draft => draft.Parties!)

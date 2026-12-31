@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using Npgsql;
 using static Modules.Reporting.IntegrationTests.ReportingApiHarness;
 
 namespace Modules.Reporting.IntegrationTests;
@@ -268,6 +270,33 @@ public sealed class OrdersReportPosApiTests
         Assert.Equal([1, 0, 0, 1, 0, 0, 0], summary.BySource.Select(slice => slice.Count));
         Assert.Equal([new MoneyAmount("COP", sale.Total)], summary.BySource[3].Totals);
         Assert.Equal(0, summary.WithoutClient.Count);
+    }
+
+    // Spec 911: la propina no es venta. El informe lee subtotal, impuesto y total, así que ni las filas ni el resumen cambian.
+    [Fact]
+    public async Task ATipDoesNotEnterTheReport()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await ArrangeAsync(factory, database);
+        var sale = await CreatePosSaleAsync(
+            world.Client, world.TenantId, world.SessionId, world.PosProductId, PosPrice);
+        var list = $"{ReportsUrl(world.TenantId)}/orders?source=Pos";
+        var rowsBefore = await world.Client.GetStringAsync(list, TestContext.Current.CancellationToken);
+        var summaryBefore = JsonSerializer.Serialize(await GetSummaryAsync(world));
+
+        await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = new NpgsqlCommand(
+                "UPDATE pos.sales SET tip_amount = 5000 WHERE id = @id; UPDATE pos.sale_payments SET tip_amount = 5000 WHERE sale_id = @id;",
+                connection);
+            command.Parameters.AddWithValue("id", sale.Id);
+            Assert.Equal(2, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        Assert.Equal(rowsBefore, await world.Client.GetStringAsync(list, TestContext.Current.CancellationToken));
+        Assert.Equal(summaryBefore, JsonSerializer.Serialize(await GetSummaryAsync(world)));
     }
 
     /// <summary>Una venta anulada no es una venta: no suma en ningún agregado.</summary>

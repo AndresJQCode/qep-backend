@@ -18,6 +18,9 @@ internal sealed class HrSettingsRepository(HrDbContext dbContext) : IHrSettingsR
     public Task<Position?> FindPositionAsync(Guid tenantId, PositionId id, CancellationToken cancellationToken) =>
         dbContext.Positions.SingleOrDefaultAsync(position => position.TenantId == tenantId && position.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Position>> ListPositionsAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.Positions.AsNoTracking().Where(position => position.TenantId == tenantId).ToListAsync(cancellationToken);
+
     public void Add(Site site) => dbContext.Sites.Add(site);
 
     public void Add(Workplace workplace) => dbContext.Workplaces.Add(workplace);
@@ -73,6 +76,15 @@ internal sealed class HrSettingsRepository(HrDbContext dbContext) : IHrSettingsR
             inUse.Add(workplace.SiteId.Value);
         }
 
+        // Un cargo al que otro le reporta, archivado o no, tampoco se elimina: la FK cuenta a los dos. Sale de los cargos ya cargados.
+        foreach (var position in positions)
+        {
+            if (position.ReportsToId is { } boss)
+            {
+                inUse.Add(boss.Value);
+            }
+        }
+
         return new HrSettingsSnapshot(sites, workplaces, areas, positions, inUse);
     }
 
@@ -90,7 +102,9 @@ internal sealed class HrSettingsRepository(HrDbContext dbContext) : IHrSettingsR
                 || assignment.WorkplaceId == workplace,
             cancellationToken);
         return referenced
-            || await dbContext.Workplaces.AnyAsync(candidate => candidate.TenantId == tenantId && candidate.SiteId == site, cancellationToken);
+            || await dbContext.Workplaces.AnyAsync(candidate => candidate.TenantId == tenantId && candidate.SiteId == site, cancellationToken)
+            || await dbContext.Positions.AnyAsync(
+                candidate => candidate.TenantId == tenantId && candidate.ReportsToId == position, cancellationToken);
     }
 
     public Task<bool> SiteHasActiveWorkplacesAsync(Guid tenantId, SiteId siteId, CancellationToken cancellationToken) =>

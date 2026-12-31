@@ -13,9 +13,8 @@ public sealed class WmsMemberDirectoryAdapterTests
     [Fact]
     public async Task FindNamesOfAMemberWithoutNameReturnsItsEmail()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var member = await SeedCallerMembershipAsync(factory);
         await ExecuteAsync(database, "UPDATE tenancy.memberships SET display_name = NULL WHERE id = @id", ("id", member));
 
@@ -33,9 +32,8 @@ public sealed class WmsMemberDirectoryAdapterTests
     [Fact]
     public async Task FindActiveReturnsOnlyActiveMembershipsOfTheTenant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var active = await SeedCallerMembershipAsync(factory);
         var alsoActive = await SeedCallerMembershipAsync(factory, subjectId: "01900000-0000-7000-8000-0000000000a1");
         var suspended = await SeedCallerMembershipAsync(factory, subjectId: "01900000-0000-7000-8000-0000000000a2");

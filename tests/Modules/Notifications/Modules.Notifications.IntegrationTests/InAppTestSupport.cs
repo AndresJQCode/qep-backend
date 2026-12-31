@@ -62,26 +62,48 @@ internal static class InAppTestSupport
     /// <see cref="NotificationsDeliveryHarness.RegisterOwnerAsync"/> with the Projects module on. No company is born with it and the notices
     /// of Projects ask for it: without the row, a test that expects no notice would pass without proving anything.
     /// </summary>
-    public static async Task<(Guid TenantId, Guid UserId, string Email)> RegisterProjectsOwnerAsync(
-        NotificationsApiFactory factory, string connectionString)
+    public static Task<(Guid TenantId, Guid UserId, string Email)> RegisterProjectsOwnerAsync(
+        NotificationsApiFactory factory, string connectionString) =>
+        RegisterOwnerWithModulesAsync(factory, connectionString, "projects");
+
+    /// <summary>
+    /// As <see cref="RegisterProjectsOwnerAsync"/> with the Purchases module on, and Suppliers, which it depends on: with
+    /// <c>purchases</c> alone the module is not effective.
+    /// </summary>
+    public static Task<(Guid TenantId, Guid UserId, string Email)> RegisterPurchasesOwnerAsync(
+        NotificationsApiFactory factory, string connectionString) =>
+        RegisterOwnerWithModulesAsync(factory, connectionString, "purchases", "suppliers");
+
+    private static async Task<(Guid TenantId, Guid UserId, string Email)> RegisterOwnerWithModulesAsync(
+        NotificationsApiFactory factory, string connectionString, params string[] moduleKeys)
     {
         var owner = await RegisterOwnerAsync(factory);
-        await HrBirthdayTestSupport.ExecuteAsync(
-            connectionString,
-            """
-            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-            VALUES (@tenant, 'projects', now(), 'seed')
-            """,
-            ("tenant", owner.TenantId));
+        foreach (var moduleKey in moduleKeys)
+        {
+            await HrBirthdayTestSupport.ExecuteAsync(
+                connectionString,
+                """
+                INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
+                VALUES (@tenant, @module, now(), 'seed')
+                """,
+                ("tenant", owner.TenantId),
+                ("module", moduleKey));
+        }
+
         return owner;
     }
 
     /// <summary>
     /// A consumer that reads its recipients through <typeparamref name="TPort"/> never swallows a failure: the message stays unprocessed
     /// with no entry and no live notice, and when its lease expires the retry (healthy read, the real adapter) leaves the entry of the owner
-    /// of a new tenant. <paramref name="payload"/> receives the tenant and the member id of that owner.
+    /// of a new tenant. <paramref name="payload"/> receives the tenant and the member id of that owner. <paramref name="register"/> creates
+    /// the company with the modules its notice asks for; without it, the one of Projects.
     /// </summary>
-    public static async Task AssertRetriedUntilThePortRecoversAsync<TPort>(string consumer, string eventName, Func<Guid, Guid, string> payload)
+    public static async Task AssertRetriedUntilThePortRecoversAsync<TPort>(
+        string consumer,
+        string eventName,
+        Func<Guid, Guid, string> payload,
+        Func<NotificationsApiFactory, string, Task<(Guid TenantId, Guid UserId, string Email)>>? register = null)
         where TPort : class
     {
         await using var database = await StartDatabaseAsync();
@@ -100,7 +122,7 @@ internal static class InAppTestSupport
                 services.AddScoped(provider => SwitchablePort.Around(
                     (TPort)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
             });
-        var (tenantId, ownerUserId, _) = await RegisterProjectsOwnerAsync(factory, connectionString);
+        var (tenantId, ownerUserId, _) = await (register ?? RegisterProjectsOwnerAsync)(factory, connectionString);
         var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
         var messageId = await InsertOutboxAsync(connectionString, eventName, payload(tenantId, owner));
 

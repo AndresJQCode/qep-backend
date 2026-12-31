@@ -37,9 +37,8 @@ public sealed class OperatingProfileSimulationDatasetsApiTests
     [Fact]
     public async Task TheThreeDatasetsComeInOrderWithTheirTextsAndCounts()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // Ayer un pedido; hace tres días dos (el pico) y hace diez uno, fuera de la semana.
         foreach (var at in new[] { LocalAt(1, 9), LocalAt(3, 9), LocalAt(3, 10), LocalAt(10, 9) })
@@ -63,9 +62,8 @@ public sealed class OperatingProfileSimulationDatasetsApiTests
     [Fact]
     public async Task AWarehouseWithoutHistoryAnswersZerosNot422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // Hoy nunca entra: está incompleto.
         await SeedPickedOrderAsync(factory, s, DateTimeOffset.UtcNow, [new(s.VariantId, s.BinA, 1m)]);
@@ -80,9 +78,8 @@ public sealed class OperatingProfileSimulationDatasetsApiTests
     [Fact]
     public async Task WithoutReadPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         using var client = CreateClient(
@@ -94,9 +91,8 @@ public sealed class OperatingProfileSimulationDatasetsApiTests
     [Fact]
     public async Task AnotherTenantsWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         await SeedTenantAsync(factory, OtherTenantId);
@@ -117,9 +113,8 @@ public sealed class OperatingProfileSimulationDatasetsApiTests
     [Fact]
     public async Task DatasetsWritesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SeedPickedOrderAsync(factory, s, LocalAt(1, 9), [new(s.VariantId, s.BinA, 1m)]);
         using var client = CreateIntelligenceReader(factory);

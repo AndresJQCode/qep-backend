@@ -74,6 +74,11 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     // ProjectQuotationCommentsApiTests.TheSameFileCannotBeInTwoComments.
     private const string CommentFileIndex = QuotationsDbContext.CommentFileIndex;
 
+    // Lo pedido de un pedido sin captura (tarjeta 941): dos ediciones a la vez lo leen vacío y lo capturan las dos; la segunda
+    // choca acá. Es el mismo 412 que si la versión hubiera cambiado —ganó otra—. La prueba es
+    // WholesaleReasonApiTests.CapturingTheSameOrderTwiceAtOnceIsAConcurrencyConflict.
+    private const string OrderRequestedLinesKey = "PK_order_requested_lines";
+
     // IOrderNumberGenerator recibe el mismo QuotationsDbContext scoped que esta clase, así que su
     // SQL crudo corre en esta conexión y queda dentro de la transacción. Si alguna vez se
     // registrara con un DbContext propio, el incremento volvería a autocommitearse aparte.
@@ -90,6 +95,9 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     }
 
     public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
+    public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        CustomerReferenceWrites.HoldAsync(dbContext.Database, tenantId, customerId, cancellationToken);
 
     // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; tarjeta 587): guardar una cotización o un pedido con cliente es escribir una
     // referencia a customers.customers, que no tiene FK. CustomerReferenceWrites toma el candado compartido de cada
@@ -303,6 +311,16 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The order party was written by another process while this one was being committed.",
+                exception);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+                  string.Equals(postgres.ConstraintName, OrderRequestedLinesKey, StringComparison.Ordinal))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The order was changed by another request while this one was being committed.",
                 exception);
         }
     }

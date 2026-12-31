@@ -1,6 +1,5 @@
 using Modules.Wms.Domain.Warehousing;
 using Modules.Wms.Infrastructure.Persistence.Migrations;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -9,15 +8,14 @@ namespace Modules.Wms.IntegrationTests;
 /// backfill idempotente y la que nace con una bodega nueva.</summary>
 public sealed class PickingLocationsMigrationTests
 {
-    private static Task<long> HandlingCountAsync(PostgreSqlContainer database, Guid warehouseId) =>
+    private static Task<long> HandlingCountAsync(TestDatabase database, Guid warehouseId) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.locations WHERE warehouse_id = @w AND role = 'Handling'", ("w", warehouseId));
 
     [Fact]
     public async Task HandlingBackfillCreatesOneLocationPerWarehouseAndIsIdempotent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var bog = await CreateWarehouseAsync(manager, "BOG");
         var med = await CreateWarehouseAsync(manager, "MED");
@@ -64,9 +62,8 @@ public sealed class PickingLocationsMigrationTests
     [Fact]
     public async Task ANewWarehouseIsSavedWithItsHandlingLocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var warehouse = await CreateWarehouseAsync(CreateManager(factory), "BOG");
 
         Assert.Equal(1L, await HandlingCountAsync(database, warehouse.Id));

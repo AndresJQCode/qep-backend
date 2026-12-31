@@ -35,9 +35,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task SettingsDefaultsToOffWithoutARow()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateReader(factory);
 
         var response = await client.GetAsync(SettingsUrl(), Ct);
@@ -52,9 +51,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task PutTaskPushWithVersionZeroCreatesTheRowAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(PutTaskPush(new { urgentFreeTaskPush = "WarehouseOperators", version = 0 }), Ct);
@@ -74,9 +72,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task PutTaskPushWithAStaleVersionIs412AndChangesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(PutTaskPush(new { urgentFreeTaskPush = "WarehouseOperators", version = 0 }), Ct)).StatusCode);
 
@@ -103,9 +100,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task EachSectionPutChangesOnlyItsFieldAndSharesTheRowVersion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         // Cada PUT con version 0 crea la fila con el otro campo en su valor por defecto.
@@ -142,9 +138,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task PutTaskPushRejectsAnUnknownValueWithValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(PutTaskPush(new { urgentFreeTaskPush = "Everyone", version = 0 }), Ct);
@@ -160,9 +155,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task PutTaskPushRequiresTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var reader = CreateReader(factory);
 
         var response = await reader.SendAsync(PutTaskPush(new { urgentFreeTaskPush = "WarehouseOperators", version = 0 }), Ct);
@@ -174,9 +168,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task ReadingSettingsRequiresDocumentRead()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateClient(factory, SubjectId, TenantId, WmsPermissions.TaskManage);
 
         var response = await client.GetAsync(SettingsUrl(), Ct);
@@ -187,9 +180,8 @@ public sealed class WmsSettingsApiTests
     [Fact]
     public async Task SettingsOfAnotherTenantAreForbidden()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var foreign = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
 
         var read = await foreign.GetAsync(SettingsUrl(), Ct);

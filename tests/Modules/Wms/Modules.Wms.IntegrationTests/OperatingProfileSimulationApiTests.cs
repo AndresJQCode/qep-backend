@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using Equipment = Modules.Wms.IntegrationTests.EquipmentTestSupport;
 using static Modules.Wms.IntegrationTests.IntelligenceTestSupport;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
@@ -39,7 +38,7 @@ public sealed class OperatingProfileSimulationApiTests
 
     /// <summary>El plano con un carro de lote (cuatro compartimentos) y su perfil.</summary>
     private static async Task<(Plan Plan, Dictionary<string, object?> Profile)> ArrangeSimulationAsync(
-        PostgreSqlContainer database, QepApiFactory factory, bool withLayout = true)
+        TestDatabase database, QepApiFactory factory, bool withLayout = true)
     {
         var plan = await ArrangePlanAsync(database, factory, withLayout);
         var s = plan.Setup;
@@ -81,9 +80,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task AWarehouseWithoutLayoutIs422NoLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory, withLayout: false);
         using var client = CreateIntelligenceReader(factory);
 
@@ -96,9 +94,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task ALayoutThatCoversNoOrderIs422NoLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         var offRoute = await CreateBinAsync(plan.Setup.Manager, plan.Setup.WarehouseId, "B", "B-01-01");
         await SeedPickedOrderAsync(factory, plan.Setup, LocalAt(1, 9), [new(plan.Setup.VariantId, offRoute.Id, 1m)]);
@@ -110,9 +107,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task AnEmptyDatasetIs422NoHistory()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         // Hoy nunca entra: está incompleto.
         await SeedPickedOrderAsync(
@@ -128,9 +124,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task MoreThanTheCapIs422TooLargeWithItsLimits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         var (order, pick) = await SeedPickedOrderAsync(
             factory, plan.Setup, LocalAt(1, 9), [new(plan.Setup.VariantId, plan.Bin1A, 1m)]);
@@ -178,9 +173,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Trait("Category", "Measurement")]
     public async Task TheCapAnswersWithinTheScreenTimeout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         var s = plan.Setup;
         var (order, pick) = await SeedPickedOrderAsync(factory, s, LocalAt(1, 6), [new(s.VariantId, plan.Bin1A, 1m)]);
@@ -248,9 +242,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task TheSameRequestTwiceGivesTheSameBody()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         await SeedYesterdayAsync(factory, plan);
         using var client = CreateIntelligenceReader(factory);
@@ -266,9 +259,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task EveryRunHasZeroRulesBrokenOrIsDiscardedWithItsReasons()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         await SeedYesterdayAsync(factory, plan);
         using var client = CreateIntelligenceReader(factory);
@@ -300,9 +292,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task TheBaselineUsesTheSameOrders()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         var s = plan.Setup;
         await SeedYesterdayAsync(factory, plan);
@@ -339,9 +330,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task SingleOrderIgnoresGroupSizesAndEachDatasetReadsItsDays()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         var s = plan.Setup;
         // Hace 10 días hubo dos pedidos (el pico del mes); ayer y hace tres días, uno.
@@ -368,9 +358,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task AnUnknownDatasetIs422ValidationFailed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -393,9 +382,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task BatchWithoutGroupSizesAnswersOnlyTheBaseline()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         await SeedYesterdayAsync(factory, plan);
         using var client = CreateIntelligenceReader(factory);
@@ -410,9 +398,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task EveryRunCarriesTheNewMetrics()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         await SeedYesterdayAsync(factory, plan);
         using var client = CreateIntelligenceReader(factory);
@@ -453,9 +440,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task ASimulatedStrategySavesAndActivates()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         await SeedYesterdayAsync(factory, plan);
         profile["operators"] = new[] { Picker(plan.Setup.MemberId) };
@@ -488,9 +474,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task SimulationWritesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (plan, profile) = await ArrangeSimulationAsync(database, factory);
         await SeedYesterdayAsync(factory, plan);
         using var client = CreateIntelligenceReader(factory);
@@ -504,9 +489,8 @@ public sealed class OperatingProfileSimulationApiTests
     [Fact]
     public async Task AnotherTenantsWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         await SeedTenantAsync(factory, OtherTenantId);

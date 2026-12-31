@@ -24,31 +24,34 @@ public sealed class AddOrderPaymentProofsValidator
 {
     public AddOrderPaymentProofsValidator()
     {
-        RuleForEach(command => command.PaymentProofs).SetValidator(new OrderPaymentProofRequestValidator());
-        RuleForEach(command => command.UpdatedProofs).SetValidator(new OrderPaymentProofUpdateRequestValidator());
+        RuleFor(command => command.Notes).IsStorableNote();
+        RuleForEach(command => command.PaymentProofs)
+            .NotNull()
+            .WithMessage(OrderRequestRules.EmptyProofMessage)
+            .SetValidator(new OrderPaymentProofRequestValidator());
+        RuleForEach(command => command.UpdatedProofs)
+            .NotNull()
+            .WithMessage(OrderRequestRules.EmptyProofMessage)
+            .SetValidator(new OrderPaymentProofUpdateRequestValidator());
 
         // Revisión final (I2): un archivo, un adjunto (D16). El mismo archivo dos veces en un request
         // —como comprobante nuevo, como reemplazo o como los dos— tendría dos copias públicas con claves
         // distintas y Storage sólo registra una: la otra quedaría expuesta. Y corregir dos veces el mismo
         // comprobante no tiene un resultado único.
         RuleFor(command => command.PaymentProofs)
-            .Must((command, _) => !HasDuplicates(command.PaymentProofs
+            .Must((command, _) => !OrderRequestRules.HasDuplicates(command.PaymentProofs
+                .Where(proof => proof is not null)
                 .Select(proof => proof.FileId)
                 .Concat(command.UpdatedProofs
-                    .Where(update => update.NewFileId is not null)
+                    .Where(update => update?.NewFileId is not null)
                     .Select(update => update.NewFileId!.Value))))
             .WithMessage("The same file cannot be attached more than once in a request.")
             .When(command => command.PaymentProofs is not null && command.UpdatedProofs is not null);
         RuleFor(command => command.UpdatedProofs)
-            .Must(updates => !HasDuplicates(updates.Select(update => update.ProofId)))
+            .Must(updates => !OrderRequestRules.HasDuplicates(
+                updates.Where(update => update is not null).Select(update => update.ProofId)))
             .WithMessage("The same payment proof cannot be updated more than once in a request.")
             .When(command => command.UpdatedProofs is not null);
-    }
-
-    private static bool HasDuplicates(IEnumerable<Guid> ids)
-    {
-        var seen = new HashSet<Guid>();
-        return ids.Any(id => !seen.Add(id));
     }
 }
 

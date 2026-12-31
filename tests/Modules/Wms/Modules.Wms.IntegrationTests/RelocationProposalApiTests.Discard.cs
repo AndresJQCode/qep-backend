@@ -14,7 +14,7 @@ public sealed partial class RelocationProposalApiTests
         HttpClient client, Guid warehouseId, Guid id, string tenantId = TenantId) =>
         client.SendAsync(Post($"{ProposalUrl(warehouseId, id, tenantId)}/discard"), Ct);
 
-    private static Task<string> PreviousStatusAuditedAsync(Testcontainers.PostgreSql.PostgreSqlContainer database, Guid id) =>
+    private static Task<string> PreviousStatusAuditedAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(
             database,
             "SELECT changed_fields::jsonb ->> 'previousStatus' FROM audit.entries WHERE action = 'wms.relocation.discarded' AND resource_id = @id",
@@ -24,9 +24,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task DiscardingADraftLeavesItDiscardedAndDiscardingTwiceIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
 
@@ -48,9 +47,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task DiscardingAnApprovedProposalIs409AlreadyResolved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await ApproveAsync(client, site.Warehouse, id);
@@ -66,9 +64,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task DiscardingAStaleProposalLeavesItDiscarded()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await StockAsync(factory, site.Setup, site.Far1B, 1);
@@ -83,9 +80,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task DiscardNeedsManageAndTheProposalOfThatWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         using var reader = CreateClient(factory, SubjectId, TenantId, WmsPermissions.IntelligenceRead);

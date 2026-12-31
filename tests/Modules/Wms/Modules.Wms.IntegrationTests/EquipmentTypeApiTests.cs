@@ -18,9 +18,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task ATenantWithWmsListsTheSixSeedsWithoutCreatingAnything()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateReader(factory);
 
         var items = (await ListTypesAsync(client)).GetProperty("items").EnumerateArray().ToList();
@@ -39,9 +38,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task ConcurrentFirstReadsSeedOnlyOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateReader(factory);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.GetAsync(TypesUrl(), Ct)));
@@ -54,9 +52,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task ARenamedSeedStaysASeedAndADeletedSeedDoesNotComeBack()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var cart = await TypeIdAsync(client, "Carro de picking");
         var crate = await TypeIdAsync(client, "Canastilla");
@@ -81,9 +78,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task ATakenNameIs409NameTakenRegardlessOfCase()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var created = await CreateTypeAsync(client, "Zorra hidráulica");
@@ -109,9 +105,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task TwoCreatesWithTheSameNameAtOnceGiveOne201AndOne409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         // Con las semillas ya puestas, para que la carrera sea sólo por el nombre.
         await ListTypesAsync(client);
@@ -129,9 +124,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task RenamingWithAStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var id = await TypeIdAsync(client, "Contenedor");
         Assert.Equal(
@@ -147,9 +141,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task DeletingATypeWithEquipmentIs422InUseAndTheListSaysInUse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -168,9 +161,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task TheForeignKeyAloneAnswersInUseWhenTheCheckIsSkipped()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(client, "BOG");
         var cart = await TypeIdAsync(client, "Carro de picking");
@@ -198,9 +190,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task DeletingAnUnusedTypeIs204()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateTypeAsync(client, "Zorra");
         var id = created.GetProperty("id").GetGuid();
@@ -216,9 +207,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task EveryTypeWriteLeavesAnAuditEntry()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var created = await CreateTypeAsync(client, "Zorra");
@@ -241,9 +231,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task AnEmptyNameIs422WithTheNameField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Post, TypesUrl(), new { name = "   " }), Ct);
@@ -261,9 +250,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task AReaderListsButCannotWriteAndAnotherTenantsRouteIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var reader = CreateReader(factory);
         using var manager = CreateManager(factory);
         var id = await TypeIdAsync(manager, "Contenedor");
@@ -290,9 +278,8 @@ public sealed class EquipmentTypeApiTests
     [Fact]
     public async Task AnUnknownTypeIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var unknown = Guid.CreateVersion7();
 

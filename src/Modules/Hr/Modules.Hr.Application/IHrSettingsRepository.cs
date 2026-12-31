@@ -3,7 +3,8 @@ using Modules.Hr.Domain;
 namespace Modules.Hr.Application;
 
 /// <param name="InUse">
-/// Los ids que ya no se pueden eliminar: referenciados por algún registro de cargo y lugar, y las sedes con algún centro.
+/// Los ids que ya no se pueden eliminar: referenciados por algún registro de cargo y lugar, las sedes con algún centro y los cargos a
+/// los que otro les reporta.
 /// </param>
 public sealed record HrSettingsSnapshot(
     IReadOnlyList<Site> Sites,
@@ -22,6 +23,9 @@ public interface IHrSettingsRepository
     Task<Area?> FindAreaAsync(Guid tenantId, AreaId id, CancellationToken cancellationToken);
 
     Task<Position?> FindPositionAsync(Guid tenantId, PositionId id, CancellationToken cancellationToken);
+
+    /// <summary>Los cargos del tenant sin seguimiento, archivados incluidos: las reglas del árbol los necesitan todos.</summary>
+    Task<IReadOnlyList<Position>> ListPositionsAsync(Guid tenantId, CancellationToken cancellationToken);
 
     void Add(Site site);
 

@@ -99,7 +99,14 @@ public static class WmsAuditActions
 
         /// <summary>Spec 2026-12-07 (perfil operativo): una versión del perfil; el id del recurso es el de la versión.</summary>
         public const string OperatingProfile = "wms.operating_profile";
+
+        // El id del recurso es la variante destino: una fila cubre todas las etiquetas de una petición.
+        public const string RfidTag = "wms.rfid_tag";
     }
+
+    // Etiquetas RFID (967). Una fila por petición con las nuevas y una por cada variante anterior con las reasignadas.
+    public const string RfidTagAssigned = "wms.rfid_tag.assigned";
+    public const string RfidTagReassigned = "wms.rfid_tag.reassigned";
 
     // Perfil operativo (spec 2026-12-07 §10). El perfil no va en la auditoría: ya está guardado, inmutable, en la fila de la versión.
     public const string OperatingProfileSaved = "wms.operating_profile.saved";
@@ -354,6 +361,17 @@ public interface IIdentifierRepository
     Task<IReadOnlyList<Identifier>> ListByTargetAsync(Guid tenantId, Guid targetId, CancellationToken ct);
 
     void RemoveRange(IEnumerable<Identifier> identifiers);
+}
+
+public interface IRfidTagRepository
+{
+    void AddRange(IEnumerable<RfidTag> tags);
+
+    /// <summary>Las etiquetas del tenant con esos EPC (ya normalizados), rastreadas. Quien las pide ya tiene <c>RfidTagLock</c>.</summary>
+    Task<IReadOnlyList<RfidTag>> ListForUpdateAsync(Guid tenantId, IReadOnlyCollection<string> epcs, CancellationToken ct);
+
+    /// <summary>Las mismas, sin rastreo: para consultar.</summary>
+    Task<IReadOnlyList<RfidTag>> ListAsync(Guid tenantId, IReadOnlyCollection<string> epcs, CancellationToken ct);
 }
 
 /// <summary>

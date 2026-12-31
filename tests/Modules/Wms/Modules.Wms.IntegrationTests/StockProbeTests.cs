@@ -27,9 +27,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task AVariantWithPhysicalStockHasStockAndOneWithOnlyVirtualDoesNot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var withoutBalance = Guid.CreateVersion7();
         await StockAsync(factory, s, s.BinA, 5m);
@@ -50,9 +49,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task OnlyVirtualBalancesDoNotCountAsStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         // Un movimiento entre dos virtuales (proveedor a ajuste) deja saldo distinto de cero sólo en ubicaciones virtuales.
@@ -67,9 +65,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheBatchProbeAnswersTwoHundredVariantsInOneQuery()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var second = await CreateVariantAsync(factory, "V2", null, []);
         await StockAsync(factory, s, s.BinA, 5m);
@@ -92,9 +89,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task ALocationWithStockCannotBeDeleted()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 3m);
 
@@ -108,9 +104,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task AnOwnerWithStockCannotBeDeactivatedButOneWithoutStockCan()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var withStock = await CreateOwnerAsync(s.Manager, "Con saldo");
         var withoutStock = await CreateOwnerAsync(s.Manager, "Sin saldo");
@@ -127,9 +122,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var untouched = Guid.CreateVersion7();
         await PostedAsync(s.Manager, s, s.BinA, 2m);
@@ -147,9 +141,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealWmsCheckerSeesWmsUseButNotQuotationLinesAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var untouched = Guid.CreateVersion7();
         await PostedAsync(s.Manager, s, s.BinA, 2m);
@@ -168,9 +161,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealCheckerSeesAnOpenAdjustmentLineAndALotAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposedVariant = await CreateVariantAsync(factory, "V-PROPOSED", null, [12]);
         var rejectedVariant = await CreateVariantAsync(factory, "V-REJECTED", null, [12]);
@@ -196,9 +188,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealCheckerSeesAnOpenTaskLineAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await Tasks.TaskTestSupport.CreateDestinationAsync(s);
         var openVariant = await CreateVariantAsync(factory, "V-OPEN-TASK", null, [12]);
@@ -221,9 +212,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task CatalogRefusesToDeleteAVariantInANeedsRecoveryTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var variant = await CreateVariantAsync(factory, "V-RECOVERY", null, [12]);
         var task = Tasks.TaskTestSupport.NewPick(s with { VariantId = variant }, quantities: [5m, 5m]);
@@ -244,9 +234,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealCheckerSeesAnOpenIncidentAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var openVariant = await CreateVariantAsync(factory, "V-OPEN-INCIDENT", null, [12]);
         var closedVariant = await CreateVariantAsync(factory, "V-CLOSED-INCIDENT", null, [12]);
@@ -268,9 +257,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealCheckerSeesAnOpenCountLineAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var openVariant = await CreateVariantAsync(factory, "V-OPEN-COUNT", null, [12]);
         var doneVariant = await CreateVariantAsync(factory, "V-DONE-COUNT", null, [12]);
@@ -293,9 +281,8 @@ public sealed class StockProbeTests
     [Fact]
     public async Task TheRealCheckerSeesALiveOutboundLineAgainstTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var liveVariant = await CreateVariantAsync(factory, "V-LIVE-OUTBOUND", null, [12]);
         var cancelledVariant = await CreateVariantAsync(factory, "V-CANCELLED-OUTBOUND", null, [12]);

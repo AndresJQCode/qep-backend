@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using BuildingBlocks.Application;
+using BuildingBlocks.Domain.Pricing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Application;
+using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
+using Modules.Pos.Infrastructure.Persistence;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 
 namespace Modules.Pos.IntegrationTests;
@@ -67,6 +71,111 @@ public sealed class PosIsolationApiTests
 
         Assert.True(await probe.HasReferencesAsync(cashier.UserId, TestContext.Current.CancellationToken));
         Assert.False(await probe.HasReferencesAsync(Guid.CreateVersion7(), TestContext.Current.CancellationToken));
+    }
+
+    // Spec 905: quien atendió o liberó una cuenta de mesa tampoco se borra.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheUserProbeKeepsWhoServedOrReleasedATableCheck(bool onlyReleased)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var member = await InviteCashierAsync(factory, database, world.Tenant, CashierPermissions);
+        var invited = new MemberId(member.MembershipId);
+        var floor = RestaurantSeed.NewFloor(world.Tenant.TenantId, RestaurantSeed.Layout());
+        var check = RestaurantSeed.NewCheck(floor, onlyReleased ? new MemberId(Guid.CreateVersion7()) : invited);
+        if (onlyReleased)
+        {
+            check.Release(invited, RestaurantSeed.Now);
+        }
+
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<PosDbContext>();
+            db.TableChecks.Add(check);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var probe = scope.ServiceProvider.GetServices<IUserReferenceProbe>().Single(item => item.Source == "pos");
+
+        Assert.True(await probe.HasReferencesAsync(member.UserId, TestContext.Current.CancellationToken));
+    }
+
+    // Spec 907: tampoco quien envió una comanda ni quien canceló un plato.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheUserProbeKeepsWhoSentARoundOrCancelledAnItem(bool onlyCancelled)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var member = await InviteCashierAsync(factory, database, world.Tenant, CashierPermissions);
+        var invited = new MemberId(member.MembershipId);
+        var floor = RestaurantSeed.NewFloor(world.Tenant.TenantId, RestaurantSeed.Layout());
+        var other = new MemberId(Guid.CreateVersion7());
+        var check = RestaurantSeed.NewCheck(floor, other);
+        var round = check.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()), [RestaurantSeed.Item("Limonada", 1m, 6_000m)], "COP",
+            PriceRounding.LegacyFor("COP"), onlyCancelled ? other : invited, "Laura Gómez", RestaurantSeed.Now);
+        if (onlyCancelled)
+        {
+            check.CancelItem(round.Items[0].Id, "error", invited, RestaurantSeed.Now);
+        }
+
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<PosDbContext>();
+            db.TableChecks.Add(check);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var probe = scope.ServiceProvider.GetServices<IUserReferenceProbe>().Single(item => item.Source == "pos");
+
+        Assert.True(await probe.HasReferencesAsync(member.UserId, TestContext.Current.CancellationToken));
+    }
+
+    // Spec 909: ni quien marcó un plato listo ni quien lo entregó.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheUserProbeKeepsWhoMarkedAnItem(bool served)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var member = await InviteCashierAsync(factory, database, world.Tenant, CashierPermissions);
+        var invited = new MemberId(member.MembershipId);
+        var floor = RestaurantSeed.NewFloor(world.Tenant.TenantId, RestaurantSeed.Layout());
+        var other = new MemberId(Guid.CreateVersion7());
+        var check = RestaurantSeed.NewCheck(floor, other);
+        var round = check.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()), [RestaurantSeed.Item("Limonada", 1m, 6_000m)], "COP",
+            PriceRounding.LegacyFor("COP"), other, "Laura Gómez", RestaurantSeed.Now);
+        if (served)
+        {
+            check.MarkItemServed(round.Items[0].Id, invited, RestaurantSeed.Now);
+        }
+        else
+        {
+            check.MarkItemReady(round.Items[0].Id, invited, RestaurantSeed.Now);
+        }
+
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<PosDbContext>();
+            db.TableChecks.Add(check);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var probe = scope.ServiceProvider.GetServices<IUserReferenceProbe>().Single(item => item.Source == "pos");
+
+        Assert.True(await probe.HasReferencesAsync(member.UserId, TestContext.Current.CancellationToken));
     }
 
     [Fact]

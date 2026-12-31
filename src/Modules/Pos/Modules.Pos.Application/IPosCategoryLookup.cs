@@ -10,6 +10,13 @@ public interface IPosCategoryLookup
 {
     /// <summary>Todas las categorías del tenant en orden por nombre, incluidas las que no tienen productos.</summary>
     Task<PosCategoryList> ListAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Las categorías pedidas y todas sus descendientes (spec 909, las que no pasan por cocina). Un id que no es del tenant no
+    /// aparece, así que también dice cuáles siguen existiendo.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ExpandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> categoryIds, CancellationToken cancellationToken);
 }
 
 /// <param name="ParentId">null en una raíz.</param>

@@ -36,10 +36,18 @@ public sealed class HrDocumentStoreTests
         Assert.Equal(_uploads.Session.Headers, session.Headers);
     }
 
-    // El caso de uso ya filtró nombre, tipo y tamaño; si Storage igual rechaza la declaración, la pantalla ve el código de Hr.
+    // El caso de uso filtra la extensión, el tipo y el tamaño, y el nombre lo decide Storage; si Storage rechaza la declaración, la
+    // pantalla ve el código de Hr.
+    public static TheoryData<string, string, long> RejectedDeclarations => new()
+    {
+        { "contrato.png", "image/png", 1024 },
+        { "contrato.pdf", "application/pdf", 10_485_761 },
+        { "carpeta/contrato.pdf", "application/pdf", 1024 },
+        { new string('c', 257) + ".pdf", "application/pdf", 1024 },
+    };
+
     [Theory]
-    [InlineData("contrato.png", "image/png", 1024)]
-    [InlineData("contrato.pdf", "application/pdf", 10_485_761)]
+    [MemberData(nameof(RejectedDeclarations))]
     public async Task AStorageDeclarationRejectionIsFileInvalid(string fileName, string mimeType, long sizeBytes)
     {
         var error = await Assert.ThrowsAsync<HrDomainException>(
@@ -47,6 +55,18 @@ public sealed class HrDocumentStoreTests
 
         Assert.Equal("hr.file.invalid", error.Code);
         Assert.Empty(_uploads.Opens);
+    }
+
+    // Con el caso de 261 de arriba, amarra el tope de las columnas de Hr al de Storage.
+    [Fact]
+    public async Task ANameOf260CharactersOpens()
+    {
+        var fileName = new string('c', 256) + ".pdf";
+
+        await NewStore().OpenUploadAsync(TenantId, fileName, "application/pdf", 1024, Ct);
+
+        Assert.Equal(fileName, Assert.Single(_uploads.Opens).Name);
+        Assert.Equal(260, DocumentRef.FileNameMaxLength);
     }
 
     [Fact]

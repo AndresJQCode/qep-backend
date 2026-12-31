@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Modules.Customers.Infrastructure.Persistence;
-using Modules.Geography.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
@@ -172,25 +171,6 @@ public sealed class CustomerContactAddressMigrationTests
             connectionString,
             "SELECT count(*) FROM pg_constraint WHERE conname = 'FK_customers_cities_city_id'"));
     }
-
-    // Geography entera: Customers referencia geography.cities desde AddCustomerCityAndClassification.
-    private static async Task MigrateGeographyToLatestAsync(string connectionString)
-    {
-        await using var geography = new GeographyDbContext(
-            new DbContextOptionsBuilder<GeographyDbContext>()
-                .UseNpgsql(
-                    connectionString,
-                    npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "geography"))
-                .Options);
-        await geography.Database.MigrateAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static CustomersDbContext NewCustomersContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<CustomersDbContext>()
-            .UseNpgsql(
-                connectionString,
-                npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "customers"))
-            .Options);
 
     /// <summary>El id completo lleva el timestamp de cuando se generó; el sufijo es lo estable.</summary>
     private static string MigrationId(CustomersDbContext context, string suffix) =>

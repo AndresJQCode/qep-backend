@@ -30,6 +30,10 @@ internal static class HrRegistration
         services.AddScoped<
             IQueryHandler<Modules.Hr.Application.GetHrSettingsQuery, Modules.Hr.Application.HrSettingsDto>,
             Modules.Hr.Application.GetHrSettingsHandler>();
+        // Hr, organigrama (tarjeta 963): los cargos, a cuál reporta cada uno y quién los ocupa, en una sola lectura.
+        services.AddScoped<
+            IQueryHandler<Modules.Hr.Application.GetOrgChartQuery, Modules.Hr.Application.OrgChartDto>,
+            Modules.Hr.Application.GetOrgChartHandler>();
         // Hr, birthday notices (spec 2026-11-26): the setting of who receives the daily digest.
         services.AddScoped<Modules.Hr.Application.BirthdayNotices.BirthdayNoticesComposer>();
         services.AddScoped<
@@ -51,11 +55,17 @@ internal static class HrRegistration
             ICommandHandler<Modules.Hr.Application.UpdateWorkplaceCommand, Modules.Hr.Application.WorkplaceDto>,
             Modules.Hr.Application.UpdateWorkplaceHandler>();
         services.AddScoped<
-            ICommandHandler<Modules.Hr.Application.CreateNamedSettingCommand, object>,
-            Modules.Hr.Application.CreateNamedSettingHandler>();
+            ICommandHandler<Modules.Hr.Application.CreateAreaCommand, Modules.Hr.Application.AreaDto>,
+            Modules.Hr.Application.CreateAreaHandler>();
         services.AddScoped<
-            ICommandHandler<Modules.Hr.Application.UpdateNamedSettingCommand, object>,
-            Modules.Hr.Application.UpdateNamedSettingHandler>();
+            ICommandHandler<Modules.Hr.Application.UpdateAreaCommand, Modules.Hr.Application.AreaDto>,
+            Modules.Hr.Application.UpdateAreaHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.CreatePositionCommand, Modules.Hr.Application.PositionDto>,
+            Modules.Hr.Application.CreatePositionHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.UpdatePositionCommand, Modules.Hr.Application.PositionDto>,
+            Modules.Hr.Application.UpdatePositionHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Hr.Application.MedicalExams.SetPositionExamFrequencyCommand, Modules.Hr.Application.PositionDto>,
             Modules.Hr.Application.MedicalExams.SetPositionExamFrequencyHandler>();
@@ -180,6 +190,16 @@ internal static class HrRegistration
         services.AddScoped<
             ICommandHandler<Modules.Hr.Application.OpenHrUploadSessionCommand, Modules.Hr.Application.HrUploadSessionDto>,
             Modules.Hr.Application.OpenHrUploadSessionHandler>();
+        // La hoja de vida (spec 950): sus propias rutas, con permisos de empleado y no de contrato.
+        services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.OpenEmployeeResumeUploadSessionCommand, Modules.Hr.Application.HrUploadSessionDto>,
+            Modules.Hr.Application.OpenEmployeeResumeUploadSessionHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.SetEmployeeResumeCommand, Modules.Hr.Application.EmployeeDetailDto>,
+            Modules.Hr.Application.SetEmployeeResumeHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Hr.Application.GetEmployeeResumeQuery, Modules.Hr.Application.HrDownloadUrlDto>,
+            Modules.Hr.Application.GetEmployeeResumeHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Hr.Application.GetHrFileDownloadUrlQuery, Modules.Hr.Application.HrDownloadUrlDto>,
             Modules.Hr.Application.GetHrFileDownloadUrlHandler>();

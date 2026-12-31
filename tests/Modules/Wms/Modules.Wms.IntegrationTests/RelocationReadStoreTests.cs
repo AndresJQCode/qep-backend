@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.IntegrationTests.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -16,9 +15,8 @@ public sealed class RelocationReadStoreTests
     [Fact]
     public async Task TheReadStoreReadsTheMigratedSchema()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "None");
         var destination = await TaskTestSupport.CreateDestinationAsync(s);
@@ -71,9 +69,8 @@ public sealed class RelocationReadStoreTests
     [Fact]
     public async Task PickLinesCountDistinctTaskLinesAndSkipHandlingAndReversals()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var handling = await ScalarAsync<Guid>(
             database, "SELECT handling_location_id FROM wms.warehouses WHERE id = @w", ("w", s.WarehouseId));
@@ -113,7 +110,7 @@ public sealed class RelocationReadStoreTests
 
     // Insertar sí se puede: el trigger del libro sólo impide cambiar o borrar.
     private static async Task SeedMovementAsync(
-        PostgreSqlContainer database,
+        TestDatabase database,
         LedgerSetup s,
         Guid from,
         Guid to,

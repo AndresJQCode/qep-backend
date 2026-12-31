@@ -4,11 +4,9 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -32,19 +30,20 @@ public sealed class AutoAssignmentEngineTests
     private sealed record Arranged(LedgerSetup Setup, Guid Destination, EngineWorld World);
 
     private static WmsAssignmentWorker EngineOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<WmsAssignmentWorker>().Single();
+        factory.Services.GetRequiredService<WmsAssignmentWorker>();
 
     private static OperatorSignalSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single();
+        factory.Services.GetRequiredService<OperatorSignalSweeper>();
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, EngineWorld World)> OpenEngineAsync()
+    // Host propio: cambia servicios del contenedor.
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, EngineWorld World)> OpenEngineAsync()
     {
         var world = new EngineWorld();
         var (database, factory) = await OpenAsync(configureServices: world.Register);
         return (database, factory, world);
     }
 
-    private static async Task<Arranged> ArrangeAutomaticAsync(PostgreSqlContainer database, QepApiFactory factory, EngineWorld world, string mode = "Automatic")
+    private static async Task<Arranged> ArrangeAutomaticAsync(TestDatabase database, QepApiFactory factory, EngineWorld world, string mode = "Automatic")
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -68,20 +67,20 @@ public sealed class AutoAssignmentEngineTests
 
     private sealed record Row(string Status, Guid? Assigned, DateTime? OfferExpiresAt);
 
-    private static async Task<Row> RowAsync(PostgreSqlContainer database, Guid taskId) =>
+    private static async Task<Row> RowAsync(TestDatabase database, Guid taskId) =>
         new(
             await ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", taskId)),
             await ScalarAsync<Guid?>(database, "SELECT assigned_member_id FROM wms.tasks WHERE id = @id", ("id", taskId)),
             // Npgsql devuelve timestamptz como DateTime (UTC).
             await ScalarAsync<DateTime?>(database, "SELECT offer_expires_at FROM wms.tasks WHERE id = @id", ("id", taskId)));
 
-    private static Task<long> WakeupsAsync(PostgreSqlContainer database) =>
+    private static Task<long> WakeupsAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.assignment_wakeups");
 
-    private static Task<int> ExpireTheOfferAsync(PostgreSqlContainer database, Guid taskId) =>
+    private static Task<int> ExpireTheOfferAsync(TestDatabase database, Guid taskId) =>
         ExecuteAsync(database, "UPDATE wms.tasks SET offer_expires_at = now() - interval '1 second' WHERE id = @id", ("id", taskId));
 
-    private static Task<long> UnassignedAsync(PostgreSqlContainer database, Guid taskId, Guid member, string detail) =>
+    private static Task<long> UnassignedAsync(TestDatabase database, Guid taskId, Guid member, string detail) =>
         ScalarAsync<long>(
             database,
             "SELECT count(*) FROM wms.task_events WHERE task_id = @t AND kind = 'Unassigned' AND member_id = @m AND detail = @d",
@@ -89,6 +88,7 @@ public sealed class AutoAssignmentEngineTests
             ("m", member),
             ("d", detail));
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task CloseReleasesThePendingOffer()
     {
@@ -443,10 +443,10 @@ public sealed class AutoAssignmentEngineTests
 
     // Revisión I-1: ninguna bodega con trabajo se queda dormida. Las cuatro causas: fin del enfriamiento, falla de alcanzabilidad,
     // despertador perdido y operario inalcanzable que vuelve.
-    private static Task<DateTime?> ClaimedUntilAsync(PostgreSqlContainer database, Guid warehouseId) =>
+    private static Task<DateTime?> ClaimedUntilAsync(TestDatabase database, Guid warehouseId) =>
         ScalarAsync<DateTime?>(database, "SELECT claimed_until FROM wms.assignment_wakeups WHERE warehouse_id = @w", ("w", warehouseId));
 
-    private static Task<int> ReleaseTheMarkAsync(PostgreSqlContainer database) =>
+    private static Task<int> ReleaseTheMarkAsync(TestDatabase database) =>
         ExecuteAsync(database, "UPDATE wms.assignment_wakeups SET claimed_until = now() - interval '1 second'");
 
     [Fact]

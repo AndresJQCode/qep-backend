@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
+using Modules.Pos.Domain.Restaurant;
 
 namespace Modules.Pos.Domain;
 
@@ -76,6 +77,12 @@ public sealed class PosSale
 
     public decimal ChangeAmount { get; private set; }
 
+    /// <summary>La propina, en la moneda de la venta (spec 911). No entra en <see cref="Total"/> ni en impuestos; 0 en mostrador.</summary>
+    public decimal TipAmount { get; private set; }
+
+    /// <summary>De qué cuenta de mesa salió la venta; nula en mostrador.</summary>
+    public TableCheckId? TableCheckId { get; private set; }
+
     public PosSaleStatus Status { get; private set; }
 
     public string? VoidReason { get; private set; }
@@ -98,8 +105,12 @@ public sealed class PosSale
         IReadOnlyList<PosPaymentInput> payments,
         DateTimeOffset at,
         PosSaleCustomer? customer = null,
-        PriceRounding? rounding = null)
+        PriceRounding? rounding = null,
+        decimal tipAmount = 0m,
+        TableCheckId? tableCheckId = null)
     {
+        Tip.EnsureValid(tipAmount);
+
         if (lines.Count == 0)
         {
             throw new PosDomainException("pos.sale.lines_required", "A sale needs at least one line.");
@@ -130,7 +141,7 @@ public sealed class PosSale
             finalConsumer.EnsureWithinLimit(total, session.Currency, FinalConsumerOverLimitCode);
         }
 
-        var (builtPayments, change) = BuildPayments(id, total, payments);
+        var (builtPayments, change) = BuildPayments(id, total, tipAmount, payments);
 
         var sale = new PosSale
         {
@@ -149,6 +160,8 @@ public sealed class PosSale
             TaxAmount = tax,
             Total = total,
             ChangeAmount = change,
+            TipAmount = tipAmount,
+            TableCheckId = tableCheckId,
             Status = PosSaleStatus.Completed,
             CreatedAt = at,
         };
@@ -221,10 +234,14 @@ public sealed class PosSale
         VoidedAt = at;
     }
 
-    /// <summary>Las ocho reglas de pago del spec, en su orden.</summary>
+    /// <summary>
+    /// Las ocho reglas de pago del spec, en su orden. Con propina los pagos cubren <c>total + tip</c> (spec 911); sin ella es el total.
+    /// </summary>
     private static (List<PosPayment> Payments, decimal Change) BuildPayments(
-        PosSaleId saleId, decimal total, IReadOnlyList<PosPaymentInput> inputs)
+        PosSaleId saleId, decimal total, decimal tip, IReadOnlyList<PosPaymentInput> inputs)
     {
+        var due = total + tip;
+
         if (inputs.Count == 0)
         {
             throw new PosDomainException("pos.sale.payment_required", "A sale needs at least one payment.");
@@ -275,7 +292,7 @@ public sealed class PosSale
                 }
 
                 // Antes de sumar: dos importes enormes desbordarían decimal (500 en vez de 422).
-                if (amount > total)
+                if (amount > due)
                 {
                     throw new PosDomainException(
                         "pos.sale.payment_exceeds_total", "A card or transfer gives no change.");
@@ -284,16 +301,16 @@ public sealed class PosSale
         }
 
         var nonCash = inputs.Where(input => input.Method != PosPaymentMethod.Cash).Sum(input => input.Amount!.Value);
-        if (nonCash > total)
+        if (nonCash > due)
         {
             throw new PosDomainException("pos.sale.payment_exceeds_total", "A card or transfer gives no change.");
         }
 
-        var cashDue = total - nonCash;
+        var cashDue = due - nonCash;
         var cash = inputs.SingleOrDefault(input => input.Method == PosPaymentMethod.Cash);
         decimal change;
 
-        if (total == 0)
+        if (due == 0)
         {
             // Con total 0 es la única venta cuyo Cash guarda 0. Cualquier billete dejaría un
             // ChangeAmount igual al billete, que el arqueo no distingue de un vuelto real.
@@ -326,13 +343,36 @@ public sealed class PosSale
             change = 0;
         }
 
+        var tips = SplitTip(inputs, total, cashDue);
         var payments = inputs.Select((input, index) => input.Method == PosPaymentMethod.Cash
-            ? PosPayment.Create(saleId, index + 1, PosPaymentMethod.Cash, cashDue, input.Tendered, null)
+            ? PosPayment.Create(
+                saleId, index + 1, PosPaymentMethod.Cash, cashDue - tips[index], tips[index], input.Tendered, null)
             : PosPayment.Create(
-                saleId, index + 1, input.Method, input.Amount!.Value, null,
+                saleId, index + 1, input.Method, input.Amount!.Value - tips[index], tips[index], null,
                 string.IsNullOrWhiteSpace(input.Reference) ? null : input.Reference.Trim()))
             .ToList();
 
         return (payments, change);
+    }
+
+    /// <summary>
+    /// Cuánto de cada pago es propina (spec 911): los pagos cubren primero la venta, los electrónicos en su orden y el efectivo de
+    /// último; lo que cada uno trae por encima de lo que faltaba de la venta es propina. Son sumas y restas, así que las partes
+    /// cuadran exactas. La posición de cada pago no cambia.
+    /// </summary>
+    private static decimal[] SplitTip(IReadOnlyList<PosPaymentInput> inputs, decimal total, decimal cashDue)
+    {
+        var tips = new decimal[inputs.Count];
+        var remaining = total;
+        foreach (var index in Enumerable.Range(0, inputs.Count)
+                     .OrderBy(index => inputs[index].Method == PosPaymentMethod.Cash))
+        {
+            var paid = inputs[index].Method == PosPaymentMethod.Cash ? cashDue : inputs[index].Amount!.Value;
+            var applied = Math.Min(paid, remaining);
+            tips[index] = paid - applied;
+            remaining -= applied;
+        }
+
+        return tips;
     }
 }

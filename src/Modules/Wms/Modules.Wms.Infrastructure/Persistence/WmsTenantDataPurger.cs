@@ -85,6 +85,7 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
         new("wms", "receipts"),
         new("wms", "relocation_proposals"),
         new("wms", "reservations"),
+        new("wms", "rfid_tags"),
         new("wms", "serial_units"),
         new("wms", "settings"),
         new("wms", "stock_balances"),
@@ -185,6 +186,7 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
         rows += await DeleteInBatchesAsync("variant_profiles", tenantId, ["tenant_id", "variant_id"], cancellationToken);
         rows += await DeleteInBatchesAsync("units_of_measure", tenantId, ["tenant_id", "code"], cancellationToken);
         rows += await DeleteInBatchesAsync("identifiers", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("rfid_tags", tenantId, ["id"], cancellationToken);
         rows += await DeleteInBatchesAsync("settings", tenantId, ["tenant_id"], cancellationToken);
         rows += await DeleteInBatchesAsync("task_assignment_modes", tenantId, ["tenant_id", "task_type"], cancellationToken);
         rows += await DeleteInBatchesAsync("inventory_event_stops", tenantId, ["id"], cancellationToken);

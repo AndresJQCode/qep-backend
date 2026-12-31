@@ -31,7 +31,8 @@ public sealed class StockExportApiTests
         }
     }
 
-    private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory, FakeExportStorage Storage)> OpenWithStorageAsync()
+    // Host propio: cambia servicios del contenedor.
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, FakeExportStorage Storage)> OpenWithStorageAsync()
     {
         var storage = new FakeExportStorage();
         var (database, factory) = await OpenAsync(configureServices: services => services.AddScoped<IWmsExportStorage>(_ => storage));

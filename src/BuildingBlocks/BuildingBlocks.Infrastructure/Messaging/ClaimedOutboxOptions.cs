@@ -14,7 +14,8 @@ public sealed record ClaimedOutboxOptions
         string consumer,
         IReadOnlyList<string> eventNames,
         IReadOnlyList<TimeSpan> retryCurve,
-        TimeSpan? claimLease = null)
+        TimeSpan? claimLease = null,
+        bool fairByCorrelation = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
         ArgumentNullException.ThrowIfNull(eventNames);
@@ -44,6 +45,7 @@ public sealed record ClaimedOutboxOptions
         EventNames = eventNames;
         RetryCurve = retryCurve;
         ClaimLease = lease;
+        FairByCorrelation = fairByCorrelation;
     }
 
     /// <summary>El nombre del consumidor: la mitad de la clave <c>(consumer, message_id)</c> del inbox.</summary>
@@ -57,4 +59,9 @@ public sealed record ClaimedOutboxOptions
 
     /// <summary>Duración del reclamo mientras se procesa.</summary>
     public TimeSpan ClaimLease { get; }
+
+    /// <summary>El lote empieza por el mensaje más viejo de cada <c>correlation_id</c>, después el segundo de cada uno, y así. Sólo
+    /// sirve si el evento lleva en <c>correlation_id</c> a quien se reparte (un tenant, por ejemplo): con un valor distinto por
+    /// mensaje el lote queda igual que sin la opción.</summary>
+    public bool FairByCorrelation { get; }
 }

@@ -128,6 +128,14 @@ internal static class WmsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.SearchWmsVariantsQuery, Modules.Wms.Application.WmsVariantPageDto>,
             Modules.Wms.Application.SearchWmsVariantsHandler>();
+
+        // Spec 967 (etiquetas RFID). Los validadores entran con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.LookupRfidTagsQuery, Modules.Wms.Application.RfidTagLookupDto>,
+            Modules.Wms.Application.LookupRfidTagsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AssignRfidTagsCommand, Modules.Wms.Application.RfidTagAssignmentDto>,
+            Modules.Wms.Application.AssignRfidTagsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateVariantProfileCommand, Modules.Wms.Application.VariantProfileDto>,
             Modules.Wms.Application.UpdateVariantProfileHandler>();

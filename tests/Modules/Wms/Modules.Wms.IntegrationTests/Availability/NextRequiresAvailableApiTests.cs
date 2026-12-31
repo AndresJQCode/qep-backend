@@ -17,7 +17,7 @@ public sealed class NextRequiresAvailableApiTests
         services.AddSingleton(new WmsAvailabilityOptions { NextRequiresAvailable = true });
 
     private static async Task<(LedgerSetup Setup, TaskDto Task, HttpClient Client)> ArrangeAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var s = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -27,6 +27,7 @@ public sealed class NextRequiresAvailableApiTests
         return (s, task, client);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task NextWhilePausedIs422()
     {
@@ -43,6 +44,7 @@ public sealed class NextRequiresAvailableApiTests
         Assert.Contains("wms.availability.not_available", await BodyAsync(next), StringComparison.Ordinal);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task NextWithoutShiftIs422()
     {
@@ -56,6 +58,7 @@ public sealed class NextRequiresAvailableApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, next.StatusCode);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task NextWhileAvailableBehavesAsToday()
     {
@@ -74,9 +77,8 @@ public sealed class NextRequiresAvailableApiTests
     [Fact]
     public async Task WithTheSwitchOffNextIgnoresTheAvailability()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, task, client) = await ArrangeAsync(database, factory);
 
         var next = await NextRawAsync(client, s.WarehouseId);

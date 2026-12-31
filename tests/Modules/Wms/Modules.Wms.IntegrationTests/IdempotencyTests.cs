@@ -51,9 +51,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task WithoutTheHeaderItIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.PostAsJsonAsync($"{WmsUrl()}/adjustments", Body(s, [Line(s.BinA, s.VariantId, 5)]), Ct);
@@ -66,9 +65,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task TheSameKeyAndBodyReplayTheStoredResponseWithoutASecondAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.BinA, s.VariantId, 5)]);
 
@@ -85,9 +83,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task TheSameKeyWithAnotherBodyIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         await ProposeRawAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 5)]), "b72d8fb5-23ea-56d6-a974-c4d8757d9bf8");
@@ -101,9 +98,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task AnEquivalentBodyWithAnotherPropertyOrderReplaysInsteadOfConflicting()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.BinA, s.VariantId, 5)]);
         var first = await ProposeRawAsync(s.Manager, body, "b72d8fb5-23ea-56d6-a974-c4d8757d9bf8");
@@ -131,9 +127,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task TwoSimultaneousRequestsWithTheSameKeyLeaveOneAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.BinA, s.VariantId, 5)]);
 
@@ -153,9 +148,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task AnotherTenantReplayingAKeyIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.BinA, s.VariantId, 5)]);
         await ProposeAsync(s.Manager, body, "abb393db-b777-5c9f-b489-cab0d70a6b2d");
@@ -172,9 +166,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task APostReplayedWithTheSameVersionReturnsTheStoredResponseWithoutAHeader()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 5);
 
@@ -202,6 +195,7 @@ public sealed class IdempotencyTests
         Assert.Equal(5m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task APostWhoseWinnerCommittedAfterTheReceiptLookupReplaysInsteadOfAnswering412()
     {
@@ -238,9 +232,8 @@ public sealed class IdempotencyTests
     [Fact]
     public async Task TwoSimultaneousPostsWithTheSameVersionNeverBookTwice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 5);
 

@@ -75,13 +75,16 @@ public sealed class ReceiptConfirmPutawayTests
 
     private sealed record Setup(ReceivingFixture F, Guid Variant, Guid LineId, InboundDocumentDto Document, ReceiptDto Receipt);
 
-    private static async Task<Setup> ArrangeAsync(string code, decimal expected = 10)
+    private static async Task<Setup> ArrangeAsync(string code, decimal expected = 10, bool ownHost = false)
     {
-        var f = await CreateAsync();
-        var variant = await f.VariantAsync(code);
-        var line = Line(variant, expected);
-        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(line).Id);
-        return new Setup(f, variant, line.LineId, document, await f.StartReceiptAsync(document.Id));
+        var f = await CreateAsync(ownHost: ownHost);
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var variant = await f.VariantAsync(code);
+            var line = Line(variant, expected);
+            var document = await f.OpenDocumentAsync(f.ConfirmedOrder(line).Id);
+            return new Setup(f, variant, line.LineId, document, await f.StartReceiptAsync(document.Id));
+        });
     }
 
     private static async Task<HttpResponseMessage> ResolveRawAsync(
@@ -166,7 +169,8 @@ public sealed class ReceiptConfirmPutawayTests
     [Fact]
     public async Task AFailureSavingATaskRollsBackTheReceiptAndTheLedger()
     {
-        var s = await ArrangeAsync("FS-1");
+        // Host propio: la prueba deja un trigger en la base.
+        var s = await ArrangeAsync("FS-1", ownHost: true);
         await using var _ = s.F;
         await s.F.CountAsync(s.Receipt.Id, CountBody(s.Variant, 10));
         await ExecuteAsync(

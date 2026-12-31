@@ -25,6 +25,7 @@ public sealed class OperatingProfileMigrationTests
         FROM wms.variant_profiles
         """;
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheUpOnlyAddsAndExistingVariantProfilesReadFalse()
     {
@@ -134,9 +135,8 @@ public sealed class OperatingProfileMigrationTests
     [Fact]
     public async Task TheFingerprintMigrationOnlyAddsNullableColumns()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = OperatingProfileTestSupport.CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");

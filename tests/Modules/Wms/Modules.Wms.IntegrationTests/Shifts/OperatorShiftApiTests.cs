@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -33,7 +32,8 @@ public sealed class OperatorShiftApiTests
         public DateTimeOffset UtcNow => now;
     }
 
-    internal static Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAtNowAsync(Action<IServiceCollection>? more = null) =>
+    // Host propio: cambia servicios del contenedor.
+    internal static Task<(TestDatabase Database, QepApiFactory Factory)> OpenAtNowAsync(Action<IServiceCollection>? more = null) =>
         OpenAsync(configureServices: services =>
         {
             services.AddSingleton<IClock>(new FixedClock(Now));
@@ -59,7 +59,7 @@ public sealed class OperatorShiftApiTests
         return (warehouse.Id, member, client, manager);
     }
 
-    internal static Task<long> OpenShiftsAsync(PostgreSqlContainer database, Guid member) =>
+    internal static Task<long> OpenShiftsAsync(TestDatabase database, Guid member) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts WHERE member_id = @m AND ended_at IS NULL", ("m", member));
 
     [Fact]
@@ -149,6 +149,7 @@ public sealed class OperatorShiftApiTests
         Assert.Equal(1L, await OpenShiftsAsync(database, member));
     }
 
+    // Host propio: migra la base.
     // Spec §4.8: la migración de datos de AddOperatorShifts abre un turno MaxDuration a quien está en turno sin turno abierto (no a quien
     // está fuera de turno), desde su shift_started_at. Se baja Wms a la migración anterior (que borra la tabla) y se vuelve a subir.
     [Fact]
@@ -191,6 +192,7 @@ public sealed class OperatorShiftApiTests
             await ScalarAsync<DateOnly>(database, "SELECT business_day FROM wms.operator_shifts WHERE member_id = @m", ("m", member)));
     }
 
+    // Host propio: cambia servicios del contenedor.
     // Spec §4.5: sin horario en la bodega, el día del turno que abre la migración sale de la zona del tenant (Bogotá), no de UTC. A las
     // 21:00 del martes en Bogotá ya es miércoles en UTC.
     [Fact]

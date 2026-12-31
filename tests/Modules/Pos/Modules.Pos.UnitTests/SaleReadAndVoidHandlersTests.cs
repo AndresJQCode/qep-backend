@@ -38,8 +38,9 @@ public sealed class SaleReadAndVoidHandlersTests
         new(bed.Sales, bed.Memberships, bed.Context(permissions), bed.TenantClock, new ListPosSalesValidator());
 
     private static VoidPosSaleHandler Void(PosTestBed bed, params string[] permissions) =>
-        new(bed.Sales, bed.Sessions, bed.UnitOfWork, bed.Audit, bed.Events, bed.Cashiers, bed.Memberships,
-            bed.Context(permissions), bed.Clock, bed.TenantClock, new VoidPosSaleValidator());
+        new(bed.Sales, bed.Sessions, new Restaurant.InMemoryTableCheckRepository(), bed.UnitOfWork, bed.Audit, bed.Events,
+            new Restaurant.FakeRestaurantRealtime(bed.UnitOfWork), bed.Cashiers, bed.Memberships, bed.Context(permissions),
+            bed.Clock, bed.TenantClock, new VoidPosSaleValidator());
 
     private static ListCashSessionsHandler Sessions(PosTestBed bed, params string[] permissions) =>
         new(bed.Sessions, bed.Memberships, bed.Context(permissions), bed.TenantClock, new ListCashSessionsValidator());
@@ -63,6 +64,44 @@ public sealed class SaleReadAndVoidHandlersTests
         Assert.Equal(own.SaleNumber, read.SaleNumber);
         Assert.Equal("authorization.denied", denied.Code);
         Assert.Equal(foreign.Id.Value, supervisor.Id);
+    }
+
+    // Spec 911: una venta de mostrador lleva propina 0 y sus pagos suman el total, como antes.
+    [Fact]
+    public async Task ACounterSaleCarriesNoTip()
+    {
+        var bed = new PosTestBed();
+        var sale = StoreSale(bed, bed.OpenSessionInStore());
+
+        var read = await Get(bed, Reader).HandleAsync(
+            new GetPosSaleQuery(TenantId, sale.Id.Value), TestContext.Current.CancellationToken);
+
+        Assert.Equal((0m, read.Total), (read.TipAmount, read.Payments.Sum(payment => payment.Amount)));
+    }
+
+    [Fact]
+    public async Task ASessionSummaryShowsTheTipsAndTheOnesVoidedAfterClose()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        var sale = PosSale.Create(
+            PosSaleId.New(), Fingerprint, session, WorkedExampleLines(), [Card(20_000m, "1234"), Cash(30_000m)], Now,
+            tipAmount: 4_000m);
+        sale.AssignNumber(1);
+        session.RegisterSale(sale, Now);
+        session.Close(121_890m, null, Now);
+        sale.Void("Se equivocó de mesa", Cashier, Now);
+        session.RegisterVoid(sale, Now);
+
+        var summary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, session.Id.Value), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [new PosPaymentTotalResponse("Cash", 4_000m), new("Card", 0m), new("Transfer", 0m)], summary.TipTotals);
+        Assert.Equal(
+            [new PosPaymentTotalResponse("Cash", 4_000m), new("Card", 0m), new("Transfer", 0m)],
+            summary.VoidedAfterCloseTipTotals);
+        Assert.Equal((37_890m, 121_890m), (summary.SalesTotal, summary.ExpectedCash));
     }
 
     [Fact]

@@ -2,14 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Persistence;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -28,7 +26,7 @@ public sealed class PickTaskApiTests
     /// <summary>10 unidades en A-01-02, la ubicación HANDLING de la bodega, una estación de empaque PACK-1 y un operario que recoge.</summary>
     private sealed record Floor(LedgerSetup Setup, Guid Handling, Guid Packing, Guid Worker, HttpClient Client);
 
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
@@ -98,10 +96,10 @@ public sealed class PickTaskApiTests
         return document.RootElement.GetProperty("code").GetString()!;
     }
 
-    private static Task<decimal> AtAsync(PostgreSqlContainer database, LedgerSetup s, Guid location) =>
+    private static Task<decimal> AtAsync(TestDatabase database, LedgerSetup s, Guid location) =>
         OnHandAsync(database, location, s.VariantId, StockStatus.Available);
 
-    private static Task<decimal> ReservedAsync(PostgreSqlContainer database, LedgerSetup s, Guid location) =>
+    private static Task<decimal> ReservedAsync(TestDatabase database, LedgerSetup s, Guid location) =>
         ScalarAsync<decimal>(
             database,
             "SELECT coalesce(sum(reserved), 0) FROM wms.stock_balances WHERE location_id = @l AND variant_id = @v AND status = 'Available'",
@@ -137,9 +135,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TakingCarriesQuantityToHandling()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
 
@@ -159,9 +156,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task APartialTakeFollowsTheReservationRest()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var reservation = await AllocateAsync(factory, f.Setup, f.Setup.BinA, 5);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup, reservationId: reservation));
@@ -181,9 +177,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TakingAnotherLotIs422AndMovesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var lot = await CreateLotAsync(factory, f.Setup, f.Setup.VariantId, "L-1");
         var other = await CreateLotAsync(factory, f.Setup, f.Setup.VariantId, "L-2");
@@ -199,9 +194,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TakingFromAnotherLocationIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
 
@@ -214,9 +208,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task DeliveringToANonPackingLocationIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var storage = await CreateDestinationAsync(f.Setup);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
@@ -237,9 +230,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task DeliveringToABlockedPackingStationIs422AndKeepsTheStockInHand()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         var taken = await OkAsync(await TakeRawAsync(f.Client, task, TakeBody(task, 2)));
@@ -257,9 +249,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task DeliveringClosesThePickDone()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         await OkAsync(await TakeRawAsync(f.Client, task, TakeBody(task, 5)));
@@ -276,9 +267,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task ConfirmOnAPickIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
 
@@ -298,9 +288,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task ShortOnAPickTakesWhatWasFoundAndOpensACount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
 
@@ -324,9 +313,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task ForeignTenantIs403OnTakeAndDeliver()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -341,9 +329,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TakeAndDeliverAreIdempotentByKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         var body = TakeBody(task, 2);
@@ -373,9 +360,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task PickWithoutThePermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         // Con algo en la mano, para que la entrega negada tenga qué mover.
@@ -403,9 +389,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task ALostLeaseDeliverRecordsASyncConflictWithoutLine()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         await OkAsync(await TakeRawAsync(f.Client, task, TakeBody(task, 2)));
@@ -426,9 +411,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TheBoardListsNeedsRecoveryEvenWhenEmpty()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{TasksUrl()}/summary?warehouseId={s.WarehouseId}", Ct);
@@ -445,9 +429,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TheBoardRecoveryListsAnAssignedPickWithStockInHand()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (first, _) = await SeedPickerAsync(factory);
         var (second, _) = await SeedPickerAsync(factory, SecondOperatorSubject);
@@ -474,9 +457,8 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task TaskDtoShowsWhatIsInHandPerLineAndInTotal()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup, quantities: [4m, 3m]));
         await OkAsync(await TakeRawAsync(f.Client, task, TakeBody(task, 4, line: 0)));
@@ -498,13 +480,12 @@ public sealed class PickTaskApiTests
     [Fact]
     public async Task AssigningANeedsRecoveryTaskLetsTheNewOperatorDeliver()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
         await OkAsync(await TakeRawAsync(f.Client, task, TakeBody(task, 5)));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        var sweeper = factory.Services.GetRequiredService<TaskLeaseSweeper>();
         await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(16), Ct);
         var (other, otherClient) = await SeedPickerAsync(factory, SecondOperatorSubject);
         var recovering = await GetAsync(f.Setup.Manager, task.Id);

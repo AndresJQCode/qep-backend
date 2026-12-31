@@ -16,6 +16,11 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
 {
     private const string OneOpenPerCashierIndex = "IX_cash_sessions_one_open_per_cashier";
     private const string SalesPrimaryKey = "PK_sales";
+    private const string OneOpenPerTableIndex = "IX_table_checks_one_open_per_table";
+    private const string TableChecksPrimaryKey = "PK_table_checks";
+    private const string RestaurantFloorsPrimaryKey = "PK_restaurant_floors";
+    private const string KitchenRoundsPrimaryKey = "PK_kitchen_rounds";
+    private const string RestaurantSettingsPrimaryKey = "PK_restaurant_settings";
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -38,8 +43,34 @@ internal sealed class PosUnitOfWork(PosDbContext dbContext) : IPosUnitOfWork
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, SalesPrimaryKey))
         {
-            // Interno: CreatePosSaleHandler lo consume y relee (paso 8). Nunca sale por HTTP.
+            // Interno: PosSaleCheckout lo consume y relee, para la venta de mostrador y la de una mesa. Nunca sale por HTTP.
             throw new PosDomainException("pos.sale.id_taken", "The sale id is already in use.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, OneOpenPerTableIndex))
+        {
+            throw new PosDomainException("restaurant.table.occupied", "The table already has an open check.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, TableChecksPrimaryKey))
+        {
+            // Interno: la apertura lo consume y relee. Nunca sale por HTTP.
+            throw new PosDomainException("restaurant.check.id_taken", "The check id is already in use.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, KitchenRoundsPrimaryKey))
+        {
+            throw new PosDomainException("restaurant.check.id_conflict", "The round id belongs to another round.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, RestaurantSettingsPrimaryKey))
+        {
+            // Interno: UpdateRestaurantSettingsHandler lo consume y reintenta. Nunca sale por HTTP.
+            throw new PosDomainException("restaurant.settings.already_created", "The settings row already exists.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, RestaurantFloorsPrimaryKey))
+        {
+            // Dos primeros guardados a la vez: todavía no había fila que bloquear.
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The floor changed while the operation was being committed.",
+                exception);
         }
     }
 

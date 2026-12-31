@@ -288,6 +288,31 @@ public sealed class PurchaseOrderComposerTests
         Assert.Equal(("Added", (decimal?)null, (PurchaseOrderListPriceDto?)null), (added.LineStatus, added.Quantity, added.ListPrice));
     }
 
+    // Tarjeta 954 (CA-1): la línea que sólo movió un centavo llega a la pantalla como cambiada, con el mismo costo redondeado.
+    [Fact]
+    public async Task AOneCentPriceChangeIsShownInTheDetail()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: PurchaseOrderTestData.SupplierTenantId);
+        var order = PurchaseOrderTestData.SentLinkedOrder(
+        [
+            PurchaseOrderTestData.LinkedLine(unitCost: 84.03m, code: "A", unitPrice: 100m),
+            PurchaseOrderTestData.LinkedLine(unitCost: 84.03m, code: "B", unitPrice: 100m),
+        ]);
+        order.ApplyWholesalerApproval(
+            [
+                PurchaseOrderTestData.FinalOf(order.Lines[0]) with { UnitPrice = 99.99m },
+                PurchaseOrderTestData.FinalOf(order.Lines[1]) with { UnitPrice = 100m },
+            ],
+            PurchaseOrderTestData.Now);
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        Assert.True(detail.ConfirmedWithChanges);
+        Assert.Equal(new PurchaseOrderChangesDto(1, 0, 0, 0), detail.Changes);
+        Assert.Equal(["Changed", "Unchanged"], detail.Lines.Select(line => line.LineStatus));
+        Assert.Equal([84.03m, 84.03m], detail.Lines.Select(line => line.ConfirmedUnitCost));
+    }
+
     [Fact]
     public async Task AnExternalDetailHasNoLinkedBlock()
     {
@@ -581,6 +606,26 @@ public sealed class PurchaseOrderComposerTests
         Assert.DoesNotContain("receive", blockedDetail.AllowedActions);
         Assert.Equal((0, (string?)null), (linkedDetail.UnlinkedLineCount, linkedDetail.ReceiveBlockedReason));
         Assert.DoesNotContain("receive", linkedDetail.AllowedActions);
+    }
+
+    // Tarjeta 941: el detalle dice por qué cambió cada línea; sin motivo, sin cambio o en una externa es null.
+    [Fact]
+    public async Task TheDetailCarriesTheChangeReasonOfEachLine()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Textiles del Valle");
+        var linked = PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "A"), PurchaseOrderTestData.LinkedLine(code: "B")]);
+        linked.ApplyWholesalerApproval(
+            [PurchaseOrderTestData.FinalOf(linked.Lines[0])], PurchaseOrderTestData.Now,
+            removedReasons: new Dictionary<Guid, string> { [linked.Lines[1].Id] = "Descontinuado" });
+        var composer = Composer(PurchasesPermissions.OrderRead);
+
+        var detail = await composer.DetailAsync(linked, CancellationToken.None);
+        var external = await composer.DetailAsync(
+            PurchaseOrderTestData.OrderIn(PurchaseOrderStatus.Confirmed), CancellationToken.None);
+
+        Assert.Equal([null, "Descontinuado"], detail.Lines.Select(line => line.ChangeReason));
+        Assert.Null(Assert.Single(external.Lines).ChangeReason);
     }
 
     /// <summary>Una orden vinculada ya aprobada cuya única línea quedó ligada a <paramref name="variantId"/> del catálogo propio.</summary>

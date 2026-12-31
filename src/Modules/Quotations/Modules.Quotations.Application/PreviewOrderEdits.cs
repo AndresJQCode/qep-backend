@@ -27,7 +27,8 @@ public sealed record PreviewOrderEditsQuery(
     IReadOnlyList<OrderItemAddition>? Gifts = null,
     OrderDeliveryEditRequest? Delivery = null,
     // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
-    string? PaymentMode = null) : IQuery<OrderDetailDto>, IOrderEdits;
+    string? PaymentMode = null,
+    IReadOnlyList<WholesaleReasonRequest>? WholesaleReasons = null) : IQuery<OrderDetailDto>, IOrderEdits;
 
 public sealed class PreviewOrderEditsValidator : OrderEditsValidator<PreviewOrderEditsQuery>
 {
@@ -64,6 +65,8 @@ public sealed class PreviewOrderEditsHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, OrdersPermissions.OrderManage);
+        await OrderEditLimits.EnsureListSizesAsync(
+            query, orderRepository, query.TenantId, query.OrderId, expectedVersion: null, cancellationToken);
         // Sin tracking: el preview muta el agregado en memoria y nada de eso puede llegar a un
         // SaveChangesAsync del mismo scope.
         await validator.ValidateAndThrowAsync(query, cancellationToken);
@@ -84,17 +87,23 @@ public sealed class PreviewOrderEditsHandler(
                 "An order can only be edited while it is open, not prepared and not invoiced.");
         }
 
+        OrderEditLimits.EnsureNotesLength(order, query.Notes);
+
         var storedVersion = order.Version;
         var previousNetTotal = order.NetTotal;
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, query.TenantId, cancellationToken);
         var now = clock.UtcNow;
+        await WholesaleReasonEdits.PrepareAsync(
+            order, query.WholesaleReasons, orderRepository, query.TenantId, cancellationToken);
         await OrderItemEdits.ApplyAsync(
             order, query.Items, pricingLookup, costLookup, wholesalePricing, query.TenantId, updatedBy, now,
             query.IsRetail, cancellationToken);
         // Mismo orden que el guardado (spec 2026-11-23): los regalos después de las pagadas, y null no los toca.
         await OrderGiftEdits.ApplyAsync(
             order, query.Gifts, pricingLookup, costLookup, query.TenantId, updatedBy, now, cancellationToken);
+        // Tarjeta 941: el mismo lugar que el guardado, después de las líneas.
+        WholesaleReasonEdits.Apply(order, query.WholesaleReasons, updatedBy, now);
 
         foreach (var proofId in query.Proofs.RemoveIds)
         {

@@ -37,6 +37,35 @@ public sealed class SaveOrderEditsValidatorTests
         Assert.Contains(result.Errors, error => error.PropertyName == propertyName);
     }
 
+    // Tarjeta 947: un elemento nulo se marca en su posición; antes reventaba la regla de duplicados (500).
+    [Fact]
+    public void ANullLineIsRejectedAtItsPosition()
+    {
+        var command = Command(items: [new OrderItemAddition(ProductId, 1m), null!]);
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("Items[1]", error.PropertyName);
+    }
+
+    [Fact]
+    public void ANullGiftIsRejectedAtItsPosition()
+    {
+        var command = Command() with { Gifts = [new OrderItemAddition(ProductId, 1m), null!] };
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("Gifts[1]", error.PropertyName);
+    }
+
+    [Fact]
+    public void TwoNullLinesAreNotARepeatedVariant()
+    {
+        var result = _save.Validate(Command(items: [null!, null!]));
+
+        Assert.Equal(["Items[0]", "Items[1]"], result.Errors.Select(error => error.PropertyName));
+    }
+
     // Spec 2026-11-23: Gifts null conserva los guardados, vacía los quita; una variante una sola vez.
     [Fact]
     public void RejectsTheSameVariantTwiceAsAGift()
@@ -56,6 +85,72 @@ public sealed class SaveOrderEditsValidatorTests
     [Fact]
     public void AcceptsAGiftOfAPaidVariant() =>
         Assert.True(_save.Validate(Command() with { Gifts = [new OrderItemAddition(ProductId, 1m)] }).IsValid);
+
+    // Tarjeta 941: el motivo del ajuste, hasta 200 caracteres ya recortado, marcado en su propia posición.
+    [Fact]
+    public void AReasonOverTwoHundredCharactersPointsAtItsOwnEntry()
+    {
+        var command = Command() with
+        {
+            WholesaleReasons = [new(Guid.CreateVersion7(), "Corto"), new(Guid.CreateVersion7(), new string('x', 201))],
+        };
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("WholesaleReasons[1].Reason", error.PropertyName);
+    }
+
+    [Fact]
+    public void AReasonIsMeasuredAfterTrimming()
+    {
+        var command = Command() with
+        {
+            WholesaleReasons =
+            [
+                new(Guid.CreateVersion7(), "  " + new string('x', 200) + "  "),
+                new(Guid.CreateVersion7(), null),
+                new(Guid.CreateVersion7(), string.Empty),
+            ],
+        };
+
+        Assert.True(_save.Validate(command).IsValid);
+    }
+
+    [Fact]
+    public void ARepeatedVariantInTheReasonsIsRejected()
+    {
+        var variantId = Guid.CreateVersion7();
+        var command = Command() with { WholesaleReasons = [new(variantId, "Uno"), new(variantId, "Dos")] };
+
+        AssertFailsOn(_save.Validate(command), "WholesaleReasons");
+    }
+
+    // Un elemento nulo se saltaba ChildRules y reventaba después (500): es un 422 en su posición.
+    [Fact]
+    public void ANullReasonEntryIsRejected()
+    {
+        var command = Command() with { WholesaleReasons = [null!] };
+
+        AssertFailsOn(_save.Validate(command), "WholesaleReasons[0]");
+    }
+
+    // PostgreSQL no guarda el NUL en un texto: sin la regla el guardado sale 500.
+    [Fact]
+    public void AReasonWithANullCharacterPointsAtItsOwnEntry()
+    {
+        var command = Command() with { WholesaleReasons = [new(Guid.CreateVersion7(), "a\0b")] };
+
+        var error = Assert.Single(_save.Validate(command).Errors);
+
+        Assert.Equal("WholesaleReasons[0].Reason", error.PropertyName);
+    }
+
+    [Fact]
+    public void ReasonsAreOptional()
+    {
+        Assert.True(_save.Validate(Command() with { WholesaleReasons = null }).IsValid);
+        Assert.True(_save.Validate(Command() with { WholesaleReasons = [] }).IsValid);
+    }
 
     [Fact]
     public void AcceptsACompleteEdit()

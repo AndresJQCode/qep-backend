@@ -27,6 +27,7 @@ public sealed partial class WholesaleOrderEventApplier(
     OwnCodeSuggester codes,
     SupplierProductPreference preference,
     IPurchasesAuditPublisher auditPublisher,
+    IPurchaseOrderEventPublisher events,
     IPurchasesUnitOfWork unitOfWork,
     ILogger<WholesaleOrderEventApplier> logger)
 {
@@ -77,11 +78,12 @@ public sealed partial class WholesaleOrderEventApplier(
                 line.Quantity,
                 PurchaseOrderMath.NetOfVat(line.UnitPrice, line.TaxPercentage),
                 line.TaxPercentage,
-                line.UnitPrice))
+                line.UnitPrice,
+                line.ChangeReason))
             .ToList();
         // Spec 2026-12-17 rama 1 (R2): la foto de los totales viaja con la aprobación; nula en un evento publicado antes
         // del cambio, y la orden queda con envío y retenciones en 0 (R6).
-        if (!order.ApplyWholesalerApproval(finalLines, now, approval.Totals))
+        if (!order.ApplyWholesalerApproval(finalLines, now, approval.Totals, approval.RemovedReasons))
         {
             // D-21: repetido o fuera de orden (ya confirmada, recibida o cancelada): nada cambia.
             LogRepeated(logger, approval.BuyerTenantId, approval.PurchaseOrderId, order.Status);
@@ -90,6 +92,8 @@ public sealed partial class WholesaleOrderEventApplier(
 
         await LinkCatalogAsync(order, now, cancellationToken);
         Audit(order, PurchasesAuditActions.Confirmed, now);
+        // Tarjeta 943: sólo acá, después de saber que confirmó, y en el mismo SaveChanges que la orden.
+        events.PublishWholesaleConfirmed(order, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return WholesaleEventOutcome.Applied;
     }

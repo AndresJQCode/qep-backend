@@ -5,7 +5,6 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -30,7 +29,8 @@ public sealed class AuthorizationScopeTests
         }
     }
 
-    private static Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenSpiedAsync(ConcurrentQueue<Call> calls) =>
+    // Host propio: cambia servicios del contenedor.
+    private static Task<(TestDatabase Database, QepApiFactory Factory)> OpenSpiedAsync(ConcurrentQueue<Call> calls) =>
         OpenAsync(configureServices: services =>
             services.AddScoped<WmsAuthorization>(provider => new SpyAuthorization(provider.GetRequiredService<ITenantModules>(), calls)));
 
@@ -81,9 +81,8 @@ public sealed class AuthorizationScopeTests
     [Fact]
     public async Task AnotherTenantsDocumentIsStill403BeforeAnythingIsLoaded()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 1);
         using var intruder = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);

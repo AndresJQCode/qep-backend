@@ -201,6 +201,44 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
         Assert.Empty(PermissionsOf(catalog, "billing", "pos."));
     }
 
+    /// <summary>Spec 2026-12-30 (restaurante): los cinco permisos (el quinto, cancelar platos, es de la 907), sólo de admin salvo ver el salón, que también lleva el
+    /// Cajero.</summary>
+    [Fact]
+    public async Task TheCatalogNamesTheRestaurantPermissions()
+    {
+        var factory = host.Factory();
+        await SeedRolesAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        client.DefaultRequestHeaders.Add("X-Permissions", "advisorship.read");
+
+        var catalog = await client.GetFromJsonAsync<CatalogPayload>(
+            $"/api/v1/tenants/{TenantId}/authorization/catalog", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(catalog);
+        CatalogPermissionPayload[] expected =
+        [
+            new("restaurant.item.cancel", "Cancelar platos",
+                "Permite cancelar, con un motivo, un plato ya enviado.", "Pos", "high"),
+            new("restaurant.kitchen.operate", "Trabajar en la cocina",
+                "Permite trabajar las comandas en la cocina.", "Pos", "medium"),
+            new("restaurant.layout.manage", "Armar el salón",
+                "Permite cambiar las medidas, zonas, mesas y elementos del salón, qué categorías no pasan por cocina y la propina sugerida.", "Pos", "medium"),
+            new("restaurant.table.read", "Ver el salón",
+                "Permite ver el salón, sus mesas y las cuentas abiertas.", "Pos", "low"),
+            new("restaurant.table.serve", "Atender mesas",
+                "Permite abrir, mover y liberar la cuenta de una mesa, pedirla, enviar sus comandas y marcar lo entregado.", "Pos", "medium"),
+        ];
+        Assert.Equal(
+            expected,
+            catalog.Permissions
+                .Where(permission => permission.Permission.StartsWith("restaurant.", StringComparison.Ordinal))
+                .OrderBy(permission => permission.Permission, StringComparer.Ordinal));
+        Assert.Equal(
+            expected.Select(permission => permission.Permission).ToArray(),
+            PermissionsOf(catalog, "admin", "restaurant."));
+        Assert.Equal(["restaurant.table.read"], PermissionsOf(catalog, "cashier", "restaurant."));
+    }
+
     /// <summary>
     /// Spec 2026-11-16: el catálogo dice en qué fila (entidad) y columna (acción) de la matriz de roles va
     /// cada permiso, con los nombres en pantalla, para que el front no los traduzca con un diccionario

@@ -137,4 +137,18 @@ public sealed class GetHrFileDownloadUrlHandlerTests
         Assert.Equal("authorization.denied", thrown.Code);
         Assert.False(world.Usage.Asked);
     }
+
+    [Fact]
+    public async Task AResumeFileAlsoNeedsEmployeeRead()
+    {
+        var onlyContract = new World([HrDocumentKind.Resume], HrPermissions.ContractRead);
+        var both = new World([HrDocumentKind.Resume], HrPermissions.ContractRead, HrPermissions.EmployeeRead);
+
+        var thrown = await Assert.ThrowsAsync<RequestForbiddenException>(() => onlyContract.AskAsync());
+        var result = await both.AskAsync();
+
+        Assert.Equal("authorization.denied", thrown.Code);
+        Assert.False(onlyContract.Store.Signed_);
+        Assert.Equal("https://files.test/signed", result.Url);
+    }
 }

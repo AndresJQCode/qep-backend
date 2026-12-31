@@ -79,6 +79,11 @@ public static class OrderChangeSummary
     public static string GiftQuantityChanged(string productName, decimal from, decimal to, HistoryFormat format) =>
         Trim($"Cambió la cantidad del regalo {productName}: {format.Number(from)} → {format.Number(to)}.");
 
+    // Tarjeta 941: sin el texto del motivo, como las notas.
+    public static string ChangeReasonChanged(string productName) => Trim($"Cambió el motivo del ajuste de {productName}.");
+
+    public static string ChangeReasonRemoved(string productName) => Trim($"Quitó el motivo del ajuste de {productName}.");
+
     public static string RetailChanged(bool isRetail) => isRetail
         ? "Marcó el pedido como detal: ninguna línea recibe descuento."
         : "Quitó el detal: las líneas vuelven a su descuento por escala.";

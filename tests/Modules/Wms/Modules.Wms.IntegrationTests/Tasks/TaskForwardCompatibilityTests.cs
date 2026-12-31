@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Infrastructure.Workers;
@@ -22,7 +21,7 @@ public sealed class TaskForwardCompatibilityTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static TaskLeaseSweeper SweeperOf(QepApiFactory factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
+        factory.Services.GetRequiredService<TaskLeaseSweeper>();
 
     private static WarehouseTask ClaimedMove(LedgerSetup s, Guid destination)
     {
@@ -31,6 +30,7 @@ public sealed class TaskForwardCompatibilityTests
         return task;
     }
 
+    // Host propio: deja DDL en la base.
     [Fact]
     public async Task TheSweeperSkipsATaskOfATypeThisBuildDoesNotKnow()
     {
@@ -52,6 +52,7 @@ public sealed class TaskForwardCompatibilityTests
         Assert.Equal("InProgress", await ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", future.Id)));
     }
 
+    // Host propio: deja DDL en la base.
     [Fact]
     public async Task TheSweeperSkipsATaskWithALineStatusThisBuildDoesNotKnow()
     {
@@ -76,9 +77,8 @@ public sealed class TaskForwardCompatibilityTests
     [Fact]
     public async Task TheSweeperSkipsATaskWithASourceThisBuildDoesNotKnow()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var known = ClaimedMove(s, destination);
@@ -93,6 +93,7 @@ public sealed class TaskForwardCompatibilityTests
         Assert.Equal("InProgress", await ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", future.Id)));
     }
 
+    // Host propio: deja DDL en la base.
     [Fact]
     public async Task TheBoardCountsOnlyTheIncidentTypesThisBuildKnows()
     {
@@ -112,6 +113,7 @@ public sealed class TaskForwardCompatibilityTests
         Assert.Equal(1, (await response.Content.ReadFromJsonAsync<TaskBoardDto>(Ct))!.OpenIncidents);
     }
 
+    // Host propio: deja DDL en la base.
     [Fact]
     public async Task TheBoardIgnoresTypesAndStatusesThisBuildDoesNotKnow()
     {

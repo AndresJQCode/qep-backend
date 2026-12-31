@@ -16,9 +16,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task CalculatingCreatesNoTaskAndMovesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -76,9 +75,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task TheSameDataAndParametersGiveTheSameProposal()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -97,9 +95,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ComfortLevelsOnlyKeepsEveryDestinationInComfortLevels()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -114,9 +111,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task SameAisleOnlyKeepsEveryDestinationInItsAisle()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -135,9 +131,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task WithoutLayoutIs422NoLayout()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory, withLayout: false);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -152,9 +147,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task WithoutActiveProfileIs422NoActiveProfile()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
 
@@ -169,9 +163,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task AnInvalidBodyIs422ValidationFailedWithItsField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
 
@@ -186,9 +179,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task CalculatingWithoutIdempotencyKeyIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         using var client = CreatePlanner(factory);
 
@@ -201,9 +193,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task TheSameKeyRepeatsTheResponseAndWithAnotherBodyIs409Reused()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -224,9 +215,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task GetOfAnotherWarehousesProposalIs404AndAnotherTenantsRouteIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         var other = await CreateWarehouseAsync(site.Setup.Manager, "MED");
@@ -260,9 +250,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task AReaderCanGetButNotCalculate()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var planner = CreatePlanner(factory);
@@ -280,9 +269,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task AGetShowsStaleWithoutWritingWhenExpiredOrTheLayoutChanged()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
@@ -303,9 +291,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task FiveThousandBinsAnswerWithoutAQueryPerBin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         // Cinco mil copias vacías de un bin de la estantería 1, con su código y su ruta.

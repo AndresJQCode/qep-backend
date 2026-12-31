@@ -9,9 +9,8 @@ public sealed class StagingMigrationTests
     [Fact]
     public async Task StageLinesNeedAVariantOrAUnit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var subject = await ScalarAsync<string>(
             database, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'CK_task_lines_subject'");
@@ -38,9 +37,8 @@ public sealed class StagingMigrationTests
     [Fact]
     public async Task TheStatusChecksTakeStagedAndShipped()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var checks = await ScalarAsync<string>(
             database,

@@ -247,12 +247,14 @@ public static class OrderEndpoints
         string? timeZone = null,
         string? fulfillmentStatus = null,
         string? invoiced = null,
-        string? wholesaleApproval = null)
+        string? wholesaleApproval = null,
+        string? clientName = null)
     {
         var result = await dispatcher.QueryAsync(
             new ListOrdersQuery(
                 tenantId, clientId, advisorId, status, paymentStatus, convertedFrom, convertedTo,
-                clientCuc, orderNumber, source, page, pageSize, timeZone, fulfillmentStatus, invoiced, wholesaleApproval),
+                clientCuc, orderNumber, source, page, pageSize, timeZone, fulfillmentStatus, invoiced, wholesaleApproval,
+                clientName),
             cancellationToken);
         return Results.Ok(new OrdersPageResponse(
             result.Items.Select(ToListItemResponse).ToArray(),
@@ -277,12 +279,13 @@ public static class OrderEndpoints
         string? source = null,
         string? timeZone = null,
         string? fulfillmentStatus = null,
-        string? invoiced = null)
+        string? invoiced = null,
+        string? clientName = null)
     {
         var accepted = await dispatcher.SendAsync(
             new ExportOrdersCommand(
                 tenantId, clientId, advisorId, status, paymentStatus, convertedFrom, convertedTo,
-                clientCuc, orderNumber, source, timeZone, fulfillmentStatus, invoiced),
+                clientCuc, orderNumber, source, timeZone, fulfillmentStatus, invoiced, clientName),
             cancellationToken);
         return Results.Accepted(value: new ExportJobAcceptedResponse(accepted.JobId, accepted.RequestedAt));
     }
@@ -464,12 +467,14 @@ public static class OrderEndpoints
     }
 
     // Spec 2026-11-23: los regalos son variante y cantidad. Se conserva el null: al editar es «no los toques», al crear «sin regalos».
+    // En los tres mapeos un elemento nulo pasa a propósito (tarjeta 947): el validador lo marca en su posición. Quitarlo
+    // guardaría un pedido que nadie pidió y correría las posiciones.
     private static OrderItemAddition[]? ToGiftAdditions(IReadOnlyList<OrderGiftLineRequest>? gifts) =>
-        gifts?.Select(gift => new OrderItemAddition(gift.VariantId, gift.Quantity)).ToArray();
+        gifts?.Select(gift => gift is null ? null! : new OrderItemAddition(gift.VariantId, gift.Quantity)).ToArray();
 
     private static OrderItemAddition[] ToAdditions(IReadOnlyList<OrderEditItemRequest>? items) =>
         (items ?? [])
-            .Select(item => new OrderItemAddition(item.VariantId, item.Quantity, item.UnitPrice))
+            .Select(item => item is null ? null! : new OrderItemAddition(item.VariantId, item.Quantity, item.UnitPrice))
             .ToArray();
 
     private static async Task<IResult> AddOrderItemsAsync(
@@ -480,8 +485,8 @@ public static class OrderEndpoints
         IOrderResponseComposer composer,
         CancellationToken cancellationToken)
     {
-        var toAdd = request.ToAdd
-            .Select(item => new OrderItemAddition(item.VariantId, item.Quantity))
+        var toAdd = (request.ToAdd ?? [])
+            .Select(item => item is null ? null! : new OrderItemAddition(item.VariantId, item.Quantity))
             .ToArray();
         var detail = await dispatcher.SendAsync(
             new AddOrderItemsCommand(tenantId, orderId, toAdd),
@@ -507,7 +512,7 @@ public static class OrderEndpoints
                 request.IsRetail, request.Shipping, request.Billing, request.WithholdingTaxRateIds, request.BillingAccount,
                 OperationCityChoices.From(request.OperationCityId, "order"), request.WithholdingPercentages,
                 request.ClearedWithholdingTypes, request.OrderDate, ToGiftAdditions(request.Gifts), request.Delivery,
-                request.PaymentMode),
+                request.PaymentMode, request.WholesaleReasons),
             cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{detail.Order.Version}\"";
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
@@ -560,7 +565,7 @@ public static class OrderEndpoints
                 request.Shipping, request.Billing, request.WithholdingTaxRateIds, request.BillingAccount,
                 OperationCityChoices.From(request.OperationCityId, "order"), request.WithholdingPercentages,
                 request.ClearedWithholdingTypes, request.OrderDate, request.BillingCompanyId,
-                ToGiftAdditions(request.Gifts), request.Delivery, request.PaymentMode),
+                ToGiftAdditions(request.Gifts), request.Delivery, request.PaymentMode, request.WholesaleReasons),
             cancellationToken);
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
     }
@@ -568,12 +573,12 @@ public static class OrderEndpoints
     private static (IReadOnlyList<OrderItemAddition> Items, OrderEditProofs Proofs) ToEdits(
         SaveOrderEditsRequest request) =>
         (
-            (request.Items ?? [])
-                .Select(item => new OrderItemAddition(item.VariantId, item.Quantity, item.UnitPrice))
-                .ToArray(),
+            ToAdditions(request.Items),
             new OrderEditProofs(
                 (request.Proofs?.Add ?? [])
-                    .Select(addition => new OrderEditProofAddition(addition.FileId, addition.Amount, addition.PaidOn))
+                    .Select(addition => addition is null
+                        ? null!
+                        : new OrderEditProofAddition(addition.FileId, addition.Amount, addition.PaidOn))
                     .ToArray(),
                 request.Proofs?.Update ?? [],
                 request.Proofs?.RemoveIds ?? []));

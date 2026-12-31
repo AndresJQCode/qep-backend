@@ -92,6 +92,23 @@ public sealed class RegisterHandlersTests
         Assert.False(context.Session.OpenedBeforeToday);
     }
 
+    // Spec 911: los tres medios siempre, también en la propina, y en cero cuando sólo se vendió en mostrador.
+    [Fact]
+    public async Task ACounterRegisterCarriesTheThreeTipTotalsInZero()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        session.RegisterSale(Sale(session), Now);
+
+        var context = await Context(bed, Operator).HandleAsync(
+            new GetRegisterContextQuery(TenantId), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [new PosPaymentTotalResponse("Cash", 0m), new("Card", 0m), new("Transfer", 0m)],
+            context.Session!.TipTotals);
+        Assert.Equal(117_890m, context.Session.ExpectedCash);
+    }
+
     // 04:00 UTC del 7 son las 23:00 del 6 en Bogotá: la caja quedó abierta desde ayer aunque la
     // fecha UTC sea la misma (spec, endpoint 1, openedBeforeToday).
     [Fact]

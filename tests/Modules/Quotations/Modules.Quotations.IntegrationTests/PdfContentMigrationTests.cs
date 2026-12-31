@@ -183,17 +183,25 @@ public sealed class PdfContentMigrationTests
     private static async Task<TestDatabase> MigrateWithTenantsAsync()
     {
         var database = await StartEmptyDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        await using var context = NewContext(connectionString);
-        var migrator = context.GetService<IMigrator>();
-        var migrations = context.Database.GetMigrations().ToList();
-        var target = migrations.Single(id => id.EndsWith("_AddPdfSections", StringComparison.Ordinal));
-        var previous = migrations[migrations.IndexOf(target) - 1];
+        try
+        {
+            var connectionString = database.GetConnectionString();
+            await using var context = NewContext(connectionString);
+            var migrator = context.GetService<IMigrator>();
+            var migrations = context.Database.GetMigrations().ToList();
+            var target = migrations.Single(id => id.EndsWith("_AddPdfSections", StringComparison.Ordinal));
+            var previous = migrations[migrations.IndexOf(target) - 1];
 
-        await migrator.MigrateAsync(previous, TestContext.Current.CancellationToken);
-        await ExecuteAsync(connectionString, TenantsSql);
-        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
-        return database;
+            await migrator.MigrateAsync(previous, TestContext.Current.CancellationToken);
+            await ExecuteAsync(connectionString, TenantsSql);
+            await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+            return database;
+        }
+        catch
+        {
+            await database.DisposeAsync();
+            throw;
+        }
     }
 
     private static async Task<List<(string Section, bool Enabled, bool InQuotation, bool InOrder, string Title, string Html)>> RowsAsync(

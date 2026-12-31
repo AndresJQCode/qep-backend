@@ -97,6 +97,27 @@ public sealed class CatalogVariantUsageCheckerTests(PostgresTestServer server) :
         Assert.Equal(new HashSet<Guid> { alsoLive }, used.ToHashSet());
     }
 
+    // Spec 907: un plato de una cuenta de mesa usa su variante hasta que se cobre; la de otro tenant no cuenta.
+    [Fact]
+    public async Task CheckerFindsVariantUsedOnlyByACheckItem()
+    {
+        await using var database = await server.CreateDatabaseAsync();
+        await CreateLineTablesAsync(database);
+
+        var served = Guid.CreateVersion7();
+        var unused = Guid.CreateVersion7();
+        var otherTenants = Guid.CreateVersion7();
+        await ExecuteAsync(database, $"""
+            INSERT INTO pos.check_items (tenant_id, variant_id) VALUES ('{TenantId}', '{served}'), ('{OtherTenantId}', '{otherTenants}');
+            """);
+
+        await using var catalog = CatalogFor(database);
+        var used = await new CatalogVariantUsageChecker(catalog).FindUsedAsync(
+            TenantId, [served, unused, otherTenants], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new HashSet<Guid> { served }, used.ToHashSet());
+    }
+
     // WMS-D: una variante con movimientos o saldos en el ledger no se borra (spec 2026-10-31 §17), aunque ninguna línea la venda.
     [Fact]
     public async Task CheckerFindsVariantUsedOnlyByAWmsMovementOrBalance()
@@ -397,6 +418,7 @@ public sealed class CatalogVariantUsageCheckerTests(PostgresTestServer server) :
             CREATE TABLE quotations.order_items (order_id uuid NOT NULL REFERENCES quotations.orders (id), variant_id uuid NOT NULL);
             CREATE TABLE pos.sales (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
             CREATE TABLE pos.sale_lines (sale_id uuid NOT NULL REFERENCES pos.sales (id), variant_id uuid NOT NULL);
+            CREATE TABLE pos.check_items (tenant_id uuid NOT NULL, variant_id uuid NOT NULL);
             CREATE SCHEMA wms;
             CREATE TABLE wms.stock_movements (tenant_id uuid NOT NULL, variant_id uuid NOT NULL);
             CREATE TABLE wms.stock_balances (tenant_id uuid NOT NULL, variant_id uuid NOT NULL);

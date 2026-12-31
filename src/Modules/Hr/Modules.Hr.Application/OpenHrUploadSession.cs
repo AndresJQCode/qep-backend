@@ -1,5 +1,4 @@
 using BuildingBlocks.Application;
-using Modules.Hr.Domain;
 using Modules.Tenancy.Application;
 
 namespace Modules.Hr.Application;
@@ -27,13 +26,7 @@ public sealed class OpenHrUploadSessionHandler(
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.ContractRead, HrPermissions.ContractManage);
 
-        if (!HrDocumentPolicy.IsValidDeclaration(command.FileName, command.MimeType, command.SizeBytes))
-        {
-            throw new HrDomainException(HrErrorCodes.FileInvalid, "The file must be a PDF of up to 10 MB.");
-        }
-
-        var session = await store.OpenUploadAsync(
-            command.TenantId, command.FileName.Trim(), HrDocumentPolicy.MimeType, command.SizeBytes, cancellationToken);
-        return new HrUploadSessionDto(session.FileId, session.UploadUrl.AbsoluteUri, session.Headers);
+        return await HrDocumentUploads.OpenAsync(
+            store, command.TenantId, command.FileName, command.MimeType, command.SizeBytes, cancellationToken);
     }
 }

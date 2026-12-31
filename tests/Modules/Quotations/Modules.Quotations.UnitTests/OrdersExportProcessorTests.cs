@@ -1798,6 +1798,40 @@ public sealed class OrdersExportProcessorTests
             repository.LastExportSearch);
     }
 
+    // Spec 934: el trabajo guarda el texto y los ids se vuelven a resolver al correr, cruzados con los del CUC.
+    [Fact]
+    public async Task FiltersByTheStoredClientNameAndCuc()
+    {
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001"));
+        var customers = new StubQuotationCustomerLookup(DefaultCustomer);
+        customers.IdsByCuc.UnionWith([Guid.CreateVersion7(), ClientId]);
+        customers.IdsByNameOrBusinessName.UnionWith([ClientId, Guid.CreateVersion7()]);
+        var job = NewJob(new OrdersExportFilters(null, null, null, null, null, null, "CUC-001", null, ClientName: "perez"));
+
+        await NewProcessor(repository, customers: customers).ProcessAsync(job, TestContext.Current.CancellationToken);
+
+        Assert.Equal("perez", customers.LastNameOrBusinessNameTerm);
+        Assert.Equal([ClientId], repository.LastExportSearch!.ClientIds!);
+    }
+
+    [Fact]
+    public async Task AJobStoredBeforeTheClientNameRunsWithoutThatFilter()
+    {
+        var repository = new StubOrderListRepository(NewRow("PED-2026-0001"));
+        var job = ExportJob.Enqueue(
+            Guid.CreateVersion7(),
+            TenantId,
+            Guid.CreateVersion7(),
+            ExportJobKind.Orders,
+            $$"""{"ConvertedFrom":"{{From:yyyy-MM-dd}}","ConvertedTo":"{{To:yyyy-MM-dd}}","ClientCuc":null}""",
+            Now);
+
+        var result = await NewProcessor(repository).ProcessAsync(job, TestContext.Current.CancellationToken);
+
+        Assert.Null(repository.LastExportSearch!.ClientIds);
+        Assert.Equal(1, result.RowCount);
+    }
+
     // Spec 2026-11-16 §4: el rango corta por la fecha del pedido, que ya es un día del tenant; la zona guardada en el
     // trabajo (o su ausencia, en uno viejo) no lo mueve.
     [Theory]

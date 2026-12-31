@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -27,7 +26,7 @@ public sealed class WmsUrgentFreePushOutboxTests
 
     private sealed record UrgentFree(Guid TenantId, Guid MemberId, Guid TaskId, Guid WarehouseId, Guid EventId);
 
-    private static async Task<IReadOnlyList<UrgentFree>> UrgentFreeAsync(PostgreSqlContainer database)
+    private static async Task<IReadOnlyList<UrgentFree>> UrgentFreeAsync(TestDatabase database)
     {
         var json = await ScalarAsync<string>(
             database,
@@ -45,7 +44,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         ];
     }
 
-    private static Task<long> CountAsync(PostgreSqlContainer database, string eventName) =>
+    private static Task<long> CountAsync(TestDatabase database, string eventName) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = @name", ("name", eventName));
 
     private static async Task SetPushAsync(HttpClient manager, string mode, long version)
@@ -59,14 +58,14 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static async Task<Guid> PriorityEventOfAsync(PostgreSqlContainer database, Guid taskId) =>
+    private static async Task<Guid> PriorityEventOfAsync(TestDatabase database, Guid taskId) =>
         await ScalarAsync<Guid>(
             database,
             "SELECT id FROM wms.task_events WHERE task_id = @task AND kind = 'PriorityChanged' ORDER BY recorded_at DESC, id DESC LIMIT 1",
             ("task", taskId));
 
     private static async Task<(LedgerSetup S, TaskDto Task, Guid Actor)> ArrangeAsync2(
-        PostgreSqlContainer database, QepApiFactory factory, Guid? assignTo = null)
+        TestDatabase database, QepApiFactory factory, Guid? assignTo = null)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -78,6 +77,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         return (s, task, actor);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task PushOnlyUrgentIsSentWhenTheSettingIsWarehouseOperators()
     {
@@ -117,7 +117,7 @@ public sealed class WmsUrgentFreePushOutboxTests
     }
 
     private static async Task<Guid[]> RecipientsAfterRaisingAsync(
-        PostgreSqlContainer database, LedgerSetup s, TaskDto task, FixedDirectory members, string? mode)
+        TestDatabase database, LedgerSetup s, TaskDto task, FixedDirectory members, string? mode)
     {
         await SetPushAsync(s.Manager, "WarehouseOperators", 0);
         if (mode is not null)
@@ -129,6 +129,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         return [.. (await UrgentFreeAsync(database)).Select(message => message.MemberId).Order()];
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task ManualTypeUrgentFreeNoticesTheWarehouseSupervisorsNotTheOperators()
     {
@@ -150,6 +151,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(0, await CountAsync(database, NoticeEvent));
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     // D-12 ajustada en R4: con el motor, la oferta al operario ya es el aviso; la urgente libre de un tipo Automatic no manda push a nadie.
     public async Task AutomaticTypeUrgentFreeNoticesNobodyBecauseTheEngineOffersIt()
@@ -169,6 +171,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Empty(recipients);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task FreeTypeUrgentFreeStillNoticesTheOperators()
     {
@@ -188,6 +191,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.DoesNotContain(WmsPermissions.TaskManage, members.Asked);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task OffSettingNoticesNobody()
     {
@@ -207,6 +211,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Empty(members.Asked);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task ActorIsNeverNoticed()
     {
@@ -228,9 +233,8 @@ public sealed class WmsUrgentFreePushOutboxTests
     [Fact]
     public async Task SuspendedSupervisorIsSkipped()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, task, _) = await ArrangeAsync2(database, factory);
         var supervisor = await SeedCallerMembershipAsync(factory, subjectId: OperatorSubject);
         var suspended = await SeedCallerMembershipAsync(factory, subjectId: SecondOperatorSubject);
@@ -241,6 +245,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal([supervisor], recipients);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task PushOnlyUrgentIsNotSentWhenTheSettingIsOff()
     {
@@ -264,6 +269,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Empty(members.Asked);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task AssigneeOfAnUrgentTaskGetsTheBellRegardlessOfTheSetting()
     {
@@ -290,6 +296,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Empty(members.Asked);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task ActorOfTheChangeIsNotNotified()
     {
@@ -307,6 +314,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(0, await CountAsync(database, UrgentFreeEvent));
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task MoreThanTwoHundredOperatorsAreCapped()
     {
@@ -325,6 +333,7 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(200, await CountAsync(database, UrgentFreeEvent));
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task AnOperatorLookupFailureNeverFailsThePriorityChange()
     {

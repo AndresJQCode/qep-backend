@@ -50,9 +50,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task CreatingAWarehouseReturns201WithItsVirtualsAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Post, WarehousesUrl, new { code = "bog", name = "Bogotá" }), Ct);
@@ -76,9 +75,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task ADuplicateCodeIs422CodeTaken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         await CreateAsync(client, "BOG", "Bogotá");
 
@@ -91,9 +89,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task AnInvalidCodeIs422CodeInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Post, WarehousesUrl, new { code = "BO G", name = "Bogotá" }), Ct);
@@ -105,9 +102,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task AnEmptyNameIs422ValidationFailedWithTheField()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(Write(HttpMethod.Post, WarehousesUrl, new { code = "BOG", name = "" }), Ct);
@@ -122,9 +118,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task AnUnknownCityIs422CityUnknown()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(
@@ -137,9 +132,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task AKnownCityComesBackWithItsName()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var cityId = await AnyCityIdAsync(factory);
 
@@ -152,9 +146,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task UpdatingWithAStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var url = $"{WarehousesUrl}/{created.GetProperty("id").GetGuid()}";
@@ -168,9 +161,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task UpdatingRenamesDeactivatesAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -204,9 +196,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task SettingThePrincipalMovesTheFlag()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateAsync(client, "BOG", "Bogotá");
         var second = await CreateAsync(client, "MED", "Medellín");
@@ -245,9 +236,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task SettingThePrincipalTwiceChangesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -266,9 +256,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task SettingThePrincipalWithAStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -282,9 +271,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task SettingThePrincipalOfAnotherTenantIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -304,9 +292,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task TheSwitchRouteIs403ForAnotherTenantAnd412OnAStaleVersion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var id = (await CreateAsync(client, "BOG", "Bogotá")).GetProperty("id").GetGuid();
         using var intruder = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -327,9 +314,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task TheSwitchRouteTurnsOnAuditsOnceAndValidatesTheHours()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -364,9 +350,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task SettingThePrincipalWithoutPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -380,9 +365,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task SettingAnInactiveWarehouseAsPrincipalIs422AndChangesNothing()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateAsync(client, "BOG", "Bogotá");
         var firstId = first.GetProperty("id").GetGuid();
@@ -407,9 +391,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task DeactivatingThePrincipalIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var created = await CreateAsync(client, "BOG", "Bogotá");
         var id = created.GetProperty("id").GetGuid();
@@ -428,9 +411,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task ListingWarehousesShowsIsPrincipal()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var first = await CreateAsync(client, "BOG", "Bogotá");
         await CreateAsync(client, "MED", "Medellín");
@@ -450,9 +432,8 @@ public sealed class WarehouseApiTests
     [Fact]
     public async Task AnUnknownWarehouseIs404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
 
         var response = await client.SendAsync(

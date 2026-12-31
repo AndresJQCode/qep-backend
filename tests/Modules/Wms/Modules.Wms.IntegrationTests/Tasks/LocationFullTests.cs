@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.PutawayTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -22,7 +21,7 @@ public sealed class LocationFullTests
 
     // 10 recibidas en el muelle, cuatro bins de almacenamiento con prioridades 9, 8, 7 y 6 (el bin A-01-02 de la siembra queda
     // último), una tarea de una línea y el operario que ya la reclamó (le sugiere S-01, S-02 y S-03).
-    private static async Task<Floor> ArrangeFloorAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Floor> ArrangeFloorAsync(TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var created = new List<Guid>();
@@ -37,15 +36,14 @@ public sealed class LocationFullTests
         return new Floor(s, [.. created], client, await NextAsync(client, s.WarehouseId), worker);
     }
 
-    private static Task<long> CountOf(PostgreSqlContainer database, string table, string where = "true") =>
+    private static Task<long> CountOf(TestDatabase database, string table, string where = "true") =>
         ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table} WHERE {where}");
 
     [Fact]
     public async Task ReportsTheFullBinCreatesTheIncidentAndTheCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = Guid.NewGuid().ToString();
@@ -78,9 +76,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task ReSuggestsExcludingEveryBinReportedFullForTheLine()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         Assert.Equal(floor.Bins[..3], floor.Task.Lines[0].SuggestedLocations.Select(value => value.LocationId));
@@ -103,9 +100,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task AFullBinReportedTwiceIsNotSuggestedAgainAndSharesTheOpenCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
 
@@ -121,9 +117,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task LeavesNoSuggestionWhenNothingIsLeft()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // El otro bin candidato (A-01-02) está bloqueado: al reportar lleno el único que queda, no hay a dónde sugerir.
         await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", s.BinA));
@@ -148,9 +143,8 @@ public sealed class LocationFullTests
     [InlineData("Counting")]
     public async Task ABinThatIsNotActiveReportedFullIsIgnoredSilently(string status)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         // El bin sugerido se bloquea (o se pone en conteo) después de que el operario lo recibió, y el operario lo reporta lleno.
@@ -175,9 +169,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task RejectsAMoveTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await TaskTestSupport.CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -198,9 +191,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task RejectsAClosedLine()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var bin = await CreateStorageBinAsync(s, "S-01", priority: 9);
         await ReceiveAtDockAsync(factory, s, 10);
@@ -222,9 +214,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task RejectsAVirtualOrForeignLocation()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var other = await CreateWarehouseAsync(floor.Setup.Manager, "MED");
@@ -251,9 +242,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task IsIdempotentByKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var key = Guid.NewGuid().ToString();
@@ -272,9 +262,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task LeaseLostSavesASyncConflictWithoutTheToken()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var (workerB, clientB) = await SeedOperatorAsync(factory, SecondOperatorSubject);
@@ -303,9 +292,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task ForeignTenantIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -325,9 +313,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task AnOperatorWithoutThePutawayPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         // Ve documentos (la ruta lo exige) pero no tiene wms.putaway.perform, el permiso del tipo de la tarea.
@@ -344,9 +331,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task NoLedgerCallIsMade()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var movements = await CountOf(database, "stock_movements");
@@ -363,9 +349,8 @@ public sealed class LocationFullTests
     [Fact]
     public async Task ConfirmingAfterAFullBinGoesToTheNewSuggestionWithoutReason()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var after = await LocationFullAsync(floor.Client, floor.Task, floor.Bins[0]);

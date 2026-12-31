@@ -6,7 +6,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -21,7 +20,7 @@ public sealed class InventoryLedgerReservationTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<decimal> ReservedAsync(PostgreSqlContainer database, Guid location, Guid variant, Guid? lot = null) =>
+    private static Task<decimal> ReservedAsync(TestDatabase database, Guid location, Guid variant, Guid? lot = null) =>
         ScalarAsync<decimal>(
             database,
             """
@@ -94,9 +93,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task ReservingRaisesReservedAndNeverAboveOnHand()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
 
@@ -121,9 +119,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task ReleasingLowersReserved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 3);
@@ -144,9 +141,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task AMoveCannotTakeWhatIsReserved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         await AllocateAsync(factory, s, s.BinA, 4);
@@ -166,9 +162,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task ACarriedReservationMovesWithTheStockInOneStatement()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 4);
@@ -192,9 +187,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task APartiallyCarriedReservationLeavesTheRestAtOrigin()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 4);
@@ -215,9 +209,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task AReservationNeverLeavesOnHandBelowReserved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 5);
@@ -244,9 +237,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task TwoBatchesWithReservationsInOppositeOrderNeverDeadlock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
         var l1 = await CreateLotAsync(factory, s, s.VariantId, "L1");
@@ -294,9 +286,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task TwoConcurrentCarriesOfTheSameAllocationMoveItOnlyOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 4);
@@ -327,9 +318,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task AReservationOnlyLivesOnAvailableStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 2);
@@ -355,9 +345,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task AShiftObeysTheTrackingRulesAndTheLotOfItsKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         // El perfil se fija con versión 0: antes de que el ledger cree el de defecto.
         var tracked = await CreateVariantAsync(factory, "V2", null, [12]);
@@ -388,9 +377,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task ReversingAMovementThatCarriedAnAllocationLeavesTheAllocationAtTheDestination()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var reservationId = await AllocateAsync(factory, s, s.BinA, 4);
@@ -411,9 +399,8 @@ public sealed class InventoryLedgerReservationTests
     [Fact]
     public async Task TaskLinesCanPointAtAReservationWithARestrictForeignKey()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await ArrangeAsync(database, factory);
 
         Assert.Equal(

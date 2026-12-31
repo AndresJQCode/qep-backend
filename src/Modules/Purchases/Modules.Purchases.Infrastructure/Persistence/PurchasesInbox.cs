@@ -18,7 +18,8 @@ internal sealed class PurchasesInboxMessage : IInboxEntry
     public int Attempts { get; set; }
 }
 
-// Proyección del outbox de plataforma: la lee el consumidor mayorista y la escribe el publicador de la orden recibida.
+// Proyección del outbox de plataforma: la lee el consumidor mayorista y la escribe el publicador de la orden
+// (purchases.order.received.v1 y purchases.order.wholesale-confirmed.v1).
 internal sealed class PurchasesOutboxRecord : IOutboxEntry
 {
     public Guid Id { get; init; }

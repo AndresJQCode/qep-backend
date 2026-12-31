@@ -664,6 +664,11 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The incident for this operation key already exists.", exception);
         }
+        // Último recurso: el candado por tenant de las etiquetas RFID serializa las asociaciones; sólo llega si algo escribe sin él.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, RfidTagModel.TenantEpcIndex))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The RFID tag was assigned by another request.", exception);
+        }
         // Recepción (spec T3a §12 B2). Último recurso en los tres: los candados (por orden, por documento, por fila de la recepción)
         // serializan primero. Un solo documento abierto por orden y una sola recepción en conteo por documento: se relee y se reintenta.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.InboundOpenSourceIndex))

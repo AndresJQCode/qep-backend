@@ -147,6 +147,49 @@ public sealed class GenericInboxClaimsTests
     }
 
     [Fact]
+    public async Task RenewExtendsTheClaimOfTheSameAttempt()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = Guid.CreateVersion7();
+        await ClaimAsync(factory, messageId, Now, Curve);
+
+        Assert.True(await RenewAsync(factory, messageId, 1, Now.AddSeconds(3), TimeSpan.FromMinutes(2)));
+
+        Assert.Equal(new InboxRow(null, Now.AddSeconds(123), 1), await FindAsync(database.GetConnectionString(), messageId));
+    }
+
+    [Fact]
+    public async Task RenewDoesNotTouchAClaimTakenByAnotherAttempt()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = Guid.CreateVersion7();
+        await ClaimAsync(factory, messageId, Now, Curve);
+        await ClaimAsync(factory, messageId, Now.AddHours(1), Curve);
+
+        Assert.False(await RenewAsync(factory, messageId, 1, Now.AddHours(2), TimeSpan.FromMinutes(2)));
+
+        Assert.Equal(
+            new InboxRow(null, Now.AddHours(1).AddSeconds(30), 2), await FindAsync(database.GetConnectionString(), messageId));
+    }
+
+    [Fact]
+    public async Task RenewDoesNotTouchAProcessedMessage()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = Guid.CreateVersion7();
+        await ClaimAsync(factory, messageId, Now, Curve);
+        await MarkProcessedAsync(factory, messageId, Now.AddSeconds(1));
+
+        Assert.False(await RenewAsync(factory, messageId, 1, Now.AddSeconds(2), TimeSpan.FromMinutes(2)));
+
+        Assert.Equal(
+            new InboxRow(Now.AddSeconds(1), Now.AddSeconds(5), 1), await FindAsync(database.GetConnectionString(), messageId));
+    }
+
+    [Fact]
     public async Task MarkProcessedSucceedsOnceAndThenReportsFalse()
     {
         await using var database = await StartDatabaseAsync();
@@ -159,6 +202,29 @@ public sealed class GenericInboxClaimsTests
 
         Assert.False(await MarkProcessedAsync(factory, messageId, Now.AddSeconds(2)));
         Assert.Equal(Now.AddSeconds(1), (await FindAsync(database.GetConnectionString(), messageId))?.ProcessedAt);
+    }
+
+    // Spec 917 (CA-1b): sólo quedan terminados los mensajes que ningún consumidor tiene en el inbox.
+    [Fact]
+    public async Task FinishingUnclaimedMessagesLeavesTheClaimedOnesAlone()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var free = Guid.CreateVersion7();
+        var claimed = Guid.CreateVersion7();
+        await ClaimAsync(factory, claimed, Now, Curve);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+            Assert.Equal(1, await InboxClaims.FinishUnclaimedAsync<StorageInboxMessage>(
+                dbContext, Consumer, [free, claimed], Now.AddSeconds(1), Ct));
+        }
+
+        Assert.Equal(
+            new InboxRow(Now.AddSeconds(1), Now.AddSeconds(1), 0), await FindAsync(database.GetConnectionString(), free));
+        Assert.Null(await ClaimAsync(factory, free, Now.AddDays(1), Curve));
+        Assert.Equal(new InboxRow(null, Now.AddSeconds(5), 1), await FindAsync(database.GetConnectionString(), claimed));
     }
 
     private static async Task<int?> ClaimAsync(
@@ -174,6 +240,14 @@ public sealed class GenericInboxClaimsTests
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
         return await InboxClaims.ScheduleRetryAsync<StorageInboxMessage>(dbContext, Consumer, messageId, now, delay, Ct);
+    }
+
+    private static async Task<bool> RenewAsync(
+        StorageApiFactory factory, Guid messageId, int attempt, DateTimeOffset now, TimeSpan lease)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+        return await InboxClaims.RenewAsync<StorageInboxMessage>(dbContext, Consumer, messageId, attempt, now, lease, Ct);
     }
 
     private static async Task<bool> MarkProcessedAsync(StorageApiFactory factory, Guid messageId, DateTimeOffset now)

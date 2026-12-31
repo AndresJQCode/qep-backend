@@ -17,10 +17,13 @@ public sealed class ReceiptCountApiTests
         string code, decimal expected = 10)
     {
         var f = await CreateAsync();
-        var variant = await f.VariantAsync(code);
-        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Line(variant, expected)).Id);
-        var receipt = await f.StartReceiptAsync(document.Id);
-        return (f, variant, document, receipt);
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
+        {
+            var variant = await f.VariantAsync(code);
+            var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Line(variant, expected)).Id);
+            var receipt = await f.StartReceiptAsync(document.Id);
+            return (f, variant, document, receipt);
+        });
     }
 
     [Fact]

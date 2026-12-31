@@ -16,9 +16,8 @@ public sealed class AdjustmentGetApiTests
     [Fact]
     public async Task GettingAnAdjustmentReturnsTheSameDtoAsTheList()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 5)]));
 
@@ -33,9 +32,8 @@ public sealed class AdjustmentGetApiTests
     [Fact]
     public async Task GettingAnUnknownAdjustmentIs404NotFound()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/adjustments/{Guid.CreateVersion7()}", Ct);
@@ -47,9 +45,8 @@ public sealed class AdjustmentGetApiTests
     [Fact]
     public async Task GettingAnAdjustmentWithoutTheReadPermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 5)]));
         using var nobody = CreateClient(factory, SubjectId, TenantId, WmsPermissions.AdjustmentPropose);

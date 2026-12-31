@@ -42,9 +42,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task WithoutARowTheScheduleIsEmptyInTheTenantZone()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
 
@@ -57,9 +56,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task PutShiftsReplacesTheWholeList()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
 
@@ -90,9 +88,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task RepeatingTheSamePutKeepsTheVersionAndAuditsOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
         var created = await ReadAsync<WarehouseShiftScheduleDto>(await PutAsync(manager, warehouse.Id, 0, null, Item("Mañana", "06:00", "14:00", "Monday")));
@@ -107,9 +104,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task SwappingNamesAndReusingARemovedNameSaves()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
         var created = await ReadAsync<WarehouseShiftScheduleDto>(await PutAsync(
@@ -140,9 +136,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task OnlyRemovingShiftsSavesBumpsTheVersionAndAudits()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
         var created = await ReadAsync<WarehouseShiftScheduleDto>(await PutAsync(
@@ -170,9 +165,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task StaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
         await PutAsync(manager, warehouse.Id, 0, null, Item("Mañana", "06:00", "14:00", "Monday"));
@@ -186,9 +180,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task OverlapAndBadFieldsAre422WithTheirKeys()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
 
@@ -208,9 +201,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task ForeignWarehouseIs403Never404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         await SeedCallerMembershipAsync(factory, OtherTenantId, OtherSubjectId);
         var foreign = await CreateWarehouseAsync(CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions), "MED", OtherTenantId);
@@ -232,9 +224,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task ShiftsNeedTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var warehouse = await CreateWarehouseAsync(CreateManager(factory));
         var reader = CreateReader(factory);
 
@@ -248,9 +239,8 @@ public sealed class ShiftScheduleApiTests
     [Fact]
     public async Task TheDatabaseEnforcesTheNameIndexTheDaysAndTheWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         var warehouse = await CreateWarehouseAsync(manager);
         await PutAsync(manager, warehouse.Id, 0, null, Item("Mañana", "06:00", "14:00", "Monday"));
@@ -273,6 +263,7 @@ public sealed class ShiftScheduleApiTests
         Assert.Equal("FK_warehouse_shift_schedules_warehouse", orphan.ConstraintName);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task CurrentShiftWithoutScheduleIsMaxDurationWithoutTheMark()
     {
@@ -292,6 +283,7 @@ public sealed class ShiftScheduleApiTests
         Assert.Equal(now.AddHours(10), current.ClosesAt);
     }
 
+    // Host propio: cambia servicios del contenedor.
     [Fact]
     public async Task CurrentShiftInsideAShiftAndOutsideOfIt()
     {

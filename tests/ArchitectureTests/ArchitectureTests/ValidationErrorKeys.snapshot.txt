@@ -1129,6 +1129,67 @@ Modules.Pos.Application.PreviewPosSaleValidator | . | lines[]
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | discountPercentage
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | quantity
 Modules.Pos.Application.PreviewPosSaleValidator | lines[] ChildRules | variantId
+Modules.Pos.Application.Restaurant.CancelCheckItemValidator | . | reason
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | cashSessionId
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | customerId
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | expectedTotal
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | id
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | items
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | items[]
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | payments
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | payments[]
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | . | tipAmount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | items[] ChildRules | itemId
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | items[] ChildRules | quantity
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | amount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | amount
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | method
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | reference
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | reference
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
+Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
+Modules.Pos.Application.Restaurant.MoveTableCheckValidator | . | tableId
+Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | guestCount
+Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | id
+Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | tableId
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | elements
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | elements
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | elements[]
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | layout
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | lengthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | tables
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | tables
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | tables[]
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | widthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | zones
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | zones
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | . | zones[]
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | depthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | id
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | kind
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | name
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | rotationDeg
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | elements[] ChildRules | widthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | depthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | id
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | name
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | rotationDeg
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | seats
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | shape
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | tables[] ChildRules | widthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | depthM
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | floorStyle
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | id
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | name
+Modules.Pos.Application.Restaurant.ReplaceFloorLayoutValidator | zones[] ChildRules | widthM
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | . | id
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | . | items
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | . | items[]
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | note
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | quantity
+Modules.Pos.Application.Restaurant.SendKitchenRoundValidator | items[] ChildRules | variantId
+Modules.Pos.Application.Restaurant.UpdateRestaurantSettingsValidator | . | kitchenExcludedCategoryIds
+Modules.Pos.Application.Restaurant.UpdateRestaurantSettingsValidator | . | suggestedTipPercentage
 Modules.Pos.Application.SearchPosCustomersValidator | . | search
 Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize
@@ -1348,6 +1409,7 @@ Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd[]
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | quantity
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | variantId
+Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | notes
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | paymentProofs
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | paymentProofs[]
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | . | updatedProofs
@@ -1371,6 +1433,7 @@ Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | toAdd[] Chil
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | toAdd[] ChildRules | variantId
 Modules.Quotations.Application.ChangeQuotationClientValidator | . | clientId
 Modules.Quotations.Application.ChooseWhatsAppChannelValidator | . | connectionId
+Modules.Quotations.Application.ConvertQuotationToOrderValidator | . | notes
 Modules.Quotations.Application.ConvertQuotationToOrderValidator | . | paymentProofs
 Modules.Quotations.Application.ConvertQuotationToOrderValidator | . | paymentProofs[]
 Modules.Quotations.Application.ConvertQuotationToOrderValidator | paymentProofs[] OrderPaymentProofRequestValidator | amount
@@ -1386,6 +1449,7 @@ Modules.Quotations.Application.CreateOrderValidator | . | globalScaleFloor
 Modules.Quotations.Application.CreateOrderValidator | . | items
 Modules.Quotations.Application.CreateOrderValidator | . | items
 Modules.Quotations.Application.CreateOrderValidator | . | items[]
+Modules.Quotations.Application.CreateOrderValidator | . | notes
 Modules.Quotations.Application.CreateOrderValidator | . | parties
 Modules.Quotations.Application.CreateOrderValidator | . | paymentMethod
 Modules.Quotations.Application.CreateOrderValidator | . | paymentMode
@@ -1486,6 +1550,7 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | . | gifts[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | items
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | items
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | items[]
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | notes
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | paymentMode
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs
@@ -1493,6 +1558,9 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.add[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.update
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | . | shipping
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | wholesaleReasons[]
+Modules.Quotations.Application.PreviewOrderEditsValidator | . | withholdingPercentages[]
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.PreviewOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.PreviewOrderEditsValidator | items[] ChildRules | quantity
@@ -1504,6 +1572,8 @@ Modules.Quotations.Application.PreviewOrderEditsValidator | proofs.update[] Orde
 Modules.Quotations.Application.PreviewOrderEditsValidator | proofs.update[] OrderPaymentProofUpdateRequestValidator | proofId
 Modules.Quotations.Application.PreviewOrderEditsValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewOrderEditsValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.PreviewOrderEditsValidator | wholesaleReasons[] ChildRules | reason
+Modules.Quotations.Application.PreviewOrderEditsValidator | wholesaleReasons[] ChildRules | variantId
 Modules.Quotations.Application.PreviewOrderValidator | . | billingAccount
 Modules.Quotations.Application.PreviewOrderValidator | . | clientId
 Modules.Quotations.Application.PreviewOrderValidator | . | gifts
@@ -1512,6 +1582,7 @@ Modules.Quotations.Application.PreviewOrderValidator | . | globalScaleFloor
 Modules.Quotations.Application.PreviewOrderValidator | . | items
 Modules.Quotations.Application.PreviewOrderValidator | . | items
 Modules.Quotations.Application.PreviewOrderValidator | . | items[]
+Modules.Quotations.Application.PreviewOrderValidator | . | notes
 Modules.Quotations.Application.PreviewOrderValidator | . | parties
 Modules.Quotations.Application.PreviewOrderValidator | . | paymentMethod
 Modules.Quotations.Application.PreviewOrderValidator | . | paymentMode
@@ -1638,6 +1709,7 @@ Modules.Quotations.Application.SaveOrderEditsValidator | . | gifts[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | items
 Modules.Quotations.Application.SaveOrderEditsValidator | . | items
 Modules.Quotations.Application.SaveOrderEditsValidator | . | items[]
+Modules.Quotations.Application.SaveOrderEditsValidator | . | notes
 Modules.Quotations.Application.SaveOrderEditsValidator | . | paymentMode
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs
@@ -1645,6 +1717,9 @@ Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.add[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.update
 Modules.Quotations.Application.SaveOrderEditsValidator | . | proofs.update[]
 Modules.Quotations.Application.SaveOrderEditsValidator | . | shipping
+Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons
+Modules.Quotations.Application.SaveOrderEditsValidator | . | wholesaleReasons[]
+Modules.Quotations.Application.SaveOrderEditsValidator | . | withholdingPercentages[]
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | quantity
 Modules.Quotations.Application.SaveOrderEditsValidator | gifts[] ChildRules | variantId
 Modules.Quotations.Application.SaveOrderEditsValidator | items[] ChildRules | quantity
@@ -1657,6 +1732,8 @@ Modules.Quotations.Application.SaveOrderEditsValidator | proofs.update[] OrderPa
 Modules.Quotations.Application.SaveOrderEditsValidator | proofs.update[] OrderPaymentProofUpdateRequestValidator | proofId
 Modules.Quotations.Application.SaveOrderEditsValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.SaveOrderEditsValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.SaveOrderEditsValidator | wholesaleReasons[] ChildRules | reason
+Modules.Quotations.Application.SaveOrderEditsValidator | wholesaleReasons[] ChildRules | variantId
 Modules.Quotations.Application.SaveQuotationValidator | . | items
 Modules.Quotations.Application.SaveQuotationValidator | . | items[]
 Modules.Quotations.Application.SaveQuotationValidator | . | parties
@@ -2389,6 +2466,8 @@ Modules.Wms.Application.AcceptShortOutboundOrderValidator | . | version
 Modules.Wms.Application.AllocateOutboundOrderValidator | . | outboundOrderId
 Modules.Wms.Application.AllocateOutboundOrderValidator | . | version
 Modules.Wms.Application.AskIntelligenceQuestionValidator | . | question
+Modules.Wms.Application.AssignRfidTagsValidator | . | epcs
+Modules.Wms.Application.AssignRfidTagsValidator | . | epcs[]
 Modules.Wms.Application.AssignTaskValidator | . | memberId
 Modules.Wms.Application.AssignTaskValidator | . | reason
 Modules.Wms.Application.CancelOutboundOrderValidator | . | outboundOrderId
@@ -2532,6 +2611,8 @@ Modules.Wms.Application.LocationFullTaskLineValidator | . | deviceId
 Modules.Wms.Application.LocationFullTaskLineValidator | . | locationId
 Modules.Wms.Application.LocationFullTaskLineValidator | . | note
 Modules.Wms.Application.LocationFullTaskLineValidator | . | occurredAt
+Modules.Wms.Application.LookupRfidTagsValidator | . | epcs
+Modules.Wms.Application.LookupRfidTagsValidator | . | epcs[]
 Modules.Wms.Application.NextTaskValidator | . | deviceId
 Modules.Wms.Application.OpenHandlingUnitValidator | . | deviceId
 Modules.Wms.Application.OpenHandlingUnitValidator | . | occurredAt

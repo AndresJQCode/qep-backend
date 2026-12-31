@@ -20,9 +20,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task GetMyAvailabilityWithoutARowIsOffShift()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, client) = await SeedOperatorAsync(factory);
 
         var body = await GetAsync(client);
@@ -40,9 +39,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task PutAvailabilityRecordsTheHistoryWithTheDevice()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -79,9 +77,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task RepeatingTheSameStateKeepsTheVersion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -100,9 +97,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task OffShiftToPausedIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -117,9 +113,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task ValidationErrorsCarryTheFieldMap()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, client) = await SeedOperatorAsync(factory);
 
         var response = await PutRawAsync(client, "Paused", null, null, device: "");
@@ -132,9 +127,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task ForeignWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         await SeedCallerMembershipAsync(factory, OtherTenantId, OtherSubjectId);
         var foreign = await CreateWarehouseAsync(CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions), "MED", OtherTenantId);
@@ -150,9 +144,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task OtherTenantIs403Never404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, client) = await SeedOperatorAsync(factory);
 
         var read = await client.GetAsync(MeUrl(OtherTenantId), Ct);
@@ -167,9 +160,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task WithoutATaskPermissionTheChangeIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);
@@ -183,9 +175,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task PausingWithATaskInProgressKeepsTheClaim()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await StockAsync(factory, s, s.BinA, 10);
@@ -210,9 +201,8 @@ public sealed class MyAvailabilityApiTests
     [Fact]
     public async Task ShiftSummaryCountsThePauses()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager);

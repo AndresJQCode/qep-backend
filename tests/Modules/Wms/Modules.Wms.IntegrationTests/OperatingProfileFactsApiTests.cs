@@ -50,9 +50,8 @@ public sealed class OperatingProfileFactsApiTests
     [Fact]
     public async Task AWarehouseWithoutHistoryAnswersNullsWithSampleZero()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         using var client = CreateIntelligenceReader(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -75,9 +74,8 @@ public sealed class OperatingProfileFactsApiTests
     [Fact]
     public async Task FactsComeFromTheReleasedNotCancelledOrdersOfTheWarehouse()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var client = CreateIntelligenceReader(factory);
         var now = DateTimeOffset.UtcNow;
@@ -103,9 +101,8 @@ public sealed class OperatingProfileFactsApiTests
     [Fact]
     public async Task CancelledOrdersAndLinesOlderOrdersAndOtherWarehousesDoNotCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var client = CreateIntelligenceReader(factory);
         var other = await CreateWarehouseAsync(s.Manager, "MDE");
@@ -141,9 +138,8 @@ public sealed class OperatingProfileFactsApiTests
     [Fact]
     public async Task AnOrderWhosePickIsUrgentCountsAsUrgent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var client = CreateIntelligenceReader(factory);
         var now = DateTimeOffset.UtcNow;
@@ -177,9 +173,8 @@ public sealed class OperatingProfileFactsApiTests
     [Fact]
     public async Task ProductsAreClassifiedAbcByLines()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var client = CreateIntelligenceReader(factory);
         var now = DateTimeOffset.UtcNow;

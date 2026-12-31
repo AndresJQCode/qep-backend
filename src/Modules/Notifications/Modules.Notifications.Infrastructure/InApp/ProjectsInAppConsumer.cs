@@ -65,8 +65,6 @@ namespace Modules.Notifications.Infrastructure.InApp;
 internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
 {
-    private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
-
     protected override string Consumer => "notifications.in-app.projects";
 
     protected override IReadOnlyCollection<string> EventNames =>
@@ -195,9 +193,8 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     }
 
     /// <summary>
-    /// One entry for every member who administers billing. The recipients are asked in a scope of their own, one per message:
-    /// <c>TenantRoleCatalog</c> remembers the roles for the life of its scope, and the one of the tick lasts a whole batch. It runs before
-    /// the transaction of Notifications opens and it throws if the read fails (the claim expires and the message is retried). Only by the
+    /// One entry for every member who administers billing. The recipients are asked through
+    /// <see cref="InAppOutboxConsumer.AskAsync"/>, before the transaction of Notifications opens. Only by the
     /// tenant of the event (never another), with no cap: every member who administers billing is told. Nobody with the permission is a
     /// message processed with no entry.
     /// </summary>
@@ -212,12 +209,8 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         CancellationToken cancellationToken)
     {
         var tenantId = root.GetProperty("tenantId").GetGuid();
-        IReadOnlyList<Guid> recipients;
-        await using (var scope = _scopeFactory.CreateAsyncScope())
-        {
-            recipients = await scope.ServiceProvider.GetRequiredService<IProjectBillingNoticeRecipients>()
-                .ListAsync(tenantId, cancellationToken);
-        }
+        var recipients = await AskAsync<IProjectBillingNoticeRecipients, IReadOnlyList<Guid>>(
+            port => port.ListAsync(tenantId, cancellationToken));
 
         var createdAt = context.Clock.UtcNow;
         return
@@ -312,14 +305,10 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     /// <summary>
     /// The question of the notices addressed to one person (the hours, the support term and the four of the lead): whether they can still read projects
     /// (<see cref="IProjectNoticeRecipients"/>). The one of the timer (<see cref="BuildTimerRunningLong"/>) is the exception: it does not
-    /// ask. Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>.
+    /// ask.
     /// </summary>
-    private async Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
-    {
-        await using var scope = _scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IProjectNoticeRecipients>()
-            .CanReceiveAsync(tenantId, memberId, cancellationToken);
-    }
+    private Task<bool> CanReceiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        AskAsync<IProjectNoticeRecipients, bool>(recipients => recipients.CanReceiveAsync(tenantId, memberId, cancellationToken));
 
     /// <summary>
     /// One entry for the responsible of the project, only if they can still read projects (<see cref="CanReceiveAsync"/>). Nobody takes

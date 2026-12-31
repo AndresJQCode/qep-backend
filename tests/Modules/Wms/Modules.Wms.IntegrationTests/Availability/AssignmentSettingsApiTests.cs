@@ -36,9 +36,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task SettingsCarryEveryTypeAndTheDefaultThresholds()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var settings = await JsonOfAsync(await CreateReader(factory).GetAsync(SettingsUrl, Ct));
 
@@ -51,9 +50,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task PutAssignmentCreatesTheRowAuditsAndTheReadSeesIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
 
         var response = await PutAsync(manager, new
@@ -79,9 +77,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task MissingTypeKeepsItsMode()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await PutAsync(manager, new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
 
@@ -97,9 +94,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task StaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await PutAsync(manager, new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
 
@@ -112,9 +108,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task ChangingAnotherSectionMovesTheSameVersion()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await PutAsync(manager, new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
         var push = await manager.PutAsJsonAsync($"{SettingsUrl}/task-push", new { urgentFreeTaskPush = "WarehouseOperators", version = 1 }, Ct);
@@ -130,9 +125,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task PutAssignmentSettingsRequiresTaskManage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await PutAsync(CreateReader(factory), new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
 
@@ -146,9 +140,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task ValidationErrorsNameTheItemAndTheThreshold()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await PutAsync(CreateManager(factory), new
         {
@@ -167,9 +160,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task OtherTenantIs403Never404()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var response = await CreateManager(factory).PutAsJsonAsync(
             $"{WmsUrl(OtherTenantId)}/settings/assignment", new { assignmentModes = Array.Empty<object>(), version = 0 }, Ct);
@@ -180,9 +172,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task TheThresholdChecksAndTheModeCheckBiteInTheDatabase()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await PutAsync(CreateManager(factory), new { version = 0 });
 
         var signal = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -194,6 +185,7 @@ public sealed class AssignmentSettingsApiTests
         Assert.Equal("CK_task_assignment_modes_mode", mode.ConstraintName);
     }
 
+    // Host propio: deja DDL en la base.
     [Fact]
     public async Task AnUnknownModeIsSkippedOnRead()
     {
@@ -213,6 +205,7 @@ public sealed class AssignmentSettingsApiTests
         Assert.Equal("Free", ModesOf(settings).Single(item => item.Type == "Count").Mode);
     }
 
+    // Host propio: deja DDL en la base.
     // Revisión I-1: la fila del modo ya existe pero este pod no la ve (la escribió un pod más nuevo con un modo desconocido, o otra
     // petición entre la lectura y el guardado). El INSERT choca con PK_task_assignment_modes: 412 «recarga», nunca 500.
     [Fact]
@@ -243,9 +236,8 @@ public sealed class AssignmentSettingsApiTests
     [Fact]
     public async Task PuttingATypeAtItsDefaultTwiceWritesNoRow()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var manager = CreateManager(factory);
         await PutAsync(manager, new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
 

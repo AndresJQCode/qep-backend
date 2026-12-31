@@ -34,7 +34,8 @@ public sealed class QepApiFactoryTests
     public async Task DroppingTheDatabaseStopsAHostTheTestNeverDisposed()
     {
         // Host propio, fuera del pool: la prueba mira la QepApiFactory misma (su configuración y su ciclo de vida).
-        var database = await StartDatabaseAsync();
+        // El await using devuelve el cupo si el arranque del host lanza; la prueba igual la dispone antes de afirmar.
+        await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var lifetime = factory.Services.GetRequiredService<IHostApplicationLifetime>();
 

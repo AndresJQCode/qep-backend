@@ -9,7 +9,6 @@ using Modules.Wms.IntegrationTests.Inbound;
 using Modules.Wms.IntegrationTests.Outbound;
 using Npgsql;
 using Qep.Testing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -114,9 +113,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task NestedLocationsAndIncidentsAreDeletedLeavesFirst()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var setup = await WmsLedgerSeeding.ArrangeAsync(database, factory);
         var parent = setup.BinA;
         for (var level = 1; level <= 4; level++)
@@ -163,6 +161,7 @@ public sealed class WmsTenantDataPurgerTests
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.incidents WHERE tenant_id = @t", ("t", Tenant)));
     }
 
+    // Host propio: deja DDL en la base.
     // Tarjeta gXTzsqKn, caso 2: cada lote es su propia sentencia confirmada, así que una purga cortada entre lotes (acá, un error de la
     // base en el segundo lote de los saldos) deja lo ya borrado y la siguiente llamada termina sin dejar filas de la empresa.
     [Fact]
@@ -214,9 +213,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task TheOtherTenantsMovementsStayInEveryPartition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         var tenant = await SeedMovementAnchorsAsync(factory, database);
         var witness = await SeedMovementAnchorsAsync(factory, database, OtherTenantId);
@@ -240,9 +238,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task ThePurgeRefusesATenantWithoutADeletionRequest()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
         await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
         using var scope = factory.Services.CreateScope();
@@ -258,9 +255,8 @@ public sealed class WmsTenantDataPurgerTests
     [Fact]
     public async Task TheLedgerIsImmutableAgainAfterThePurge()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await SeedTenantAsync(factory, OtherTenantId);
         await InsertRawMovementAsync(database, await SeedMovementAnchorsAsync(factory, database), DateTimeOffset.UtcNow);
         var witness = await InsertRawMovementAsync(
@@ -345,10 +341,25 @@ public sealed class WmsTenantDataPurgerTests
             outbound.Database,
             new MovementAnchors(setup.OwnerId, setup.BinA, setup.Receiving, setup.WarehouseId),
             DateTimeOffset.UtcNow.AddYears(5));
+
+        await InsertRfidTagAsync(outbound.Database, Tenant);
     }
 
+    // El mismo EPC en las dos empresas: la purga de una no puede llevarse el de la otra.
+    private static Task<int> InsertRfidTagAsync(TestDatabase database, Guid tenantId) =>
+        ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.rfid_tags (id, tenant_id, epc, variant_id, assigned_by, assigned_at)
+            VALUES (@id, @t, 'E28011700000021902C74370', @variant, @member, now())
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("t", tenantId),
+            ("variant", Guid.CreateVersion7()),
+            ("member", Guid.CreateVersion7()));
+
     /// <summary>La testigo: su bodega, sus ubicaciones y su dueño, movimientos en las dos particiones y un equipo con su tipo.</summary>
-    private static async Task SeedWitnessAsync(QepApiFactory factory, PostgreSqlContainer database)
+    private static async Task SeedWitnessAsync(QepApiFactory factory, TestDatabase database)
     {
         await SeedTenantAsync(factory, OtherTenantId);
         var anchors = await SeedMovementAnchorsAsync(factory, database, OtherTenantId);
@@ -368,12 +379,13 @@ public sealed class WmsTenantDataPurgerTests
                     EquipmentTestSupport.EquipmentBody("CAR-01", type.GetProperty("id").GetGuid())),
                 Ct),
             HttpStatusCode.Created);
+        await InsertRfidTagAsync(database, Witness);
     }
 
-    private static Task<long> MovementsInDefaultAsync(PostgreSqlContainer database, Guid tenantId) =>
+    private static Task<long> MovementsInDefaultAsync(TestDatabase database, Guid tenantId) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements_default WHERE tenant_id = @t", ("t", tenantId));
 
-    private static async Task<List<Guid>> MovementIdsAsync(PostgreSqlContainer database, string table, Guid tenantId)
+    private static async Task<List<Guid>> MovementIdsAsync(TestDatabase database, string table, Guid tenantId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);

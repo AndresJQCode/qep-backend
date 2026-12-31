@@ -3,12 +3,72 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **WMS: el tope de cuerpo y la carga de las etiquetas RFID quedan probados contra Kestrel y con un pool pequeño,** sin cambiar el código; 500 EPC se asocian en 0,1 a 0,2 s en local.
+  Rama `feature/wms-rfid-load-971`, tarjeta https://trello.com/c/YoVEjJao.
+- 2026-12-31 — **WMS: la bodega registra a qué producto pertenece cada etiqueta RFID (`/wms/rfid-tags` y `/lookup`),** para que la app lea por radio sin tocar el stock.
+  Migración `AddRfidTags` (sólo crea); rama `feature/wms-rfid-tags-967`, tarjeta https://trello.com/c/Obn2qhsI.
+- 2026-12-31 — **RRHH: un examen médico ya no acepta el PDF de otro registro, y todos los PDF admiten nombres de 260 caracteres,** con `hr.file.invalid` si el nombre no sirve.
+  Migración `WidenHrDocumentFileNames` (sólo ensancha, aprobada por el owner); rama `fix/hr-pdf-debt-957`, tarjeta https://trello.com/c/ZDyjI6Sv.
+- 2026-12-30 — **RRHH: cada cargo guarda a quién reporta y el organigrama se lee de una vez (`GET /hr/org-chart`),** sin nombres para quien no lee contratos.
+  Migración `AddPositionReportsTo` (sólo añade); rama `feature/hr-org-chart-963`, tarjeta https://trello.com/c/VV741RY9.
+- 2026-12-30 — **RRHH: el 422 «archivo no encontrado» se construye en un solo método,** así un archivo ya usado no se distingue de uno inexistente por el texto.
+  Deuda de la 952, sin cambio de contrato ni migración; rama `refactor/hr-file-not-found-959`, tarjeta https://trello.com/c/qimrmkdc.
+- 2026-12-30 — **RRHH: la hoja de vida se puede adjuntar al crear el empleado (`resumeFileId`),** y su error sale en su propio campo, distinto del PDF del contrato.
+  Sin migración; rama `feature/employee-create-resume-952`, tarjeta https://trello.com/c/wHWmF4WG.
+- 2026-12-30 — **RRHH: la ficha del empleado guarda su hoja de vida en PDF,** y la adjunta o quita quien gestiona empleados, sin permisos de contrato.
+  Migración `AddEmployeeResume` (sólo añade; el rollback tiene un límite, ver `estado.md`); rama `feature/employee-resume-950`, tarjeta https://trello.com/c/cacNxfNR.
+- 2026-12-30 — **Orden de compra vinculada: una línea cuyo precio cambió un centavo ya sale como cambiada,** y el aviso de orden aprobada lo dice.
+  Deuda de la 943, sin migración ni datos reescritos; rama `feature/approved-notice-debt-954`, tarjeta https://trello.com/c/Teb0s6Pl.
+- 2026-12-30 — **Pedidos: un elemento nulo en sus listas o un carácter NUL en la nota responde 422 en su campo y no 500,** y editar un pedido tiene topes que respetan lo ya guardado.
+  500 elementos por lista y 4.000 caracteres de nota, sin migración; rama `feature/order-save-debt-947`, tarjeta https://trello.com/c/EuzraohU.
+- 2026-12-30 — **Pedido mayorista aprobado: quien creó la orden de compra recibe un aviso en la campana (`WholesaleOrderApproved`),** que dice si hubo cambios.
+  Evento nuevo `purchases.order.wholesale-confirmed.v1`, sin migración ni permisos; rama `feature/wholesale-approved-notice-943`, tarjeta https://trello.com/c/9kM8uNqZ.
+- 2026-12-30 — **Bodega: un pedido abierto de un producto con lote o serie ya resta del disponible,** y el resumen de existencias deja de leer los saldos de todas las empresas (400.000 filas a 80 en la medición).
+  Migración `ReadStockSummaryInOnePass`: sólo reemplaza la vista, sin tocar datos; rama `feature/stock-availability-debt-945`, tarjeta https://trello.com/c/pymTl3JO.
+- 2026-12-30 — **Pedido mayorista por aprobar: el mayorista puede escribir el motivo de cada línea que cambió o quitó,** y el distribuidor lo lee en su orden de compra.
+  Dos migraciones que sólo añaden (`AddOrderRequestedLines`, `AddPurchaseOrderLineChangeReason`); rama `feature/wholesale-adjustment-reason-941`, tarjeta https://trello.com/c/wrXiakh9.
+- 2026-12-30 — **Pedido mayorista por aprobar: cada línea dice cuánto hay disponible (`availableQuantity`),** para ver antes de aprobar qué no se puede despachar.
+  Sin migración ni permisos nuevos; un pedido de un producto con lote o serie no se descuenta hasta asignarse; rama `feature/wholesale-available-quantity-939`, tarjeta https://trello.com/c/REGn3YSs.
+- 2026-12-30 — **Pedidos: buscar por CUC o por número con un carácter NUL ya no responde 500;** la lista sale vacía y exportar da `order.export.empty`.
+  Deuda de la 934, sin migración ni códigos nuevos; rama `fix/orders-nul-filters-936`, tarjeta https://trello.com/c/vFnhxDW6.
+- 2026-12-30 — **Pedidos: la lista y el Excel se filtran por nombre o razón social del cliente, sin distinguir tildes;** con el nombre, exportar no exige fechas.
+  Migración aditiva `AddCustomerNameSearchIndexes` (dos índices, no borra datos); rama `feature/orders-client-name-934`, tarjeta https://trello.com/c/wXj00x0V.
+- 2026-12-30 — **Restaurante 5: la cuenta de mesa se divide por platos o en partes iguales,** los tiquetes suman exacto el total y la mesa se libera con el último pago.
+  Migración aditiva `AddTableCheckSplit`; anular una venta con la cuenta abierta devuelve sus platos a «por pagar»; rama `feature/restaurant-split-913`, tarjeta https://trello.com/c/zkDrpz9K.
+- 2026-12-30 — **Restaurante 4: el cajero cobra la mesa como una venta del POS, con propina voluntaria aparte, y la mesa queda libre;** la propina no suma a ventas ni a impuestos.
+  Migración aditiva `AddRestaurantCharge`; la venta de mostrador no cambia; rama `feature/restaurant-charge-911`, tarjeta https://trello.com/c/uWym6xsk.
+- 2026-12-30 — **Restaurante 3: la cocina ve las comandas y marca lo listo, y el salón se entera sin recargar;** se eligen las categorías que no pasan por cocina.
+  Migración aditiva `AddKitchenBoard`; capacidad apagada; rama `feature/restaurant-kitchen-909`, tarjeta https://trello.com/c/39b6Vm2e.
+- 2026-12-30 — **Cotizaciones: un espacio de trabajo con miles de borradores ya no demora la actualización de precios de los demás,** y una falla en una fila no corta el lote.
+  Deuda de la 903; migración con un índice, no borra datos; rama `chore/draft-catalog-debt-917`, tarjeta https://trello.com/c/si4oI9Uu.
+- 2026-12-30 — **Restaurante 2: el mesero envía comandas con el precio fijo y un encargado cancela platos con motivo;** permiso nuevo `restaurant.item.cancel`, sólo en `admin`.
+  Migración aditiva `AddKitchenRounds`; capacidad apagada; rama `feature/restaurant-rounds-907`, tarjeta https://trello.com/c/BSttIP2Z.
+- 2026-12-30 — **Restaurante: la auditoría de abrir, mover y liberar una cuenta dice qué mesa,** y un salón con más piezas que el tope sólo reporta el tope.
+  Deuda de la 905, sin migración; las carreras de mover y liberar quedan probadas; rama `chore/restaurant-debt-927`, tarjeta https://trello.com/c/5oKmg5NS.
+- 2026-12-30 — **Proyectos: el cronograma dice cuántos criterios lleva cada historia (`criteriaDone`, `criteriaTotal`) y cuándo terminan las historias (`storiesEndOn`),** para el gráfico nuevo.
+  Sin migración ni errores nuevos; rama `feature/schedule-criteria-924`, tarjeta https://trello.com/c/ew25CQmn.
+- 2026-12-30 — **Proyectos: el correo de la prefactura lleva el enlace público en producción** (`Projects__PreInvoices__PublicLinks: "true"`); rige desde el próximo despliegue.
+  Falta que el owner confirme `NOTIFICATIONS_APP_BASE_URL` y pruebe un envío; rama `chore/pre-invoice-links-923`, tarjeta https://trello.com/c/pbmgcoH1.
+- 2026-12-30 — **Restaurante 1: salón, mesas y cuentas de mesa en `/restaurant`,** capacidad `restaurant` apagada y roles Mesero y Cocina; dos migraciones que no borran datos.
+  Pruebas escritas y sin correr por decisión del owner; rama `feature/restaurant-floor-905`, tarjeta https://trello.com/c/FOLkOZ6l.
+- 2026-12-29 — **Un borrador creado, guardado o cambiado de cliente mientras se edita la ficha ya no queda con los datos tributarios viejos;** guardar mientras se fusiona al cliente responde `412`.
+  Deuda de la 901, sin migración; sus pruebas nuevas quedan sin correr por decisión del owner; rama `fix/draft-customer-tax-debt-902`, tarjeta https://trello.com/c/KuyzCtvm.
+- 2026-12-29 — **Pruebas: si el motor de contenedores no responde, el script detiene también lo que ese proceso haya lanzado** (en el Mac quedaba vivo un hijo).
+  Falta correr `TestSelection.Tests.ps1` con la última corrección, en el Mac y en PowerShell 5.1; rama `fix/engine-check-kills-children-921`, tarjeta https://trello.com/c/BezSm2v0.
+- 2026-12-29 — **Pruebas: las 5 de Quotations y Messaging que fallaban con carga quedan corregidas:** máximo 4 hosts propios a la vez, y la purga ya no compite con el worker.
+  Quotations baja de 34 a 24 min y Messaging de 62 a 47; sólo pruebas, rama `fix/own-host-slots-quotations-messaging`, tarjeta https://trello.com/c/41AR4yTw.
+- 2026-12-29 — **Pruebas: Wms pasa a hosts y bases reutilizables; el proyecto baja de 2 h 41 min a 24 min en el Mac** (1.829 en verde, de 4 a 16 a la vez).
+  Sólo pruebas, sin migración; rama `chore/wms-test-host-pool`, tarjeta https://trello.com/c/ODo1mzRY.
 - 2026-12-29 — **El Excel de pedidos dice «Dirección por confirmar» en un pedido de Shopify sin dirección resuelta** (antes ponía la del cliente); ciudad y departamento de envío salen vacíos.
   Sin migración; rama `claude/pensive-bose-77743d`, sin tarjeta.
 - 2026-12-29 — **El PDF del pedido imprime la ciudad de una dirección propia en Colombia** (antes salía sólo la calle, también en las copiadas de la libreta).
   Sin migración; la cotización no cambia; rama `claude/pensive-bose-77743d`, sin tarjeta.
 - 2026-12-29 — **El PDF del pedido siempre muestra «Facturar a» y «Entregar en», con los datos del cliente escritos** (antes se ocultaban o decían «Los mismos datos del cliente»); un pedido de Shopify sin dirección resuelta dice «Dirección por confirmar».
   Sin migración; rama `claude/pensive-bose-77743d`, sin tarjeta.
+- 2026-12-28 — **La suite y el gate restauran los paquetes antes de compilar:** en un worktree nuevo, como el del gate nocturno, fallaban con `NETSDK1004`.
+  Rama `fix/night-scripts-restore`, sin tarjeta. **Falta** activar la tarea de noche.
+- 2026-12-28 — **El gate pasa a ser nocturno:** cada rama se mergea con build, pruebas de la tarjeta y revisión; la suite y el gate corren a las 22:00 sobre `develop`.
+  Decisión del owner; permisos del plugin 0.43.2 al día, rama `chore/perfil-2026-12-28`. **Falta** que los scripts restauren en un worktree nuevo y activar la tarea de noche.
 - 2026-12-28 — **Las cotizaciones en borrador siguen el precio y el IVA vigentes del catálogo** (antes cada línea guardaba la foto del momento en que se agregó).
   Migración aditiva (tabla nueva); rama `feature/draft-quotation-live-prices-903`, tarjeta https://trello.com/c/NppoAcye.
 - 2026-12-28 — **Las cotizaciones en borrador siguen el excedente de IVA y las retenciones de la ficha del cliente** (antes guardaban la foto de la creación y cobraban IVA a un cliente con excedente).

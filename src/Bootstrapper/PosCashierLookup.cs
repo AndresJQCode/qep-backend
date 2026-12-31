@@ -10,15 +10,23 @@ namespace Bootstrapper;
 /// </summary>
 internal sealed class PosCashierLookup(IMembershipRepository memberships) : IPosCashierLookup
 {
-    private const string FallbackName = "Cajero";
+    private const string CashierFallbackName = "Cajero";
+    private const string WaiterFallbackName = "Mesero";
 
-    public async Task<string?> FindNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken)
+    public Task<string?> FindNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
+        FindAsync(tenantId, membershipId, CashierFallbackName, cancellationToken);
+
+    public Task<string?> FindWaiterNameAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
+        FindAsync(tenantId, membershipId, WaiterFallbackName, cancellationToken);
+
+    private async Task<string?> FindAsync(
+        Guid tenantId, Guid membershipId, string fallbackName, CancellationToken cancellationToken)
     {
         var scoped = await memberships.ListByIdsAsync(
             new TenantId(tenantId), [new MembershipId(membershipId)], cancellationToken);
         var membership = scoped.SingleOrDefault();
-        // Una membresía del tenant nunca devuelve null: el handler congelaría el GUID como nombre del
-        // cajero en la caja y en el ticket. Sin nombre, una etiqueta legible.
-        return membership is null ? null : MemberDisplayName.ForCustomer(membership.DisplayName, FallbackName);
+        // Una membresía del tenant nunca devuelve null: el handler congelaría el GUID como nombre en la
+        // caja, el ticket o la cuenta de mesa. Sin nombre, una etiqueta legible.
+        return membership is null ? null : MemberDisplayName.ForCustomer(membership.DisplayName, fallbackName);
     }
 }

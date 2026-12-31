@@ -69,7 +69,7 @@ public sealed class CustomerTaxDataApplierTests
         var entry = Assert.Single(repository.HistoryEntries);
         Assert.Equal(QuotationHistoryEventType.Edited, entry.EventType);
         Assert.Null(entry.MemberId);
-        Assert.Equal("Cambiaron los datos tributarios del cliente: ahora tiene excedente de IVA.", entry.Details);
+        Assert.Equal("Se actualizó con los datos tributarios vigentes del cliente: ahora tiene excedente de IVA.", entry.Details);
         Assert.Equal([CustomerTaxDataApplier.AuditAction], _audit.Actions);
     }
 

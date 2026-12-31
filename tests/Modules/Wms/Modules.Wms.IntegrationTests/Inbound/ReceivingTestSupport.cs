@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests.Inbound;
@@ -81,11 +80,16 @@ internal sealed class FakePurchaseOrderReader : IWmsPurchaseOrderReader
 /// de recepción necesita. Las pruebas encienden el ajuste escribiendo la fila (T3a no tiene ruta que lo encienda).</summary>
 internal sealed class ReceivingFixture : IAsyncDisposable
 {
-    private readonly PostgreSqlContainer _database;
+    private readonly TestDatabase _database;
+
+    // El par o el host propio; null en las ayudas de Over, que no disponen nada.
+    private readonly WmsHost? _host;
 
     private ReceivingFixture(
-        PostgreSqlContainer database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid memberId, Guid warehouseId)
+        TestDatabase database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid memberId, Guid warehouseId,
+        WmsHost? host = null)
     {
+        _host = host;
         _database = database;
         Factory = factory;
         Orders = orders;
@@ -96,7 +100,7 @@ internal sealed class ReceivingFixture : IAsyncDisposable
 
     public static Guid Tenant { get; } = Guid.Parse(TenantId);
 
-    public PostgreSqlContainer Database => _database;
+    public TestDatabase Database => _database;
 
     public QepApiFactory Factory { get; }
 
@@ -112,31 +116,32 @@ internal sealed class ReceivingFixture : IAsyncDisposable
     public string Url { get; } = WmsUrl();
 
     /// <param name="configure">Lo que la prueba quiere cambiar del contenedor además de Compras (por ejemplo, anotar el orden de las llamadas).</param>
-    public static async Task<ReceivingFixture> CreateAsync(bool receivingEnabled = true, Action<IServiceCollection>? configure = null)
+    /// <param name="ownHost">La prueba deja DDL: no puede usar un par del pool.</param>
+    public static async Task<ReceivingFixture> CreateAsync(
+        bool receivingEnabled = true, Action<IServiceCollection>? configure = null, bool ownHost = false)
     {
         var orders = new FakePurchaseOrderReader();
-        var (database, factory) = await OpenAsync(configureServices: services =>
+        var host = await WmsHost.OpenAsync(purchaseOrders: orders, configure: configure, ownHost: ownHost);
+        return await DisposeOnFailureAsync(host.DisposeAsync, async () =>
         {
-            services.RemoveAll<IWmsPurchaseOrderReader>();
-            services.AddSingleton<IWmsPurchaseOrderReader>(orders);
-            configure?.Invoke(services);
-        });
-        var manager = CreateManager(factory);
-        var memberId = await SeedCallerMembershipAsync(factory);
-        var warehouse = await CreateWarehouseAsync(manager);
-        var fixture = new ReceivingFixture(database, factory, orders, manager, memberId, warehouse.Id);
-        if (receivingEnabled)
-        {
-            await fixture.SetReceivingAsync(true);
-        }
+            var (database, factory) = (host.Database, host.Factory);
+            var manager = CreateManager(factory);
+            var memberId = await SeedCallerMembershipAsync(factory);
+            var warehouse = await CreateWarehouseAsync(manager);
+            var fixture = new ReceivingFixture(database, factory, orders, manager, memberId, warehouse.Id, host);
+            if (receivingEnabled)
+            {
+                await fixture.SetReceivingAsync(true);
+            }
 
-        return fixture;
+            return fixture;
+        });
     }
 
     /// <summary>T8: las ayudas de recepción sobre una base y una bodega que ya armó otra fixture (la de pedidos de salida), que es quien las
     /// dispone: esta no se dispone.</summary>
     public static ReceivingFixture Over(
-        PostgreSqlContainer database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid warehouseId) =>
+        TestDatabase database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid warehouseId) =>
         new(database, factory, orders, manager, Guid.Empty, warehouseId);
 
     public async Task SetReceivingAsync(bool enabled) =>
@@ -429,7 +434,9 @@ internal sealed class ReceivingFixture : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Manager.Dispose();
-        Factory.Dispose();
-        await _database.DisposeAsync();
+        if (_host is not null)
+        {
+            await _host.DisposeAsync();
+        }
     }
 }

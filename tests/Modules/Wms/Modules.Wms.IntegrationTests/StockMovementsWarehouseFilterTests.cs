@@ -22,9 +22,8 @@ public sealed class StockMovementsWarehouseFilterTests
     [Fact]
     public async Task ATransferBetweenWarehousesShowsUpInTheHistoryOfBoth()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateWarehouseAsync(s.Manager, "MDE");
         var otherBin = await CreateBinAsync(s.Manager, other.Id, "A", "A-01-01");
@@ -44,9 +43,8 @@ public sealed class StockMovementsWarehouseFilterTests
     [Fact]
     public async Task AWarehouseWithoutMovementsReturnsAnEmptyPage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateWarehouseAsync(s.Manager, "MDE");
         await StockAsync(factory, s, s.BinA, 3);
@@ -57,9 +55,8 @@ public sealed class StockMovementsWarehouseFilterTests
     [Fact]
     public async Task AnotherTenantGetsForbiddenEvenWithAWarehouseFilter()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
 
@@ -72,9 +69,8 @@ public sealed class StockMovementsWarehouseFilterTests
     [Fact]
     public async Task AWarehouseThatIsNotTheTenantsGetsForbiddenNotAnEmptyPage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var response = await s.Manager.GetAsync($"{WmsUrl()}/stock/movements?warehouseId={Guid.NewGuid()}", Ct);

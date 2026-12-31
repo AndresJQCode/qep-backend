@@ -16,7 +16,7 @@ public sealed class NextByModeApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<(LedgerSetup Setup, TaskDto Task, Guid Worker, HttpClient Client)> ArrangeMoveAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory, string? mode)
+        TestDatabase database, QepApiFactory factory, string? mode)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -36,9 +36,8 @@ public sealed class NextByModeApiTests
     [Fact]
     public async Task FreeTypeBehavesAsToday()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, task, _, client) = await ArrangeMoveAsync(database, factory, "Free");
 
         var next = await NextRawAsync(client, s.WarehouseId);
@@ -50,9 +49,8 @@ public sealed class NextByModeApiTests
     [Fact]
     public async Task ManualTypeIsNotOfferedFromThePool()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, task, worker, client) = await ArrangeMoveAsync(database, factory, "Manual");
 
         var fromThePool = await NextRawAsync(client, s.WarehouseId);
@@ -67,9 +65,8 @@ public sealed class NextByModeApiTests
     [Fact]
     public async Task AutomaticTypeReturnsOnlyTheAssigned()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, task, worker, client) = await ArrangeMoveAsync(database, factory, "Automatic");
 
         var fromThePool = await NextRawAsync(client, s.WarehouseId);
@@ -84,9 +81,8 @@ public sealed class NextByModeApiTests
     [Fact]
     public async Task ATypeAssignedToAnotherIsNeverOffered()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, task, _, client) = await ArrangeMoveAsync(database, factory, "Manual");
         var (other, _) = await SeedOperatorAsync(factory, SecondOperatorSubject);
         await ActionAsync(s.Manager, task.Id, "assign", new { memberId = other, version = task.Version });

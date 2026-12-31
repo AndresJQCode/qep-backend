@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
@@ -25,7 +24,7 @@ internal sealed record LedgerSetup(
 /// saldo se siembra posteando, no por SQL, salvo donde el brief dice lo contrario.</summary>
 internal static class WmsLedgerSeeding
 {
-    public static async Task<LedgerSetup> ArrangeAsync(PostgreSqlContainer database, QepApiFactory factory)
+    public static async Task<LedgerSetup> ArrangeAsync(TestDatabase database, QepApiFactory factory)
     {
         var manager = CreateManager(factory);
         var memberId = await SeedCallerMembershipAsync(factory);
@@ -135,7 +134,7 @@ internal static class WmsLedgerSeeding
         PostAsync(factory, Batch(s, Entry(s, s.Supplier, StockStatus.Available, location, StockStatus.Available, qty, lot: lot, variant: variant)));
 
     public static async Task<decimal> OnHandAsync(
-        PostgreSqlContainer database, Guid locationId, Guid variantId, StockStatus status, Guid? lotId = null) =>
+        TestDatabase database, Guid locationId, Guid variantId, StockStatus status, Guid? lotId = null) =>
         await ScalarAsync<decimal>(
             database,
             """
@@ -149,7 +148,7 @@ internal static class WmsLedgerSeeding
             ("lot", lotId));
 
     /// <summary>El saldo de una clave exacta, unidad logística incluida (<c>null</c> es suelto, y no suma lo que está en unidades).</summary>
-    public static async Task<decimal> OnHandAsync(PostgreSqlContainer database, StockKey key) =>
+    public static async Task<decimal> OnHandAsync(TestDatabase database, StockKey key) =>
         await ScalarAsync<decimal>(
             database,
             """
@@ -168,7 +167,7 @@ internal static class WmsLedgerSeeding
     /// <summary>Suma <paramref name="delta"/> al saldo de la clave por SQL, como lo haría el upsert del ledger. Sirve para sembrar saldos
     /// dentro de una unidad logística, que el ledger de WMS-D todavía no escribe (D-12). Primero el UPDATE y sólo si no hay fila el
     /// INSERT, como el débito del ledger: un <c>ON CONFLICT</c> con delta negativo chocaría con el CHECK antes de ver el conflicto.</summary>
-    public static Task SeedBalanceAsync(PostgreSqlContainer database, LedgerSetup s, StockKey key, decimal delta) =>
+    public static Task SeedBalanceAsync(TestDatabase database, LedgerSetup s, StockKey key, decimal delta) =>
         ExecuteAsync(
             database,
             """
@@ -198,7 +197,7 @@ internal static class WmsLedgerSeeding
     /// <summary>Spec T7 §5.3: una placa sembrada por SQL en <paramref name="location"/>, de la bodega y el dueño del montaje. La FK de
     /// <c>stock_balances.handling_unit_id</c> exige la fila antes de sembrar un saldo dentro de ella.</summary>
     public static async Task<Guid> SeedHandlingUnitAsync(
-        PostgreSqlContainer database, LedgerSetup s, Guid location, string status = "Active")
+        TestDatabase database, LedgerSetup s, Guid location, string status = "Active")
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -225,7 +224,7 @@ internal static class WmsLedgerSeeding
     /// <summary>Un movimiento con unidad logística sembrado por SQL, con sus dos saldos. Las placas de los extremos tienen que existir
     /// (<see cref="SeedHandlingUnitAsync"/>).</summary>
     public static async Task<Guid> SeedUnitMovementAsync(
-        PostgreSqlContainer database, LedgerSetup s, StockKey from, StockKey to, decimal qty, MovementReason reason = MovementReason.Putaway)
+        TestDatabase database, LedgerSetup s, StockKey from, StockKey to, decimal qty, MovementReason reason = MovementReason.Putaway)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -298,7 +297,7 @@ internal static class WmsLedgerSeeding
     }
 
     /// <summary>El perfil por defecto de otra petición, con su identificador, tal como lo dejaría al commitear primero.</summary>
-    public static Task InsertCompetingProfileAsync(PostgreSqlContainer database, Guid variantId, string identifier) =>
+    public static Task InsertCompetingProfileAsync(TestDatabase database, Guid variantId, string identifier) =>
         ExecuteAsync(
             database,
             """

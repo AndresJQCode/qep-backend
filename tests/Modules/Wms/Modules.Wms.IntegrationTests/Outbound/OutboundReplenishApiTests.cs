@@ -25,19 +25,22 @@ public sealed class OutboundReplenishApiTests
         decimal quantity, decimal picking, decimal reserve)
     {
         var f = await OutboundFixture.CreateAsync();
-        var bin = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
-        if (picking > 0m)
+        return await DisposeOnFailureAsync(f.DisposeAsync, async () =>
         {
-            await f.StockAsync(f.Bin, picking);
-        }
+            var bin = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
+            if (picking > 0m)
+            {
+                await f.StockAsync(f.Bin, picking);
+            }
 
-        if (reserve > 0m)
-        {
-            await f.StockAsync(bin.Id, reserve);
-        }
+            if (reserve > 0m)
+            {
+                await f.StockAsync(bin.Id, reserve);
+            }
 
-        var order = await f.ReservedOrderAsync([f.Line(quantity)]);
-        return (f, bin.Id, order, await f.ReleaseAsync(order.Id));
+            var order = await f.ReservedOrderAsync([f.Line(quantity)]);
+            return (f, bin.Id, order, await f.ReleaseAsync(order.Id));
+        });
     }
 
     private static Task<long> ReplenishCountAsync(OutboundFixture f, Guid outboundId, string? status = null) =>
@@ -382,7 +385,8 @@ public sealed class OutboundReplenishApiTests
     [Fact]
     public async Task CreatingAReplenishInTheConsumerPublishesOneWarehouseNotice()
     {
-        await using var f = await OutboundFixture.CreateAsync();
+        // Host propio: se conecta al hub.
+        await using var f = await OutboundFixture.CreateAsync(ownHost: true);
         var bin = await CreateBinAsync(f.Manager, f.WarehouseId, "R", "R-01-01", allowsPicking: false);
         var second = await CreateVariantAsync(f.Factory, "V-NOTICE-2", null, [12]);
         await f.StockAsync(bin.Id, 5);

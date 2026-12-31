@@ -21,9 +21,8 @@ public sealed class WarehouseDepartmentTests
     [Fact]
     public async Task TheListAndTheCreateCarryTheDepartmentOfTheCity()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         var cityId = await AnyCityIdAsync(factory);
         var created = await client.PostAsJsonAsync($"{WmsUrl()}/warehouses", new { code = "BOG", name = "Bogotá", cityId }, Ct);
@@ -42,9 +41,8 @@ public sealed class WarehouseDepartmentTests
     [Fact]
     public async Task AWarehouseWithoutCityHasNoDepartment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var client = CreateManager(factory);
         await client.PostAsJsonAsync($"{WmsUrl()}/warehouses", new { code = "BOG", name = "Bogotá" }, Ct);
 

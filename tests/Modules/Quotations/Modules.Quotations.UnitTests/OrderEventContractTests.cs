@@ -268,6 +268,55 @@ public sealed class OrderEventContractTests
         Assert.Equal("Physical", line.GetProperty("productKind").GetString());
     }
 
+    // Tarjeta 941: el motivo de las líneas finales va en ellas y el de las quitadas aparte, por la línea de la orden.
+    [Fact]
+    public void WholesaleApprovedCarriesTheReasonsOfFinalAndRemovedLines()
+    {
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        var c = Guid.CreateVersion7();
+        var d = Guid.CreateVersion7();
+        var sourceB = Guid.CreateVersion7();
+        var sourceC = Guid.CreateVersion7();
+        var order = WholesaleOrderFixtures.Wholesale(
+            WholesaleOrderFixtures.Line(a, 10m, 11_900m),
+            WholesaleOrderFixtures.Line(b, 5m, 8_000m, sourceB),
+            WholesaleOrderFixtures.Line(c, 2m, 3_000m, sourceC));
+        var advisor = WholesaleOrderFixtures.Advisor;
+        order.UpdateItemQuantity(order.Items.Single(item => item.VariantId == a).Id, 6m, 0m, 0, advisor, Now);
+        order.RemoveItem(order.Items.Single(item => item.VariantId == b).Id, advisor, Now);
+        order.RemoveItem(order.Items.Single(item => item.VariantId == c).Id, advisor, Now);
+        order.AddItem(OrderItemId.New(), d, d, 1m, 5_000m, 0m, 0, OrderLineCosts.None, advisor, Now);
+        order.SetChangeReasons(
+            new Dictionary<Guid, string?> { [a] = "Sin existencias", [b] = "Descontinuado" }, advisor, Now);
+        order.ApproveWholesale(advisor, Now);
+
+        Publisher().PublishWholesaleApproved(order, Now);
+
+        var payload = Single("quotations.order.wholesale-approved.v1");
+        Assert.Equal(
+            [(a, "Sin existencias"), (d, null)],
+            payload.GetProperty("lines").EnumerateArray()
+                .Select(line => (line.GetProperty("variantId").GetGuid(), line.GetProperty("changeReason").GetString())));
+        Assert.Equal(
+            [(sourceB, "Descontinuado"), (sourceC, null)],
+            payload.GetProperty("removedLines").EnumerateArray()
+                .Select(line => (line.GetProperty("sourcePurchaseOrderLineId").GetGuid(), line.GetProperty("changeReason").GetString())));
+    }
+
+    [Fact]
+    public void WholesaleApprovedWithoutAdjustmentsHasNoReasons()
+    {
+        var order = ApprovedWholesaleOrder(out _);
+
+        Publisher().PublishWholesaleApproved(order, Now);
+
+        var payload = Single("quotations.order.wholesale-approved.v1");
+        var line = Assert.Single(payload.GetProperty("lines").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, line.GetProperty("changeReason").ValueKind);
+        Assert.Empty(payload.GetProperty("removedLines").EnumerateArray());
+    }
+
     [Fact]
     public void AServiceLineTravelsWithServiceKind()
     {

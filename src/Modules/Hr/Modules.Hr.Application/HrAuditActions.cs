@@ -13,6 +13,7 @@ public static class HrAuditActions
     public const string EmployeeReincorporated = "hr.employee.reincorporated";
     public const string EmployeeDeleted = "hr.employee.deleted";
     public const string EmployeeImported = "hr.employee.imported";
+    public const string EmployeeResumeUpdated = "hr.employee.resume_updated";
 
     public const string ContractSalaryCreated = "hr.contract.salary_created";
     public const string ContractSalaryRewritten = "hr.contract.salary_rewritten";

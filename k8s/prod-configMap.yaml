@@ -196,3 +196,7 @@ data:
   # vuelve a "0" y SÓLO ENTONCES se corre ops/export-load-cleanup.sql
   # (README § Carga sintética para medir la exportación).
   Seed__ExportLoad__Quotations: "0"
+  # Enlace público de la prefactura en el correo al cliente (spec 2026-12-23, tarjeta 659 §2.6; encendido por la 923). Literal y no
+  # token: no es un secreto ni cambia por despliegue. El enlace sale de Notifications__AppBaseUrl, de arriba, que tiene que ser el
+  # dominio de la consola. Es global: vale para todas las empresas. Volver a "false" no rompe los enlaces ya enviados.
+  Projects__PreInvoices__PublicLinks: "true"

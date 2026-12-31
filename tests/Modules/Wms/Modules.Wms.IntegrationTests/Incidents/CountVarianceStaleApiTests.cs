@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskCountApiTests;
@@ -33,7 +32,7 @@ public sealed class CountVarianceStaleApiTests
 
     /// <summary>El conteo de 5 contra los 8 del sistema: el ajuste −3 queda <c>Proposed</c> y el saldo sigue en 8.</summary>
     private static async Task<(Shortage Shortage, Guid AdjustmentId, Guid VarianceId, HttpClient Counter)> ArrangeCountedAsync(
-        PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var shortage = await ArrangeShortageAsync(database, factory);
         var (_, counter) = await SeedCounterAsync(factory);
@@ -73,18 +72,17 @@ public sealed class CountVarianceStaleApiTests
         Assert.Equal(HttpStatusCode.OK, (await shortage.ReporterClient.SendAsync(request, Ct)).StatusCode);
     }
 
-    private static Task<string> StatusOfTaskAsync(PostgreSqlContainer database, Guid id) =>
+    private static Task<string> StatusOfTaskAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", id));
 
-    private static Task<long> CountTasksAsync(PostgreSqlContainer database) =>
+    private static Task<long> CountTasksAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks WHERE type = 'Count'");
 
     [Fact]
     public async Task PostingAfterAConfirmMovedTheStockRejectsTheAdjustmentAndAsksForANewCount()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, varianceId, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;
@@ -129,9 +127,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task ApprovingAfterTheStockMovedAlsoRejectsTheAdjustment()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, varianceId, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;
@@ -151,9 +148,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task WithTheStockUnchangedApprovingAndPostingStillWork()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, _, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;
@@ -172,9 +168,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task TwoPendingCountVariancesPostTheFirstAndRejectTheSecond()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, firstId, _, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _c = counter;
@@ -206,9 +201,8 @@ public sealed class CountVarianceStaleApiTests
     [Fact]
     public async Task TheNewCountIsTheOpenOneWhenTheKeyAlreadyHasOne()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (shortage, adjustmentId, _, counter) = await ArrangeCountedAsync(database, factory);
         using var _r = shortage.ReporterClient;
         using var _k = counter;

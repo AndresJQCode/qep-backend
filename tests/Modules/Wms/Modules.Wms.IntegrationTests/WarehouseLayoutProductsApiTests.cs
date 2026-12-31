@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -24,7 +23,7 @@ public sealed class WarehouseLayoutProductsApiTests
         $"{WmsUrl()}/warehouses/{warehouseId}/layout/products{query}";
 
     /// <summary>La «Camiseta» (con código de barras) en dos bins de la estantería y el «Arroz» (sin él) en un tercero.</summary>
-    private static async Task<Stocked> ArrangeStockedAsync(PostgreSqlContainer database, QepApiFactory factory)
+    private static async Task<Stocked> ArrangeStockedAsync(TestDatabase database, QepApiFactory factory)
     {
         var plan = await ArrangePlanAsync(database, factory);
         var camiseta = await CreateVariantAsync(factory, "CAM-1", Barcode, [12], name: "Camiseta");
@@ -45,9 +44,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task OnlyTheVariantsOfTheDrawableBinsAreListedOnceInCatalogOrder()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeStockedAsync(database, factory);
         var manager = s.Plan.Setup.Manager;
         var warehouse = s.Plan.Setup.WarehouseId;
@@ -74,9 +72,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task AnInactiveVariantOrProductWithStockIsStillListed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeStockedAsync(database, factory);
         await ExecuteAsync(database, "UPDATE catalog.product_variants SET is_active = false WHERE id = @id", ("id", s.Camiseta));
         await ExecuteAsync(database, "UPDATE catalog.products SET is_active = false WHERE id = @id", ("id", s.Arroz));
@@ -90,9 +87,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task AVariantWhoseStockLeftTheWarehouseIsNoLongerListed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeStockedAsync(database, factory);
         var setup = s.Plan.Setup;
         await PostAsync(factory, Batch(setup, Entry(
@@ -107,9 +103,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task TheSearchFindsByProductNameCodeAndExactBarcodeOnlyAmongTheWarehouseVariants()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeStockedAsync(database, factory);
         var manager = s.Plan.Setup.Manager;
         var warehouse = s.Plan.Setup.WarehouseId;
@@ -136,9 +131,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task ThePageSplitsTheListAndTheTotalCountsEveryMatch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeStockedAsync(database, factory);
         var manager = s.Plan.Setup.Manager;
         var warehouse = s.Plan.Setup.WarehouseId;
@@ -155,9 +149,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task AWarehouseWithoutStockAnswersAnEmptyPage()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
 
         var page = await ListAsync(p.Setup.Manager, p.Setup.WarehouseId);
@@ -169,9 +162,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task ALongSearchIs422OnSearch()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var p = await ArrangePlanAsync(database, factory);
 
         var response = await p.Setup.Manager.GetAsync(
@@ -187,9 +179,8 @@ public sealed class WarehouseLayoutProductsApiTests
     [Fact]
     public async Task AStrangerWarehouseIsForbiddenAndOnlyTheStockReaderCanList()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeStockedAsync(database, factory);
         using var documentReader = CreateReader(factory);
         using var stockReader = CreateClient(factory, SubjectId, TenantId, WmsPermissions.StockRead);

@@ -17,9 +17,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task TheDailyNumberCutsTheDayInTheTenantTimeZone()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var bogota = TimeZoneInfo.FindSystemTimeZoneById("America/Bogota");
@@ -36,9 +35,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task CreatingAMoveReturns201ReadyWithItsLines()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
 
@@ -62,9 +60,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task RepeatingTheKeyReturnsTheSavedTaskWith200()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]);
         var key = Guid.NewGuid().ToString();
@@ -81,9 +78,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task TheSameKeyWithAnotherBodyIs409()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var key = Guid.NewGuid().ToString();
@@ -98,9 +94,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task CreatingWithoutTheKeyIs428()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]);
 
@@ -113,9 +108,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task CreatingWithoutTaskManageIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]);
         using var worker = CreateClient(factory, SubjectId, TenantId, WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform);
@@ -128,9 +122,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task CreatingForAnotherTenantIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var body = Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]);
         using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
@@ -144,9 +137,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task AVirtualForeignOrRepeatedLocationIs422LocationInvalid()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var other = await CreateWarehouseAsync(s.Manager, "MDE");
@@ -176,9 +168,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task CreatingAMoveFromHandlingIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var handling = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Role == "Handling").Id;
@@ -195,9 +186,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task ALotOfAnotherVariantIs404LotNotFound()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var otherVariant = await CreateVariantAsync(factory, "V2", null, [12]);
@@ -212,9 +202,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task AnInvalidBodyIs422WithTheFieldErrors()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
 
@@ -231,9 +220,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task AssigningToAMemberWithoutThePutawayPermissionIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (advisor, advisorClient) = await SeedOperatorAsync(factory, roles: ["advisor"]);
@@ -255,9 +243,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task ListingFiltersByStatusAndPages()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination)]));
@@ -279,9 +266,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task GettingATaskIncludesItsEvents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var created = await CreateAsync(
             s.Manager, Body(s, [Line(s.VariantId, s.BinA, await CreateDestinationAsync(s))]));
@@ -296,9 +282,8 @@ public sealed class TaskSupervisorApiTests
     [Fact]
     public async Task AnUnknownTaskIs404TaskNotFound()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await ArrangeAsync(database, factory);
         using var reader = CreateReader(factory);
 

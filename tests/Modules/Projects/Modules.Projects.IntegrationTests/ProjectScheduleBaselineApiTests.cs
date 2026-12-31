@@ -105,6 +105,59 @@ public sealed class ProjectScheduleBaselineApiTests
         Assert.Equal(-1, early.GetProperty("delayBusinessDays").GetInt32());
     }
 
+    /// <summary>Tarjeta 924: las cuatro rutas que responden el cronograma traen los conteos de criterios y el fin de las historias.</summary>
+    [Fact]
+    public async Task EveryScheduleResponseCarriesTheCriteriaCountsAndTheStoriesEnd()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var edited = await SendAsync(
+            walter,
+            HttpMethod.Put,
+            opened.StoryUrl("HU-1"),
+            new
+            {
+                title = "Talleres con el cliente",
+                epicId = opened.Epics["Descubrimiento"],
+                criteria = new object[]
+                {
+                    new { text = "Agenda enviada al cliente", done = true },
+                    new { text = "Acta firmada", done = true },
+                    new { text = "Alcance revisado", done = false },
+                },
+            },
+            ifMatch: "\"1\"");
+        await JsonOfAsync(edited);
+
+        var saved = await SaveDatesAsync(lina, opened, "2027-03-01", "2027-03-05", 2);
+        var baselined = await SetBaselineAsync(lina, opened, 3);
+        using var dependencies = await SendAsync(
+            lina,
+            HttpMethod.Put,
+            $"{opened.StoryUrl("HU-2")}/dependencies",
+            new { dependsOnStoryIds = new[] { opened.Stories["HU-1"] } },
+            ifMatch: "\"4\"");
+        var dependent = await JsonOfAsync(dependencies);
+        var read = await GetScheduleAsync(lina, opened);
+
+        Assert.All(
+            [saved, baselined, dependent, read],
+            schedule =>
+            {
+                var first = StoryOf(schedule, "HU-1");
+                Assert.Equal(2, first.GetProperty("criteriaDone").GetInt32());
+                Assert.Equal(3, first.GetProperty("criteriaTotal").GetInt32());
+                var second = StoryOf(schedule, "HU-2");
+                Assert.Equal(0, second.GetProperty("criteriaDone").GetInt32());
+                Assert.Equal(0, second.GetProperty("criteriaTotal").GetInt32());
+                Assert.Equal("2027-03-05", schedule.GetProperty("storiesEndOn").GetString());
+            });
+    }
+
     [Fact]
     public async Task ReplacingItLeavesOneBaselineAndTwoAuditEntries()
     {

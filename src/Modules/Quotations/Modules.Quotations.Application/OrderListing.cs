@@ -133,21 +133,27 @@ internal static class OrderListing
             [new ValidationFailure(nameof(ListOrdersQuery.WholesaleApproval), "Use Pending or Approved.")]);
     }
 
-    // El CUC no vive en el pedido: se resuelve a ids de cliente contra Customers y recién entonces se
-    // filtra. Sin término no se consulta nada.
-    public static async Task<IReadOnlyCollection<Guid>?> ResolveClientIdsByCucAsync(
+    // Ni el CUC ni el nombre viven en el pedido: se resuelven a ids de cliente contra Customers y recién entonces se filtra.
+    // Sin término no se consulta nada (null: no filtra). Con los dos sólo quedan los clientes que cumplen ambos, y ese cruce
+    // puede quedar vacío: vacío es «ninguno», nunca null.
+    public static async Task<IReadOnlyCollection<Guid>?> ResolveClientIdsAsync(
         IQuotationCustomerLookup customerLookup,
         Guid tenantId,
         string? clientCuc,
+        string? clientName,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(clientCuc))
+        // Una consulta después de la otra: comparten DbContext.
+        var byCuc = string.IsNullOrWhiteSpace(clientCuc)
+            ? null
+            : await customerLookup.SearchIdsByCucAsync(tenantId, clientCuc, cancellationToken);
+        if (string.IsNullOrWhiteSpace(clientName))
         {
-            return null;
+            return byCuc?.ToArray();
         }
 
-        var matchedIds = await customerLookup.SearchIdsByCucAsync(tenantId, clientCuc, cancellationToken);
-        return matchedIds.ToArray();
+        var byName = await customerLookup.SearchIdsByNameOrBusinessNameAsync(tenantId, clientName, cancellationToken);
+        return byCuc is null ? byName.ToArray() : byCuc.Where(byName.Contains).ToArray();
     }
 
     /// <summary>Las filas de la lista: cliente y asesor del pedido resueltos en una consulta cada uno,

@@ -136,6 +136,9 @@ internal sealed class TokenAwareQuotationsUnitOfWork(Exception? failure = null) 
         return Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
     }
 
+    public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     public void DiscardPendingChanges()
     {
     }
@@ -379,6 +382,20 @@ internal sealed class StubQuotationCustomerLookup(QuotationCustomerRef customer)
         return Task.FromResult<IReadOnlySet<Guid>>(IdsByCuc);
     }
 
+    /// <summary>Los ids que la búsqueda por nombre o razón social debe resolver. Vacío por defecto: la prueba que la ejerce los
+    /// siembra.</summary>
+    public HashSet<Guid> IdsByNameOrBusinessName { get; } = [];
+
+    /// <summary>El término de la última búsqueda por nombre o razón social; null si no se consultó.</summary>
+    public string? LastNameOrBusinessNameTerm { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> SearchIdsByNameOrBusinessNameAsync(
+        Guid tenantId, string term, CancellationToken cancellationToken)
+    {
+        LastNameOrBusinessNameTerm = term;
+        return Task.FromResult<IReadOnlySet<Guid>>(IdsByNameOrBusinessName);
+    }
+
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> clientIds, CancellationToken cancellationToken)
     {
@@ -542,7 +559,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind));
+        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.ClientId));
 
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
@@ -680,6 +697,9 @@ internal sealed class NoOpQuotationsUnitOfWork : IQuotationsUnitOfWork
 
     public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
+
+    public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 
     public void DiscardPendingChanges()
     {
@@ -899,7 +919,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult(
-            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind) : null);
+            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind, first.ClientId) : null);
 
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,
@@ -1370,6 +1390,9 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
 
     public IReadOnlyCollection<Guid>? LastClientIds { get; private set; }
 
+    /// <summary>Los clientes con que se pidió el conteo de pedidos mayoristas sin aprobar.</summary>
+    public IReadOnlyCollection<Guid>? LastAwaitingClientIds { get; private set; }
+
     /// <summary>El rango, ya en instantes, con que se pidió la última página del listado.</summary>
     public (DateOnly? From, DateOnly? To) LastSearchRange { get; private set; }
 
@@ -1506,8 +1529,11 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
+        CancellationToken cancellationToken)
+    {
+        LastAwaitingClientIds = clientIds;
+        return Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
+    }
 
     public (Guid TenantId, Guid BuyerAccountId, int Page, int PageSize)? LastBuyerSearch { get; private set; }
 
@@ -1780,6 +1806,19 @@ internal sealed class StubQuotationProductLookup(
         return Task.FromResult<IReadOnlyDictionary<Guid, QuotationVariantRef>>(
             productIds.Where(products.ContainsKey).Distinct().ToDictionary(id => id, id => products[id]));
     }
+}
+
+/// <summary>El disponible sembrado a mano, por variante: devuelve sólo lo pedido. <c>null</c> es el tenant que no lleva
+/// inventario.</summary>
+internal sealed class StubOrderAvailableQuantityLookup(
+    IReadOnlyDictionary<Guid, decimal>? available) : IOrderAvailableQuantityLookup
+{
+    public Task<IReadOnlyDictionary<Guid, decimal>?> FindAvailableAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, decimal>?>(
+            available is null
+                ? null
+                : variantIds.Where(available.ContainsKey).Distinct().ToDictionary(id => id, id => available[id]));
 }
 
 internal sealed class StubQuotationCompanyLookup(

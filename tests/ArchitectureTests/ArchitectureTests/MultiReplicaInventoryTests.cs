@@ -60,7 +60,8 @@ public sealed class MultiReplicaInventoryTests
     private static readonly string[] ReplayedProgramRegistrations =
     [
         "AddSensitivePathRedaction", "AddProblemDetails", "AddExceptionHandler", "AddOpenApi", "AddQepPlatform", "AddScoped", "AddWebTelemetry",
-        "AddQepHealthChecks", "AddQepForwardedHeaders", "AddQepCors", "AddMessagingRealtime", "AddWmsRealtimeAuthorizer", "AddRateLimiter",
+        "AddQepHealthChecks", "AddQepForwardedHeaders", "AddQepCors", "AddMessagingRealtime", "AddWmsRealtimeAuthorizer",
+        "AddRestaurantRealtimeAuthorizer", "AddRateLimiter",
     ];
 
     [Fact]
@@ -632,6 +633,7 @@ public sealed class MultiReplicaInventoryTests
         services.AddQepCors(configuration);
         services.AddMessagingRealtime();
         services.AddWmsRealtimeAuthorizer();
+        Modules.Pos.Api.RestaurantRealtimeExtensions.AddRestaurantRealtimeAuthorizer(services);
         services.AddRateLimiter(_ => { });
     }
 

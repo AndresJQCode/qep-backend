@@ -23,6 +23,7 @@ using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Exports;
 using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Storage.Application;
+using Modules.Tenancy.Application;
 using Npgsql;
 using Qep.Testing;
 using SixLabors.ImageSharp;
@@ -59,6 +60,13 @@ internal static class QuotationsApiHarness
 {
     /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
     public const int MaxParallelThreads = 16;
+
+    /// <summary>Los hosts propios vivos a la vez (<see cref="OwnHostSlots"/>): cada base propia toma un cupo mientras vive. Con 16
+    /// hilos eran hasta 16 arranques simultáneos de un host con todos sus workers, y las pruebas de host propio vencían el
+    /// <c>HttpClient</c> de 100 s (suite del 2026-12-28, tarjeta 922). Los pares del pool no lo toman. Ninguna prueba ni fixture
+    /// guarda una base propia y pide otra: la que lo haga puede esperar un cupo que no vuelve. El cupo cuenta bases, no hosts: una
+    /// prueba que deriva el host con <c>WithWebHostBuilder</c> puede tener dos hosts sobre la misma.</summary>
+    public const int OwnHostCapacity = 4;
 
     /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
     /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
@@ -578,8 +586,7 @@ internal static class QuotationsApiHarness
     public static string Iso(DateOnly date) =>
         date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), mismo camino que
-    /// OrderListApiTests.ConvertToOrderAsync. Con <paramref name="isStorePickup"/> la cotización
+    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), con <see cref="ConvertToOrderAsync"/>. Con <paramref name="isStorePickup"/> la cotización
     /// nace de recogida en tienda (spec 2026-10-05). Con <paramref name="withRetention"/> el cliente tiene una
     /// Retefuente del 2,5 % asignada (spec impuestos por tipo §7.4), que la cotización congela y el pedido hereda.</summary>
     public static async Task<OrderResponse> CreateOrderAsync(
@@ -595,8 +602,15 @@ internal static class QuotationsApiHarness
         var quotation = await CreateSentQuotationAsync(
             client, factory, tenantId, customerId, productId,
             parties: isStorePickup ? new QuotationPartiesRequest(null, null, IsStorePickup: true) : null);
+        return await ConvertToOrderAsync(client, tenantId, quotation.Id);
+    }
+
+    /// <summary>Convierte una cotización enviada en pedido, sin comprobantes: el pago queda pendiente, que es el único caso en el
+    /// que la conversión no los exige.</summary>
+    public static async Task<OrderResponse> ConvertToOrderAsync(HttpClient client, Guid tenantId, Guid quotationId)
+    {
         var response = await client.PostAsJsonAsync(
-            $"{QuotationsUrl(tenantId)}/{quotation.Id}/order",
+            $"{QuotationsUrl(tenantId)}/{quotationId}/order",
             new ConvertQuotationToOrderRequest(null, []),
             TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -606,6 +620,10 @@ internal static class QuotationsApiHarness
     }
 
     private const string TemplateDatabase = "qep_template_quotations";
+
+    // La espera es larga a propósito: un cupo vuelve cuando termina una prueba de host propio (segundos o un par de minutos), y
+    // vencerla sólo dice que alguien no dispuso su base.
+    private static readonly OwnHostSlots OwnHosts = new(OwnHostCapacity, TimeSpan.FromMinutes(15));
 
     // Un solo contenedor por ensamblado, con una plantilla ya migrada: cada prueba clona la plantilla
     // (CREATE DATABASE … TEMPLATE) y su host sólo comprueba que no hay migraciones pendientes. Copia de
@@ -617,9 +635,29 @@ internal static class QuotationsApiHarness
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
 
-    /// <summary>Una base limpia y migrada para esta prueba, clonada de la plantilla. Se borra en
-    /// <c>DisposeAsync</c>.</summary>
+    /// <summary>Una base limpia y migrada para esta prueba, para un host propio: toma un cupo de <see cref="OwnHostCapacity"/> hasta
+    /// que se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
+    {
+        var slot = await OwnHosts.AcquireAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            var database = await CloneAsync();
+            database.Slot = slot;
+            return database;
+        }
+        catch
+        {
+            slot.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>La base de un par del pool (<see cref="QuotationsTestPool"/>): sin cupo, porque su host no corre workers y el pool ya
+    /// acota cuántos hay.</summary>
+    internal static Task<TestDatabase> StartPooledDatabaseAsync() => CloneAsync();
+
+    private static async Task<TestDatabase> CloneAsync()
     {
         var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
@@ -643,13 +681,23 @@ internal static class QuotationsApiHarness
     public static Task<PooledLease> RentAsync() => QuotationsTestPool.RentAsync();
 
     /// <summary>Una base vacía, sin migrar, en el mismo servidor. Para las pruebas de migración, que suben
-    /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo.</summary>
+    /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo. Toma un cupo de
+    /// <see cref="OwnHostCapacity"/> como una base propia.</summary>
     public static async Task<TestDatabase> StartEmptyDatabaseAsync()
     {
-        var server = await SharedServerAsync();
-        var name = $"e_{Guid.CreateVersion7():N}";
-        await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
-        return new TestDatabase(server, name);
+        var slot = await OwnHosts.AcquireAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            var server = await SharedServerAsync();
+            var name = $"e_{Guid.CreateVersion7():N}";
+            await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
+            return new TestDatabase(server, name) { Slot = slot };
+        }
+        catch
+        {
+            slot.Dispose();
+            throw;
+        }
     }
 
     private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
@@ -749,12 +797,22 @@ internal static class QuotationsApiHarness
     /// <summary>La base de una prueba en el servidor compartido.</summary>
     public sealed class TestDatabase(PostgreSqlContainer server, string name) : IAsyncDisposable
     {
+        /// <summary>El cupo de host propio que tomó la base (<see cref="OwnHostSlots"/>); se suelta al borrarla.</summary>
+        internal IDisposable? Slot { get; set; }
+
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
         public async ValueTask DisposeAsync()
         {
-            NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
-            await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
+            try
+            {
+                NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
+                await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
+            }
+            finally
+            {
+                Slot?.Dispose();
+            }
         }
     }
 
@@ -961,6 +1019,32 @@ internal static class QuotationsApiHarness
         return body.Id;
     }
 
+    /// <summary>Un pedido mayorista sin aprobar, por el puerto que usa la orden de compra vinculada. Sin
+    /// <paramref name="clientId"/> crea el cliente.</summary>
+    public static async Task<(Guid OrderId, Guid ProductId)> CreateWholesaleOrderAsync(
+        HttpClient client, QepApiFactory factory, Guid tenantId, Guid ownerUserId, Guid? clientId = null)
+    {
+        var customerId = clientId ?? await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m);
+        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var advisorId = await AdvisorMembershipIdAsync(scope.ServiceProvider, tenantId, ownerUserId);
+        var result = await scope.ServiceProvider.GetRequiredService<IWholesaleOrderGateway>().CreateAsync(
+            new WholesaleOrderDraft(
+                tenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), "OC-0001", customerId, advisorId, billing.CompanyId,
+                billing.Currency, null, [new WholesaleOrderLine(Guid.CreateVersion7(), productId, 1m, 90_000m)]),
+            TestContext.Current.CancellationToken);
+        return (result.OrderId, productId);
+    }
+
+    public static async Task<Guid> AdvisorMembershipIdAsync(IServiceProvider services, Guid tenantId, Guid userId)
+    {
+        var advisorId = await services.GetRequiredService<IMembershipDirectory>()
+            .FindActiveMembershipIdAsync(userId, tenantId, TestContext.Current.CancellationToken);
+        Assert.NotNull(advisorId);
+        return advisorId.Value;
+    }
+
     /// <summary>Da de alta un cliente con CUC activo y devuelve su id -- la referencia blanda que
     /// consume <c>IQuotationCustomerLookup</c>. La identificacion es unica por tenant, asi que
     /// tambien se genera distinta en cada llamada por defecto.</summary>
@@ -974,7 +1058,8 @@ internal static class QuotationsApiHarness
         bool withDocument = true,
         IReadOnlyList<Guid>? withholdingTaxRateIds = null,
         string name = "Verde Esencial S.A.S.",
-        string? phone = "310 935 2187")
+        string? phone = "310 935 2187",
+        string? businessName = null)
     {
         var cityId = await EnsureCityIdAsync(client);
         var classificationId = await CreateClassificationAsync(client, tenantId);
@@ -984,6 +1069,7 @@ internal static class QuotationsApiHarness
             new
             {
                 name,
+                businessName,
                 identificationType = withDocument ? "NIT" : null,
                 identificationNumber = !withDocument ? null : identificationNumber
                     ?? $"900.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-1",

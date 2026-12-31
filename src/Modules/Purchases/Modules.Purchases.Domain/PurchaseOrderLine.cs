@@ -66,6 +66,13 @@ public sealed class PurchaseOrderLine
     /// </summary>
     public decimal? ConfirmedListUnitPrice { get; private set; }
 
+    /// <summary>El tope de <see cref="ChangeReason"/>: el mismo de <c>OrderRequestedLine.ChangeReasonMaxLength</c> en
+    /// Quotations, que Compras no referencia.</summary>
+    public const int ChangeReasonMaxLength = 200;
+
+    /// <summary>Por qué el mayorista cambió o quitó la línea (tarjeta 941); llega con la aprobación.</summary>
+    public string? ChangeReason { get; private set; }
+
     public decimal TaxRatePercent { get; private set; }
 
     /// <summary>Precio base de la lista del mayorista, IVA incluido (D-9); sólo en órdenes vinculadas.</summary>
@@ -86,10 +93,16 @@ public sealed class PurchaseOrderLine
         (null, _) => PurchaseOrderLineStatus.Added,
         (_, null) => PurchaseOrderLineStatus.Pending,
         (_, 0m) => PurchaseOrderLineStatus.Rejected,
-        var (requested, confirmed) when confirmed == requested && (UnitCost is null || ConfirmedUnitCost == UnitCost) =>
-            PurchaseOrderLineStatus.Unchanged,
+        var (requested, confirmed) when confirmed == requested && KeepsRequestedPrice => PurchaseOrderLineStatus.Unchanged,
         _ => PurchaseOrderLineStatus.Changed,
     };
+
+    // Tarjeta 954: el costo sin IVA va redondeado, así que dos precios con IVA distintos pueden dar el mismo (con 19 %, 100,00 y
+    // 99,99 dan 84,03). Donde se conocen los dos precios con IVA, también tienen que ser iguales.
+    private bool KeepsRequestedPrice =>
+        UnitCost is null
+        || (ConfirmedUnitCost == UnitCost
+            && (ListUnitPrice is null || ConfirmedListUnitPrice is null || ConfirmedListUnitPrice == ListUnitPrice));
 
     /// <summary>
     /// Subtotal sin IVA e IVA efectivos (D-5): con los valores confirmados si la línea ya se confirmó, aunque la orden se haya
@@ -183,11 +196,12 @@ public sealed class PurchaseOrderLine
         ConfirmedListUnitPrice = line.UnitPrice,
     };
 
-    internal void Confirm(decimal quantity, decimal? unitCost, decimal? listUnitPrice = null)
+    internal void Confirm(decimal quantity, decimal? unitCost, decimal? listUnitPrice = null, string? changeReason = null)
     {
         ConfirmedQuantity = quantity;
         ConfirmedUnitCost = unitCost;
         ConfirmedListUnitPrice = listUnitPrice;
+        ChangeReason = string.IsNullOrWhiteSpace(changeReason) ? null : changeReason;
     }
 
     /// <summary>Tarjeta 617: suma cantidad pedida a la línea de un borrador; el costo y la foto de la lista no cambian.</summary>

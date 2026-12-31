@@ -92,6 +92,9 @@ if (-not $NoBuild) {
         $ids = ($blocking | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", "
         throw "La API de este checkout está corriendo y bloquea la compilación: $ids. Detenla tú y vuelve a correr."
     }
+    # En un worktree nuevo (el gate de noche) no hay paquetes restaurados y --no-restore fallaría.
+    dotnet restore --locked-mode -v q
+    if ($LASTEXITCODE -ne 0) { throw "La restauración de paquetes falló; no hay pruebas que correr." }
     dotnet build --no-restore -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "La compilación falló; no hay pruebas que correr." }
 }

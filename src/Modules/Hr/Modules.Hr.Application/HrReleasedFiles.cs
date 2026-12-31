@@ -17,7 +17,10 @@ public static class HrReleasedFiles
     public static IReadOnlyList<Guid> OfExam(MedicalExam exam) =>
         exam.DocumentFileId is { } fileId ? [fileId] : [];
 
-    /// <summary>Todos los PDF de un empleado que se elimina: el de su contrato, los de sus registros y los de sus exámenes (que caen en cascada).</summary>
+    /// <summary>
+    /// Todos los PDF de un empleado que se elimina: su hoja de vida, el de su contrato, los de sus registros y los de sus exámenes (que
+    /// caen en cascada).
+    /// </summary>
     public static IReadOnlyList<Guid> OfEmployee(Employee employee, IEnumerable<MedicalExam> exams)
     {
         var contracts = employee.Contracts;
@@ -28,6 +31,7 @@ public static class HrReleasedFiles
                 .Concat(contracts.SelectMany(contract => contract.Assignments).Select(assignment => assignment.DocumentFileId))
                 .Concat(contracts.SelectMany(contract => contract.Renewals).Select(renewal => renewal.DocumentFileId))
                 .Concat(exams.Select(exam => exam.DocumentFileId))
+                .Append(employee.ResumeFileId)
                 .OfType<Guid>()
                 .Distinct(),
         ];

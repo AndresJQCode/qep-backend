@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Catalog;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -32,7 +33,8 @@ public sealed class OrderResponseComposer(
     IQuotationGeographyLookup geographyLookup,
     IQuotationBuyerAccountLookup buyerAccountLookup,
     ITenantClock tenantClock,
-    ITenantDirectory tenantDirectory)
+    ITenantDirectory tenantDirectory,
+    IOrderAvailableQuantityLookup availableQuantityLookup)
     : IOrderResponseComposer
 {
     public async Task<OrderDetailResponse> ComposeAsync(
@@ -57,6 +59,7 @@ public sealed class OrderResponseComposer(
             : null;
         var products = await productLookup.FindManyAsync(
             tenantId, order.Items.Select(item => item.VariantId).Distinct().ToArray(), cancellationToken);
+        var availableByLine = await AvailableByLineAsync(tenantId, order, products, cancellationToken);
         var clientContacts = await QuotationResponseComposer.ClientContactsAsync(
             customerLookup, tenantId, customer, cancellationToken);
         // El pedido tiene una sola fuente (sus tasas, en BillingWithholdingTaxRates) y aplica la regla del cliente: el
@@ -89,6 +92,7 @@ public sealed class OrderResponseComposer(
                     // Mayorista fase 3: false = la agregó el mayorista; fuera de un pedido mayorista no aplica.
                     FromPurchaseOrder = order.Wholesale is null ? null : item.SourcePurchaseOrderLineId is not null,
                     IsGift = item.IsGift,
+                    AvailableQuantity = availableByLine.TryGetValue(item.Id, out var available) ? available : null,
                 })
                 .ToArray(),
             // Sin el instante no se arma (spec 2026-11-16 F-8): CreatedAt no es opcional en el contrato, y un número sin
@@ -113,8 +117,39 @@ public sealed class OrderResponseComposer(
             municipal.BillingCompanyCity,
             municipal.Entries,
             buyerAccount is null ? null : new BuyerAccountResponse(buyerAccount.Id, buyerAccount.Email),
-            await WholesaleAsync(order.Wholesale, members, cancellationToken));
+            await WholesaleAsync(order.Wholesale, members, cancellationToken))
+        {
+            WholesaleAdjustments = order.WholesaleAdjustments ?? [],
+        };
     }
+
+    // Tarjeta 939: el disponible por id de línea. Sólo de un pedido mayorista por aprobar, en las líneas que mueven
+    // inventario; una línea que no aplica no aparece. El contrato se aplica acá y no en el puerto: sin saldo es 0 y lo
+    // reservado de más también. Una sola consulta para todas las líneas, y ninguna si no aplica ninguna.
+    private async Task<IReadOnlyDictionary<Guid, decimal>> AvailableByLineAsync(
+        Guid tenantId, OrderDto order, IReadOnlyDictionary<Guid, QuotationVariantRef> products, CancellationToken cancellationToken)
+    {
+        var lines = order.AwaitingWholesaleApproval
+            ? order.Items.Where(item => HasAvailableQuantity(item, products)).ToArray()
+            : [];
+        if (lines.Length == 0)
+        {
+            return new Dictionary<Guid, decimal>();
+        }
+
+        var available = await availableQuantityLookup.FindAvailableAsync(
+            tenantId, lines.Select(line => line.VariantId).Distinct().ToArray(), cancellationToken);
+        return available is null
+            ? new Dictionary<Guid, decimal>()
+            : lines.ToDictionary(line => line.Id, line => Math.Max(0m, available.GetValueOrDefault(line.VariantId)));
+    }
+
+    // El tipo lo congela la línea y si maneja inventario lo dice el producto hoy: el WMS salta la línea de servicio aunque
+    // el producto haya cambiado, así que se miran los dos.
+    private static bool HasAvailableQuantity(QuotationItemDto item, IReadOnlyDictionary<Guid, QuotationVariantRef> products) =>
+        !item.IsGift
+        && item.Kind != nameof(ProductKind.Service)
+        && products.GetValueOrDefault(item.VariantId) is { TracksInventory: true };
 
     // D-7: el nombre del distribuidor es el de su tenant, el mismo que Distribuidores ya le muestra al mayorista.
     private async Task<OrderWholesaleDto?> WholesaleAsync(

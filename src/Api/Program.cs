@@ -111,6 +111,8 @@ builder.Services.AddQepCors(builder.Configuration);
 builder.Services.AddMessagingRealtime();
 // Spec WMS 2026-11-28 §4.3: quién puede escuchar el tópico de una bodega en el hub global (Bootstrapper no referencia Wms.Api).
 builder.Services.AddWmsRealtimeAuthorizer();
+// Spec 909: quién puede escuchar el salón y la cocina del restaurante.
+builder.Services.AddRestaurantRealtimeAuthorizer();
 
 // Superficies públicas/sin autenticar: ventana fija por IP del cliente —la que deja
 // UseForwardedHeaders detrás del ingress, no la del nodo—, generosa para tráfico real
@@ -480,6 +482,7 @@ app.MapCarrierEndpoints();
 app.MapReportingEndpoints();
 app.MapPlatformEndpoints();
 app.MapPosEndpoints();
+app.MapRestaurantEndpoints();
 app.MapIntegrationsEndpoints();
 // Spec 2026-10-15 §4.3: el inicio anónimo de la instalación de Shopify, con el limitador por IP de las superficies públicas.
 app.MapShopifyInstallEndpoints(RateLimiterPolicies.Public);

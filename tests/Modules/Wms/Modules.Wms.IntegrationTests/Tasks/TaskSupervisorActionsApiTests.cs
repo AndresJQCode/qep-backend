@@ -17,7 +17,7 @@ public sealed class TaskSupervisorActionsApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<(LedgerSetup Setup, Guid Destination, TaskDto Task)> ArrangeTaskAsync(
-        Testcontainers.PostgreSql.PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
@@ -28,9 +28,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task HoldThenPublishRoundTrips()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task) = await ArrangeTaskAsync(database, factory);
 
         var held = await ActionAsync(s.Manager, task.Id, "hold", new { version = task.Version, reason = "mañana" });
@@ -46,9 +45,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task AStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task) = await ArrangeTaskAsync(database, factory);
 
         var response = await ActionRawAsync(s.Manager, task.Id, "hold", new { version = task.Version + 1 });
@@ -60,9 +58,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task AssignAndUnassign()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task) = await ArrangeTaskAsync(database, factory);
         var (worker, client) = await SeedOperatorAsync(factory);
         var (advisor, advisorClient) = await SeedOperatorAsync(factory, SecondOperatorSubject, ["advisor"]);
@@ -86,9 +83,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task ChangingPriorityShowsInEffectivePriority()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task) = await ArrangeTaskAsync(database, factory);
 
         var changed = await ActionAsync(
@@ -101,9 +97,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task CancellingClosesOpenLinesAndCancellingTwiceIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task) = await ArrangeTaskAsync(database, factory);
 
         var cancelled = await ActionAsync(s.Manager, task.Id, "cancel", new { reason = "pedido anulado", version = task.Version });
@@ -122,9 +117,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task CancellingTheOnlyLineCancelsTheTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (s, _, task) = await ArrangeTaskAsync(database, factory);
         var line = Assert.Single(task.Lines).Id;
 
@@ -142,9 +136,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task TheBoardListsEveryStatusEvenAtZeroAndWhoIsWorking()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (worker, client) = await SeedOperatorAsync(factory);
@@ -175,9 +168,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task TheBoardMarksATaskClaimedTwentyMinutesAgoWithoutProgressAsStalled()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (worker, client) = await SeedOperatorAsync(factory);
@@ -200,9 +192,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task TheBoardListsAssignmentsTheAssigneeCanNoLongerPerform()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (worker, client) = await SeedOperatorAsync(factory);
@@ -224,9 +215,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task TheBoardListsAssignmentsOfASuspendedMember()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (worker, client) = await SeedOperatorAsync(factory);
@@ -246,9 +236,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task TheBoardListsAPlannedAssignmentTheAssigneeCanNoLongerPerform()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(s);
         var (advisor, advisorClient) = await SeedOperatorAsync(factory, SecondOperatorSubject, ["advisor"]);
@@ -266,9 +255,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task AssigneesOnlyListMembersWithThePermission()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var (worker, client) = await SeedOperatorAsync(factory);
         var (advisor, advisorClient) = await SeedOperatorAsync(factory, SecondOperatorSubject, ["advisor"]);
@@ -286,9 +274,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task ActionsWithoutTaskManageAre403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (_, _, task) = await ArrangeTaskAsync(database, factory);
         using var reader = CreateReader(factory);
 
@@ -303,9 +290,8 @@ public sealed class TaskSupervisorActionsApiTests
     [Fact]
     public async Task TheBoardCountsOpenIncidents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var other = await CreateWarehouseAsync(s.Manager, "MDE");
         var supervisor = Guid.NewGuid();

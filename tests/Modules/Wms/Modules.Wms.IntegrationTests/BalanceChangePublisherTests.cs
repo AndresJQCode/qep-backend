@@ -15,9 +15,8 @@ public sealed class BalanceChangePublisherTests
     [Fact]
     public async Task ThreeMovementsOfTheSameVariantProduceOneEvent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 4);
         await StockAsync(factory, s, s.BinA, 3);
@@ -49,9 +48,8 @@ public sealed class BalanceChangePublisherTests
     [Fact]
     public async Task ATenantBeingDeletedPublishesNoBalanceAndTheOthersDo()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 4);
         var other = Guid.Parse(OtherTenantId);
@@ -77,9 +75,8 @@ public sealed class BalanceChangePublisherTests
     [Fact]
     public async Task AKeyChangedAgainAfterPublishingIsPublishedAgainWithTheNewBalance()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 5);
         var publisher = factory.Services.GetRequiredService<BalanceChangePublisher>();

@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -102,7 +101,7 @@ internal static class RelocationTestSupport
             WmsPermissions.DocumentRead);
 
     public static async Task<Site> ArrangeSiteAsync(
-        PostgreSqlContainer database, QepApiFactory factory, bool withLayout = true, bool withPicks = true, bool fastByLot = false)
+        TestDatabase database, QepApiFactory factory, bool withLayout = true, bool withPicks = true, bool fastByLot = false)
     {
         var s = await ArrangeAsync(database, factory);
         var slow = await CreateVariantAsync(factory, "V2", null, [12], "Producto lento");
@@ -205,7 +204,7 @@ internal static class RelocationTestSupport
 
     /// <summary>Una línea de picking en el libro (insertar sí se puede: el trigger sólo impide cambiar o borrar).</summary>
     public static async Task SeedPickAsync(
-        PostgreSqlContainer database, Site site, Guid from, Guid variant, DateTimeOffset occurredAt) =>
+        TestDatabase database, Site site, Guid from, Guid variant, DateTimeOffset occurredAt) =>
         await ExecuteAsync(
             database,
             """
@@ -239,7 +238,7 @@ internal static class RelocationTestSupport
     }
 
     /// <summary>Lo que ninguna lectura ni cálculo puede cambiar: tareas, movimientos y saldos.</summary>
-    public static async Task<(long Tasks, long Movements, decimal OnHand, decimal Reserved)> InventoryOfAsync(PostgreSqlContainer database) =>
+    public static async Task<(long Tasks, long Movements, decimal OnHand, decimal Reserved)> InventoryOfAsync(TestDatabase database) =>
         (await ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks"),
          await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements"),
          await ScalarAsync<decimal>(database, "SELECT coalesce(sum(abs(on_hand)), 0) FROM wms.stock_balances"),

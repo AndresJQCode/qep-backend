@@ -15,6 +15,10 @@ public sealed class HrDocumentKindPermissionsTests
             HrDocumentKindPermissions.For(HrDocumentKind.MedicalExam));
 
     [Fact]
+    public void ResumeNeedsEmployeeRead() =>
+        Assert.Equal(["hr.employee.read"], HrDocumentKindPermissions.For(HrDocumentKind.Resume));
+
+    [Fact]
     public void AnUnknownKindFailsInsteadOfOpeningAccess() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => HrDocumentKindPermissions.For((HrDocumentKind)99));
 }

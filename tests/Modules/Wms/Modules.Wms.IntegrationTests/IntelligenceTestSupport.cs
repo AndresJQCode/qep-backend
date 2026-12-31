@@ -3,7 +3,6 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -71,7 +70,7 @@ internal static class IntelligenceTestSupport
     }
 
     /// <summary>Cuántas filas hay en todo lo que una escritura de WMS tocaría: sirve para comprobar que algo no dejó nada.</summary>
-    public static async Task<IReadOnlyDictionary<string, long>> RowCountsAsync(PostgreSqlContainer database)
+    public static async Task<IReadOnlyDictionary<string, long>> RowCountsAsync(TestDatabase database)
     {
         string[] tables =
         [
@@ -91,7 +90,7 @@ internal static class IntelligenceTestSupport
 
     /// <summary>Las medidas del perfil logístico de una variante, por SQL: crea la fila o la corrige.</summary>
     public static async Task SeedMeasuresAsync(
-        PostgreSqlContainer database, Guid tenantId, Guid variantId, decimal? weightKg, decimal? volumeM3, bool fragile = false) =>
+        TestDatabase database, Guid tenantId, Guid variantId, decimal? weightKg, decimal? volumeM3, bool fragile = false) =>
         await ExecuteAsync(
             database,
             """

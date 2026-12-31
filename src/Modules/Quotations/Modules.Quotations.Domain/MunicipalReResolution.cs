@@ -50,9 +50,7 @@ internal static class MunicipalReResolver
         IEnumerable<WithholdingRate> customerRates, MunicipalContext municipal, Guid? operationCityId) =>
     [
         .. customerRates.Where(rate => !IsMunicipal(rate)),
-        .. municipal.Offers
-            .Select(offer => MunicipalWithholdings.ByCustomerRule(offer, operationCityId))
-            .OfType<WithholdingRate>(),
+        .. ByCustomerRuleExcept([], municipal, operationCityId),
     ];
 
     /// <summary>
@@ -92,8 +90,7 @@ internal static class MunicipalReResolver
                 continue;
             }
 
-            var offer = municipal.Offers.FirstOrDefault(candidate =>
-                string.Equals(candidate.Type, rate.Type, StringComparison.Ordinal));
+            var offer = OfferOf(municipal, rate.Type);
             if (offer is null || (offer.CustomerIsAgent && rate.CityId == operationCityId))
             {
                 rates.Add(rate);
@@ -106,10 +103,7 @@ internal static class MunicipalReResolver
         }
 
         added.AddRange(national.Where(rate => !keptIds.Contains(rate.TaxRateId)));
-        added.AddRange(municipal.Offers
-            .Where(offer => !keptTypes.Contains(offer.Type))
-            .Select(offer => MunicipalWithholdings.ByCustomerRule(offer, operationCityId))
-            .OfType<WithholdingRate>());
+        added.AddRange(ByCustomerRuleExcept(keptTypes, municipal, operationCityId));
         rates.AddRange(added);
         return (rates, added, removed);
     }
@@ -140,8 +134,7 @@ internal static class MunicipalReResolver
             }
 
             // Sin oferta del tipo (la empresa nueva es de un país sin tipos municipales, o de otro país) la fila se quita.
-            var offer = municipal.Offers.FirstOrDefault(candidate =>
-                string.Equals(candidate.Type, rate.Type, StringComparison.Ordinal));
+            var offer = OfferOf(municipal, rate.Type);
             var replacement = offer is null
                 ? null
                 : customerRule
@@ -166,10 +159,7 @@ internal static class MunicipalReResolver
 
         if (customerRule)
         {
-            rates.AddRange(municipal.Offers
-                .Where(offer => !resolvedTypes.Contains(offer.Type))
-                .Select(offer => MunicipalWithholdings.ByCustomerRule(offer, operationCityId))
-                .OfType<WithholdingRate>());
+            rates.AddRange(ByCustomerRuleExcept(resolvedTypes, municipal, operationCityId));
         }
 
         return (rates, discarded, removedNotAgent);
@@ -196,4 +186,15 @@ internal static class MunicipalReResolver
 
         return percentage ?? row.CatalogPercentage;
     }
+
+    private static MunicipalOffer? OfferOf(MunicipalContext municipal, string type) =>
+        municipal.Offers.FirstOrDefault(offer => string.Equals(offer.Type, type, StringComparison.Ordinal));
+
+    /// <summary>Las filas que da la regla del cliente para los tipos ofrecidos que no están en <paramref name="types"/>.</summary>
+    private static IEnumerable<WithholdingRate> ByCustomerRuleExcept(
+        HashSet<string> types, MunicipalContext municipal, Guid? operationCityId) =>
+        municipal.Offers
+            .Where(offer => !types.Contains(offer.Type))
+            .Select(offer => MunicipalWithholdings.ByCustomerRule(offer, operationCityId))
+            .OfType<WithholdingRate>();
 }

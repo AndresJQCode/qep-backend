@@ -23,6 +23,7 @@ using Modules.Payroll.Application;
 using Modules.Pipeline.Application;
 using Modules.Platform.Application;
 using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 using Modules.Purchases.Application;
 using Modules.Quotations.Application;
 using Modules.Reporting.Application;
@@ -165,6 +166,12 @@ internal static class AuthorizationRegistration
                 PosPermissions.SaleDiscount,
                 PosPermissions.RegisterOperate,
                 PosPermissions.RegisterRead,
+                // Restaurante (spec 2026-12-30): admin tiene todos; cancelar platos (907) es sólo suyo.
+                RestaurantPermissions.TableRead,
+                RestaurantPermissions.TableServe,
+                RestaurantPermissions.LayoutManage,
+                RestaurantPermissions.KitchenOperate,
+                RestaurantPermissions.ItemCancel,
                 // Spec 2026-10-08 §2: el admin de fábrica es global, así que estos tres le llegan a
                 // todo admin; el filtro de operador los deja vivos sólo en el tenant operador. Quien
                 // asigna roles en QCode puede volver a alguien operador: aceptado (radio de explosión).
@@ -453,6 +460,8 @@ internal static class AuthorizationRegistration
                 PosPermissions.SaleCreate,
                 PosPermissions.SaleCustomer,
                 PosPermissions.RegisterOperate,
+                // Spec 2026-12-30 (restaurante): el cajero ve el salón, no atiende mesas. Sólo llega a tenants nuevos.
+                RestaurantPermissions.TableRead,
                 // Spec 2026-11-22 (tareas internas) D-4: cualquier miembro crea y trabaja tareas; no ve tickets de clientes.
                 SupportPermissions.TaskUse
             ]));
@@ -538,6 +547,24 @@ internal static class AuthorizationRegistration
             "Pide vacaciones e incapacidades y consulta las suyas.",
             [PayrollPermissions.RequestOwn],
             ModuleKeys.Hr));
+        // Spec 2026-12-30 (restaurante): se siembran al prender `restaurant`. Sólo permisos del restaurante, a propósito: no llevan
+        // SupportPermissions.TaskUse (D-16) porque un permiso de otro módulo haría el rol asignable con `restaurant` apagada.
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.Waiter,
+            "Mesero",
+            "Atiende las mesas del salón. No cobra.",
+            [
+                RestaurantPermissions.TableRead,
+                RestaurantPermissions.TableServe
+            ],
+            ModuleKeys.Restaurant));
+        // La cocina sólo ve sus comandas y marca listo (spec 909); la plantilla se siembra una sola vez (D-15).
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.Kitchen,
+            "Cocina",
+            "Prepara las comandas del restaurante.",
+            [RestaurantPermissions.KitchenOperate],
+            ModuleKeys.Restaurant));
         services.AddTenancyModulePermissions();
         services.AddStorageModulePermissions();
         services.AddCatalogModulePermissions();

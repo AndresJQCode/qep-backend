@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
@@ -38,6 +39,8 @@ internal static class PosRegistration
         services.AddScoped<
             ICommandHandler<PreviewPosSaleCommand, PosPreviewResponse>,
             PreviewPosSaleHandler>();
+        // El camino común de la venta, del mostrador y del cobro de una mesa (spec 911).
+        services.AddScoped<PosSaleCheckout>();
         services.AddScoped<
             ICommandHandler<CreatePosSaleCommand, PosSaleCreation>,
             CreatePosSaleHandler>();
@@ -62,6 +65,32 @@ internal static class PosRegistration
         services.AddScoped<
             ICommandHandler<CreatePosCustomerCommand, PosCustomerOptionResponse>,
             CreatePosCustomerHandler>();
+        // Restaurante (spec 2026-12-30): mismo módulo, mismos validadores por ensamblado.
+        services.AddScoped<TableCheckDetails>();
+        services.AddScoped<ICommandHandler<ChargeTableCheckCommand, PosSaleCreation>, ChargeTableCheckHandler>();
+        services.AddScoped<ICommandHandler<RequestTableCheckBillCommand, TableCheckDto>, RequestTableCheckBillHandler>();
+        services.AddScoped<IQueryHandler<GetTableCheckSplitQuery, TableCheckSplitDto>, GetTableCheckSplitHandler>();
+        services.AddScoped<IQueryHandler<GetFloorQuery, FloorDto>, GetFloorHandler>();
+        services.AddScoped<ICommandHandler<ReplaceFloorLayoutCommand, FloorDto>, ReplaceFloorLayoutHandler>();
+        services.AddScoped<ICommandHandler<OpenTableCheckCommand, TableCheckOpening>, OpenTableCheckHandler>();
+        services.AddScoped<ICommandHandler<MoveTableCheckCommand, TableCheckDto>, MoveTableCheckHandler>();
+        services.AddScoped<ICommandHandler<ReleaseTableCheckCommand, TableCheckDto>, ReleaseTableCheckHandler>();
+        services.AddScoped<ICommandHandler<SendKitchenRoundCommand, KitchenRoundSending>, SendKitchenRoundHandler>();
+        services.AddScoped<ICommandHandler<CancelCheckItemCommand, TableCheckDetailDto>, CancelCheckItemHandler>();
+        services.AddScoped<IQueryHandler<GetTableCheckQuery, TableCheckDetailDto>, GetTableCheckHandler>();
+        services.AddScoped<IQueryHandler<GetKitchenQuery, KitchenBoardDto>, GetKitchenHandler>();
+        services.AddScoped<ICommandHandler<MarkCheckItemReadyCommand, KitchenTicketDto>, MarkCheckItemReadyHandler>();
+        services.AddScoped<ICommandHandler<MarkCheckItemServedCommand, TableCheckDetailDto>, MarkCheckItemServedHandler>();
+        services.AddScoped<IQueryHandler<GetRestaurantSettingsQuery, RestaurantSettingsDto>, GetRestaurantSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateRestaurantSettingsCommand, RestaurantSettingsDto>,
+            UpdateRestaurantSettingsHandler>();
+        services.AddScoped<
+            IQueryHandler<SearchRestaurantProductsQuery, PosPage<PosCatalogProductResponse>>,
+            SearchRestaurantProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<ListRestaurantCategoriesQuery, PosCategoriesResponse>,
+            ListRestaurantCategoriesHandler>();
         services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
         return services;
     }
@@ -77,6 +106,8 @@ internal static class PosRegistration
         services.AddScoped<IPosCompanyLookup, PosCompanyLookup>();
         services.AddScoped<IPosCashierLookup, PosCashierLookup>();
         services.AddScoped<IPosCustomerLookup, PosCustomerLookup>();
+        // Spec 909: el hub pregunta el permiso actual del miembro.
+        services.AddScoped<IPosMemberPermissions, PosMemberPermissions>();
         return services;
     }
 
@@ -153,6 +184,57 @@ internal static class PosRegistration
         {
             Shape = new("pos.register", "Cajas", "read"),
         });
+        // Restaurante (spec 2026-12-30): el código vive en Pos, así que la categoría es la misma (D-17).
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.TableRead,
+            "Ver el salón",
+            "Permite ver el salón, sus mesas y las cuentas abiertas.",
+            "Pos",
+            "low",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.table", "Mesas del restaurante", "read"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.TableServe,
+            "Atender mesas",
+            "Permite abrir, mover y liberar la cuenta de una mesa, pedirla, enviar sus comandas y marcar lo entregado.",
+            "Pos",
+            "medium",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.table", "Mesas del restaurante", "serve"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.LayoutManage,
+            "Armar el salón",
+            "Permite cambiar las medidas, zonas, mesas y elementos del salón, qué categorías no pasan por cocina y la propina sugerida.",
+            "Pos",
+            "medium",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.layout", "Salón del restaurante", "manage"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.KitchenOperate,
+            "Trabajar en la cocina",
+            "Permite trabajar las comandas en la cocina.",
+            "Pos",
+            "medium",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.kitchen", "Cocina del restaurante", "work"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            RestaurantPermissions.ItemCancel,
+            "Cancelar platos",
+            "Permite cancelar, con un motivo, un plato ya enviado.",
+            "Pos",
+            "high",
+            RequiredModules: [ModuleKeys.Restaurant])
+        {
+            Shape = new("restaurant.item", "Platos del restaurante", "cancel"),
+        });
         return services;
     }
 
@@ -179,5 +261,20 @@ internal static class PosRegistration
                 policy => AddPermissionRequirement(policy, PosPermissions.RegisterOperate))
             .AddPolicy(
                 PosPermissions.RegisterRead,
-                policy => AddPermissionRequirement(policy, PosPermissions.RegisterRead));
+                policy => AddPermissionRequirement(policy, PosPermissions.RegisterRead))
+            .AddPolicy(
+                RestaurantPermissions.TableRead,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.TableRead))
+            .AddPolicy(
+                RestaurantPermissions.TableServe,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.TableServe))
+            .AddPolicy(
+                RestaurantPermissions.LayoutManage,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.LayoutManage))
+            .AddPolicy(
+                RestaurantPermissions.KitchenOperate,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.KitchenOperate))
+            .AddPolicy(
+                RestaurantPermissions.ItemCancel,
+                policy => AddPermissionRequirement(policy, RestaurantPermissions.ItemCancel));
 }

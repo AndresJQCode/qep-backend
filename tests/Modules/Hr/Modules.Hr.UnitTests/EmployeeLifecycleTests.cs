@@ -27,6 +27,23 @@ public sealed class EmployeeLifecycleTests
     }
 
     [Fact]
+    public void HiringWithAResumeKeepsItAtVersionOne()
+    {
+        var resume = new DocumentRef(Guid.Parse("01900000-0000-7000-8000-0000000000f1"), "hoja.pdf");
+
+        var employee = Hire(resume: resume);
+
+        Assert.Equal(resume, employee.Resume);
+        Assert.Equal(1, employee.Version);
+        Assert.True(employee.CanDelete);
+
+        var without = Hire();
+
+        Assert.Null(without.Resume);
+        Assert.Equal(1, without.Version);
+    }
+
+    [Fact]
     public void HiringAFixedTermPastTheCapIsRejected()
     {
         var exception = Rejects(() => Hire(Contract(Terms(end: new DateOnly(2030, 1, 15)))));
@@ -173,6 +190,86 @@ public sealed class EmployeeLifecycleTests
 
         Assert.True(employee.CanDelete);
         employee.EnsureDeletable();
+    }
+
+    [Fact]
+    public void TheResumeIsSetReplacedAndRemoved()
+    {
+        var employee = Hire();
+        var first = new DocumentRef(Guid.NewGuid(), "hoja-1.pdf");
+        var second = new DocumentRef(Guid.NewGuid(), "hoja-2.pdf");
+
+        employee.SetResume(first, Later);
+
+        Assert.Equal(first, employee.Resume);
+        Assert.Equal(first.FileId, employee.ResumeFileId);
+        Assert.Equal("hoja-1.pdf", employee.ResumeFileName);
+        Assert.Equal(2, employee.Version);
+
+        employee.SetResume(second, Later);
+
+        Assert.Equal(second, employee.Resume);
+        Assert.Equal(second.FileId, employee.ResumeFileId);
+        Assert.Equal("hoja-2.pdf", employee.ResumeFileName);
+        Assert.Equal(3, employee.Version);
+
+        employee.SetResume(null, Later);
+
+        Assert.Null(employee.Resume);
+        Assert.Null(employee.ResumeFileId);
+        Assert.Null(employee.ResumeFileName);
+        Assert.Equal(4, employee.Version);
+    }
+
+    [Theory]
+    [InlineData(EmployeeStatus.Retired)]
+    [InlineData(EmployeeStatus.Deactivated)]
+    public void TheResumeCanChangeOnARetiredOrDeactivatedEmployee(EmployeeStatus status)
+    {
+        var employee = Hire();
+        if (status == EmployeeStatus.Retired)
+        {
+            Terminate(employee);
+        }
+        else
+        {
+            employee.Deactivate(new DateOnly(2026, 11, 30), Later);
+        }
+
+        var resume = new DocumentRef(Guid.NewGuid(), "hoja.pdf");
+
+        employee.SetResume(resume, Later);
+
+        Assert.Equal(resume, employee.Resume);
+        Assert.Equal(status, employee.Status);
+
+        employee.SetResume(null, Later);
+
+        Assert.Null(employee.Resume);
+        Assert.Equal(status, employee.Status);
+    }
+
+    [Fact]
+    public void ANewHireWithAResumeCanBeDeleted()
+    {
+        var employee = Hire();
+
+        employee.SetResume(new DocumentRef(Guid.NewGuid(), "hoja.pdf"), Later);
+
+        Assert.True(employee.CanDelete);
+        employee.EnsureDeletable();
+    }
+
+    [Fact]
+    public void UpdatingTheProfileKeepsTheResume()
+    {
+        var employee = Hire();
+        var resume = new DocumentRef(Guid.NewGuid(), "hoja.pdf");
+        employee.SetResume(resume, Later);
+
+        employee.UpdateProfile(Profile() with { LastName = "Gómez" }, Later);
+
+        Assert.Equal(resume, employee.Resume);
     }
 
     private static Employee Mutated(string mutation)

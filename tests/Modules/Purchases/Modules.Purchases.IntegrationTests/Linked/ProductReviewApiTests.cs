@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
-using Modules.Wms.Application;
 using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
@@ -159,62 +157,12 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
                 FROM {table} row_data WHERE {where}
                 """));
 
-    // Existente propio por el camino real del WMS: bodega, ubicación y un ajuste contabilizado que arma el ledger y los saldos.
+    // Existente propio por el camino real del WMS: la siembra compartida, con un cliente que tiene sus permisos.
     private async Task PostStockAsync(LinkedPurchasesHarness.LinkedWorld world, Guid variantId, decimal quantity)
     {
         var tenantId = world.BuyerTenant.TenantId;
-        using var wms = CreateClient(
-            Factory, world.BuyerTenant.SubjectId, tenantId, WmsPermissions.WarehouseManage, WmsPermissions.OwnerManage,
-            WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose, WmsPermissions.AdjustmentApprove);
-        var root = $"/api/v1/tenants/{tenantId}/wms";
-        var warehouse = await ReadJsonAsync(await wms.PostAsJsonAsync($"{root}/warehouses", new { code = "BOG", name = "Bodega Bogotá" }, Ct));
-        var warehouseId = warehouse.GetProperty("id").GetGuid();
-        var zone = await ReadJsonAsync(await wms.PostAsJsonAsync(
-            $"{root}/warehouses/{warehouseId}/locations",
-            new LocationRequest(null, "A", "Zone", "Storage", false, false, null, null, null, 0, null),
-            Ct));
-        var bin = await ReadJsonAsync(await wms.PostAsJsonAsync(
-            $"{root}/warehouses/{warehouseId}/locations",
-            new LocationRequest(zone.GetProperty("id").GetGuid(), "A-01", "Bin", "Picking", true, true, null, null, null, 0, null),
-            Ct));
-        using var propose = new HttpRequestMessage(HttpMethod.Post, $"{root}/adjustments")
-        {
-            Content = JsonContent.Create(new
-            {
-                warehouseId,
-                ownerId = (Guid?)null,
-                reason = "CountVariance",
-                note = (string?)null,
-                occurredAt = (DateTimeOffset?)null,
-                lines = new[]
-                {
-                    new
-                    {
-                        locationId = bin.GetProperty("id").GetGuid(),
-                        variantId,
-                        lotCode = (string?)null,
-                        expirationDate = (DateOnly?)null,
-                        status = "Available",
-                        quantityDelta = quantity,
-                        serials = (string[]?)null,
-                    },
-                },
-                autoApprove = true,
-            }),
-        };
-        propose.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        var adjustment = await ReadJsonAsync(await wms.SendAsync(propose, Ct));
-        await ReadJsonAsync(await wms.PostAsJsonAsync(
-            $"{root}/adjustments/{adjustment.GetProperty("id").GetGuid()}/post",
-            new { version = adjustment.GetProperty("version").GetInt64() },
-            Ct));
-    }
-
-    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
-    {
-        var body = await BodyAsync(response);
-        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.RequestUri}: {body}");
-        return JsonDocument.Parse(body).RootElement.Clone();
+        using var wms = CreateClient(Factory, world.BuyerTenant.SubjectId, tenantId, WmsStockSeeding.Permissions);
+        await WmsStockSeeding.SeedOwnStockAsync(wms, tenantId, variantId, quantity);
     }
 
     // El documento de entrada abierto de la orden en el WMS: ahí quedó copiada la variante de cada línea (D-8). Usa la bodega y el

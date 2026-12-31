@@ -87,9 +87,10 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
 
         var roles = await ListRolesAsync(second, tenantId);
         // InsertTenantAsync prende todos los módulos, `wms` y `hr` incluidos: el arranque siembra también las plantillas de bodega
-        // (spec 2026-11-28) y la de `hr`, «Empleado» (spec 2026-12-13), con módulo y marca por plantilla.
+        // (spec 2026-11-28), la de `hr`, «Empleado» (spec 2026-12-13), y las de `restaurant` (spec 2026-12-30), con módulo y marca por
+        // plantilla.
         Assert.Equal(
-            ["admin", "advisor", "billing", "cashier", "employee", "scheduling_manager", "scheduling_provider", "warehouse_operator", "warehouse_supervisor"],
+            ["admin", "advisor", "billing", "cashier", "employee", "kitchen", "scheduling_manager", "scheduling_provider", "waiter", "warehouse_operator", "warehouse_supervisor"],
             roles.Select(role => role.Role).Order(StringComparer.Ordinal));
     }
 

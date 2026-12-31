@@ -37,8 +37,7 @@ public sealed class CreatePosSaleHandlerTests
         Command(session, lines: [new(Shampoo, 1m, 0m, 11_900m, 19)], payments: [new("Cash", null, 20_000m, null)], customerId: customerId);
 
     private static CreatePosSaleHandler Handler(PosTestBed bed, params string[] permissions) =>
-        new(bed.Sessions, bed.Sales, bed.Numbers, bed.UnitOfWork, bed.SaleIdLock, bed.Audit, bed.Events, bed.Products, bed.Costs, bed.Cashiers,
-            bed.Memberships, bed.Customers, bed.TenantDirectory, bed.PriceRounding, bed.Context(permissions), bed.Clock, bed.TenantClock,
+        new(bed.Checkout(permissions), bed.Products, bed.Costs, bed.Memberships, bed.PriceRounding, bed.Context(permissions),
             new CreatePosSaleValidator());
 
     // Spec 2026-11-10 §4.2: el costo es el de la moneda de la caja, no el de otra lista.

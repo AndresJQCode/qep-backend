@@ -112,4 +112,60 @@ public sealed class WholesaleOrderEventPayloadsTests
         Assert.Equal((0m, 0m, false, 0m), (totals.FreightSubtotal, totals.FreightTaxAmount, totals.VatSurplus, totals.RetentionAmount));
         Assert.Empty(totals.Withholdings);
     }
+
+    // Tarjeta 941: el motivo de las líneas finales y el de las quitadas.
+    [Fact]
+    public void ReadsTheReasonsOfFinalAndRemovedLines()
+    {
+        var json = $$"""
+            {"tenantId":"{{Wholesaler}}","orderId":"{{Order}}","buyerTenantId":"{{Buyer}}","purchaseOrderId":"{{PurchaseOrder}}",
+             "currency":"COP",
+             "lines":[{"sourcePurchaseOrderLineId":"{{SourceLine}}","variantId":"{{VariantA}}","code":"ACE-1","name":"Aceite",
+              "quantity":3,"unitPrice":11900,"taxPercentage":19,"changeReason":"Venía en caja de 3"}],
+             "removedLines":[{"sourcePurchaseOrderLineId":"{{VariantB}}","changeReason":"Descontinuado"},
+              {"sourcePurchaseOrderLineId":"{{Order}}","changeReason":null}]}
+            """;
+
+        Assert.True(WholesaleOrderEventPayloads.TryReadApproved(json, out var approval));
+
+        Assert.Equal("Venía en caja de 3", Assert.Single(approval.Lines).ChangeReason);
+        Assert.Equal(
+            new KeyValuePair<Guid, string>(VariantB, "Descontinuado"), Assert.Single(approval.RemovedReasons!));
+    }
+
+    [Fact]
+    public void AnApprovalWithoutReasonsIsReadWithoutThem()
+    {
+        var json = $$"""
+            {"tenantId":"{{Wholesaler}}","orderId":"{{Order}}","orderNumber":"PED-0042","buyerTenantId":"{{Buyer}}",
+             "purchaseOrderId":"{{PurchaseOrder}}","currency":"COP","approvedAt":"2026-11-18T10:00:00+00:00",
+             "lines":[
+               {"sourcePurchaseOrderLineId":"{{SourceLine}}","variantId":"{{VariantA}}","code":"ACE-1","name":"Aceite",
+                "quantity":3,"unitPrice":11900,"taxPercentage":19},
+               {"sourcePurchaseOrderLineId":null,"variantId":"{{VariantB}}","code":"JAB-2","name":"Jabón",
+                "quantity":1.5,"unitPrice":5000,"taxPercentage":0}]}
+            """;
+
+        Assert.True(WholesaleOrderEventPayloads.TryReadApproved(json, out var approval));
+
+        Assert.All(approval.Lines, line => Assert.Null(line.ChangeReason));
+        Assert.Empty(approval.RemovedReasons!);
+    }
+
+    [Fact]
+    public void AReasonOfAnotherTypeIsReadAsAbsent()
+    {
+        var json = $$"""
+            {"tenantId":"{{Wholesaler}}","orderId":"{{Order}}","buyerTenantId":"{{Buyer}}","purchaseOrderId":"{{PurchaseOrder}}",
+             "currency":"COP",
+             "lines":[{"sourcePurchaseOrderLineId":"{{SourceLine}}","variantId":"{{VariantA}}","code":"ACE-1","name":"Aceite",
+              "quantity":3,"unitPrice":11900,"taxPercentage":19,"changeReason":5}],
+             "removedLines":"x"}
+            """;
+
+        Assert.True(WholesaleOrderEventPayloads.TryReadApproved(json, out var approval));
+
+        Assert.Null(Assert.Single(approval.Lines).ChangeReason);
+        Assert.Empty(approval.RemovedReasons!);
+    }
 }

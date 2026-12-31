@@ -22,6 +22,7 @@ public sealed class OperatorShiftsOfDayApiTests
     private static string DayUrl(Guid warehouseId, string? day) =>
         $"{WmsUrl()}/warehouses/{warehouseId}/operator-shifts" + (day is null ? string.Empty : $"?day={day}");
 
+    // Host propio: cambia servicios del contenedor.
     // La Noche 22:00–06:00 del martes: quien entra el miércoles a la 01:30 pertenece al martes y su extensión sale con el turno; quien entra el
     // miércoles a las 07:00 (fuera de horario) pertenece al miércoles, que es también el hoy sin day.
     [Fact]

@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.IntegrationTests.Tasks;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.RelocationTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -24,7 +23,7 @@ public sealed partial class RelocationProposalApiTests
         await JsonAsync(await ApproveRawAsync(client, warehouseId, id, key), HttpStatusCode.OK);
 
     private static async Task<(Site Site, HttpClient Client, Guid Id)> ArrangeDraftAsync(
-        PostgreSqlContainer database, QepApiFactory factory)
+        TestDatabase database, QepApiFactory factory)
     {
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
@@ -33,11 +32,11 @@ public sealed partial class RelocationProposalApiTests
         return (site, client, id);
     }
 
-    private static Task<long> TaskCountAsync(PostgreSqlContainer database) =>
+    private static Task<long> TaskCountAsync(TestDatabase database) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks");
 
     private static async Task AssertStaleWithoutTasksAsync(
-        PostgreSqlContainer database, HttpClient client, Guid warehouseId, Guid id, long tasksBefore)
+        TestDatabase database, HttpClient client, Guid warehouseId, Guid id, long tasksBefore)
     {
         var response = await ApproveRawAsync(client, warehouseId, id);
 
@@ -53,9 +52,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingCreatesExactlyOneMoveTaskPerValidMove()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
 
@@ -88,9 +86,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingSkipsTheInvalidMovesAndSplitsTheLinesByLot()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory, fastByLot: true);
         await ActivateProfileAsync(factory, site);
         // Una Move manual sobre el producto lento deja su movimiento inválido.
@@ -115,9 +112,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task RepeatingTheApprovalWithTheSameKeyCreatesNoMoreTasks()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         var key = Guid.NewGuid().ToString();
@@ -134,9 +130,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingAgainWithAnotherKeyIs409AlreadyResolved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await ApproveAsync(client, site.Warehouse, id);
@@ -152,9 +147,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingAnExpiredProposalIs409StaleAndCreatesNoTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await ExecuteAsync(
@@ -170,9 +164,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingAfterTheSourceChangedIs409StaleAndCreatesNoTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await CreateAsync(site.Setup.Manager, Body(site.Setup, [Line(site.Fast, site.Far1B, site.Far2A, 1)]));
@@ -183,9 +176,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingAfterTheStockChangedIs409StaleAndCreatesNoTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await StockAsync(factory, site.Setup, site.Far1B, 1);
@@ -196,9 +188,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingAfterTheProfileChangedIs409Stale()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await ActivateProfileAsync(factory, site);
@@ -210,9 +201,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApprovingWithoutValidMovesCreatesNoTask()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var site = await ArrangeSiteAsync(database, factory);
         await ActivateProfileAsync(factory, site);
         // Una Move manual sobre cada origen deja todos los movimientos inválidos.
@@ -240,9 +230,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task TheApprovalIsAuditedWithWhoWhenAndHowManyTasks()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
 
@@ -273,9 +262,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task EachCreatedTaskIsAuditedAsTaskCreated()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
 
@@ -297,9 +285,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApproveNeedsBothPermissions()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         using var withoutTasks = OperatingProfileTestSupport.CreateIntelligence(factory);
@@ -317,9 +304,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task ApproveOfAnotherWarehouseIs404AndOfAnotherTenantIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         var other = await CreateWarehouseAsync(site.Setup.Manager, "MED");
@@ -341,9 +327,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task TwoApprovalsAtOnceCreateTheTasksOnce()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
 
@@ -361,9 +346,8 @@ public sealed partial class RelocationProposalApiTests
     [Fact]
     public async Task AMoveTaskFromAProposalRunsLikeAnyMove()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
         await ApproveAsync(client, site.Warehouse, id);

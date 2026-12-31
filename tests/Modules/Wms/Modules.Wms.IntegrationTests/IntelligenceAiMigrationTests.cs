@@ -25,6 +25,7 @@ public sealed class IntelligenceAiMigrationTests
     private static string Definition(string constraint) =>
         $"SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = '{constraint}'";
 
+    // Host propio: migra la base.
     [Fact]
     public async Task TheUpOnlyAddsTheLogNullableColumnsAndWidensTheOriginCheck()
     {

@@ -28,9 +28,8 @@ public sealed class HandlingUnitPutawayCancelTests
     [Fact]
     public async Task CancelLeavesThePlacaAtTheDock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
         var task = await SeedPlacaPutawayAsync(factory, s, unit);
@@ -47,9 +46,8 @@ public sealed class HandlingUnitPutawayCancelTests
     [Fact]
     public async Task RescueAfterCancelWorks()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var bin = await CreateStorageBinAsync(s, "S-01", priority: 9);
         var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));

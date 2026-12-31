@@ -6,21 +6,28 @@ using Modules.Purchases.Domain;
 namespace Modules.Purchases.Infrastructure.Persistence;
 
 /// <summary>
-/// Escribe <c>purchases.order.received.v1</c> como <see cref="PurchasesOutboxRecord"/> del mismo
-/// <see cref="PurchasesDbContext"/>: sale con el <c>SaveChanges</c> del cambio o no sale. La correlación es el id de la orden.
+/// Escribe los eventos de una orden como <see cref="PurchasesOutboxRecord"/> del mismo <see cref="PurchasesDbContext"/>: salen
+/// con el <c>SaveChanges</c> del cambio o no salen. La correlación es el id de la orden.
 /// </summary>
 internal sealed class PurchaseOrderEventPublisher(PurchasesDbContext dbContext) : IPurchaseOrderEventPublisher
 {
-    public void PublishReceived(PurchaseOrder order, string origin, DateTimeOffset occurredAt)
-    {
-        var payload = PurchaseOrderReceivedEvent.From(order, origin, occurredAt);
+    public void PublishReceived(PurchaseOrder order, string origin, DateTimeOffset occurredAt) =>
+        Add(order, PurchaseOrderReceivedEvent.EventName, PurchaseOrderReceivedEvent.From(order, origin, occurredAt), occurredAt);
+
+    public void PublishWholesaleConfirmed(PurchaseOrder order, DateTimeOffset occurredAt) =>
+        Add(
+            order,
+            PurchaseOrderWholesaleConfirmedEvent.EventName,
+            PurchaseOrderWholesaleConfirmedEvent.From(order, occurredAt),
+            occurredAt);
+
+    private void Add<TPayload>(PurchaseOrder order, string eventName, TPayload payload, DateTimeOffset occurredAt) =>
         dbContext.Outbox.Add(new PurchasesOutboxRecord
         {
             Id = Guid.CreateVersion7(),
-            EventName = PurchaseOrderReceivedEvent.EventName,
+            EventName = eventName,
             PayloadJson = JsonSerializer.Serialize(payload),
             CorrelationId = order.Id.Value.ToString("D", CultureInfo.InvariantCulture),
             OccurredAt = occurredAt,
         });
-    }
 }

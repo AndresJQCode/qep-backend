@@ -191,6 +191,9 @@ public sealed class KeepTaxOnOrderRoutesTests
         public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             _inner.BeginTransactionAsync(cancellationToken);
 
+        public Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+            _inner.HoldCustomerReferenceAsync(tenantId, customerId, cancellationToken);
+
         public void DiscardPendingChanges() => _inner.DiscardPendingChanges();
     }
 

@@ -3,10 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
-using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Shifts.OperatorShiftApiTests;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -37,7 +35,8 @@ public sealed class ShiftExtensionApiTests
     internal static Task<HttpResponseMessage> ExtendAsync(HttpClient client, DateTimeOffset? endsAt, string? deviceId = Device) =>
         client.PostAsJsonAsync(ExtensionsUrl(), new { endsAt, deviceId }, Ct);
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, MovableClock Clock)> OpenWithClockAsync(bool autoClose = false)
+    // Host propio: cambia servicios del contenedor.
+    private static async Task<(TestDatabase Database, QepApiFactory Factory, MovableClock Clock)> OpenWithClockAsync(bool autoClose = false)
     {
         var clock = new MovableClock(Now);
         var (database, factory) = await OpenAsync(configureServices: services =>
@@ -59,7 +58,7 @@ public sealed class ShiftExtensionApiTests
         return (member, client);
     }
 
-    private static Task<long> ExtensionsOfAsync(PostgreSqlContainer database, Guid member) =>
+    private static Task<long> ExtensionsOfAsync(TestDatabase database, Guid member) =>
         ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shift_extensions WHERE member_id = @m", ("m", member));
 
     [Fact]
@@ -131,7 +130,7 @@ public sealed class ShiftExtensionApiTests
         await using var _ = database;
         using var __ = factory;
         var (member, client) = await OnTheMorningShiftAsync(factory);
-        await factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single().RunOnceAsync(MorningCloses, Ct);
+        await factory.Services.GetRequiredService<OperatorSignalSweeper>().RunOnceAsync(MorningCloses, Ct);
         clock.UtcNow = MorningCloses.AddMinutes(1);
 
         var response = await ExtendAsync(client, MorningEnds);

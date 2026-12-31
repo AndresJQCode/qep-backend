@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Pos.Application;
 using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
 
 namespace Modules.Pos.Infrastructure.Persistence;
 
@@ -19,6 +20,12 @@ internal sealed class PosSaleRepository(PosDbContext dbContext) : IPosSaleReposi
     public Task<PosSale?> FindAsync(Guid tenantId, PosSaleId id, CancellationToken cancellationToken) =>
         dbContext.Sales.SingleOrDefaultAsync(
             sale => sale.TenantId == tenantId && sale.Id == id, cancellationToken);
+
+    public Task<TableCheckId?> FindTableCheckIdAsync(Guid tenantId, PosSaleId id, CancellationToken cancellationToken) =>
+        dbContext.Sales.AsNoTracking()
+            .Where(sale => sale.TenantId == tenantId && sale.Id == id)
+            .Select(sale => sale.TableCheckId)
+            .SingleOrDefaultAsync(cancellationToken);
 
     public void Add(PosSale sale) => dbContext.Sales.Add(sale);
 

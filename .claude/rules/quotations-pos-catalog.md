@@ -31,11 +31,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   devolviendo `null` al aplicar dos veces. Conserva la foto de la tasa que el cliente mantiene (y el porcentaje municipal editado),
   no rehace toda la fuente ni recalcula descuentos. Sólo entran los borradores de `FollowsLiveData`, que repiten en sus consultas
   `ListDraftIdsFollowingCustomerAsync` y `DraftCatalogRefreshQueue.EnqueueAsync`: si cambia una, cambian las tres.
+- **Quien escribe un borrador toma primero el candado del cliente y después lo lee** (spec 902):
+  `IQuotationsUnitOfWork.HoldCustomerReferenceAsync` dentro de su transacción, y el consumidor toma el exclusivo antes de listar. Un
+  camino nuevo que cree un borrador o le copie datos de la ficha hace lo mismo, o puede quedar con los datos viejos. Si el
+  cliente salió de una cotización cargada antes del candado, se relee `client_id` con él tomado (`FindHeaderAsync`): la fusión no
+  sube la versión. Un escritor que repite llamadas en un mismo scope usa un scope por llamada (`AiQuotationDrafts`), por
+  `QuotationRequestMemo`.
 - **Los borradores siguen el precio y el impuesto del catálogo** (spec 903). El aviso sale de `CatalogUnitOfWork.SaveChangesAsync`,
   no de los handlers: un camino nuevo que cambie un precio o un impuesto tiene que guardar por ahí (un `ExecuteUpdate` o SQL crudo
   no publica y los borradores quedan viejos). Una propiedad nueva que influya en el precio de una línea se agrega a
   `CatalogPricingChanges.Collect`, comparando valor original contra actual (no el estado de EF: un `PUT` recrea las escalas aunque no
   cambien). En `CatalogPricingApplier` la regla de redondeo se aplica **antes** de fijar precios; después sería redondear dos veces.
+  El `correlation_id` del aviso tiene que ser el tenant (también en un script que lo deje a mano): el consumidor reparte el lote por
+  él (spec 917). Y un mensaje de todo el tenant lee la lista de los que termina **antes** de encolar: leída después, podría incluir un
+  cambio que llegó cuando los borradores ya se habían encolado, y se perdería.
 - **El envío por WhatsApp de una cotización o un pedido toma un lease de `quotations.document_send_leases`** (spec
   2026-12-11): `IDocumentSendLeases` en una tabla aparte, no en el agregado, porque tomarlo no puede subir
   `Quotation.Version` ni `Order.Version` (enviar un pedido no cambia su versión) y las dos tablas tienen lectores con SQL
@@ -406,3 +415,46 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   fuera del catálogo. Lo que se acepta al guardar sale de `QuotationBillingAccountVerifier`, que no mira `IsActive` a
   propósito. Si cambia una, revisa la otra
   (spec `docs/superpowers/specs/2026-12-27-project-quotation-billing-options-880-design.md`).
+- **En el restaurante los candados van siempre salón → cuenta** (spec 2026-12-30): `PUT /layout` toma `FOR UPDATE` de
+  `restaurant_floors`, abrir y mover toman `FOR SHARE`, y sólo después se bloquea la cuenta. Al abrir, la repetición por `id` se
+  mira **antes** que la mesa ocupada, o un reintento de red recibe `restaurant.table.occupied` por su propia cuenta.
+- **`table_checks.items_count` y `ready_items_count` salen de `TableCheck.RecalculateTotals`,** bajo el `FOR UPDATE` de la
+  cuenta, o liberar contra consumir deja una mesa libre con platos; no se ajustan a mano. El plato se lee siempre **después** del
+  candado.
+- **Cocina (spec 909).** La exclusión de categorías se fija **al enviar** (`check_items.skips_kitchen`, con sus hijas expandidas en
+  ese momento): cambiar la configuración no mueve lo ya enviado. Una comanda sale de la lista cuando no queda un plato de cocina en
+  `Sent` ni uno cancelado sin entregar hace 10 minutos o menos (`RestaurantLimits.KitchenCancelledVisibleFor`).
+- **Los avisos en vivo del restaurante van justo después del `CommitAsync`** (`IRestaurantRealtime`), sólo con el `checkId`; nunca
+  antes, dentro de la transacción ni desde el endpoint.
+- **No declares un índice de EF sobre las columnas de una FK** (`(TenantId, RoundId)` en `check_items`): EF quita o vuelve parcial
+  el índice de la FK y la migración trae un `DropIndex` en su `Up`.
+- **Una plantilla de rol con `RequiredModule` («Mesero», «Cocina») se siembra una sola vez:** un permiso nuevo para ella no llega
+  solo a los tenants que ya tienen el rol.
+- **Cobrar una mesa (spec 911) usa el mismo camino que el mostrador, `PosSaleCheckout`;** lo propio de cada cobro (las líneas, la
+  regla de redondeo, la propina y lo que corre antes del commit y después) va en el `prepare`. No copies el camino ni llames a
+  `CreatePosSaleHandler` desde el cobro. El orden de candados es `id` de la venta → salón → cuenta → consecutivo → caja; cobrar toma
+  `id`, cuenta, consecutivo y caja (no el salón), y la caja no se bloquea: si cambió mientras se esperaba la cuenta, lo dice su
+  `Version` (412).
+- **La propina no es una línea ni entra en `Total`, `CashTotal` ni `SalesTotal`.** Los pagos cubren primero la venta (electrónicos
+  en su orden y efectivo de último) y el excedente es propina, repartido en `sale_payments.tip_amount`; `payments[].amount` de la
+  respuesta es `PaidAmount`. `expectedCash` incluye la propina en efectivo. `charge` revalida la capacidad `restaurant` en el
+  handler: la política `pos.sale.create` sólo exige `pos`. La venta del cobro guarda la regla fija de 2 decimales
+  (`TableCheck.FixedPrices`), no la del tenant, o el precio que el cliente vio se movería.
+- **Dividir la cuenta (spec 913): lo pagado vive en el plato** (`check_items.paid_quantity`/`paid_amount`, `table_checks.paid_total`
+  desde `RecalculateTotals`) y cada línea de venta guarda su `check_item_id`. La última cantidad de un plato cobra todo el importe
+  que falta y las anteriores redondean con tope (`CheckItem.AmountOf`); el cobro manda siempre `FixedLineTotal`, o las partes no
+  suman la cuenta. Las cuentas `Charged` anteriores tienen `paid_*` en 0 y están pagadas por su estado: nunca leas
+  `PaidQuantity` directo, sólo `RemainingQuantityOf`/`RemainingAmountOf`.
+- **Anular una venta de mesa lee la venta DESPUÉS del candado de la cuenta** (`FindTableCheckIdAsync`, que no la rastrea): `PosSale`
+  no tiene versión propia y leerla antes deja que dos anulaciones devuelvan dos veces lo pagado. Con la cuenta abierta devuelve los
+  platos a «por pagar»; cerrada no la toca.
+- **La única venta de total 0 sin `pos.sale.discount` es la que cierra una cuenta con pagos donde lo que falta vale 0**
+  (`PosSaleDraft.SettlesPaidCheck`): sin eso la mesa no se puede cobrar ni liberar.
+- **Los topes de «Editar pedido» son relativos a lo guardado y viven en `OrderEditLimits`, no en el validador** (tarjeta 947):
+  500 elementos por lista (`items`, `gifts`, `wholesaleReasons`) y 4.000 caracteres de nota, o lo que el pedido ya tiene si es
+  más (los motivos, también las líneas pagadas: un mayorista sin captura las captura después). Un pedido puede nacer más grande por otra ruta (crear, convertir, sumar líneas, Shopify, comprobantes): un tope fijo lo
+  dejaría sin editar, porque la pantalla reenvía todo, también en la vista previa. El tope de las listas corre antes del
+  validador (una lista enorme da un solo error; si hubo que leer el pedido, la versión vieja gana con 412) y el de la nota
+  después del `If-Match`. Una lista nueva en el cuerpo de la
+  edición entra en `EnsureListSizesAsync`. Los elementos nulos de cualquier lista del cuerpo se conservan en el mapeo
+  del endpoint y los rechaza `NotNull()`; una regla que recorra la lista entera los salta (`OrderRequestRules`).

@@ -1,13 +1,17 @@
 {
   "allow": [
     "PowerShell(dotnet build *)",
-    "PowerShell(.\\Api.exe *)",
+    "Bash(dotnet build *)",
     "PowerShell(dotnet test *)",
+    "Bash(dotnet test *)",
     "PowerShell(.\\scripts\\test-feature.ps1)",
     "PowerShell(.\\scripts\\test-feature.ps1 *)",
-    "PowerShell(dotnet restore *)",
+    "Bash(./scripts/test-feature.ps1)",
+    "Bash(./scripts/test-feature.ps1 *)",
     "PowerShell(.\\scripts\\run-all-tests.ps1)",
     "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
+    "Bash(./scripts/run-all-tests.ps1)",
+    "Bash(./scripts/run-all-tests.ps1 *)",
     "PowerShell(git status*)",
     "PowerShell(git -C * status*)",
     "PowerShell(git log*)",
@@ -46,6 +50,8 @@
     "PowerShell(git -C * branch -d *)",
     "PowerShell(git branch -D *)",
     "PowerShell(git -C * branch -D *)",
+    "PowerShell(git stash push*)",
+    "PowerShell(git -C * stash push*)",
     "PowerShell(git branch)",
     "PowerShell(Get-Process*)",
     "PowerShell(Get-Content*)",
@@ -57,6 +63,14 @@
     "Bash(git diff*)",
     "Bash(git branch --show-current*)",
     "Bash(git worktree*)",
+    "Bash(git stash push*)",
+    "PowerShell(git config branch.*.qcode-estacionada true)",
+    "PowerShell(git config --unset branch.*.qcode-estacionada)",
+    "Bash(git config branch.*.qcode-estacionada true)",
+    "Bash(git config --unset branch.*.qcode-estacionada)",
+    "mcp__ccd_session_mgmt__get_session",
+    "mcp__ccd_session_mgmt__archive_session",
+    "WebSearch",
     "Edit(../qep-backend-worktrees/**)",
     "Read(../qep-backend-worktrees/**)"
   ],
@@ -124,8 +138,5 @@
     "PowerShell(git switch main*)",
     "Bash(git switch main*)"
   ],
-  "ask": [
-    "PowerShell(*tablero-pruebas*-*)",
-    "Bash(*tablero-pruebas*)"
-  ]
+  "ask": []
 }

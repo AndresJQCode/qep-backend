@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Hr.Application;
 using Npgsql;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
@@ -129,6 +130,84 @@ public sealed class HrDocumentReleaseApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(2, releases.Count);
         Assert.Equal([first], releases[0]);
         Assert.Equal([second], releases[1]);
+    }
+
+    [Fact]
+    public async Task ReplacingAndRemovingTheResumeReleaseThePreviousFile()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        var url = $"{EmployeeUrl(tenant, detail)}/resume";
+        var first = _fixture.Documents.Seed();
+        var second = _fixture.Documents.Seed();
+
+        await OkAsync(await PutDocumentAsync(tenant, url, first));
+        Assert.Empty(await ReleasesAsync(tenant));
+
+        await OkAsync(await PutDocumentAsync(tenant, url, second));
+        await OkAsync(await PutDocumentAsync(tenant, url, null));
+        // Quitar de nuevo lo que ya no hay no suelta nada.
+        await OkAsync(await PutDocumentAsync(tenant, url, null));
+
+        var releases = await ReleasesAsync(tenant);
+        Assert.Equal(2, releases.Count);
+        Assert.Equal([first], releases[0]);
+        Assert.Equal([second], releases[1]);
+    }
+
+    [Fact]
+    public async Task DeletingANewHireReleasesItsResume()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        var file = _fixture.Documents.Seed();
+        await OkAsync(await PutDocumentAsync(tenant, $"{EmployeeUrl(tenant, detail)}/resume", file));
+
+        var deleted = await tenant.Hr.DeleteAsync(EmployeeUrl(tenant, detail), Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal([file], Assert.Single(await ReleasesAsync(tenant)));
+    }
+
+    [Fact]
+    public async Task ARejectedResumeReleasesNothing()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        var url = $"{EmployeeUrl(tenant, detail)}/resume";
+        await OkAsync(await PutDocumentAsync(tenant, url, _fixture.Documents.Seed()));
+
+        var response = await PutDocumentAsync(tenant, url, _fixture.Documents.Seed(HrDocumentState.Rejected));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Empty(await ReleasesAsync(tenant));
+    }
+
+    [Fact]
+    public async Task AResumeWriteThatLosesTheRaceChangesAndReleasesNothing()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        var url = $"{EmployeeUrl(tenant, detail)}/resume";
+        var previous = _fixture.Documents.Seed();
+        var winning = _fixture.Documents.Seed();
+        var losing = _fixture.Documents.Seed();
+        await OkAsync(await PutDocumentAsync(tenant, url, previous));
+        // La perdedora ya cargó la ficha cuando completa su archivo: ahí se guarda la ganadora, antes de que ella guarde.
+        _fixture.Documents.BeforeCompleting(losing, async () => await OkAsync(await PutDocumentAsync(tenant, url, winning)));
+
+        var response = await PutDocumentAsync(tenant, url, losing);
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Equal("concurrency.conflict", CodeOf(await JsonOfAsync(response)));
+        var read = await GetEmployeeAsync(tenant, detail);
+        Assert.Equal(winning, read.GetProperty("employee").GetProperty("resume").GetProperty("fileId").GetGuid());
+        // Sólo el aviso de la ganadora: el de la perdedora se iba en el mismo SaveChanges que no se confirmó.
+        Assert.Equal([previous], Assert.Single(await ReleasesAsync(tenant)));
     }
 
     [Fact]

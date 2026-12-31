@@ -26,6 +26,9 @@ public sealed class PosTenantDataPurgerTests
         var witness = await PosWorld.ArrangeAsync(factory, database);
         await SellAndOpenASecondSessionAsync(world);
         await SellAndOpenASecondSessionAsync(witness);
+        // Specs 905 y 907: el salón, una cuenta de mesa y una comanda, para que las tablas del restaurante tengan filas.
+        await RestaurantSeed.SeedAsync(factory, world.Tenant.TenantId);
+        await RestaurantSeed.SeedAsync(factory, witness.Tenant.TenantId);
         using var scope = factory.Services.CreateScope();
         var purger = PurgerOf(scope, "pos");
         var tenantId = world.Tenant.TenantId;

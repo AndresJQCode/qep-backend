@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Purchases.Domain;
 using static Modules.Purchases.UnitTests.PurchaseOrderTestData;
 
@@ -36,6 +37,49 @@ public sealed class WholesaleReconciliationTests
         Assert.Equal(1m, first.ConfirmedQuantity);
         Assert.Equal(PurchaseOrderLineStatus.Changed, second.Status);
         Assert.Equal(9000m, second.ConfirmedUnitCost);
+    }
+
+    // Tarjeta 954 (CA-1): con 19 % de IVA, 100,00 y 99,99 dan el mismo costo 84,03. Sin precio confirmado (evento anterior al
+    // spec 2026-12-17) sólo queda el costo.
+    [Theory]
+    [InlineData("99.99", PurchaseOrderLineStatus.Changed)]
+    [InlineData("100.00", PurchaseOrderLineStatus.Unchanged)]
+    [InlineData(null, PurchaseOrderLineStatus.Unchanged)]
+    public void ALineIsUnchangedOnlyWithTheSamePriceWithVat(string? confirmedPrice, PurchaseOrderLineStatus expected)
+    {
+        var order = SentLinkedOrder([LinkedLine(unitCost: 84.03m, unitPrice: 100m)]);
+        var line = order.Lines[0];
+        var price = confirmedPrice is null ? (decimal?)null : decimal.Parse(confirmedPrice, CultureInfo.InvariantCulture);
+
+        order.ApplyWholesalerApproval([FinalOf(line) with { UnitPrice = price }], Later);
+
+        Assert.Equal(expected, line.Status);
+        Assert.Equal(expected == PurchaseOrderLineStatus.Changed, order.ConfirmedWithChanges);
+    }
+
+    // Tarjeta 954: la condición del precio se suma a la del costo, no la reemplaza.
+    [Fact]
+    public void AnotherTaxRateWithTheSamePriceIsStillChanged()
+    {
+        var order = SentLinkedOrder([LinkedLine(unitCost: 84.03m, unitPrice: 100m)]);
+        var line = order.Lines[0];
+
+        order.ApplyWholesalerApproval([FinalOf(line, unitCost: 95.24m) with { UnitPrice = 100m, TaxRatePercent = 5m }], Later);
+
+        Assert.Equal(PurchaseOrderLineStatus.Changed, line.Status);
+    }
+
+    [Fact]
+    public void AOneCentPriceChangeKeepsTheAmountsOfTheWholesalerOrder()
+    {
+        var order = SentLinkedOrder([LinkedLine(quantity: 2m, unitCost: 84.03m, unitPrice: 100m)]);
+
+        order.ApplyWholesalerApproval([FinalOf(order.Lines[0]) with { UnitPrice = 99.99m }], Later);
+
+        var totals = order.Totals()!;
+        var requested = order.RequestedTotals()!;
+        Assert.Equal((168.05m, 31.93m, 199.98m), (totals.Subtotal, totals.Tax, totals.Total));
+        Assert.Equal((168.07m, 31.93m, 200.00m), (requested.Subtotal, requested.Tax, requested.Total));
     }
 
     [Fact]
@@ -227,5 +271,45 @@ public sealed class WholesaleReconciliationTests
         Assert.Equal(variantId, order.Lines[0].VariantId);
         Assert.True(order.Lines[0].CreatedInCatalog);
         Assert.Throws<ArgumentException>(() => order.LinkLineToCatalog(Guid.CreateVersion7(), variantId, created: true));
+    }
+
+    // Tarjeta 941: el motivo baja a la línea cambiada y, por el id de línea, a la quitada.
+    [Fact]
+    public void TheReasonReachesTheChangedAndTheRejectedLine()
+    {
+        var order = SentLinkedOrder([LinkedLine(code: "A"), LinkedLine(code: "B")]);
+        var changed = order.Lines[0];
+        var dropped = order.Lines[1];
+
+        order.ApplyWholesalerApproval(
+            [FinalOf(changed, quantity: 1m) with { ChangeReason = "Sin existencias" }], Later,
+            removedReasons: new Dictionary<Guid, string> { [dropped.Id] = "Descontinuado" });
+
+        Assert.Equal((PurchaseOrderLineStatus.Changed, "Sin existencias"), (changed.Status, changed.ChangeReason));
+        Assert.Equal((PurchaseOrderLineStatus.Rejected, "Descontinuado"), (dropped.Status, dropped.ChangeReason));
+    }
+
+    [Fact]
+    public void AReasonForAnotherLineIsIgnored()
+    {
+        var order = SentLinkedOrder([LinkedLine(code: "A"), LinkedLine(code: "B")]);
+
+        order.ApplyWholesalerApproval(
+            [FinalOf(order.Lines[0])], Later,
+            removedReasons: new Dictionary<Guid, string> { [Guid.CreateVersion7()] = "Ajeno", [order.Lines[0].Id] = "Sí llegó" });
+
+        Assert.All(order.Lines, line => Assert.Null(line.ChangeReason));
+    }
+
+    [Fact]
+    public void AnAddedLineHasNoReason()
+    {
+        var order = SentLinkedOrder();
+        var extra = new WholesalerFinalLine(
+            null, Guid.CreateVersion7(), "NEW-1", "Gorra", 3m, 4000m, 19m, ChangeReason: "Motivo suelto");
+
+        order.ApplyWholesalerApproval([.. AsSent(order), extra], Later);
+
+        Assert.Null(order.Lines[1].ChangeReason);
     }
 }

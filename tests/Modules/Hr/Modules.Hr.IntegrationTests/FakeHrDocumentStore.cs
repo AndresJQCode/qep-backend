@@ -13,6 +13,14 @@ internal sealed class FakeHrDocumentStore : IHrDocumentStore
 
     private readonly ConcurrentDictionary<Guid, Seeded> _files = new();
 
+    private readonly ConcurrentDictionary<Guid, Func<Task>> _beforeCompleting = new();
+
+    /// <summary>
+    /// Corre <paramref name="action"/> una sola vez cuando se complete ese archivo: deja meter otra escritura entre la carga y el
+    /// guardado de un caso de uso, sin depender del tiempo.
+    /// </summary>
+    public void BeforeCompleting(Guid fileId, Func<Task> action) => _beforeCompleting[fileId] = action;
+
     /// <summary>Cada sesión que se abrió: lo que el caso de uso rechaza sin llamar al puerto no queda acá.</summary>
     public ConcurrentQueue<(Guid TenantId, string FileName, string MimeType, long SizeBytes)> Opens { get; } = new();
 
@@ -37,10 +45,17 @@ internal sealed class FakeHrDocumentStore : IHrDocumentStore
             new Dictionary<string, string>(StringComparer.Ordinal) { ["Content-Type"] = mimeType, ["If-None-Match"] = "*" }));
     }
 
-    public Task<HrDocumentFile> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
-        Task.FromResult(_files.TryGetValue(fileId, out var file)
+    public async Task<HrDocumentFile> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
+    {
+        if (_beforeCompleting.TryRemove(fileId, out var action))
+        {
+            await action();
+        }
+
+        return _files.TryGetValue(fileId, out var file)
             ? new HrDocumentFile(file.State, file.State is HrDocumentState.Available ? file.FileName : null)
-            : new HrDocumentFile(HrDocumentState.NotFound, null));
+            : new HrDocumentFile(HrDocumentState.NotFound, null);
+    }
 
     public Task<Uri?> CreateDownloadUrlAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
         Task.FromResult<Uri?>(_files.TryGetValue(fileId, out var file) && file.State is HrDocumentState.Available

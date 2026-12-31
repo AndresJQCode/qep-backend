@@ -79,6 +79,16 @@ public sealed class CashSession
 
     public decimal TransferTotal { get; private set; }
 
+    /// <summary>
+    /// La propina cobrada, por medio (spec 911). Va aparte de <see cref="SalesTotal"/> y de los totales por medio, que son sólo
+    /// venta; la de efectivo sí es plata que está en la caja.
+    /// </summary>
+    public decimal CashTipTotal { get; private set; }
+
+    public decimal CardTipTotal { get; private set; }
+
+    public decimal TransferTipTotal { get; private set; }
+
     public decimal? ExpectedCash { get; private set; }
 
     public decimal? CountedCash { get; private set; }
@@ -104,14 +114,21 @@ public sealed class CashSession
 
     public decimal VoidedAfterCloseTransferTotal { get; private set; }
 
+    /// <summary>La propina de lo anulado después del cierre, por medio: explica la plata que se devolvió (spec 911).</summary>
+    public decimal VoidedAfterCloseCashTipTotal { get; private set; }
+
+    public decimal VoidedAfterCloseCardTipTotal { get; private set; }
+
+    public decimal VoidedAfterCloseTransferTipTotal { get; private set; }
+
     public long Version { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    /// <summary>El esperado mientras la caja sigue abierta: base + efectivo neto.</summary>
-    public decimal LiveExpectedCash => OpeningFloat + CashTotal;
+    /// <summary>El esperado mientras la caja sigue abierta: base + efectivo neto + propina en efectivo.</summary>
+    public decimal LiveExpectedCash => OpeningFloat + CashTotal + CashTipTotal;
 
     public static CashSession Open(
         CashSessionId id,
@@ -239,25 +256,36 @@ public sealed class CashSession
 
     private void Accumulate(PosSale sale, int sign)
     {
-        var (cash, card, transfer) = AmountsByMethod(sale);
+        var (cash, card, transfer) = AmountsByMethod(sale, payment => payment.Amount);
         SalesTotal += sign * sale.Total;
         CashTotal += sign * cash;
         CardTotal += sign * card;
         TransferTotal += sign * transfer;
+
+        var tips = AmountsByMethod(sale, payment => payment.TipAmount);
+        CashTipTotal += sign * tips.Cash;
+        CardTipTotal += sign * tips.Card;
+        TransferTipTotal += sign * tips.Transfer;
     }
 
     private void AddVoidedAfterClose(PosSale sale)
     {
-        var (cash, card, transfer) = AmountsByMethod(sale);
+        var (cash, card, transfer) = AmountsByMethod(sale, payment => payment.Amount);
         VoidedAfterCloseCount++;
         VoidedAfterCloseTotal += sale.Total;
         VoidedAfterCloseCashTotal += cash;
         VoidedAfterCloseCardTotal += card;
         VoidedAfterCloseTransferTotal += transfer;
+
+        var tips = AmountsByMethod(sale, payment => payment.TipAmount);
+        VoidedAfterCloseCashTipTotal += tips.Cash;
+        VoidedAfterCloseCardTipTotal += tips.Card;
+        VoidedAfterCloseTransferTipTotal += tips.Transfer;
     }
 
-    // Lo aplicado por medio: en Cash es lo aplicado al total (recibido menos cambio), no el billete.
-    private static (decimal Cash, decimal Card, decimal Transfer) AmountsByMethod(PosSale sale)
+    // Por medio: en Cash, Amount es lo aplicado a la venta (recibido menos cambio y menos propina), no el billete.
+    private static (decimal Cash, decimal Card, decimal Transfer) AmountsByMethod(
+        PosSale sale, Func<PosPayment, decimal> amount)
     {
         decimal cash = 0, card = 0, transfer = 0;
         foreach (var payment in sale.Payments)
@@ -265,13 +293,13 @@ public sealed class CashSession
             switch (payment.Method)
             {
                 case PosPaymentMethod.Cash:
-                    cash += payment.Amount;
+                    cash += amount(payment);
                     break;
                 case PosPaymentMethod.Card:
-                    card += payment.Amount;
+                    card += amount(payment);
                     break;
                 case PosPaymentMethod.Transfer:
-                    transfer += payment.Amount;
+                    transfer += amount(payment);
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown payment method '{payment.Method}'.");

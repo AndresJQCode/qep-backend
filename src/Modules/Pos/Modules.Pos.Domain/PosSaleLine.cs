@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain;
 using BuildingBlocks.Domain.Pricing;
+using Modules.Pos.Domain.Restaurant;
 
 namespace Modules.Pos.Domain;
 
@@ -66,6 +67,9 @@ public sealed class PosSaleLine
 
     public DateTimeOffset? CostCapturedAt { get; private set; }
 
+    /// <summary>El plato de la mesa que pagó (spec 913), para devolverlo al anular. Nulo en mostrador y antes de dividir la cuenta.</summary>
+    public CheckItemId? CheckItemId { get; private set; }
+
     /// <summary>Derivado y no persistido, como el precio con descuento de Quotations.</summary>
     public decimal LineTotal => Subtotal + TaxAmount;
 
@@ -90,9 +94,18 @@ public sealed class PosSaleLine
         ArgumentOutOfRangeException.ThrowIfNegative(input.TaxPercentage);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(input.TaxPercentage, 100);
 
-        // La regla con que se cobra esta venta: la misma fórmula de la cotización (spec 2026-10-27 §1).
-        var amounts = VatIncludedLine.Compute(
-            input.Quantity, input.UnitPrice, input.DiscountPercentage, input.TaxPercentage, rounding);
+        // Un importe fijado no admite descuento ni negativos: lo arma el cobro de mesa, así que es un bug.
+        if (input.FixedLineTotal is { } fixedTotal && (fixedTotal < 0 || input.DiscountPercentage != 0))
+        {
+            throw new ArgumentException("A fixed line total cannot be negative or discounted.", nameof(input));
+        }
+
+        // La regla con que se cobra esta venta: la misma fórmula de la cotización (spec 2026-10-27 §1). Con importe fijado, la
+        // misma fórmula con ese importe como precio de una unidad.
+        var amounts = input.FixedLineTotal is { } lineTotal
+            ? VatIncludedLine.Compute(1m, lineTotal, 0m, input.TaxPercentage, rounding)
+            : VatIncludedLine.Compute(
+                input.Quantity, input.UnitPrice, input.DiscountPercentage, input.TaxPercentage, rounding);
 
         return new PosSaleLine
         {
@@ -113,6 +126,7 @@ public sealed class PosSaleLine
             UnitCost = input.UnitCost,
             CostSource = LineCostSource.Manual,
             CostCapturedAt = at,
+            CheckItemId = input.CheckItemId,
         };
     }
 }

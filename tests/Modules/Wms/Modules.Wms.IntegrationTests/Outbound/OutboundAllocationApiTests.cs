@@ -43,7 +43,7 @@ public sealed class OutboundAllocationApiTests
         await using var f = await OutboundFixture.CreateAsync();
         await f.StockAsync(f.Bin, 4);
         var line = f.Line(4);
-        // Sin reserva de demanda (lote o serie en el inventario básico): la fuente es la foto del pedido.
+        // Sin reserva de demanda (lote o serie de un pedido reservado antes de la tarjeta 945): la fuente es la foto del pedido.
         var order = await f.ReservedOrderAsync([line], skipDemandFor: new HashSet<Guid> { line.LineId });
         var released = await f.ReleaseAsync(order.Id);
 
@@ -54,6 +54,52 @@ public sealed class OutboundAllocationApiTests
         Assert.Equal("", await f.ReservationsAsync(order.Id, located: false));
         Assert.Equal("Open:4", await f.ReservationsAsync(order.Id, located: true));
         Assert.Equal(4m, await f.ReservedAtAsync(f.Bin));
+    }
+
+    // Tarjeta 945: un pedido de lote o serie resta al reservar (demanda) y, al asignarse, pasa a lo reservado del saldo sin restar otra vez.
+    [Theory]
+    [InlineData("Lot")]
+    [InlineData("Serial")]
+    public async Task AllocatingALotOrSerialLineDoesNotDiscountItTwice(string tracking)
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        if (tracking == "Lot")
+        {
+            await SetTrackingAsync(f.Manager, f.Variant, tracking, tracksExpiry: false);
+            var lot = await WmsLedgerSeeding.CreateLotAsync(f.Factory, f.Setup, f.Variant, "L-1");
+            await f.StockAsync(f.Bin, 3, lot: lot);
+        }
+        else
+        {
+            await SetTrackingAsync(f.Manager, f.Variant, tracking, tracksExpiry: false);
+            foreach (var serial in new[] { "S-1", "S-2", "S-3" })
+            {
+                await WmsLedgerSeeding.ReceiveSerialAsync(f.Factory, f.Setup, serial, f.Bin);
+            }
+        }
+
+        async Task<decimal> AvailableAsync()
+        {
+            using var summary = System.Text.Json.JsonDocument.Parse(
+                await BodyAsync(await f.Manager.GetAsync($"{WmsUrl()}/stock/summary?variantId={f.Variant}", Ct)));
+            return summary.RootElement.GetProperty("available").GetDecimal();
+        }
+
+        var order = f.UnseenOrder([f.Line(2)]);
+        await f.ApplyCreatedAsync(order);
+        Assert.Equal(1m, await AvailableAsync());
+
+        var released = await f.ReleaseAsync(order.Id);
+        var allocated = await f.AllocateAsync(released.Id, released.Version);
+        Assert.Equal(1m, await AvailableAsync());
+        Assert.Equal("Released:2", await f.ReservationsAsync(order.Id, located: false));
+        Assert.Equal("Open:2", await f.ReservationsAsync(order.Id, located: true));
+
+        var cancelled = await f.CancelRawAsync(allocated.Id, allocated.Version);
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal(3m, await AvailableAsync());
+        Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: false), StringComparison.Ordinal);
+        Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: true), StringComparison.Ordinal);
     }
 
     [Fact]

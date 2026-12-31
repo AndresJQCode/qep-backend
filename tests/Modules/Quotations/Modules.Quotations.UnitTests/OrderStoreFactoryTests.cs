@@ -297,7 +297,8 @@ public sealed class OrderStoreFactoryTests
             new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
             new StubQuotationBuyerAccountLookup(),
             new FixedTenantClock(Now),
-            new StubTenantDirectory());
+            new StubTenantDirectory(),
+            new StubOrderAvailableQuantityLookup(null));
 
         var response = await composer.ComposeOrderAsync(TenantId, order.ToDto(), TestContext.Current.CancellationToken);
 

@@ -1,5 +1,7 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -12,9 +14,8 @@ public sealed class WmsUnitOfWorkTests
     [Fact]
     public async Task TheDocumentLockIsExclusiveWhileTheTransactionIsOpen()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var documentId = Guid.CreateVersion7();
         await using var firstScope = factory.Services.CreateAsyncScope();
         await using var secondScope = factory.Services.CreateAsyncScope();
@@ -41,12 +42,35 @@ public sealed class WmsUnitOfWorkTests
     [Fact]
     public async Task TryLockWithoutATransactionThrows()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         await using var scope = factory.Services.CreateAsyncScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => unitOfWork.TryLockDocumentAsync(Guid.CreateVersion7(), Ct));
+    }
+
+    // Último recurso: el candado del handler serializa las asociaciones; si algo escribe sin él, el índice lo frena y se traduce.
+    [Fact]
+    public async Task TwoTagsWithTheSameEpcOutsideTheLockAreAConcurrencyConflict()
+    {
+        await using var lease = await RentAsync();
+        var (_, factory) = lease;
+        var tenant = Guid.Parse(TenantId);
+        const string epc = "E28011700000021902C74370";
+
+        async Task SaveTagAsync(Guid tenantId)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<IRfidTagRepository>().AddRange(
+                [RfidTag.Create(Guid.CreateVersion7(), tenantId, epc, Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow)]);
+            await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        await SaveTagAsync(tenant);
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => SaveTagAsync(tenant));
+        Assert.Equal("concurrency.conflict", conflict.Code);
+        await SaveTagAsync(Guid.Parse(OtherTenantId));
     }
 }

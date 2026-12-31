@@ -143,6 +143,7 @@ public static class HrLabels
         [HrActivityAction.ExitExamNotAttended] = "Egreso sin asistir al examen",
         [HrActivityAction.AssignmentRewritten] = "Cargo y lugar de trabajo editado",
         [HrActivityAction.AssignmentDeleted] = "Cargo y lugar de trabajo eliminado",
+        [HrActivityAction.ResumeUpdated] = "Hoja de vida",
     };
 
     /// <summary>

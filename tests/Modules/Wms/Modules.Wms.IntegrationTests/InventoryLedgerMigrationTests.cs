@@ -6,6 +6,7 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
 
+// Host propio: migra la base.
 public sealed class InventoryLedgerMigrationTests
 {
     // Sobre una base vacía y no sobre la de la fábrica: el Down de esta migración está vacío (S11), así que bajar y volver a subir
@@ -70,9 +71,8 @@ public sealed class InventoryLedgerMigrationTests
     [Fact]
     public async Task TheBalanceKeyIncludesTheHandlingUnitWithNullsNotDistinct()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
 
         var definition = await ScalarAsync<string>(
             database, "SELECT indexdef FROM pg_indexes WHERE schemaname = 'wms' AND indexname = @name", ("name", WmsDbContext.StockBalanceKeyIndex));
@@ -86,9 +86,8 @@ public sealed class InventoryLedgerMigrationTests
     [Fact]
     public async Task MovementsCarryFromAndToHandlingUnit()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var monthly = await ScalarAsync<string>(
             database,
             "SELECT c.relname::text FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'wms.stock_movements'::regclass AND c.relname <> 'stock_movements_default' LIMIT 1");

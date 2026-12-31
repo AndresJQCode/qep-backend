@@ -18,9 +18,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task ProposingWithAutoApproveAndThePermissionReturnsApproved()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var adjustment = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 5)], autoApprove: true));
@@ -36,9 +35,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task ProposingWithAutoApproveWithoutThePermissionStaysProposed()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var proposer = CreateClient(factory, SubjectId, TenantId, WmsPermissions.AdjustmentPropose, WmsPermissions.DocumentRead);
 
@@ -51,9 +49,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task PostingMovesStockAndPublishesTheEvent()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var posted = await PostedAsync(s.Manager, s, s.BinA, 10);
@@ -77,9 +74,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task PostingAProposedAdjustmentIs422InvalidTransition()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 5)]));
 
@@ -96,9 +92,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task AStaleVersionIs412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 5);
 
@@ -111,9 +106,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task ApprovingAndRejectingFollowTheStateMachine()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 5)]));
 
@@ -143,9 +137,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task ANewLotIsCreatedOnProposeAndExpiryIsRequiredWhenTheProfileTracksIt()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SetTrackingAsync(s.Manager, s.VariantId, "Lot", tracksExpiry: true);
 
@@ -175,9 +168,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task AnOccurredAtOlderThan30DaysIs422()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
 
         var tooOld = await ProposeRawAsync(
@@ -200,9 +192,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task AProposalWithoutOwnerUsesTheSelfOwnerProvisionedOnTheFly()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         using var manager = CreateManager(factory);
         // G-5: el ajuste guarda la membresía de quien propone, así que quien llama la necesita (sin ella, 403).
         await SeedCallerMembershipAsync(factory);
@@ -224,9 +215,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task ListingFiltersByStatusAndAForeignWarehouseIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var proposed = await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 1)]));
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 2);
@@ -249,9 +239,8 @@ public sealed class AdjustmentApiTests
     [Fact]
     public async Task ARequestWithoutThePermissionIs403()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         using var reader = CreateReader(factory);
         var approved = await ApprovedAsync(s.Manager, s, s.BinA, 1);
@@ -269,9 +258,8 @@ public sealed class AdjustmentApiTests
     [InlineData(LocationCodes.Supplier)]
     public async Task ALineOnAVirtualLocationIs422(string virtualCode)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var virtualId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.locations WHERE code = @code", ("code", virtualCode));
 

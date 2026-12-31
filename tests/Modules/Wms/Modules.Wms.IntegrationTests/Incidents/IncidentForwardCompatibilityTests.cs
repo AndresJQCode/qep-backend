@@ -7,6 +7,7 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests.Incidents;
 
+// Host propio en todas: deja DDL en la base.
 /// <summary>Un pod más nuevo puede escribir un tipo o una resolución de novedad que este build no conoce (el corte siguiente se
 /// despliega encima de éste): la bandeja y el tablero de uno más viejo no pueden responder 500 por esa fila (spec T3a §12 «Menores»,
 /// spec T4 §5.10). Cada prueba tiene su base, así que puede quitar un <c>CHECK</c> para escribir el valor «del futuro».</summary>

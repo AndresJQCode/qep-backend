@@ -31,7 +31,8 @@ public sealed record SaveOrderEditsCommand(
     IReadOnlyList<OrderItemAddition>? Gifts = null,
     OrderDeliveryEditRequest? Delivery = null,
     // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
-    string? PaymentMode = null) : ICommand<OrderDetailDto>, IOrderEdits;
+    string? PaymentMode = null,
+    IReadOnlyList<WholesaleReasonRequest>? WholesaleReasons = null) : ICommand<OrderDetailDto>, IOrderEdits;
 
 public sealed class SaveOrderEditsValidator : OrderEditsValidator<SaveOrderEditsCommand>
 {
@@ -76,6 +77,8 @@ public sealed class SaveOrderEditsHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, OrdersPermissions.OrderManage);
+        await OrderEditLimits.EnsureListSizesAsync(
+            command, orderRepository, command.TenantId, command.OrderId, command.ExpectedVersion, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var order = await orderRepository.FindByIdAsync(
@@ -109,10 +112,13 @@ public sealed class SaveOrderEditsHandler(
         // copia pública de un comprobante publicada.
         if (order.Version != command.ExpectedVersion)
         {
-            throw new RequestConcurrencyException(
-                "concurrency.conflict",
-                "The order changed after it was loaded.");
+            throw OrderEditLimits.VersionConflict();
         }
+
+        // Después del If-Match, para comparar contra la versión que la pantalla cargó, y antes de publicar copias.
+        OrderEditLimits.EnsureNotesLength(order, command.Notes);
+        await WholesaleReasonEdits.PrepareAsync(
+            order, command.WholesaleReasons, orderRepository, command.TenantId, cancellationToken);
 
         // El neto de antes de tocar nada: el recálculo del pago compara contra él (spec 2026-11-10 §3.2).
         var previousNetTotal = order.NetTotal;
@@ -170,6 +176,9 @@ public sealed class SaveOrderEditsHandler(
             {
                 lifecycleEvents.PublishOrderEdited(order, now);
             }
+
+            // Tarjeta 941: después de las líneas, porque un motivo se decide contra cómo quedaron.
+            var reasonEdits = WholesaleReasonEdits.Apply(order, command.WholesaleReasons, updatedBy, now);
 
             foreach (var proofId in removedProofIds)
             {
@@ -300,7 +309,7 @@ public sealed class SaveOrderEditsHandler(
             var proofsChanged = removedProofIds.Length > 0 || corrections.Count > 0 || attachedInputs.Length > 0;
             if (itemEdits.Count == 0 && !proofsChanged && !notesChanged && !orderDateChanged && !floorChanged && !retailChanged
                 && !deliveryChanged && !shippingChanged && !billingChanged && !accountChanged && !withholdingsChanged
-                && !taxUnitsChanged)
+                && !taxUnitsChanged && reasonEdits.Count == 0)
             {
                 // Nada cambió: ni versión nueva ni historial. El cliente recibe lo que ya tenía.
                 return await OrderDetails.LoadAsync(
@@ -308,6 +317,24 @@ public sealed class SaveOrderEditsHandler(
             }
 
             await RecordItemEditsAsync(command.TenantId, order, itemEdits, format, updatedBy, now, cancellationToken);
+            // Una entrada por motivo que cambió, sin el texto; y una sola auditoría por guardado (tarjeta 941).
+            foreach (var reasonEdit in reasonEdits)
+            {
+                orderRepository.AddHistoryEntry(OrderHistoryEntry.Create(
+                    OrderHistoryEntryId.New(), order.Id, OrderHistoryEventType.ItemsChanged, updatedBy,
+                    reasonEdit.ChangeReason is null
+                        ? OrderChangeSummary.ChangeReasonRemoved(reasonEdit.ProductName)
+                        : OrderChangeSummary.ChangeReasonChanged(reasonEdit.ProductName),
+                    now));
+            }
+
+            if (reasonEdits.Count > 0)
+            {
+                auditPublisher.Publish(
+                    command.TenantId, executionContext.SubjectId, "quotation.order.wholesale_reason_changed",
+                    order.Id.ToString(), "success", now);
+            }
+
             if (itemEdits.Any(edit => edit.Kind == OrderItemEditKind.Added))
             {
                 order.CaptureProductSnapshots(
@@ -482,6 +509,9 @@ public sealed class SaveOrderEditsHandler(
             // con ellas, y el detal o el piso cambian todos los descuentos.
             await OrderPricingRecalculation.ApplyAsync(
                 pricingLookup, settingsStore, priceRounding, command.TenantId, order, now, cancellationToken);
+            // Otra vez (tarjeta 941): una regla de redondeo nueva puede dejar una línea igual a lo pedido, y su motivo
+            // guardado reaparecería en el siguiente ajuste.
+            order.DropSettledChangeReasons();
             // Con el total ya recalculado y antes de persistir: consumidor final de una empresa de España tiene tope.
             order.EnsureFinalConsumerWithinLimit();
             if (order.RecalculatePaymentStatus(previousNetTotal, now) is { } paymentChange)

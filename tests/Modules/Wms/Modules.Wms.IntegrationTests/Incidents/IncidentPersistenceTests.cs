@@ -24,9 +24,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task AnIncidentRoundTripsWithEvidenceAndEvents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var lot = await CreateLotAsync(factory, s, s.VariantId, "L-1");
         var task = Guid.CreateVersion7();
@@ -74,9 +73,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task TheOperationKeyIsUniquePerTenant()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SaveAsync(factory, NewIncident(s, "NOV-A-1", operationKey: "key-1"));
 
@@ -93,9 +91,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task ADuplicatedNumberTranslatesTo412()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         await SaveAsync(factory, NewIncident(s, "NOV-A-1"));
 
@@ -105,9 +102,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task NumbersAreSequentialPerTenantAndDay()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -128,9 +124,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task OnlyTheOwnTenantReadsTheIncident()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, operationKey: "key-1"));
 
@@ -150,9 +145,8 @@ public sealed class IncidentPersistenceTests
     [InlineData("resolution", "CK_incidents_resolution")]
     public async Task TheDatabaseRejectsAnUnknownTypeStatusOrResolution(string column, string constraint)
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number));
 
@@ -166,9 +160,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task AResolvedIncidentNeedsItsResolutionAndDate()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var incident = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number));
 
@@ -181,9 +174,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task ListOpenVerifiedByAsyncSkipsClosedIncidents()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var count = Guid.CreateVersion7();
         var open = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number));
@@ -214,9 +206,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task FindByAdjustmentAsyncFindsTheCountVarianceOfThatTenantOnly()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var adjustment = Guid.CreateVersion7();
         var variance = await NumberAndSaveAsync(factory, s, number => NewIncident(s, number, IncidentType.CountVariance));
@@ -236,9 +227,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task ListReportersVerifiedByAsyncReturnsTheDistinctReportersOfEveryIncidentTheCountVerifies()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var first = Guid.CreateVersion7();
         var second = Guid.CreateVersion7();
@@ -263,9 +253,8 @@ public sealed class IncidentPersistenceTests
     [Fact]
     public async Task DeletingALocationUsedByAnIncidentIs422HasStock()
     {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
         var s = await ArrangeAsync(database, factory);
         var location = await CreateDestinationAsync(s);
         var subject = new IncidentSubject(null, null, new LocationId(location), null, null, null, null, null);

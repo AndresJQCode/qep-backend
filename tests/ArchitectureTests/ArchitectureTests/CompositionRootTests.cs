@@ -23,6 +23,7 @@ using Modules.Messaging.Application;
 using Modules.Payroll.Application;
 using Modules.Pipeline.Application;
 using Modules.Pos.Application;
+using Modules.Pos.Application.Restaurant;
 using Modules.Projects.Application;
 using Modules.Purchases.Application;
 using Modules.Reporting.Application;
@@ -186,6 +187,22 @@ public sealed class CompositionRootTests
 
         // La clase es internal: se dice por nombre.
         Assert.Equal("ProjectBillingNoticeRecipients", recipients.GetType().Name);
+    }
+
+    /// <summary>
+    /// Tarjeta 943: el aviso de la orden aprobada por el mayorista pregunta por un puerto de Notifications si quien la creó puede
+    /// recibirlo; si faltara el registro, el consumidor lanzaría en su primer mensaje y el aviso no llegaría nunca.
+    /// </summary>
+    [Fact]
+    public void ThePurchaseNoticeRecipientsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var recipients = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPurchaseNoticeRecipients>();
+
+        // La clase es internal: se dice por nombre.
+        Assert.Equal("PurchaseNoticeRecipients", recipients.GetType().Name);
     }
 
     /// <summary>
@@ -504,7 +521,8 @@ public sealed class CompositionRootTests
         // + el de los cobros de proyectos (projects.billing.manage, spec 2026-12-22, tarjeta 631, contrato aprobado por el owner).
         // - los tres de Siigo (siigo.settings.manage, siigo.invoice.issue, siigo.calls.read, tarjeta 511): se retiran. El único permiso de
         //   SiigoPermissions repite invoicing.settings.manage y .Distinct no lo cuenta dos veces.
-        Assert.Equal(152, PermissionConstants().Length);
+        // + los cuatro del restaurante (restaurant.*, spec 2026-12-30, contrato aprobado por el owner).
+        Assert.Equal(157, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -973,7 +991,7 @@ public sealed class CompositionRootTests
         foreach (var role in new[]
         {
             "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_supervisor",
-            "warehouse_operator", "employee",
+            "warehouse_operator", "employee", "waiter", "kitchen",
         })
         {
             Assert.All(projectsPermissions, permission => Assert.DoesNotContain(permission, FactoryPermissions(provider, role)));
@@ -1007,7 +1025,7 @@ public sealed class CompositionRootTests
         foreach (var role in new[]
         {
             "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_supervisor",
-            "warehouse_operator", "employee",
+            "warehouse_operator", "employee", "waiter", "kitchen",
         })
         {
             Assert.DoesNotContain(ProjectsPermissions.BillingManage, FactoryPermissions(provider, role));
@@ -1331,7 +1349,8 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>Spec 2026-11-28 §6.1 y §6.3: los conjuntos exactos de las dos plantillas de bodega, y que se siembran sólo al prender
-    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo; la de Empleado lleva <c>hr</c>.</summary>
+    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo; la de Empleado lleva <c>hr</c> y las de Mesero y Cocina,
+    /// <c>restaurant</c>.</summary>
     [Fact]
     public void TheWarehouseTemplatesCarryExactlyTheAgreedPermissionsAndRequireTheWmsModule()
     {
@@ -1376,8 +1395,83 @@ public sealed class CompositionRootTests
         Assert.Equal(ModuleKeys.Wms, operatorTemplate.RequiredModule);
         Assert.All(
             templates.Values.Where(template => template.Key is not (
-                RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator or RoleTemplateKeys.Employee)),
+                RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator or RoleTemplateKeys.Employee
+                or RoleTemplateKeys.Waiter or RoleTemplateKeys.Kitchen)),
             template => Assert.Null(template.RequiredModule));
+    }
+
+    /// <summary>Spec 2026-12-30 (restaurante): los cuatro permisos exigen la capacidad <c>restaurant</c> y los lleva <c>admin</c>.
+    /// </summary>
+    [Fact]
+    public void EveryRestaurantPermissionRequiresExactlyTheRestaurantModule()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var definitions = RegisteredPermissionDefinitions().ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
+
+        (string Permission, string DisplayName, string RiskLevel, string Entity, string EntityLabel, string Action)[] expected =
+        [
+            (RestaurantPermissions.TableRead, "Ver el salón", "low", "restaurant.table", "Mesas del restaurante", "read"),
+            (RestaurantPermissions.TableServe, "Atender mesas", "medium", "restaurant.table", "Mesas del restaurante", "serve"),
+            (RestaurantPermissions.LayoutManage, "Armar el salón", "medium", "restaurant.layout", "Salón del restaurante", "manage"),
+            (RestaurantPermissions.KitchenOperate, "Trabajar en la cocina", "medium", "restaurant.kitchen", "Cocina del restaurante", "work"),
+            (RestaurantPermissions.ItemCancel, "Cancelar platos", "high", "restaurant.item", "Platos del restaurante", "cancel"),
+        ];
+        Assert.Equal(
+            typeof(RestaurantPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
+            expected.Select(row => row.Permission).Order(StringComparer.Ordinal));
+        foreach (var (permission, displayName, riskLevel, entity, entityLabel, action) in expected)
+        {
+            var definition = definitions[permission];
+            Assert.Equal("Pos", definition.Category);
+            Assert.Equal((displayName, riskLevel), (definition.DisplayName, definition.RiskLevel));
+            Assert.Equal([ModuleKeys.Restaurant], definition.RequiredModules!.ToArray());
+            Assert.Equal((entity, entityLabel, action), (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
+            Assert.Contains(permission, FactoryPermissions(provider, "admin"));
+        }
+    }
+
+    /// <summary>La otra mitad de los permisos del restaurante: sin su política la ruta responde 500, no 403.</summary>
+    [Fact]
+    public async Task EveryRestaurantPermissionHasAPolicy()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        foreach (var permission in new[]
+        {
+            RestaurantPermissions.TableRead, RestaurantPermissions.TableServe, RestaurantPermissions.LayoutManage,
+            RestaurantPermissions.KitchenOperate, RestaurantPermissions.ItemCancel,
+        })
+        {
+            Assert.NotNull(await policies.GetPolicyAsync(permission));
+        }
+    }
+
+    /// <summary>Spec 2026-12-30 (restaurante): los conjuntos exactos de «Mesero» y «Cocina», que se siembran sólo al prender
+    /// <c>restaurant</c>, y lo único del restaurante que suma el Cajero.</summary>
+    [Fact]
+    public void TheRestaurantTemplatesCarryExactlyTheAgreedPermissions()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var templates = provider.GetServices<RoleTemplate>().ToDictionary(template => template.Key, StringComparer.Ordinal);
+
+        var waiter = templates[RoleTemplateKeys.Waiter];
+        var kitchen = templates[RoleTemplateKeys.Kitchen];
+        var cashier = templates[RoleTemplateKeys.Cashier];
+
+        Assert.Equal(
+            new[] { RestaurantPermissions.TableRead, RestaurantPermissions.TableServe }.Order(StringComparer.Ordinal),
+            waiter.Permissions.Order(StringComparer.Ordinal));
+        Assert.Equal([RestaurantPermissions.KitchenOperate], kitchen.Permissions);
+        Assert.Equal(ModuleKeys.Restaurant, waiter.RequiredModule);
+        Assert.Equal(ModuleKeys.Restaurant, kitchen.RequiredModule);
+        Assert.Contains(RestaurantPermissions.TableRead, cashier.Permissions);
+        Assert.DoesNotContain(RestaurantPermissions.TableServe, cashier.Permissions);
+        Assert.DoesNotContain(RestaurantPermissions.LayoutManage, cashier.Permissions);
+        Assert.DoesNotContain(RestaurantPermissions.KitchenOperate, cashier.Permissions);
+        // Spec 907: cancelar un plato ya enviado es de un encargado; ninguna plantilla sembrada lo es.
+        Assert.DoesNotContain(RestaurantPermissions.ItemCancel, cashier.Permissions);
+        Assert.DoesNotContain(RestaurantPermissions.ItemCancel, waiter.Permissions);
     }
 
     /// <summary>Spec 2026-12-13: la plantilla «Empleado» sólo pide lo propio y se siembra al prender <c>hr</c>.</summary>
@@ -2248,6 +2342,23 @@ public sealed class CompositionRootTests
         Assert.Equal(authorizers.Count, authorizers.Select(authorizer => authorizer.Prefix).Distinct(StringComparer.Ordinal).Count());
     }
 
+    /// <summary>Spec 909: los tópicos <c>restaurant:floor</c> y <c>restaurant:kitchen</c>. Como el de Bodegas, lo registra <c>Program</c>.</summary>
+    [Fact]
+    public void TheRestaurantRealtimeAuthorizerClaimsTheRestaurantPrefix()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        Modules.Pos.Api.RestaurantRealtimeExtensions.AddRestaurantRealtimeAuthorizer(services);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        var authorizers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IRealtimeTopicAuthorizer>().ToList();
+
+        var restaurant = Assert.Single(authorizers, authorizer => authorizer.Prefix == "restaurant");
+        Assert.Equal("restaurant.realtime.topic_forbidden", restaurant.ForbiddenCode);
+        Assert.Equal(authorizers.Count, authorizers.Select(authorizer => authorizer.Prefix).Distinct(StringComparer.Ordinal).Count());
+    }
+
     /// <summary>
     /// Observabilidad fase 2: sin el muestreador registrado los gauges de cola no publican nada y nadie se entera; y como los gauges
     /// son singleton, ValidateScopes caza que dependan de un servicio scoped (IClock lo es).
@@ -2650,10 +2761,11 @@ public sealed class CompositionRootTests
         Assert.Equal("admin", Assert.Single(catalog.ListRoles()).Role);
     }
 
-    /// <summary>Las ocho plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
-    /// <c>wms</c>; spec 2026-12-13: la de «Empleado», al prender <c>hr</c>), con los mismos nombres de siempre y los nuevos.</summary>
+    /// <summary>Las diez plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
+    /// <c>wms</c>; spec 2026-12-13: la de «Empleado», al prender <c>hr</c>; spec 2026-12-30: «Mesero» y «Cocina», al prender
+    /// <c>restaurant</c>), con los mismos nombres de siempre y los nuevos.</summary>
     [Fact]
-    public void TheEightTemplatesAreRegisteredWithTheirNames()
+    public void TheTenTemplatesAreRegisteredWithTheirNames()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
 
@@ -2666,8 +2778,10 @@ public sealed class CompositionRootTests
                 (RoleTemplateKeys.Billing, "Facturación"),
                 (RoleTemplateKeys.Cashier, "Cajero"),
                 (RoleTemplateKeys.Employee, "Empleado"),
+                (RoleTemplateKeys.Kitchen, "Cocina"),
                 (RoleTemplateKeys.SchedulingManager, "Gestor de agenda"),
                 (RoleTemplateKeys.SchedulingProvider, "Profesional de agenda"),
+                (RoleTemplateKeys.Waiter, "Mesero"),
                 (RoleTemplateKeys.WarehouseOperator, "Operario de bodega"),
                 (RoleTemplateKeys.WarehouseSupervisor, "Supervisor de bodega"),
             },
