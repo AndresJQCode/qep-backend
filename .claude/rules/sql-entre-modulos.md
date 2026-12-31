@@ -70,10 +70,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   guarda `to_regclass` (Catalog migra antes en `Program.cs`) y sólo en un `INSERT … SELECT`: el `Up` no tiene `DELETE`, `UPDATE`,
   `DROP` ni `ALTER` sobre datos. Ya aplicada no vuelve a correr; renombrar las columnas sólo rompe una base nueva que la aplique
   después. La amarra `SupplierProductsMigrationTests`, con una réplica a mano de `catalog.product_variants`.
-- **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
-  crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
-  a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
-  `OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`, que crea el adaptador real con `fcm` contra el esquema migrado.
 - **`WholesaleDistributorOrders` lee `quotations.orders (tenant_id, source, buyer_tenant_id)` por nombre** (spec 2026-12-07), en SQL
   crudo sobre la conexión del `WholesaleDbContext` para quedar en la transacción del borrado. `source` es el nombre de
   `OrderSource.Wholesale` y cuentan todos los estados. Renombrar una de esas columnas compila y deja en 500 el detalle de un
