@@ -356,6 +356,17 @@ public interface IIdentifierRepository
     void RemoveRange(IEnumerable<Identifier> identifiers);
 }
 
+public interface IRfidTagRepository
+{
+    void AddRange(IEnumerable<RfidTag> tags);
+
+    /// <summary>Las etiquetas del tenant con esos EPC (ya normalizados), rastreadas. Quien las pide ya tiene <c>RfidTagLock</c>.</summary>
+    Task<IReadOnlyList<RfidTag>> ListForUpdateAsync(Guid tenantId, IReadOnlyCollection<string> epcs, CancellationToken ct);
+
+    /// <summary>Las mismas, sin rastreo: para consultar.</summary>
+    Task<IReadOnlyList<RfidTag>> ListAsync(Guid tenantId, IReadOnlyCollection<string> epcs, CancellationToken ct);
+}
+
 /// <summary>
 /// El único escritor del Self y de las seis unidades de sistema (S5): <c>INSERT … ON CONFLICT DO NOTHING</c> en una transacción
 /// propia. Tenancy no avisa al prender un módulo, así que se provisiona en el primer acceso; los handlers de dueños, unidades y
