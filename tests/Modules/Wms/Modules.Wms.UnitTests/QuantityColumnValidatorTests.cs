@@ -110,6 +110,37 @@ public sealed class QuantityColumnValidatorTests
             fits);
 
     [Theory]
+    [MemberData(nameof(Quantities))]
+    public void CreateMoveTask(string quantity, bool fits) =>
+        AssertFits(
+            new CreateMoveTaskValidator(),
+            new CreateMoveTaskCommand(
+                default, default, null, null, null, null, true, null,
+                [new MoveTaskLineRequest(Guid.NewGuid(), null, null, Guid.NewGuid(), Guid.NewGuid(), Number(quantity))]),
+            "Lines[0].Quantity",
+            fits);
+
+    [Theory]
+    [MemberData(nameof(Quantities))]
+    public void CreatePutawayTask(string quantity, bool fits) =>
+        AssertFits(
+            new CreatePutawayTaskValidator(),
+            new CreatePutawayTaskCommand(
+                default, default, null, null, [new PutawayTaskLineRequest(Guid.NewGuid(), null, Number(quantity))], null),
+            "Lines[0].Quantity",
+            fits);
+
+    [Theory]
+    [MemberData(nameof(SignedQuantities))]
+    public void RecordReceiptCount(string quantity, bool fits) =>
+        AssertFits(
+            new RecordReceiptCountValidator(),
+            new RecordReceiptCountCommand(
+                default, default, Guid.NewGuid(), null, Number(quantity), null, null, "Good", [], null, null, default, false, false),
+            "Delta",
+            fits);
+
+    [Theory]
     [MemberData(nameof(SignedQuantities))]
     public void ProposeAdjustmentDelta(string quantity, bool fits) =>
         AssertFits(new ProposeAdjustmentValidator(), Proposal(Number(quantity), null), "Lines[0].QuantityDelta", fits);

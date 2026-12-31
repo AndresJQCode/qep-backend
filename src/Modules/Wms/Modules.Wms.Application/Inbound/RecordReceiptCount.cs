@@ -57,15 +57,12 @@ public sealed record RecordReceiptCountCommand(
 /// <summary>Texto libre y forma del cuerpo; las reglas que miran el perfil, los lotes y la orden las decide el handler con su código.</summary>
 public sealed class RecordReceiptCountValidator : AbstractValidator<RecordReceiptCountCommand>
 {
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base.
-    private const decimal DeltaLimit = 1_000_000_000_000m;
-
     public RecordReceiptCountValidator()
     {
         RuleFor(command => command.VariantId).NotEmpty();
         RuleFor(command => command.Delta)
-            .Must(delta => delta != 0 && Math.Abs(delta) < DeltaLimit)
-            .WithMessage("The delta cannot be zero.");
+            .NotEqual(0m).WithMessage("The delta cannot be zero.")
+            .FitsQuantityColumn();
         RuleFor(command => command.Condition)
             .Must(condition => Enum.GetNames<ReceiptCondition>().Contains(condition, StringComparer.Ordinal))
             .WithMessage($"The condition must be one of: {string.Join(", ", Enum.GetNames<ReceiptCondition>())}.");
