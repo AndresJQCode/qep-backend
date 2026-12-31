@@ -69,7 +69,7 @@ public sealed class KitchenHandlersTests
 
     private Task<KitchenTicketDto> ReadyAsync(Guid itemId, params string[] permissions) =>
         new MarkCheckItemReadyHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.CheckItemEvents, _world.Realtime, _world.Members,
                 _world.Context(permissions), _world.Clock, _world.TenantClock)
             .HandleAsync(new MarkCheckItemReadyCommand(_world.TenantId, itemId), Ct);
 

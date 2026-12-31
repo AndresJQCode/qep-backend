@@ -39,6 +39,7 @@ public static class PosInfrastructureExtensions
         services.AddScoped<ITableCheckRepository, TableCheckRepository>();
         services.AddScoped<IRestaurantSettingsRepository, RestaurantSettingsRepository>();
         services.AddScoped<IKitchenBoardReader, KitchenBoardReader>();
+        services.AddScoped<ICheckItemEventPublisher, CheckItemEventPublisher>();
         services.AddScoped<IRestaurantRealtime, RestaurantRealtimeNotifier>();
         // Spec 980: el tope del borrador con IA y su registro. Application recibe el objeto, no IOptions.
         services.AddScoped<IRoundDraftRequestRepository, RoundDraftRequestRepository>();
