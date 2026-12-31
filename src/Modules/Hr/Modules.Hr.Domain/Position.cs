@@ -51,9 +51,7 @@ public sealed class Position : OrganizationSetting
     {
         if (months is < MinExamFrequencyMonths or > MaxExamFrequencyMonths)
         {
-            throw new HrDomainException(
-                HrErrorCodes.ExamFrequencyInvalid,
-                $"The exam frequency must be between {MinExamFrequencyMonths} and {MaxExamFrequencyMonths} months.");
+            throw ExamFrequencyErrors.OutOfRange();
         }
     }
 }

@@ -35,13 +35,7 @@ internal static class PositionChoices
                     && months is >= Position.MinExamFrequencyMonths and <= Position.MaxExamFrequencyMonths,
                 out var choice))
         {
-            throw new HrDomainException(
-                HrErrorCodes.ExamFrequencyInvalid,
-                $"The exam frequency must be between {Position.MinExamFrequencyMonths} and {Position.MaxExamFrequencyMonths} months.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal)
-                {
-                    ["examFrequencyMonths"] = ["La periodicidad va de 1 a 36 meses."],
-                });
+            throw ExamFrequencyErrors.OutOfRange(markField: true);
         }
 
         return choice;
