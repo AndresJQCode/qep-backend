@@ -25,4 +25,16 @@ internal sealed class RfidCountRepository(WmsDbContext dbContext) : IRfidCountRe
             .Select(count => count.CountedBy)
             .Distinct()
             .ToListAsync(cancellationToken);
+
+    public async Task<Guid?> FindRackOfUnexpectedAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken)
+    {
+        var racks = await dbContext.RfidCounts
+            .AsNoTracking()
+            .Where(count => count.TenantId == tenantId
+                && count.Lines.Any(line => line.AdjustmentId == adjustmentId && line.Status == RfidCountStatus.Unexpected))
+            .Select(count => count.RackId)
+            .Take(1)
+            .ToListAsync(cancellationToken);
+        return racks.Count == 0 ? null : racks[0].Value;
+    }
 }

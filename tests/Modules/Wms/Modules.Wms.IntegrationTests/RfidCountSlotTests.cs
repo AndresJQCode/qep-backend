@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
+using Modules.Wms.Infrastructure.Persistence;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.RfidCountTestSupport;
 using static Modules.Wms.IntegrationTests.RfidTagTestSupport;
@@ -319,7 +324,9 @@ public sealed class RfidCountSlotTests
             s.TenantId, s.WarehouseId, s.OwnerId, plan.Bin1A, product.Id, null, StockStatus.Available, Ct);
 
         var submit = SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, [.. product.Epcs.Take(18)]));
-        Assert.NotSame(submit, await Task.WhenAny(submit, Task.Delay(TimeSpan.FromMilliseconds(500), Ct)));
+        // El envío queda en cola detrás del count-key que este scope tiene en su conexión.
+        var holder = (NpgsqlConnection)scope.ServiceProvider.GetRequiredService<WmsDbContext>().Database.GetDbConnection();
+        await AdvisoryLockQueue.WaitBehindAsync(holder, submit, TimeSpan.FromSeconds(30));
         var opened = await recorder.OpenCountsAsync(
             s.TenantId, [target!], TaskSourceType.Manual, Guid.CreateVersion7(), DateOnly.FromDateTime(DateTime.UtcNow), 1,
             DateTimeOffset.UtcNow, Ct);
@@ -606,5 +613,190 @@ public sealed class RfidCountSlotTests
             s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
 
         Assert.NotNull(Assert.Single(count.Items).AdjustmentNumber);
+    }
+
+    /// <summary>La entrada de un no esperado propuesta en dos slots: cada envío lo puso en uno.</summary>
+    private sealed record TwoEntries(Plan Plan, Product Product, AdjustmentDto First, AdjustmentDto Second);
+
+    // 3 físicas de un producto sin existencias: se envía con un slot y después con otro.
+    private static async Task<TwoEntries> ArrangeTwoEntriesAsync(TestDatabase database, QepApiFactory factory)
+    {
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await ProductAsync(factory, plan, "No esperado", 3);
+        var first = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        var second = await SubmitAsync(
+            s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin2A)]);
+        var adjustments = (await AdjustmentsAsync(s.Manager)).Items;
+        Assert.Equal(2, adjustments.Count);
+        return new TwoEntries(
+            plan,
+            product,
+            adjustments.Single(item => item.Number == Assert.Single(first.Items).AdjustmentNumber),
+            adjustments.Single(item => item.Number == Assert.Single(second.Items).AdjustmentNumber));
+    }
+
+    private static Task<HttpResponseMessage> ApproveRawAsync(HttpClient approver, AdjustmentDto adjustment) =>
+        AdjustmentTestSupport.ActionRawAsync(approver, adjustment.Id, "approve", new { version = adjustment.Version });
+
+    private static async Task<AdjustmentDto> ApproveAsync(HttpClient approver, AdjustmentDto adjustment)
+    {
+        var response = await ApproveRawAsync(approver, adjustment);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        return await Tasks.TaskApiSupport.ReadAsync<AdjustmentDto>(response);
+    }
+
+    private static async Task PostAsync(HttpClient approver, AdjustmentDto adjustment)
+    {
+        var response = await AdjustmentTestSupport.PostRawAsync(approver, adjustment.Id, adjustment.Version);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
+    // Lo mismo que cualquier ajuste de conteo viejo, sin decir cantidades.
+    private static async Task AssertStaleAsync(TestDatabase database, HttpResponseMessage response, Guid adjustmentId)
+    {
+        var body = await BodyAsync(response);
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, body);
+        Assert.Equal("wms.adjustment.count_stale", await CodeOfAsync(response));
+        Assert.DoesNotContain("había", body, StringComparison.Ordinal);
+        Assert.Equal(
+            "Rejected",
+            await ScalarAsync<string>(database, "SELECT status FROM wms.adjustments WHERE id = @id", ("id", adjustmentId)));
+    }
+
+    private static Task<decimal> OnHandOfAsync(TestDatabase database, Guid variantId) =>
+        ScalarAsync<decimal>(
+            database,
+            """
+            SELECT COALESCE(sum(b.on_hand), 0) FROM wms.stock_balances b
+            JOIN wms.locations l ON l.id = b.location_id
+            WHERE b.variant_id = @variant AND l.kind = 'Bin'
+            """,
+            ("variant", variantId));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyOneOfTwoEntriesOfTheSameUnexpectedProductIsPosted(bool bothApprovedBeforePosting)
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product, first, second) = await ArrangeTwoEntriesAsync(database, factory);
+        using var approver = await ApproverAsync(factory);
+        var approvedFirst = await ApproveAsync(approver, first);
+        var approvedSecond = bothApprovedBeforePosting ? await ApproveAsync(approver, second) : null;
+        await PostAsync(approver, approvedFirst);
+
+        var response = approvedSecond is null
+            ? await ApproveRawAsync(approver, second)
+            : await AdjustmentTestSupport.PostRawAsync(approver, second.Id, approvedSecond.Version);
+
+        await AssertStaleAsync(database, response, second.Id);
+        Assert.Equal(3m, await OnHandOfAsync(database, product.Id));
+        // El recuento es del slot del ajuste viejo.
+        Assert.Equal(plan.Bin2A, Assert.Single(await CountTasksAsync(database)).Location);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEntryIsStaleOnceTheProductShowsUpInAnotherSlotOfTheRack(bool approvedBeforeTheMovement)
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        var adjustment = Assert.Single((await AdjustmentsAsync(s.Manager)).Items);
+        using var approver = await ApproverAsync(factory);
+        var approved = approvedBeforeTheMovement ? await ApproveAsync(approver, adjustment) : null;
+        await StockAsync(factory, s, plan.Bin2A, 2m, variant: product.Id);
+
+        var response = approved is null
+            ? await ApproveRawAsync(approver, adjustment)
+            : await AdjustmentTestSupport.PostRawAsync(approver, adjustment.Id, approved.Version);
+
+        await AssertStaleAsync(database, response, adjustment.Id);
+        Assert.Equal(2m, await OnHandOfAsync(database, product.Id));
+    }
+
+    // Cada uno bloquea los saldos de su clave: sin un candado de la estantería ninguno vería al otro.
+    [Fact]
+    public async Task TwoEntriesPostedAtOnceLeaveOne()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product, first, second) = await ArrangeTwoEntriesAsync(database, factory);
+        using var approver = await ApproverAsync(factory);
+        var approvedFirst = await ApproveAsync(approver, first);
+        var approvedSecond = await ApproveAsync(approver, second);
+
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        await using (var take = new NpgsqlCommand("SELECT pg_advisory_xact_lock(@space, hashtext(@key))", holder, hold))
+        {
+            take.Parameters.AddWithValue("space", AdvisoryLockNamespaces.Wms);
+            take.Parameters.AddWithValue("key", RfidCountLock.KeyFor(plan.Setup.TenantId, plan.Rack));
+            await take.ExecuteNonQueryAsync(Ct);
+        }
+
+        var posts = Task.WhenAll(
+            AdjustmentTestSupport.PostRawAsync(approver, first.Id, approvedFirst.Version),
+            AdjustmentTestSupport.PostRawAsync(approver, second.Id, approvedSecond.Version));
+        await AdvisoryLockQueue.WaitBehindAsync(holder, posts, TimeSpan.FromSeconds(15), 2);
+        await hold.RollbackAsync(Ct);
+        var responses = await posts;
+
+        var rejected = Assert.Single(responses, response => response.StatusCode != HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        Assert.Equal("wms.adjustment.count_stale", await CodeOfAsync(rejected));
+        Assert.Equal(3m, await OnHandOfAsync(database, product.Id));
+    }
+
+    // Un ajuste que esperaba existencias sólo mira su clave, como siempre.
+    [Fact]
+    public async Task AShortageIsPostedEvenIfTheProductShowsUpInAnotherSlot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await StockedAsync(factory, plan, "Cuido", 20, 20m, plan.Bin1A);
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
+        var adjustment = Assert.Single((await AdjustmentsAsync(s.Manager)).Items);
+        await StockAsync(factory, s, plan.Bin2A, 5m, variant: product.Id);
+        using var approver = await ApproverAsync(factory);
+
+        await PostAsync(approver, await ApproveAsync(approver, adjustment));
+
+        Assert.Equal(18m, await OnHandAsync(database, plan.Bin1A, product.Id, StockStatus.Available));
+    }
+
+    // 201 lotes en un slot piden 201 Count: cada envío crea a lo sumo 200.
+    [Fact]
+    public async Task ASubmitCreatesAtMostTwoHundredCounts()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await ProductAsync(factory, plan, "Cuido", 1);
+        var key = new StockKey(s.OwnerId, plan.Bin1A, product.Id, null, StockStatus.Available);
+        foreach (var number in Enumerable.Range(1, 201))
+        {
+            var lot = await CreateLotAsync(factory, s, product.Id, $"L{number:D3}");
+            await SeedBalanceAsync(database, s, key with { LotId = lot }, 1m);
+        }
+
+        var first = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
+        var tasksAfterTheFirst = (await CountTasksAsync(database)).Count;
+        var second = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
+
+        Assert.Equal(("Differs", 200), (Assert.Single(first.Items).Status, Assert.Single(first.Items).TaskNumbers.Count));
+        Assert.Equal(200, tasksAfterTheFirst);
+        Assert.Equal(201, Assert.Single(second.Items).TaskNumbers.Count);
+        Assert.Equal(201, (await CountTasksAsync(database)).Count);
     }
 }
