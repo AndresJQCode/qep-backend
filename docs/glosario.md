@@ -13,6 +13,10 @@ _Evitar:_ abono, cuota inicial.
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
+**Borrador de comanda** (`RoundDraft`, `round-draft`):
+Lo que la IA propone a partir de la **Comanda dictada**; no está enviado ni guardado.
+_Evitar:_ prepedido.
+
 **Cancelado** (`Cancelled`):
 Estado final de un **Proyecto** que no se va a terminar; conserva sus cobros y su tiempo.
 
@@ -49,6 +53,10 @@ Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el ta
 **Comanda** (`KitchenRound`):
 **Platos** de una **Cuenta de mesa** enviados juntos.
 _Evitar:_ orden, ronda.
+
+**Comanda dictada** (`text`):
+Lo que dice el cliente, en texto, antes de armar la **Comanda**.
+_Evitar:_ pedido por voz, audio.
 
 **Comensales** (`guestCount`):
 Personas sentadas en una **Mesa**.

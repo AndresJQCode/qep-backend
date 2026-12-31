@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **Restaurante: la IA arma el borrador de la comanda con lo que dicta el mesero (`/restaurant/checks/{id}/round-draft`),** sin enviar nada a cocina ni guardar el texto.
+  Migración `AddRoundDraftRequests` (sólo crea); rama `feature/restaurant-round-draft-980`, tarjeta https://trello.com/c/mgg3f8S2.
 - 2026-12-31 — **WMS: el tope de cuerpo y la carga de las etiquetas RFID quedan probados contra Kestrel y con un pool pequeño,** sin cambiar el código; 500 EPC se asocian en 0,1 a 0,2 s en local.
   Rama `feature/wms-rfid-load-971`, tarjeta https://trello.com/c/YoVEjJao.
 - 2026-12-31 — **WMS: la bodega registra a qué producto pertenece cada etiqueta RFID (`/wms/rfid-tags` y `/lookup`),** para que la app lea por radio sin tocar el stock.

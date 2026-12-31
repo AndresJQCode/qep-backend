@@ -7,7 +7,7 @@ namespace Modules.Pos.Infrastructure.Persistence;
 /// Spec 2026-12-09 §2.3: las ventas de caja de la empresa, sus cajas y el consecutivo. Las ventas van antes que las cajas
 /// (<c>sales.cash_session_id</c> es RESTRICT). Las cajas referencian <c>companies.companies</c>, por eso el purgador de Companies
 /// corre en una etapa posterior (<see cref="TenantDataPurgeStage.AfterReferrers"/>). El restaurante (spec 905) suma las
-/// cuentas, sus platos y comandas (907) y el salón, con las hijas antes que la fila raíz.
+/// cuentas, sus platos y comandas (907), el salón, con las hijas antes que la fila raíz, y los borradores con IA (980).
 /// </summary>
 internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataPurger
 {
@@ -28,6 +28,7 @@ internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataP
         new("pos", "dining_zones"),
         new("pos", "restaurant_floors"),
         new("pos", "restaurant_settings"),
+        new("pos", "round_draft_requests"),
     ];
 
     /// <summary>Los pagos de las ventas de caja. La vista previa los suma a los comprobantes de pago de los pedidos.</summary>
@@ -69,6 +70,8 @@ internal sealed class PosTenantDataPurger(PosDbContext dbContext) : ITenantDataP
             $"DELETE FROM pos.restaurant_floors WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM pos.restaurant_settings WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM pos.round_draft_requests WHERE tenant_id = {tenantId}", cancellationToken);
 
         return rows;
     }

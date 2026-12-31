@@ -536,6 +536,11 @@ No fue un solo reporte en verde: cuatro fallas y WMS, cuyo proceso se cayó a la
   apagada). Sus pruebas de integración corrieron en verde el 2026-12-30; falta la suite completa. La capacidad se prende
   después del rollout: un pod viejo no sabe leer los estados `Ready`, `Served` y `Charged`, no cuenta la propina al anular
   una venta o cerrar una caja, y cobraría entera una cuenta con partes ya pagadas.
+- **Restaurante, borrador de comanda con IA (980, tarjeta https://trello.com/c/mgg3f8S2):** en `develop` sin push.
+  `GET /restaurant/ai-status` y `POST /restaurant/checks/{id}/round-draft` (`restaurant.table.serve`) convierten lo dictado
+  en platos del menú, dudas y lo que no existe, sin escribir en la cuenta ni guardar el texto. Tope por miembro de 120 por
+  hora y 600 por día (`Pos:RoundDraft`). Migración `AddRoundDraftRequests` (sólo crea). [Spec](superpowers/specs/2026-12-31-restaurant-round-draft-design.md).
+  Falta: la suite completa, medir una llamada real al proveedor y la app (https://trello.com/c/z42uHbjD).
 - **Revisión de código, no pruebas:** código postal en la entrega (`1dfaaf3c4`) y abrir la conversación de un cliente
   (`40b5d800`).
 

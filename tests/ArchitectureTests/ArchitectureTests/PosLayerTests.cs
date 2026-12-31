@@ -67,6 +67,22 @@ public sealed class PosLayerTests
             !name.StartsWith("Modules.Tenancy", StringComparison.Ordinal));
     }
 
+    // Spec 980: la IA entra por IRestaurantAiAnalyst, con adaptador en Bootstrapper.
+    [Fact]
+    public void NoLayerReferencesAi()
+    {
+        Assembly[] layers =
+        [
+            typeof(PosDomainException).Assembly,
+            typeof(IPosUnitOfWork).Assembly,
+            typeof(PosInfrastructureExtensions).Assembly,
+            typeof(PosEndpoints).Assembly,
+        ];
+
+        Assert.All(layers, layer => Assert.DoesNotContain(
+            ReferenceNamesOf(layer), name => name is not null && name.StartsWith("Modules.Ai", StringComparison.Ordinal)));
+    }
+
     private static string?[] ReferenceNamesOf(Assembly assembly) => assembly
         .GetReferencedAssemblies()
         .Select(name => name.Name)

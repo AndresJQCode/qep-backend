@@ -204,3 +204,24 @@ public sealed record TableCheckSplitDto(
 /// <param name="Amount">Lo que paga esta persona, sin propina: es voluntaria y se suma por persona.</param>
 /// <param name="SuggestedTipAmount">Su parte de la sugerida; puede ser 0.</param>
 public sealed record TableCheckSplitPartDto(decimal Amount, decimal SuggestedTipAmount);
+
+/// <param name="Reason">Nulo si está disponible; si no, <c>module_off</c> o <c>no_provider_key</c>.</param>
+public sealed record RestaurantAiStatusDto(bool Available, string? Reason);
+
+/// <summary>El borrador de comanda (spec 980): no está enviado ni guardado. Las tres listas viajan siempre, vacías si no hay nada.</summary>
+public sealed record RoundDraftDto(
+    IReadOnlyList<RoundDraftItemDto> Items,
+    IReadOnlyList<RoundDraftQuestionDto> Questions,
+    IReadOnlyList<RoundDraftUnmatchedDto> Unmatched);
+
+/// <param name="ProductName">El del catálogo, nunca el texto del modelo.</param>
+public sealed record RoundDraftItemDto(Guid VariantId, string ProductName, decimal Quantity, string? Note);
+
+/// <param name="Text">Como lo dijo el cliente, sin la cantidad.</param>
+/// <param name="Options">Siempre dos o más: con una sola ya no hay duda y el plato va en los ítems.</param>
+public sealed record RoundDraftQuestionDto(string Text, decimal Quantity, string? Note, IReadOnlyList<RoundDraftOptionDto> Options);
+
+public sealed record RoundDraftOptionDto(Guid VariantId, string ProductName);
+
+/// <summary>Lo dicho que no se pudo resolver contra el menú; no trae nota: el mesero la escribe al elegir otro plato.</summary>
+public sealed record RoundDraftUnmatchedDto(string Text, decimal Quantity);
