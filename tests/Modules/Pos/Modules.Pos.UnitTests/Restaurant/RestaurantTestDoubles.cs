@@ -131,6 +131,18 @@ internal sealed class FakeTenantModules : ITenantModules
         Task.FromResult(Stored is null ? null : TenantModuleSet.FromStored(Stored));
 }
 
+/// <summary>El puerto de IA: <see cref="Availability"/> es lo que dice del tenant.</summary>
+internal sealed class FakeRestaurantAiAnalyst : IRestaurantAiAnalyst
+{
+    public RestaurantAiAvailability Availability { get; set; } = new(true, null);
+
+    public Task<RestaurantAiAvailability> DescribeAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(Availability);
+
+    public Task<RestaurantAiResult> AnalyzeAsync(RestaurantAiAsk ask, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
 internal sealed class RestaurantWorld
 {
@@ -200,6 +212,8 @@ internal sealed class RestaurantWorld
     public FakeMembershipDirectory Members { get; } = new();
 
     public FakeCashierLookup Waiters { get; } = new();
+
+    public FakeRestaurantAiAnalyst Analyst { get; } = new();
 
     public FakeProductLookup Products { get; } = new();
 
