@@ -127,8 +127,9 @@ public sealed class SubmitRfidCountHandler(
         RfidCountQuantity[] quantities =
             [.. command.Quantities.Select(item => new RfidCountQuantity(item!.VariantId, item.Quantity!.Value))];
         var variants = new RfidCountVariants();
+        Guid[] placed = [.. command.Placements.Select(item => item!.VariantId)];
         Task<RfidCountReading> ReadAsync() => reader.ReadAsync(
-            command.TenantId, scope.LocationIds, command.Epcs!, quantities, variants, cancellationToken);
+            command.TenantId, scope.LocationIds, command.Epcs!, quantities, placed, variants, cancellationToken);
         await ReadAsync();
 
         // S26: el await using deshace todo si SaveChangesAsync lanza OperationReplayedException (la perdedora de dos peticiones iguales).
