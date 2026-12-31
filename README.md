@@ -10535,7 +10535,8 @@ Una **novedad** (`Incident`) es algo que el operario o el sistema encontró dist
   siguen abiertas.
 - **Códigos.** 404 `wms.incident.not_found`. 422 `wms.incident.self_resolution`, `wms.incident.resolution_not_allowed`,
   `wms.incident.type_not_allowed`, `wms.incident.evidence_invalid`, `wms.incident.invalid`. 412 con la `version` vieja de una acción del
-  supervisor. Al contar, además, `wms.serial.required` y `wms.lot.required`. Al aprobar o contabilizar un ajuste de conteo,
+  supervisor. Al contar, además, `wms.serial.required` y `wms.lot.required` (un `Count` sin lote de un producto por lote se cierra en 0, sin
+  `lotId`, sólo si el slot no tiene existencias de ese producto). Al aprobar o contabilizar un ajuste de conteo,
   422 `wms.adjustment.count_stale` (el saldo cambió desde el conteo: el ajuste se rechazó solo y se pidió un conteo nuevo).
 - **Tablero.** `GET /tasks/summary` trae `openIncidents` y lista el tipo `Count` aunque esté en cero.
 
@@ -10691,7 +10692,7 @@ para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, s
 
 #### Conteo por RFID
 
-Specs `docs/superpowers/specs/2026-12-31-wms-rfid-count-design.md` y `2026-12-31-wms-rfid-count-slots-design.md`. La app de bodega lee las etiquetas RFID de una estantería, compara con
+Specs `docs/superpowers/specs/2026-12-31-wms-rfid-count-design.md` y `2026-12-31-wms-rfid-count-slots-design.md`, más `2026-12-31-wms-rfid-count-limits-design.md`. La app de bodega lee las etiquetas RFID de una estantería, compara con
 las existencias y, con la diferencia confirmada, propone el ajuste. **Es a ciegas:** ninguna respuesta ni mensaje de error dice lo que el
 sistema esperaba, la diferencia ni por qué no se propuso un ajuste.
 
@@ -10726,10 +10727,14 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
 - **Un `Count` por slot:** un producto que no cuadra y no cabe en una sola fila de saldo suelta deja una tarea `Count` por clave (dueño,
   slot, lote y estado), publicada, sin asignar, del sistema y con origen `RfidCount` (el id del conteo); en el muelle de recepción
   `Available` y `Received` son una sola. No se crea donde el producto está en placa ni para una clave con saldo negativo. Si la clave ya
-  tiene un `Count` abierto (de una novedad, un recuento u otro conteo) se devuelve el suyo. Hasta 200 tareas nuevas por envío: un producto
-  puede salir `Differs` con `taskNumbers` incompleto o vacío. Un siguiente envío crea lo que faltó sólo mientras las primeras sigan
-  abiertas; una que ya se cerró se vuelve a pedir y gasta el tope. Quien contó por RFID puede contar esos slots, pero no aprobar el ajuste
-  que salga de ellos.
+  tiene un `Count` abierto (de una novedad, un recuento u otro conteo) se devuelve el suyo. Quien contó por RFID puede contar esos slots,
+  pero no aprobar el ajuste que salga de ellos.
+- **Topes y prioridad:** un envío maneja a lo sumo 1.000 tareas, y de ellas a lo sumo 200 nuevas: un producto puede salir `Differs` con
+  `taskNumbers` incompleto o vacío. Primero se reutilizan las abiertas. Para las nuevas entran las claves que hace más tiempo no se piden:
+  las que nunca tuvieron un `Count` y después por la fecha de creación del último, en cualquier estado y origen (una clave sin lote cuenta
+  como pedida si hubo un `Count` de cualquier lote). Así envíos sucesivos terminan pidiendo todas, aunque las primeras ya se hayan cerrado
+  y sigan sin cuadrar. Con 1.000 abiertas en la estantería no se abren más hasta que se cierre alguna. Una tarea reutilizada que se cierra
+  mientras el envío la espera vuelve a pedirse en el siguiente.
 - **Producto no esperado con su slot:** si sigue `Unexpected` al enviar y lo contado es mayor que 0, propone un ajuste `CountVariance` de
   `+contado` (dueño propio, sin lote, `Available`); si el producto va por lote, abre un `Count` de ese slot, donde se escanea el lote. Sin
   slot, con cantidad 0, por serie o si ya no es inesperado, el slot no tiene efecto y no es un error. Un slot bloqueado se acepta (el ledger
@@ -10737,8 +10742,9 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
 - **La entrada de un no esperado vale mientras el producto siga sin existencias en toda la estantería:** al aprobar y al contabilizar, si
   ya hay en cualquier ubicación física de ella (otro slot, otro ajuste igual, un movimiento), sea cual sea el dueño, lote o estado, se
   rechaza como cualquier ajuste de conteo viejo (422 `wms.adjustment.count_stale`, con recuento del slot), sin decir cantidades.
-- **El `Count` de un no esperado por lote no se puede cerrar en 0 sin lote** (la acción `count` lo pide): si no hay nada en el slot, la
-  salida hoy es que el supervisor lo cancele.
+- **Cerrar en 0 sin lote:** en un `Count` sin lote de un producto por lote, `count` con 0 y sin `lotId` se acepta si el slot no tiene
+  existencias de ese dueño y producto (en ningún lote, estado ni placa): la línea cierra sin lote y no propone nada. Con existencias, o con
+  una cantidad mayor que 0, sigue siendo 422 `wms.lot.required`.
 - **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
   `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
   `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `placements`, `placements[0]`,
@@ -10747,7 +10753,12 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
   `wms.movement.occurred_at_out_of_range`; 404 `wms.warehouse.not_found` y `wms.location.not_found` (la de otra bodega o empresa responde
   igual); 422 `wms.rfid_count.location_not_rack`.
 - **Concurrencia:** un candado por estantería; el segundo envío lee después del primero. Los `Count` toman además el `count-key` de cada
-  clave, antes de numerar. No bloquea saldos: se compara con el saldo del momento del envío.
+  clave que se va a crear, en una sola ida, y las filas de las tareas reutilizadas, antes de numerar. No bloquea saldos: se compara con el
+  saldo del momento del envío.
+- **Contabilizar la entrada de un no esperado contra un movimiento:** quien mueve o bloquea saldos toma compartido un candado del producto
+  y sólo quien contabiliza esa entrada lo toma exclusivo, así que un movimiento sin confirmar se espera y se ve: responde 412
+  `concurrency.conflict` y el reintento, 422 `wms.adjustment.count_stale`. Un movimiento que llega después se asienta detrás de la entrada,
+  y el siguiente conteo lo muestra.
 - **Lo guardado:** `wms.rfid_counts` y `wms.rfid_count_lines` (quién, qué estantería, cuándo y el resultado por producto, con lo esperado, que
   nunca sale). Los EPC no se guardan. Contar no se audita; el ajuste propuesto sí (`wms.adjustment.proposed`, `source = rfid_count`). Una
   estantería con conteos no se borra (422 `wms.location.has_stock`).
