@@ -290,6 +290,11 @@ Sobre el flujo del spec de la 974; lo que no se nombra queda igual:
 - **Repartir la diferencia entre los slots:** inventa un dato que el lector no tiene.
 - **Un solo `Count` con una línea por slot:** dos personas no se lo pueden repartir, y ningún `Count` de hoy tiene más de una línea.
 
+### Desviaciones al implementar
+
+- El handler se armó en tres pasos y no sólo en el 7, para ver fallar cada comportamiento antes de escribirlo: el paso 7 trae
+  `taskNumbers`, el 8 los `Count` por slot y el 10 el producto no esperado (con `EnsureSlots`, el `provisioner` y el dueño propio).
+
 ## Código a imitar
 
 `W/` es `src/Modules/Wms/`, `U/` es `tests/Modules/Wms/Modules.Wms.UnitTests/` e `I/` es `tests/Modules/Wms/Modules.Wms.IntegrationTests/`.

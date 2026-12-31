@@ -131,39 +131,35 @@ public sealed class TaskIncidentRecorder(
             warehouseId,
             [.. counts.SelectMany(count => BlindCountOnHand.KeysOf(count.Key, count.AtDock)).Distinct()],
             cancellationToken);
-        // La primera tarea abierta de cada clave, como si cada una se buscara sola.
-        var candidates = counts
-            .Select(count =>
-            {
-                var seen = BlindCountOnHand.KeysOf(count.Key, count.AtDock);
-                return open.FirstOrDefault(found => seen.Contains(found.Key))?.TaskId;
-            })
-            .ToList();
         var locked = new List<Guid>();
-        foreach (var candidate in candidates.OfType<Guid>().Distinct().Order())
+        foreach (var taskId in open.Select(found => found.TaskId).Distinct().Order())
         {
-            if (await tasks.LockAsync(tenantId, candidate, cancellationToken))
+            if (await tasks.LockAsync(tenantId, taskId, cancellationToken))
             {
-                locked.Add(candidate);
+                locked.Add(taskId);
             }
         }
 
+        // Con las filas bloqueadas se vuelve a mirar el estado.
         var refs = locked.Count == 0
             ? new Dictionary<Guid, TaskRef>()
             : await tasks.FindRefsAsync(tenantId, locked, cancellationToken);
+        var stillOpen = open
+            .Where(found => refs.TryGetValue(found.TaskId, out var task)
+                && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+            .ToList();
 
         return
         [
-            .. counts.Select((count, index) =>
+            .. counts.Select(count =>
             {
-                var (key, _) = count;
-                var found = candidates[index] is { } id
-                    && refs.TryGetValue(id, out var task)
-                    && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
-                        ? (Id: (Guid?)id, Number: task.Number)
-                        : (Id: null, Number: null);
+                var key = count.Key;
+                var seen = BlindCountOnHand.KeysOf(key, count.AtDock);
+                // El más antiguo de los que ven la clave.
+                var found = stillOpen.FirstOrDefault(candidate => seen.Contains(candidate.Key));
                 return new VerificationTarget(
-                    warehouseId, key.OwnerId, key.LocationId, key.VariantId, key.LotId, key.Status, found.Id, found.Number);
+                    warehouseId, key.OwnerId, key.LocationId, key.VariantId, key.LotId, key.Status, found?.TaskId,
+                    found is null ? null : refs[found.TaskId].Number);
             }),
         ];
     }
