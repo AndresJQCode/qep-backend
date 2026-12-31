@@ -18,7 +18,6 @@ internal sealed class ReadyItemsReader(PosDbContext dbContext) : IReadyItemsRead
             .Where(round => round.TenantId == tenantId && round.CheckId == checkId && round.WaiterId == waiter);
         var ready = dbContext.Set<CheckItem>()
             .Where(item => item.TenantId == tenantId && item.Status == CheckItemStatus.Ready);
-        var hasReady = rounds.Any(round => ready.Any(item => item.RoundId == round.Id));
 
         // La regla de TableCheckDetails para una cuenta abierta: el nombre de hoy (la foto si la mesa ya no está).
         return await (
@@ -26,7 +25,9 @@ internal sealed class ReadyItemsReader(PosDbContext dbContext) : IReadyItemsRead
                 join table in dbContext.Set<DiningTable>()
                     on new { check.TenantId, Id = check.TableId } equals new { table.TenantId, table.Id } into current
                 from table in current.DefaultIfEmpty()
-                where check.TenantId == tenantId && check.Id == checkId && check.Status == TableCheckStatus.Open && hasReady
+                where check.TenantId == tenantId && check.Id == checkId && check.Status == TableCheckStatus.Open
+                    // Dentro de la expresión: un Any aparte correría una segunda consulta, síncrona y sin cancelación.
+                    && rounds.Any(round => ready.Any(item => item.RoundId == round.Id))
                 select table == null ? check.TableName : table.Name)
             .SingleOrDefaultAsync(cancellationToken);
     }

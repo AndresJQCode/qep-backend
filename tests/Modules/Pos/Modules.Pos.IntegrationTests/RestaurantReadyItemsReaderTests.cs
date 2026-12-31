@@ -1,9 +1,14 @@
+using System.Data.Common;
 using BuildingBlocks.Domain.Pricing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
 using Modules.Pos.Domain.Restaurant;
+using Modules.Pos.Infrastructure.Persistence;
+using Modules.Pos.Infrastructure.Persistence.Restaurant;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 using static Modules.Pos.IntegrationTests.RestaurantSeed;
 
@@ -121,6 +126,29 @@ public sealed class RestaurantReadyItemsReaderTests
         Assert.Equal(check.TableName, await FindAsync(factory, floor.TenantId, check, waiter));
     }
 
+    // Una sola ida a la base y asíncrona: lo que corra aparte y síncrono no ve la cancelación.
+    [Fact]
+    public async Task TheReadIsASingleAsyncCommand()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var floor = NewFloor(Guid.CreateVersion7(), Layout());
+        var waiter = NewMember();
+        var check = NewCheck(floor, waiter);
+        check.MarkItemReady(Send(check, waiter).Items[0].Id, NewMember(), Now);
+        await SaveAsync(factory, floor, check);
+        var commands = new CommandCounter();
+        await using var context = new PosDbContext(new DbContextOptionsBuilder<PosDbContext>()
+            .UseNpgsql(database.GetConnectionString())
+            .AddInterceptors(commands)
+            .Options);
+
+        var tableName = await new ReadyItemsReader(context).FindTableNameAsync(floor.TenantId, check.Id, waiter, Ct);
+
+        Assert.Equal("Mesa 2", tableName);
+        Assert.Equal((1, 0), (commands.Async, commands.Sync));
+    }
+
     [Fact]
     public async Task AnotherTenantSeesNothing()
     {
@@ -133,5 +161,42 @@ public sealed class RestaurantReadyItemsReaderTests
         await SaveAsync(factory, floor, check);
 
         Assert.Null(await FindAsync(factory, Guid.CreateVersion7(), check, waiter));
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Sync { get; private set; }
+
+        public int Async { get; private set; }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Sync++;
+            return result;
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+        {
+            Sync++;
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Async++;
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            Async++;
+            return ValueTask.FromResult(result);
+        }
     }
 }
