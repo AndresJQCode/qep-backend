@@ -75,6 +75,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
         services.AddScoped<IRfidTagRepository, RfidTagRepository>();
+        services.AddScoped<IRfidCountRepository, RfidCountRepository>();
         services.AddScoped<ILotRepository, LotRepository>();
         services.AddScoped<ISerialUnitRepository, SerialUnitRepository>();
         services.AddScoped<IBalanceChangeQueue, BalanceChangeQueue>();

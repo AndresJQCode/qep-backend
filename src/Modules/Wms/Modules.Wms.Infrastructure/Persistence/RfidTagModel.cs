@@ -27,5 +27,7 @@ internal static class RfidTagModel
         tag.Property(value => value.AssignedAt).HasColumnName("assigned_at");
 
         tag.HasIndex(value => new { value.TenantId, value.Epc }).IsUnique().HasDatabaseName(TenantEpcIndex);
+        // «¿La variante tiene alguna etiqueta RFID?» (conteo por RFID): sin él recorrería todas las de la empresa.
+        tag.HasIndex(value => new { value.TenantId, value.VariantId }, "IX_rfid_tags_tenant_variant");
     }
 }

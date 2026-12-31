@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Audit.Domain;
 using Modules.Audit.Infrastructure.Persistence;
+using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
 
@@ -73,7 +74,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     [
         "FK_stock_movements_from_location", "FK_stock_movements_to_location", "FK_stock_balances_location", "FK_serial_units_location",
         "FK_reservations_location", "FK_adjustment_lines_location", "FK_task_lines_from_location", "FK_task_lines_to_location",
-        "FK_incidents_location",
+        "FK_incidents_location", "FK_rfid_counts_rack",
     ];
 
     public static readonly string[] OwnerReferenceForeignKeys =
@@ -109,6 +110,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public DbSet<Identifier> Identifiers => Set<Identifier>();
 
     public DbSet<RfidTag> RfidTags => Set<RfidTag>();
+
+    public DbSet<RfidCount> RfidCounts => Set<RfidCount>();
 
     public DbSet<MemberScope> MemberScopes => Set<MemberScope>();
 
@@ -155,6 +158,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         RelocationProposalModel.Configure(modelBuilder);
         IntelligenceAiRequestModel.Configure(modelBuilder);
         RfidTagModel.Configure(modelBuilder);
+        RfidCountModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
