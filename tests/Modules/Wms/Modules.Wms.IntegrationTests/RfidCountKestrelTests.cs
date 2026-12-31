@@ -76,13 +76,27 @@ public sealed class RfidCountKestrelTests
         var clock = Stopwatch.StartNew();
         var preview = await PreviewAsync(manager, s.WarehouseId, plan.Rack, epcs);
         var previewMs = clock.ElapsedMilliseconds;
+        // Lo más grande que cabe en el cuerpo: además, 500 cantidades y 500 «placements» de las mismas 500 variantes.
+        var variants = new List<Guid>();
+        foreach (var batch in Enumerable.Range(0, 500).Chunk(10))
+        {
+            variants.AddRange(await Task.WhenAll(batch.Select(number =>
+                CreateVariantAsync(host.Factory, $"K-{number:D4}", null, [12], name: $"Producto {number:D4}"))));
+        }
+
         clock.Restart();
-        var count = await SubmitAsync(manager, s.WarehouseId, plan.Rack, epcs);
+        var count = await SubmitAsync(
+            manager,
+            s.WarehouseId,
+            plan.Rack,
+            epcs,
+            [.. variants.Select(variant => (variant, 1m))],
+            [.. variants.Select(variant => (variant, plan.Bin1A))]);
         clock.Stop();
 
         TestContext.Current.TestOutputHelper!.WriteLine(
             $"2.000 EPC de 124 caracteres: preview {previewMs} ms, envío {clock.ElapsedMilliseconds} ms");
         Assert.Equal((2000, 0), (preview.UnknownTags, preview.Items.Count));
-        Assert.Equal((2000, 0), (count.UnknownTags, count.Items.Count));
+        Assert.Equal((2000, 500), (count.UnknownTags, count.Items.Count));
     }
 }

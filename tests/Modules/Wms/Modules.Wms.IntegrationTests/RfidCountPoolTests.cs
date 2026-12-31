@@ -36,6 +36,14 @@ public sealed class RfidCountPoolTests
             var plan = await ArrangePlanAsync(database, factory, withLayout: false);
             var s = plan.Setup;
             var product = await StockedAsync(factory, plan, "Cuido", 3, 3m, plan.Bin2A);
+            // Además, un producto en dos slots (deja dos Count) y uno no esperado con su slot (propone su entrada).
+            var split = await StockedAsync(factory, plan, "Repartido", 2, 1m, plan.Bin1A);
+            await WmsLedgerSeeding.StockAsync(factory, s, plan.Bin2A, 1m, variant: split.Id);
+            var unexpected = await ProductAsync(factory, plan, "No esperado", 1);
+            var body = SubmitBody(
+                plan.Rack,
+                [.. product.Epcs.Take(2), split.Epcs[0], .. unexpected.Epcs],
+                placements: [(unexpected.Id, plan.Bin1B)]);
 
             // El candado se toma con una conexión ajena al pool del host: con una suya, al soltarla sobraría una.
             await using var holder = new NpgsqlConnection(database.GetConnectionString());
@@ -49,7 +57,7 @@ public sealed class RfidCountPoolTests
             }
 
             var requests = Task.WhenAll(Enumerable.Range(0, Requests)
-                .Select(_ => SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, [.. product.Epcs.Take(2)])))
+                .Select(_ => SubmitRawAsync(s.Manager, s.WarehouseId, body))
                 .ToArray());
             // El pool entero en cola detrás del candado: las demás peticiones esperan una conexión.
             await AdvisoryLockQueue.WaitBehindAsync(holder, requests, TimeSpan.FromSeconds(10), PoolSize);
@@ -64,7 +72,8 @@ public sealed class RfidCountPoolTests
 
             Assert.True(failures.Count == 0, $"{failures.Count} of {Requests} failed. {failures.FirstOrDefault()}");
             Assert.Equal(Requests, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.rfid_counts"));
-            Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.adjustments"));
+            Assert.Equal(2L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.adjustments"));
+            Assert.Equal(2L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks"));
         }
         finally
         {
