@@ -10684,10 +10684,13 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
 - **`status`:** `Matches` (cuadra), `Differs` (no cuadra), `Untagged` (tiene existencias, ninguna etiqueta RFID registrada y no se escribió
   cantidad), `Unexpected` (no tiene existencias en la estantería), `SerialTracked` (por serie; gana a los demás). `items` va por nombre de
   producto, de variante y código. `unknownTags` son los EPC distintos sin registrar o de una variante que ya no está en el catálogo.
+- **Excepción:** un producto sin existencias en la estantería del que se leyeron etiquetas sigue siendo `Unexpected` aunque en
+  `quantities` se escriba 0: «no debería estar aquí» es lo que se leyó y no tiene existencias ahí.
 - **Ajuste:** uno `CountVariance` en `Proposed` por producto que no cuadra **y** está en una sola fila de saldo suelta (un dueño, un slot,
   un lote, un estado, sin placa). No mueve stock hasta aprobarlo y contabilizarlo. **No proponen:** varios slots, lotes, estados o dueños,
-  mercancía en placa, por serie, sin existencias y sin etiquetar. Si ya hay una diferencia abierta con la misma clave y cantidades, se
-  devuelve su número y no se crea otro. Quien haya contado por RFID ese ajuste (lo propusiera o lo reutilizara) no lo aprueba (422
+  mercancía en placa, saldo negativo (lo deja el inventario básico), por serie, sin existencias y sin etiquetar. Si ya hay una diferencia
+  abierta con la misma clave y cantidades, se devuelve su número (el menor, si hubiera varias) y no se crea otro, salvo que la fecha de ese
+  ajuste ya haya salido de la ventana de 30 días del ledger: entonces se propone uno nuevo. Quien haya contado por RFID ese ajuste (lo propusiera o lo reutilizara) no lo aprueba (422
   `wms.incident.self_resolution`).
 - **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
   `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
