@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\..\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
+    <Compile Include="..\..\..\Shared\GoogleIdToken.cs" Link="Shared\GoogleIdToken.cs" />
   </ItemGroup>
 </Project>

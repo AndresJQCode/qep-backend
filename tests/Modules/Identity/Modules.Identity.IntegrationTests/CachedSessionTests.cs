@@ -47,6 +47,28 @@ public sealed class CachedSessionTests(CachedSessionTests.SharedValkey valkey) :
         Assert.Equal(0, counter.Count);
     }
 
+    // Spec 989: el registro de un dispositivo push guarda el id de la sesión, así que un acierto de caché tiene que devolver el
+    // mismo que la lectura de Postgres.
+    [Fact]
+    public async Task TheSessionIdIsTheSameWithAndWithoutTheCache()
+    {
+        await using var database = await StartDatabaseAsync();
+        var cs = database.GetConnectionString();
+        await using var factory = NewFactory(cs, valkey.ConnectionString);
+        var token = await RegisterAndLoginAsync(factory, cs);
+        await using var connection = new NpgsqlConnection(cs);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand("SELECT id FROM identity.sessions WHERE token_hash = @hash", connection);
+        command.Parameters.AddWithValue("hash", HashOf(token));
+        var sessionId = (Guid)(await command.ExecuteScalarAsync(Ct))!;
+
+        var fromDatabase = await ValidateAsync(factory, token);
+        Assert.True(await valkey.Database.KeyExistsAsync(EntryKey(token)));
+        var fromCache = await ValidateAsync(factory, token);
+
+        Assert.Equal((sessionId, sessionId), (fromDatabase!.SessionId, fromCache!.SessionId));
+    }
+
     [Fact]
     public async Task TouchStillHappensAfterFiveMinutes()
     {
@@ -231,6 +253,12 @@ public sealed class CachedSessionTests(CachedSessionTests.SharedValkey valkey) :
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<SessionPrincipal?> ValidateAsync(PasswordAuthApiFactory factory, string token)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ISessionService>().ValidateAsync(token, Ct);
+    }
 
     private static PasswordAuthApiFactory NewFactory(
         string cs,

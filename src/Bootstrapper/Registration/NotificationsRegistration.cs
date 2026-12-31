@@ -51,6 +51,9 @@ internal static class NotificationsRegistration
         services.AddScoped<Modules.Notifications.Application.ITaskNoticePresence, TaskNoticePresence>();
         // Spec WMS 2026-11-28 §4.6: the push re-checks the membership and the wms module right before sending.
         services.AddScoped<Modules.Notifications.Application.IPushRecipientGate, PushRecipientGate>();
+        // Spec 989: a device keeps the id of the session that registered it, and the send asks Identity whether it was revoked.
+        services.AddScoped<Modules.Notifications.Application.IPushRegistrationSession, Authentication.HttpPushRegistrationSession>();
+        services.AddScoped<Modules.Notifications.Application.IPushDeviceSessions, PushDeviceSessions>();
         // Task-notices spec 2026-11-22 §5.4: the escalation reads the ticket (Support), the recipient (Tenancy, HR, Identity) and sends
         // the WhatsApp template (Messaging) only through these narrow ports.
         services.AddScoped<Modules.Notifications.Application.ITaskNoticeState, TaskNoticeState>();

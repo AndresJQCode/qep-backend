@@ -185,9 +185,14 @@ public sealed class CompositionRootTests
         var sender = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushSender>();
         var gate = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushRecipientGate>();
 
-        // Both classes are internal: told by name.
+        var registration = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushRegistrationSession>();
+        var sessions = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushDeviceSessions>();
+
+        // The classes are internal: told by name.
         Assert.Equal("LogPushSender", sender.GetType().Name);
         Assert.Equal("PushRecipientGate", gate.GetType().Name);
+        Assert.Equal("HttpPushRegistrationSession", registration.GetType().Name);
+        Assert.Equal("PushDeviceSessions", sessions.GetType().Name);
     }
 
     /// <summary>

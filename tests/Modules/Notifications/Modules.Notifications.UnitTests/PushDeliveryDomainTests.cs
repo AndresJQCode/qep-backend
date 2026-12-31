@@ -49,6 +49,14 @@ public sealed class PushDeliveryDomainTests
         Assert.True(PushSkipReasons.Forbidden.Length <= 32);
     }
 
+    // Spec 989: the member has devices, all of revoked sessions.
+    [Fact]
+    public void TheSessionRevokedReasonFitsItsColumn()
+    {
+        Assert.Equal("session_revoked", PushSkipReasons.SessionRevoked);
+        Assert.True(PushSkipReasons.SessionRevoked.Length <= 32);
+    }
+
     [Fact]
     public void ACreatedRestaurantDeliveryNamesOnlyTheCheck()
     {

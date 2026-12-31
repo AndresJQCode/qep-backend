@@ -21,6 +21,9 @@ public static class PushSkipReasons
     public const string Connected = "connected";
     public const string Read = "read";
     public const string NoDevice = "no_device";
+
+    /// <summary>Spec 989: the member has devices, but all of them belong to revoked sessions.</summary>
+    public const string SessionRevoked = "session_revoked";
     public const string AttemptsExhausted = "attempts_exhausted";
     public const string ProviderRejected = "provider_rejected";
     public const string AllDevicesDead = "all_devices_dead";
