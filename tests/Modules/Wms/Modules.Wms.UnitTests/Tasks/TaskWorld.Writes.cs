@@ -595,7 +595,10 @@ internal sealed partial class TaskWorld
 
         public Task<IReadOnlyDictionary<Guid, TaskRef>> FindRefsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            Task.FromResult<IReadOnlyDictionary<Guid, TaskRef>>(
+                world.Tasks
+                    .Where(task => task.TenantId == tenantId && taskIds.Contains(task.Id))
+                    .ToDictionary(task => task.Id, task => new TaskRef(task.Number, task.Status)));
 
         public Task<Guid?> FindWarehouseOfAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
             Task.FromResult<Guid?>(Find(tenantId, taskId)?.WarehouseId.Value);
@@ -662,28 +665,31 @@ internal sealed partial class TaskWorld
                     .Order(),
             ]);
 
-        public Task<Guid?> FindOpenCountAsync(
+        public Task<IReadOnlyList<OpenCountRef>> FindOpenCountsAsync(
             Guid tenantId,
             Guid warehouseId,
-            Guid ownerId,
-            Guid locationId,
-            Guid variantId,
-            Guid? lotId,
-            IReadOnlyCollection<Modules.Wms.Domain.Inventory.StockStatus> stockStatuses,
+            IReadOnlyCollection<Modules.Wms.Domain.Inventory.StockKey> keys,
             CancellationToken cancellationToken) =>
-            Task.FromResult(world.Tasks
-                .Where(task => task.TenantId == tenantId
-                    && task.Type == WarehouseTaskType.Count
-                    && task.WarehouseId.Value == warehouseId
-                    && task.OwnerId.Value == ownerId
-                    && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
-                    && task.Lines.Any(line => line.Status == TaskLineStatus.Open
-                        && line.FromLocationId.Value == locationId
-                        && line.VariantId == variantId
-                        && line.LotId?.Value == lotId
-                        && stockStatuses.Contains(line.StockStatus)))
-                .Select(task => (Guid?)task.Id)
-                .FirstOrDefault());
+            Task.FromResult<IReadOnlyList<OpenCountRef>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId
+                        && task.Type == WarehouseTaskType.Count
+                        && task.WarehouseId.Value == warehouseId
+                        && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                    .SelectMany(task => task.Lines
+                        .Where(line => line.Status == TaskLineStatus.Open)
+                        .Select(line => new OpenCountRef(
+                            task.Id,
+                            new Modules.Wms.Domain.Inventory.StockKey(
+                                task.OwnerId.Value,
+                                line.FromLocationId.Value,
+                                line.VariantId!.Value,
+                                line.LotId?.Value,
+                                line.StockStatus))))
+                    .Where(found => keys.Contains(found.Key))
+                    .Distinct(),
+            ]);
 
         public Task<bool> HasMemberClaimedAsync(Guid tenantId, Guid taskId, Guid memberId, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, taskId)?.Events.Any(value => value.Kind == TaskEventKind.Claimed && value.MemberId == memberId) == true);

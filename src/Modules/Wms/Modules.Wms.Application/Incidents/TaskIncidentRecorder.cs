@@ -77,31 +77,96 @@ public sealed class TaskIncidentRecorder(
             return null;
         }
 
-        // Riesgo T8 #3, revisión M2: en el muelle de recepción un conteo cuenta el bin entero (Available y Received juntos, BlindCount), así que
-        // los dos estados comparten count-key y un solo Count abierto: si no, habría dos conteos del mismo bin y cada uno vería la diferencia del
-        // otro. Fuera del muelle cada estado sigue con su clave. La bodega se lee sin bloquear, antes del count-key.
+        // La bodega se lee sin bloquear, antes del count-key.
         var atDock = await BlindCountOnHand.AtReceivingDockAsync(warehouses, tenantId, warehouseId, location, cancellationToken);
-        await unitOfWork.LockAsync(
-            $"count-key:{tenantId:D}:{ownerId:D}:{location:D}:{variant:D}:{lot?.ToString("D") ?? "none"}:{BlindCount.CountKeyStatus(status, atDock)}",
-            cancellationToken);
+        var targets = await LockKeysAsync(
+            tenantId, warehouseId, [(new StockKey(ownerId, location, variant, lot, status), atDock)], cancellationToken);
+        return targets[0];
+    }
 
-        Guid? openId = null;
-        string? openNumber = null;
-        if (await tasks.FindOpenCountAsync(
-                tenantId, warehouseId, ownerId, location, variant, lot, BlindCount.StatusesCountedWith(status, atDock), cancellationToken)
-            is { } candidate
-            && await tasks.LockAsync(tenantId, candidate, cancellationToken))
+    /// <summary>Como <see cref="LockCountTargetAsync"/> para varias claves de una bodega ya cargada, sin mirar si la variante es de
+    /// series (eso lo decide quien llama): devuelve un destino por clave, en el orden recibido, y sin claves no toma nada.</summary>
+    public Task<IReadOnlyList<VerificationTarget>> LockCountTargetsAsync(
+        Guid tenantId, Warehouse warehouse, IReadOnlyList<StockKey> keys, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(warehouse);
+        ArgumentNullException.ThrowIfNull(keys);
+        return LockKeysAsync(
+            tenantId,
+            warehouse.Id.Value,
+            [.. keys.Select(key => (key, warehouse.IsReceiving(new LocationId(key.LocationId))))],
+            cancellationToken);
+    }
+
+    // Todos los count-key (en orden de StockKeyComparer), después las filas de los Count abiertos (en orden de id) y después se vuelven a
+    // mirar: si un conteo se cerró entre la búsqueda y el bloqueo, cuenta como que no hay. Riesgo T8 #3, revisión M2: en el muelle de
+    // recepción un conteo cuenta el bin entero (Available y Received juntos, BlindCount), así que los dos estados comparten count-key y un
+    // solo Count abierto: si no, habría dos conteos del mismo bin y cada uno vería la diferencia del otro. Fuera del muelle cada estado
+    // sigue con su clave.
+    private async Task<IReadOnlyList<VerificationTarget>> LockKeysAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        IReadOnlyList<(StockKey Key, bool AtDock)> counts,
+        CancellationToken cancellationToken)
+    {
+        if (counts.Count == 0)
         {
-            // Con la fila bloqueada se vuelve a mirar: si el conteo se cerró entre la búsqueda y el bloqueo, se crea otro.
-            var open = await tasks.GetAsync(tenantId, candidate, cancellationToken);
-            if (open is { Status: not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled) })
+            return [];
+        }
+
+        var lockKeys = counts
+            .Select(count => count.Key with { Status = BlindCount.CountKeyStatus(count.Key.Status, count.AtDock) })
+            .Distinct()
+            .Order(StockKeyComparer.Instance);
+        foreach (var key in lockKeys)
+        {
+            await unitOfWork.LockAsync(CountKey(tenantId, key), cancellationToken);
+        }
+
+        var open = await tasks.FindOpenCountsAsync(
+            tenantId,
+            warehouseId,
+            [.. counts.SelectMany(count => BlindCountOnHand.KeysOf(count.Key, count.AtDock)).Distinct()],
+            cancellationToken);
+        // La primera tarea abierta de cada clave, como si cada una se buscara sola.
+        var candidates = counts
+            .Select(count =>
             {
-                (openId, openNumber) = (open.Id, open.Number);
+                var seen = BlindCountOnHand.KeysOf(count.Key, count.AtDock);
+                return open.FirstOrDefault(found => seen.Contains(found.Key))?.TaskId;
+            })
+            .ToList();
+        var locked = new List<Guid>();
+        foreach (var candidate in candidates.OfType<Guid>().Distinct().Order())
+        {
+            if (await tasks.LockAsync(tenantId, candidate, cancellationToken))
+            {
+                locked.Add(candidate);
             }
         }
 
-        return new VerificationTarget(warehouseId, ownerId, location, variant, lot, status, openId, openNumber);
+        var refs = locked.Count == 0
+            ? new Dictionary<Guid, TaskRef>()
+            : await tasks.FindRefsAsync(tenantId, locked, cancellationToken);
+
+        return
+        [
+            .. counts.Select((count, index) =>
+            {
+                var (key, _) = count;
+                var found = candidates[index] is { } id
+                    && refs.TryGetValue(id, out var task)
+                    && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+                        ? (Id: (Guid?)id, Number: task.Number)
+                        : (Id: null, Number: null);
+                return new VerificationTarget(
+                    warehouseId, key.OwnerId, key.LocationId, key.VariantId, key.LotId, key.Status, found.Id, found.Number);
+            }),
+        ];
     }
+
+    private static string CountKey(Guid tenantId, StockKey key) =>
+        $"count-key:{tenantId:D}:{key.OwnerId:D}:{key.LocationId:D}:{key.VariantId:D}:{key.LotId?.ToString("D") ?? "none"}:{key.Status}";
 
     /// <summary>El <c>Count</c> que sustituye a uno cuyo ajuste quedó viejo: el que ya estaba abierto sobre la clave, o uno nuevo de una
     /// línea, publicado, del sistema y con <paramref name="source"/> (la <c>CountVariance</c> rechazada) como origen. Devuelve su id y

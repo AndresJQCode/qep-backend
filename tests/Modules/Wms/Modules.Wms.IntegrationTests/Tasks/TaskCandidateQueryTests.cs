@@ -210,7 +210,7 @@ public sealed class TaskCandidateQueryTests
     }
 
     [Fact]
-    public async Task FindOpenCountAsyncIgnoresClosedCountsAndOtherKeys()
+    public async Task FindOpenCountsAsyncIgnoresClosedCountsAndOtherKeys()
     {
         await using var a = await ArrangeTasksAsync();
         var s = a.Setup;
@@ -220,21 +220,30 @@ public sealed class TaskCandidateQueryTests
         await using var scope = a.Factory.Services.CreateAsyncScope();
         var tasks = scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>();
 
-        Task<Guid?> FindAsync(Guid location, Guid? withLot, StockStatus status = StockStatus.Available) =>
-            tasks.FindOpenCountAsync(s.TenantId, s.WarehouseId, s.OwnerId, location, s.VariantId, withLot, [status], Ct);
+        StockKey KeyAt(Guid location, Guid? withLot = null, StockStatus status = StockStatus.Available) =>
+            new(s.OwnerId, location, s.VariantId, withLot, status);
+        async Task<Guid?> FindAsync(Guid location, Guid? withLot, StockStatus status = StockStatus.Available) =>
+            (await tasks.FindOpenCountsAsync(s.TenantId, s.WarehouseId, [KeyAt(location, withLot, status)], Ct))
+                .Select(found => (Guid?)found.TaskId)
+                .SingleOrDefault();
 
         Assert.Equal(count.Id, await FindAsync(s.BinA, null));
         // Lote nulo ≠ lote L1, otro estado y otra ubicación son otras claves; otro tenant no ve nada.
         Assert.Null(await FindAsync(s.BinA, lot));
         Assert.Null(await FindAsync(s.BinA, null, StockStatus.Quarantine));
         Assert.Null(await FindAsync(a.Destination, null));
-        Assert.Null(await tasks.FindOpenCountAsync(
-            Guid.CreateVersion7(), s.WarehouseId, s.OwnerId, s.BinA, s.VariantId, null, [StockStatus.Available], Ct));
-        // Riesgo T8 #3 (M2): con varios estados basta que la línea tenga uno de ellos.
+        Assert.Empty(await tasks.FindOpenCountsAsync(Guid.CreateVersion7(), s.WarehouseId, [KeyAt(s.BinA)], Ct));
+        // Riesgo T8 #3 (M2): con varios estados basta que la línea tenga uno de ellos, y viene con su clave.
         Assert.Equal(
-            count.Id,
-            await tasks.FindOpenCountAsync(
-                s.TenantId, s.WarehouseId, s.OwnerId, s.BinA, s.VariantId, null, [StockStatus.Received, StockStatus.Available], Ct));
+            [new OpenCountRef(count.Id, KeyAt(s.BinA))],
+            await tasks.FindOpenCountsAsync(
+                s.TenantId, s.WarehouseId, [KeyAt(s.BinA, status: StockStatus.Received), KeyAt(s.BinA)], Ct));
+
+        var other = NewCount(s, a.Destination, createdAt: Now.AddMinutes(1));
+        await a.SaveAsync(other);
+        Assert.Equal(
+            [new OpenCountRef(count.Id, KeyAt(s.BinA)), new OpenCountRef(other.Id, KeyAt(a.Destination))],
+            await tasks.FindOpenCountsAsync(s.TenantId, s.WarehouseId, [KeyAt(a.Destination), KeyAt(s.BinA)], Ct));
 
         await ExecuteAsync(a.Database, "UPDATE wms.tasks SET status = 'Cancelled', cancelled_at = now() WHERE id = @id", ("id", count.Id));
         Assert.Null(await FindAsync(s.BinA, null));
