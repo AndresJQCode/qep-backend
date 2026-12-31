@@ -16,6 +16,10 @@ Archivo de texto con el que el banco dispersa los pagos de una quincena.
 **Cancelado** (`Cancelled`):
 Estado final de un **Proyecto** que no se va a terminar; conserva sus cobros y su tiempo.
 
+**Cargo** (`Position`):
+Puesto de trabajo de la empresa, que ocupan cero, una o varias personas.
+_Evitar:_ puesto, rol.
+
 **Catálogo de bancos** (`BankCatalog`):
 Lista de bancos con su código de compensación.
 
@@ -190,6 +194,10 @@ _Evitar:_ nota, observación.
 **Orden de compra del cliente** (`ClientPurchaseOrder`):
 Documento con que el cliente autoriza uno o varios **Cobros**.
 _Evitar:_ orden de compra, a secas (es de Compras).
+
+**Organigrama** (`OrgChart`):
+Estructura de los **Cargos** según a cuál reporta cada uno.
+_Evitar:_ jerarquía, estructura organizacional.
 
 **Pago en tienda** (`PayInStore`):
 Método de pago en que se paga al recoger; sólo con recoger en tienda.

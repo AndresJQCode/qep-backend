@@ -3698,6 +3698,36 @@ permisos de empleado: las de `/files/*` exigen permisos de contrato.
   (950)`: una versión que no mira `employees.resume_file_id` trata las hojas de vida de más de 24 horas como archivos huérfanos y las
   borra de R2 sin recuperación.
 
+### RRHH: organigrama
+
+Spec [`2026-12-30-hr-org-chart-963-design.md`](docs/superpowers/specs/2026-12-30-hr-org-chart-963-design.md). Cada cargo puede
+reportar a otro del mismo tenant, y el organigrama se lee completo en una sola petición. Las rutas cuelgan de
+`/api/v1/tenants/{tenantId}/hr`.
+
+| Ruta                     | Permisos                                    | Qué hace                                                                                    |
+| ------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /org-chart`         | `hr.employee.read`                          | Responde `{ canReadContract, positions }`: los cargos, a cuál reporta cada uno y quién lo ocupa |
+| `POST /positions`        | `hr.employee.read` y `hr.settings.manage`   | Recibe `{ name, reportsToId, examFrequencyMonths }`; los dos últimos son opcionales           |
+| `PUT /positions/{id}`    | `hr.employee.read` y `hr.settings.manage`   | El mismo cuerpo, con `If-Match`                                                             |
+| `DELETE /positions/{id}` | `hr.employee.read` y `hr.settings.manage`   | `409 hr.settings.in_use` también si otro cargo le reporta                                    |
+
+- **Cada cargo del organigrama:** `id`, `name`, `reportsToId`, `examFrequencyMonths`, `archived`, `version` y `holders`
+  (`[{ employeeId, name, site }]`). `positions` y `holders` van ordenados por nombre, sin paginar.
+- **Ocupantes:** los empleados activos cuyo cargo vigente es ése, el mismo que muestra `GET /employees`. `[]` es que nadie lo ocupa.
+  Sin `hr.contract.read`, `canReadContract` es `false` y `holders` va en `null` en todos los cargos.
+- **Archivados:** uno que todavía ocupa alguien va con `archived: true`; uno sin ocupantes no va, y los que le reportaban responden
+  como `reportsToId` el ancestro visible más cercano, o `null`.
+- **En el `PUT`,** un campo ausente conserva lo guardado, `null` lo borra y un valor lo guarda. En el `POST`, ausente y `null` son lo
+  mismo.
+- **`PositionDto`** (en `GET /settings` y en las escrituras) trae `reportsToId`, e `inUse` va en `true` si otro cargo le reporta.
+- **Errores,** con su mapa `errors`: `422 hr.position.reports_to_invalid` (no existe, es de otro tenant, o está archivado y no es el
+  que ya tenía; clave `reportsToId`), `422 hr.position.reports_to_cycle` (es él mismo o depende de él; clave `reportsToId`) y
+  `422 hr.settings.exam_frequency_invalid` (la periodicidad va de 1 a 36 meses; clave `examFrequencyMonths`).
+- **Auditoría:** cambiar el jefe queda en `hr.settings.updated` con el campo `reportsToId`, sin valores.
+- **Despliegue:** backend primero y después el frontend, cuando termine el rollout: un pod con la versión anterior ignora
+  `reportsToId` y `examFrequencyMonths` y responde sin ellos, y responde `500` en vez de `409` al eliminar un cargo con otros debajo.
+  Volver atrás de versión no pierde datos.
+
 ### Nómina: saldo de vacaciones
 
 Spec `docs/superpowers/specs/2026-12-13-payroll-vacation-balance-design.md`. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`,
