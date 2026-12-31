@@ -45,11 +45,6 @@ public sealed class LookupRfidTagsHandler(
 
         var epcs = RfidEpc.Distinct(query.Epcs);
         var known = await tags.ListAsync(query.TenantId, epcs, cancellationToken);
-        if (known.Count == 0)
-        {
-            return new RfidTagLookupDto([]);
-        }
-
         var variants = (await catalog.GetVariantsAsync(
                 query.TenantId, [.. known.Select(tag => tag.VariantId).Distinct()], cancellationToken))
             .ToDictionary(variant => variant.VariantId);

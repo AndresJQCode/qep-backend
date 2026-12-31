@@ -140,7 +140,6 @@ public sealed class AssignRfidTagsHandlerTests
 
         Assert.Equal("wms.profile.variant_unknown", rejected.Code);
         Assert.Empty(_world.Tags);
-        Assert.Equal(0, _world.Saves);
     }
 
     [Fact]

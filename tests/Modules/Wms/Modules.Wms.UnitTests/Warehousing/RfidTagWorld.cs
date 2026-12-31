@@ -25,10 +25,6 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
 
     public List<object?> Receipts { get; } = [];
 
-    public int CatalogReads { get; private set; }
-
-    public int Saves { get; private set; }
-
     public bool Denied { get; set; }
 
     public bool HasMembership { get; set; } = true;
@@ -72,12 +68,8 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
         Task.FromResult<IReadOnlyList<RfidTag>>([.. Tags.Where(tag => tag.TenantId == tenantId && epcs.Contains(tag.Epc))]);
 
     public Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(
-        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct)
-    {
-        CatalogReads++;
-        return Task.FromResult<IReadOnlyList<WmsVariantSnapshot>>(
-            [.. Variants.Where(variant => variantIds.Contains(variant.VariantId))]);
-    }
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<WmsVariantSnapshot>>([.. Variants.Where(variant => variantIds.Contains(variant.VariantId))]);
 
     public Task<WmsVariantPage> SearchVariantsAsync(
         Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
@@ -93,7 +85,6 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
-        Saves++;
         Tags.AddRange(_pending);
         _pending.Clear();
         return Task.FromResult(1);

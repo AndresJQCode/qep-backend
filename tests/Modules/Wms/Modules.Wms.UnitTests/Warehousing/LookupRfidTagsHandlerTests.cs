@@ -42,11 +42,7 @@ public sealed class LookupRfidTagsHandlerTests
     }
 
     [Fact]
-    public async Task NothingKnownDoesNotAskTheCatalog()
-    {
-        Assert.Empty((await LookupAsync(Unknown)).Items);
-        Assert.Equal(0, _world.CatalogReads);
-    }
+    public async Task AnUnknownTagIsNotReturned() => Assert.Empty((await LookupAsync(Unknown)).Items);
 
     [Fact]
     public async Task WithoutDocumentReadItIsDenied()
