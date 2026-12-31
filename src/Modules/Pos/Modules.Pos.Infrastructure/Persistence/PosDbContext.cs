@@ -31,6 +31,8 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
 
     public DbSet<RestaurantSettings> RestaurantSettings => Set<RestaurantSettings>();
 
+    public DbSet<RoundDraftRequest> RoundDraftRequests => Set<RoundDraftRequest>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureCashSession(modelBuilder);
@@ -42,6 +44,7 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         ConfigureRestaurant(modelBuilder);
         ConfigureKitchenRounds(modelBuilder);
         ConfigureRestaurantSettings(modelBuilder);
+        ConfigureRoundDraftRequests(modelBuilder);
     }
 
     // Spec 909: una fila por tenant.
@@ -66,6 +69,36 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .HasPrecision(4, 2)
             .HasDefaultValue(RestaurantLimits.DefaultSuggestedTipPercentage)
             .HasSentinel(RestaurantLimits.DefaultSuggestedTipPercentage);
+    }
+
+    // Spec 980: el registro de los intentos de borrador con IA, para el tope y el consumo. Sin columna para lo dictado, el menú ni la
+    // respuesta; check_id sin FK porque es historia, y member_id entra en PosUserReferenceProbe.
+    private static void ConfigureRoundDraftRequests(ModelBuilder modelBuilder)
+    {
+        var request = modelBuilder.Entity<RoundDraftRequest>();
+        request.ToTable("round_draft_requests", "pos", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_round_draft_requests_status",
+                "status IN ('Pending','Ok','InvalidAnswer','ProviderFailed','RateLimited','Unavailable')");
+            table.HasCheckConstraint("CK_round_draft_requests_completed", "(status = 'Pending') = (completed_at IS NULL)");
+        });
+        request.HasKey(value => value.Id).HasName("PK_round_draft_requests");
+        request.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        request.Property(value => value.TenantId).HasColumnName("tenant_id");
+        request.Property(value => value.MemberId).HasColumnName("member_id").HasConversion(MemberIdConverter);
+        request.Property(value => value.CheckId).HasColumnName("check_id");
+        request.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        request.Property(value => value.ErrorCode).HasColumnName("error_code").HasMaxLength(64);
+        request.Property(value => value.Provider).HasColumnName("provider").HasMaxLength(16);
+        request.Property(value => value.Model).HasColumnName("model").HasMaxLength(64);
+        request.Property(value => value.InputTokens).HasColumnName("input_tokens");
+        request.Property(value => value.OutputTokens).HasColumnName("output_tokens");
+        request.Property(value => value.CreatedAt).HasColumnName("created_at");
+        request.Property(value => value.CompletedAt).HasColumnName("completed_at");
+        // Los intentos de un miembro en las últimas 24 horas, para el tope.
+        request.HasIndex(value => new { value.TenantId, value.MemberId, value.CreatedAt }, "IX_round_draft_requests_member")
+            .IsDescending(false, false, true);
     }
 
     // Spec 905, «Persistencia». La clave de piezas y cuentas lleva tenant_id porque el id lo pone el cliente: un id
