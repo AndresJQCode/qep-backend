@@ -536,6 +536,48 @@ public sealed class RfidCountSlotTests
         Assert.Equal((plan.Bin1A, 2m, (Guid?)lot), (line.LocationId, line.QuantityDelta, line.LotId));
     }
 
+    // El Count que deja el envío para un producto por lote no esperado, ya en manos de quien lo cuenta.
+    private static async Task<HttpClient> CountingTheUnexpectedLotAsync(TestDatabase database, QepApiFactory factory)
+    {
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SetTrackingAsync(s.Manager, product.Id, "Lot");
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        return (await SeedCounterAsync(factory)).Client;
+    }
+
+    [Fact]
+    public async Task AnEmptySlotOfALotTrackedUnexpectedProductClosesInZeroWithoutLot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        using var counter = await CountingTheUnexpectedLotAsync(database, factory);
+        var task = await NextAsync(counter, await ScalarAsync<Guid>(database, "SELECT warehouse_id FROM wms.rfid_counts"));
+
+        var response = await CountAsync(counter, task, 0m);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var closed = await Tasks.TaskApiSupport.ReadAsync<TaskDto>(response);
+        Assert.Equal(("Done", null), (closed.Status, Assert.Single(closed.Lines).LotId));
+        Assert.Equal(0L, await CountRowsAsync(database, "adjustments"));
+        Assert.Equal(0L, await CountRowsAsync(database, "incidents"));
+    }
+
+    [Fact]
+    public async Task WithoutLotOnlyZeroIsAccepted()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        using var counter = await CountingTheUnexpectedLotAsync(database, factory);
+        var task = await NextAsync(counter, await ScalarAsync<Guid>(database, "SELECT warehouse_id FROM wms.rfid_counts"));
+
+        var response = await CountAsync(counter, task, 2m);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.lot.required", await CodeOfAsync(response));
+        Assert.Equal("InProgress", Assert.Single(await CountTasksAsync(database)).Status);
+    }
+
     [Fact]
     public async Task ASlotForAProductThatIsNotUnexpectedHasNoEffect()
     {
