@@ -11,6 +11,9 @@ public enum RoundDraftRequestStatus
     Unavailable,
 }
 
+/// <summary>Quién contestó un intento y cuánto consumió; nulo lo que el proveedor no dijo.</summary>
+public sealed record RoundDraftUsage(string? Provider, string? Model, long? InputTokens, long? OutputTokens);
+
 /// <summary>
 /// Un intento de borrador de comanda que llegó al proveedor de IA (spec 980): quién, en qué cuenta, qué salió y cuánto consumió. Cuenta
 /// para el tope del miembro y nunca guarda lo dictado, el menú ni la respuesta. Nace <c>Pending</c> antes de la llamada y se completa una
@@ -59,15 +62,9 @@ public sealed class RoundDraftRequest
             CreatedAt = now,
         };
 
-    public void Complete(
-        RoundDraftRequestStatus status,
-        string? errorCode,
-        string? provider,
-        string? model,
-        long? inputTokens,
-        long? outputTokens,
-        DateTimeOffset now)
+    public void Complete(RoundDraftRequestStatus status, string? errorCode, RoundDraftUsage usage, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(usage);
         if (Status != RoundDraftRequestStatus.Pending || status == RoundDraftRequestStatus.Pending)
         {
             throw new InvalidOperationException("A request is completed once, from Pending to a final status.");
@@ -80,10 +77,10 @@ public sealed class RoundDraftRequest
 
         Status = status;
         ErrorCode = errorCode;
-        Provider = provider;
-        Model = model;
-        InputTokens = inputTokens;
-        OutputTokens = outputTokens;
+        Provider = usage.Provider;
+        Model = usage.Model;
+        InputTokens = usage.InputTokens;
+        OutputTokens = usage.OutputTokens;
         CompletedAt = now;
     }
 }

@@ -10,7 +10,7 @@ public sealed class RoundDraftRequestTests
         RoundDraftRequest.Start(Guid.CreateVersion7(), PosFixtures.TenantId, Guid.CreateVersion7(), PosFixtures.Cashier, Now);
 
     private static void Complete(RoundDraftRequest request, RoundDraftRequestStatus status, string? errorCode = null) =>
-        request.Complete(status, errorCode, "anthropic", "claude-test", 1200, 80, Now.AddSeconds(3));
+        request.Complete(status, errorCode, new RoundDraftUsage("anthropic", "claude-test", 1200, 80), Now.AddSeconds(3));
 
     [Fact]
     public void ARequestIsCompletedOnce()

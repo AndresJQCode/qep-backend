@@ -92,7 +92,7 @@ public sealed class CreateRoundDraftHandler(
             RestaurantAiOutcome.RateLimited => (RoundDraftRequestStatus.RateLimited, RoundDraftErrorCodes.RateLimited),
             _ => (RoundDraftRequestStatus.ProviderFailed, result.Reason ?? RoundDraftErrorCodes.ProviderFailed),
         };
-        await CompleteAsync(request, status, errorCode, result);
+        await CompleteAsync(request, status, errorCode, UsageOf(result));
 
         return status switch
         {
@@ -154,12 +154,11 @@ public sealed class CreateRoundDraftHandler(
 
     // Con CancellationToken.None: lo pagado queda registrado aunque el cliente haya cortado.
     private async Task CompleteAsync(
-        RoundDraftRequest request, RoundDraftRequestStatus status, string? errorCode, RestaurantAiResult result)
+        RoundDraftRequest request, RoundDraftRequestStatus status, string? errorCode, RoundDraftUsage usage)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(CancellationToken.None);
         var now = clock.UtcNow;
-        request.Complete(
-            status, errorCode, result.Provider, result.Model, result.InputTokens, result.OutputTokens, now);
+        request.Complete(status, errorCode, usage, now);
         auditPublisher.Publish(
             request.TenantId,
             executionContext.SubjectId,
@@ -170,15 +169,18 @@ public sealed class CreateRoundDraftHandler(
             [
                 $"check:{request.CheckId}",
                 $"status:{status}",
-                $"provider:{result.Provider}",
-                $"model:{result.Model}",
-                string.Create(CultureInfo.InvariantCulture, $"inputTokens:{result.InputTokens}"),
-                string.Create(CultureInfo.InvariantCulture, $"outputTokens:{result.OutputTokens}"),
+                $"provider:{usage.Provider}",
+                $"model:{usage.Model}",
+                string.Create(CultureInfo.InvariantCulture, $"inputTokens:{usage.InputTokens}"),
+                string.Create(CultureInfo.InvariantCulture, $"outputTokens:{usage.OutputTokens}"),
             ],
             now);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
     }
+
+    private static RoundDraftUsage UsageOf(RestaurantAiResult result) =>
+        new(result.Provider, result.Model, result.InputTokens, result.OutputTokens);
 
     private static PosDomainException Unavailable() => new(
         RoundDraftErrorCodes.Unavailable, "La IA no está disponible en tu organización: arma la comanda desde el menú.");
