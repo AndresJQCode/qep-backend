@@ -798,6 +798,68 @@ public sealed class RfidCountSlotTests
         Assert.Equal(3m, await OnHandOfAsync(database, product.Id));
     }
 
+    // Un movimiento común no toma el candado de la estantería: sin el del producto confirmaría entre la última comprobación y el asiento.
+    [Fact]
+    public async Task AMovementInFlightIsSeenBeforePostingTheEntry()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeUnexpectedAsync(database, factory);
+        var s = plan.Setup;
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs, placements: [(product.Id, plan.Bin1A)]);
+        using var approver = await ApproverAsync(factory);
+        var approved = await ApproveAsync(approver, Assert.Single((await AdjustmentsAsync(s.Manager)).Items));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<IInventoryLedger>().PostAsync(
+            Batch(s, Entry(
+                s, s.Supplier, StockStatus.Available, plan.Bin2A, StockStatus.Available, 2m, variant: product.Id)),
+            Ct);
+        var holder = (NpgsqlConnection)scope.ServiceProvider.GetRequiredService<WmsDbContext>().Database.GetDbConnection();
+
+        var posting = AdjustmentTestSupport.PostRawAsync(approver, approved.Id, approved.Version);
+        await AdvisoryLockQueue.WaitBehindAsync(holder, posting, TimeSpan.FromSeconds(30));
+        await unitOfWork.SaveChangesAsync(Ct);
+        var response = await posting;
+
+        Assert.True(response.StatusCode == HttpStatusCode.PreconditionFailed, await BodyAsync(response));
+        Assert.Equal("concurrency.conflict", await CodeOfAsync(response));
+        await AssertStaleAsync(
+            database, await AdjustmentTestSupport.PostRawAsync(approver, approved.Id, approved.Version), approved.Id);
+        Assert.Equal(2m, await OnHandOfAsync(database, product.Id));
+        Assert.Equal(2m, await OnHandAsync(database, plan.Bin2A, product.Id, StockStatus.Available));
+        Assert.Equal(plan.Bin1A, Assert.Single(await CountTasksAsync(database)).Location);
+    }
+
+    // Sólo la entrada de un no esperado exige el producto quieto: los demás ajustes conviven con sus movimientos.
+    [Fact]
+    public async Task AShortageIsPostedWithoutWaitingForItsProduct()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var product = await StockedAsync(factory, plan, "Cuido", 20, 20m, plan.Bin1A);
+        await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
+        using var approver = await ApproverAsync(factory);
+        var approved = await ApproveAsync(approver, Assert.Single((await AdjustmentsAsync(s.Manager)).Items));
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        await QueryAsync<object>(
+            holder,
+            "SELECT pg_advisory_xact_lock_shared(@space, hashtext(@key))",
+            ("space", AdvisoryLockNamespaces.Wms),
+            ("key", StockVariantLock.KeyFor(s.TenantId, product.Id)));
+
+        var response = await AdjustmentTestSupport.PostRawAsync(approver, approved.Id, approved.Version)
+            .WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
     // Un ajuste que esperaba existencias sólo mira su clave, como siempre.
     [Fact]
     public async Task AShortageIsPostedEvenIfTheProductShowsUpInAnotherSlot()
