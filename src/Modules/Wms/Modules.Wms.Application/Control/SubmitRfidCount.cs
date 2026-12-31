@@ -71,7 +71,8 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
 /// El conteo por RFID de una estantería (tarjeta 974): compara, propone un ajuste <c>CountVariance</c> por cada diferencia que cabe en
 /// una sola clave de saldo (<see cref="CountVarianceProposer"/>; el stock no se mueve hasta que otra persona lo apruebe y contabilice)
 /// y guarda el conteo, todo en una transacción. Lee dos veces: la primera, sin candado, valida las cantidades y trae de Catalog las
-/// variantes; la segunda, bajo <see cref="RfidCountLock"/>, es la única que decide. Con el candado puesto no abre otra conexión. Ruta IK.
+/// variantes; la segunda, bajo <see cref="RfidCountLock"/>, es la única que decide. Con el candado puesto no abre otra conexión, salvo
+/// la de Catalog si entre las dos lecturas apareció una variante que no se había pedido. Ruta IK.
 /// </summary>
 public sealed class SubmitRfidCountHandler(
     IExecutionContext executionContext,
@@ -118,10 +119,10 @@ public sealed class SubmitRfidCountHandler(
         await unitOfWork.LockAsync(RfidCountLock.KeyFor(command.TenantId, scope.Rack.Id.Value), cancellationToken);
         var reading = await ReadAsync();
 
-        var countId = Guid.CreateVersion7();
-        var adjustments = await AdjustAsync(command, scope, reading, countId, member, day, occurredAt, now, cancellationToken);
+        var submission = new Submission(command, scope, Guid.CreateVersion7(), member, day, occurredAt, now);
+        var adjustments = await AdjustAsync(submission, reading, cancellationToken);
         rfidCounts.Add(RfidCount.Create(
-            countId,
+            submission.CountId,
             command.TenantId,
             scope.Warehouse.Id,
             scope.Rack.Id,
@@ -143,18 +144,21 @@ public sealed class SubmitRfidCountHandler(
         return dto;
     }
 
+    /// <summary>Lo que del envío acompaña a sus ajustes: quién, qué estantería, con qué id queda el conteo y cuándo.</summary>
+    /// <param name="Day">El día de los números de ajuste y novedad.</param>
+    private sealed record Submission(
+        SubmitRfidCountCommand Command,
+        RfidCountRackScope Scope,
+        Guid CountId,
+        Guid Member,
+        DateOnly Day,
+        DateTimeOffset OccurredAt,
+        DateTimeOffset Now);
+
     // Un ajuste por producto: la frescura y la aprobación siguen una CountVariance por ajuste, con su clave y lo que esperaba. Si ya hay
     // una abierta con la misma clave y las mismas cantidades es la misma diferencia, y se reutiliza su ajuste.
     private async Task<Dictionary<Guid, (Guid Id, string Number)>> AdjustAsync(
-        SubmitRfidCountCommand command,
-        RfidCountRackScope scope,
-        RfidCountReading reading,
-        Guid countId,
-        Guid member,
-        DateOnly day,
-        DateTimeOffset occurredAt,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+        Submission submission, RfidCountReading reading, CancellationToken cancellationToken)
     {
         var adjustments = new Dictionary<Guid, (Guid Id, string Number)>();
         var adjustable = reading.Products.Where(product => product.Result.AdjustableKey is not null).ToList();
@@ -164,7 +168,7 @@ public sealed class SubmitRfidCountHandler(
         }
 
         var open = await incidents.ListOpenCountVariancesAsync(
-            command.TenantId, [.. adjustable.Select(product => product.Variant.VariantId)], cancellationToken);
+            submission.Command.TenantId, [.. adjustable.Select(product => product.Variant.VariantId)], cancellationToken);
         var pending = new List<RfidCountResult>();
         foreach (var result in adjustable.Select(product => product.Result))
         {
@@ -172,7 +176,7 @@ public sealed class SubmitRfidCountHandler(
             var same = open.FirstOrDefault(variance => variance.Key == result.AdjustableKey
                 && variance.ExpectedQty == result.ExpectedQty
                 && variance.ActualQty == result.CountedQty
-                && (variance.AdjustmentOccurredAt is not { } at || LedgerEntryRules.IsOccurredAtInWindow(at, now)));
+                && (variance.AdjustmentOccurredAt is not { } at || LedgerEntryRules.IsOccurredAtInWindow(at, submission.Now)));
             if (same is null)
             {
                 pending.Add(result);
@@ -183,18 +187,18 @@ public sealed class SubmitRfidCountHandler(
             }
         }
 
-        var name = $"Conteo por RFID de {scope.Rack.Code}";
+        var rackCode = submission.Scope.Rack.Code;
         var source = new Dictionary<string, string?>
         {
             ["source"] = "rfid_count",
-            ["rfidCountId"] = countId.ToString(),
-            ["rackCode"] = scope.Rack.Code,
+            ["rfidCountId"] = submission.CountId.ToString(),
+            ["rackCode"] = rackCode,
         };
         var proposed = await proposer.ProposeAsync(
-            command.TenantId,
-            day,
-            [.. pending.Select(result => Draft(command, scope, result, name, source, member, occurredAt))],
-            now,
+            submission.Command.TenantId,
+            submission.Day,
+            [.. pending.Select(result => Draft(submission, result, source))],
+            submission.Now,
             cancellationToken);
         for (var index = 0; index < pending.Count; index++)
         {
@@ -206,14 +210,10 @@ public sealed class SubmitRfidCountHandler(
     }
 
     private static CountVarianceDraft Draft(
-        SubmitRfidCountCommand command,
-        RfidCountRackScope scope,
-        RfidCountResult result,
-        string name,
-        IReadOnlyDictionary<string, string?> source,
-        Guid member,
-        DateTimeOffset occurredAt)
+        Submission submission, RfidCountResult result, IReadOnlyDictionary<string, string?> source)
     {
+        var scope = submission.Scope;
+        var name = $"Conteo por RFID de {scope.Rack.Code}";
         var key = result.AdjustableKey!.Value;
         var atDock = scope.Warehouse.IsReceiving(new LocationId(key.LocationId));
         // En el muelle la frescura suma los estados que un conteo ve juntos: los otros van en cero, porque una clave ajustable es la
@@ -231,11 +231,11 @@ public sealed class SubmitRfidCountHandler(
             name,
             null,
             null,
-            member,
-            command.DeviceId,
+            submission.Member,
+            submission.Command.DeviceId,
             // Sin OperationKey: es única por tenant en las novedades y un conteo deja varias. La repetición la cubre el recibo.
             null,
-            occurredAt,
+            submission.OccurredAt,
             source);
     }
 }
