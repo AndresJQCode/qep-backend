@@ -102,6 +102,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `qep_valkey_fallbacks_total{area=…}` subiendo. Las primitivas de presencia y limitadores las cubre `ValkeyAclTests`; sesiones,
   permisos, timbres, líder del muestreador y compuerta del toque, `ValkeyAclCompatibilityTests` (las dos en `Bootstrapper.UnitTests`),
   que exige el efecto en Valkey **y** cero respaldos con los adaptadores reales. Un área nueva suma la suya. Si falla, es un hallazgo: la ACL no se relaja.
+- **Un camino que revoque una sesión marca `identity.sessions.revoked_at` o borra la fila** (spec 989): con eso se cortan sus avisos push.
+  `PushDeliveryProcessor` y `WmsOperatorReachability` preguntan por `IPushDeviceSessions` (adaptador `Bootstrapper/PushDeviceSessions.cs`)
+  justo antes de usar el dispositivo, y una sesión sin fila cuenta como revocada; una vencida por tiempo no. El claim `qep_sid`
+  (`QepClaimTypes.SessionId`, sólo del esquema de la cookie) lleva el **id** de la sesión, nunca el token ni su hash.
 - **La presencia del hub de la app tiene dos preguntas, y no se intercambian** (spec `2026-12-07-push-presencia-activa-design.md`).
   `IAppMemberPresence.IsActiveAsync` (conexión **no oculta**, `qep:rt:active:{tenantId}:{memberId}`, umbral
   `AppPresence:InactivityThresholdSeconds`) la lee **sólo** la compuerta del push (`PushDeliveryProcessor`, por `ITaskNoticePresence`).

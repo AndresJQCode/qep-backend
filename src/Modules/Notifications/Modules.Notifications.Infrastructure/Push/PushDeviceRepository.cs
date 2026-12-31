@@ -31,18 +31,25 @@ internal sealed partial class PushDeviceRepository(NotificationsDbContext dbCont
         { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: TokenIndex };
 
     public async Task UpsertAsync(
-        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, CancellationToken cancellationToken)
+        Guid tenantId,
+        Guid memberId,
+        Guid installationId,
+        string platform,
+        string token,
+        Guid? sessionId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await UpsertOnceAsync(tenantId, memberId, installationId, platform, token, now, cancellationToken);
+            await UpsertOnceAsync(tenantId, memberId, installationId, platform, token, sessionId, now, cancellationToken);
         }
         catch (Exception exception) when (IsTokenCollision(exception))
         {
             // The other registration committed first: its DELETE now sees it, so one retry settles it.
             try
             {
-                await UpsertOnceAsync(tenantId, memberId, installationId, platform, token, now, cancellationToken);
+                await UpsertOnceAsync(tenantId, memberId, installationId, platform, token, sessionId, now, cancellationToken);
             }
             catch (Exception second) when (IsTokenCollision(second))
             {
@@ -53,7 +60,14 @@ internal sealed partial class PushDeviceRepository(NotificationsDbContext dbCont
     }
 
     private async Task UpsertOnceAsync(
-        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, CancellationToken cancellationToken)
+        Guid tenantId,
+        Guid memberId,
+        Guid installationId,
+        string platform,
+        string token,
+        Guid? sessionId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         var universalNow = now.ToUniversalTime();
         var id = Guid.CreateVersion7();
@@ -67,8 +81,9 @@ internal sealed partial class PushDeviceRepository(NotificationsDbContext dbCont
         // One row per installation: another membership's row is moved, and registered_at restarts only when the owner changed.
         await dbContext.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO notifications.push_devices (id, tenant_id, member_id, installation_id, platform, token, registered_at, renewed_at)
-            VALUES ({id}, {tenantId}, {memberId}, {installationId}, {platform}, {token}, {universalNow}, {universalNow})
+            INSERT INTO notifications.push_devices
+                (id, tenant_id, member_id, installation_id, platform, token, session_id, registered_at, renewed_at)
+            VALUES ({id}, {tenantId}, {memberId}, {installationId}, {platform}, {token}, {sessionId}, {universalNow}, {universalNow})
             ON CONFLICT (installation_id) DO UPDATE SET
                 registered_at = CASE
                     WHEN push_devices.tenant_id = EXCLUDED.tenant_id AND push_devices.member_id = EXCLUDED.member_id
@@ -78,6 +93,7 @@ internal sealed partial class PushDeviceRepository(NotificationsDbContext dbCont
                 member_id = EXCLUDED.member_id,
                 platform = EXCLUDED.platform,
                 token = EXCLUDED.token,
+                session_id = EXCLUDED.session_id,
                 renewed_at = EXCLUDED.renewed_at
             """,
             cancellationToken);

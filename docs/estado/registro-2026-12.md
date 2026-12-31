@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **Avisos push: el celular de una sesión cerrada o revocada deja de recibir avisos de Bodega, Mensajería y Restaurante;** los demás celulares de la persona siguen igual.
+  Migración `AddPushDeviceSession` (sólo añade); rama `fix/push-revoked-session-989`, tarjeta https://trello.com/c/0cmlylS3.
 - 2026-12-31 — **WMS: el conteo por RFID termina pidiendo todos los saldos que no cuadran, y la mercancía no esperada no entra dos veces si otro movimiento se cruza,** con tope de candados y sin agotar conexiones.
   Sin migración; rama `fix/wms-rfid-count-limits-991`, tarjeta https://trello.com/c/GtOf3cDl.
 - 2026-12-31 — **WMS: el conteo por RFID crea una tarea «Contar» por saldo cuando la diferencia está repartida, y ubica lo que no se esperaba (`placements`, `taskNumbers`),** sin dejar entrar dos veces la misma mercancía.

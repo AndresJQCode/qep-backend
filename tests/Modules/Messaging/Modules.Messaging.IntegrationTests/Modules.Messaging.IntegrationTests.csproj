@@ -20,4 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\GoogleIdToken.cs" Link="Shared\GoogleIdToken.cs" />
+  </ItemGroup>
 </Project>

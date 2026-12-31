@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Modules.Identity.Application;
 using Modules.Notifications.Infrastructure;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
@@ -287,5 +288,85 @@ public sealed class OperatorSignalApiTests
         Assert.Empty(connected);
         // Con el proveedor por defecto (off) nadie recibe push: sólo cuentan los conectados.
         Assert.Empty(withoutFcm);
+    }
+
+    // Spec 989: un celular cuya sesión se revocó no recibe avisos, así que no hace alcanzable al operario.
+    [Fact]
+    public async Task APhoneOfARevokedSessionDoesNotMakeTheOperatorReachable()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var tenant = Guid.Parse(TenantId);
+        var member = await SeedCallerMembershipAsync(factory, subjectId: OperatorSubject);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
+        var issued = await sessions.IssueAsync(Guid.Parse(OperatorSubject), null, null, Ct);
+        var principal = await sessions.ValidateAsync(issued.RawToken, Ct);
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO notifications.push_devices
+                (id, tenant_id, member_id, installation_id, platform, token, session_id, registered_at, renewed_at)
+            VALUES (@id, @t, @m, @installation, 'android', 'token-of-a-session', @session, now(), now())
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("t", tenant),
+            ("m", member),
+            ("installation", Guid.CreateVersion7()),
+            ("session", principal!.SessionId));
+        var registered = scope.ServiceProvider.GetRequiredService<IWmsOperatorReachability>();
+        var fcm = (IWmsOperatorReachability)ActivatorUtilities.CreateInstance(
+            scope.ServiceProvider,
+            registered.GetType(),
+            Options.Create(new NotificationsOptions { Push = new PushOptions { Provider = PushOptions.FcmProvider } }));
+
+        var whileAlive = await fcm.FindReachableAsync(tenant, [member], Ct);
+        await sessions.RevokeAsync(issued.RawToken, "logout", Ct);
+        var afterRevocation = await fcm.FindReachableAsync(tenant, [member], Ct);
+
+        Assert.Equal([member], whileAlive);
+        Assert.Empty(afterRevocation);
+    }
+
+    // Spec 989: se descarta el celular de la sesión revocada, no al operario: con otro de sesión viva sigue siendo alcanzable.
+    [Fact]
+    public async Task APhoneOfALiveSessionKeepsTheOperatorReachableWhenAnotherIsRevoked()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var tenant = Guid.Parse(TenantId);
+        var member = await SeedCallerMembershipAsync(factory, subjectId: OperatorSubject);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
+        var revoked = await sessions.IssueAsync(Guid.Parse(OperatorSubject), null, null, Ct);
+        var alive = await sessions.IssueAsync(Guid.Parse(OperatorSubject), null, null, Ct);
+        foreach (var (issued, token) in new[] { (revoked, "token-revoked"), (alive, "token-alive") })
+        {
+            var principal = await sessions.ValidateAsync(issued.RawToken, Ct);
+            await ExecuteAsync(
+                database,
+                """
+                INSERT INTO notifications.push_devices
+                    (id, tenant_id, member_id, installation_id, platform, token, session_id, registered_at, renewed_at)
+                VALUES (@id, @t, @m, @installation, 'android', @token, @session, now(), now())
+                """,
+                ("id", Guid.CreateVersion7()),
+                ("t", tenant),
+                ("m", member),
+                ("installation", Guid.CreateVersion7()),
+                ("token", token),
+                ("session", principal!.SessionId));
+        }
+
+        await sessions.RevokeAsync(revoked.RawToken, "logout", Ct);
+        var registered = scope.ServiceProvider.GetRequiredService<IWmsOperatorReachability>();
+        var fcm = (IWmsOperatorReachability)ActivatorUtilities.CreateInstance(
+            scope.ServiceProvider,
+            registered.GetType(),
+            Options.Create(new NotificationsOptions { Push = new PushOptions { Provider = PushOptions.FcmProvider } }));
+
+        var reachable = await fcm.FindReachableAsync(tenant, [member], Ct);
+
+        Assert.Equal([member], reachable);
     }
 }

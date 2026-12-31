@@ -1,11 +1,9 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
 using Modules.Notifications.Application;
-using Modules.Notifications.Infrastructure.Push;
 using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
@@ -379,10 +377,8 @@ public sealed class ConversationPushTests
         Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
     }
 
-    private sealed class Rig : IAsyncDisposable
+    private sealed class Rig : PushRig
     {
-        private readonly PostgreSqlContainer _database;
-
         private Rig(
             PostgreSqlContainer database,
             NotificationsApiFactory factory,
@@ -390,27 +386,13 @@ public sealed class ConversationPushTests
             Guid ownerMemberId,
             FakePushSender sender,
             FakePresence presence)
+            : base(database, factory, tenantId, sender, presence)
         {
-            _database = database;
-            Factory = factory;
-            TenantId = tenantId;
             OwnerMemberId = ownerMemberId;
-            Sender = sender;
-            Presence = presence;
         }
-
-        public NotificationsApiFactory Factory { get; }
-
-        public Guid TenantId { get; }
 
         /// <summary>The membership of the tenant's owner: its <c>admin</c> role reads the inbox, so it is a reader too.</summary>
         public Guid OwnerMemberId { get; }
-
-        public FakePushSender Sender { get; }
-
-        public FakePresence Presence { get; }
-
-        public string ConnectionString => _database.GetConnectionString();
 
         public static async Task<Rig> StartAsync(bool namesThrow = false, string provider = "log")
         {
@@ -422,13 +404,7 @@ public sealed class ConversationPushTests
                 settings: new Dictionary<string, string> { ["Notifications:Push:Provider"] = provider },
                 configureServices: services =>
                 {
-                    services.RemoveAll<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>();
-                    services.AddSingleton<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>(new RecordingMemberPublisher());
-                    services.RemoveAll<IPushSender>();
-                    services.AddSingleton<IPushSender>(sender);
-                    services.RemoveAll<ITaskNoticePresence>();
-                    services.AddSingleton<ITaskNoticePresence>(presence);
-                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
+                    UseDoubles(services, sender, presence);
                     if (namesThrow)
                     {
                         services.RemoveAll<IInAppNotificationNames>();
@@ -511,24 +487,6 @@ public sealed class ConversationPushTests
             return rows;
         }
 
-        public async Task AddDeviceAsync(Guid memberId, string token, Guid? tenantId = null)
-        {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(
-                """
-                INSERT INTO notifications.push_devices (id, tenant_id, member_id, installation_id, platform, token, registered_at, renewed_at)
-                VALUES (@id, @tenant, @member, @installation, 'android', @token, now(), now())
-                """,
-                connection);
-            command.Parameters.AddWithValue("id", Guid.CreateVersion7());
-            command.Parameters.AddWithValue("tenant", tenantId ?? TenantId);
-            command.Parameters.AddWithValue("member", memberId);
-            command.Parameters.AddWithValue("installation", Guid.NewGuid());
-            command.Parameters.AddWithValue("token", token);
-            await command.ExecuteNonQueryAsync(Ct);
-        }
-
         /// <summary>The row the conversation consumer writes for one recipient of an inbound message: no task, no bell entry.</summary>
         public async Task InsertDeliveryAsync(Guid memberId, Guid conversationId, DateTimeOffset createdAt)
         {
@@ -564,25 +522,6 @@ public sealed class ConversationPushTests
             return conversation.Id;
         }
 
-        public async Task<int> RunAsync(DateTimeOffset? now = null) =>
-            await Factory.Services.GetRequiredService<PushDeliveryProcessor>().RunAsync(now ?? DateTimeOffset.UtcNow, Ct);
-
-        public async Task ExecuteAsync(string sql)
-        {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(sql, connection);
-            await command.ExecuteNonQueryAsync(Ct);
-        }
-
-        public async Task<T> ScalarAsync<T>(string sql)
-        {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(sql, connection);
-            return (T)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
         public async Task<List<DeliveryRow>> DeliveriesAsync()
         {
             await using var connection = new NpgsqlConnection(ConnectionString);
@@ -597,12 +536,6 @@ public sealed class ConversationPushTests
             }
 
             return rows;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            Factory.Dispose();
-            await _database.DisposeAsync();
         }
     }
 
@@ -619,19 +552,6 @@ public sealed class ConversationPushTests
         string DedupeKey,
         string Status);
 
-    private sealed class FakePresence : ITaskNoticePresence
-    {
-        public bool Connected { get; set; }
-
-        public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) => Task.FromResult(Connected);
-
-        // Spec 2026-12-07 §2.6: «active» defaults to «connected», so the tests that never say otherwise keep their meaning.
-        public bool? Active { get; set; }
-
-        public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
-            Task.FromResult(Active ?? Connected);
-    }
-
     private sealed class ThrowingNames : IInAppNotificationNames
     {
         public Task<IReadOnlyDictionary<Guid, string>> MemberNamesAsync(
@@ -645,17 +565,5 @@ public sealed class ConversationPushTests
         public Task<IReadOnlyDictionary<Guid, string>> SupplierNamesAsync(
             Guid tenantId, IReadOnlyCollection<Guid> supplierIds, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Names are down.");
-    }
-
-    /// <summary>Records every send; there is no FCM in the tests.</summary>
-    private sealed class FakePushSender : IPushSender
-    {
-        public ConcurrentQueue<(PushMessage Message, string Token)> Sent { get; } = new();
-
-        public Task<PushTokenResult> SendAsync(PushMessage message, string token, CancellationToken cancellationToken)
-        {
-            Sent.Enqueue((message, token));
-            return Task.FromResult(PushTokenResult.Accepted);
-        }
     }
 }

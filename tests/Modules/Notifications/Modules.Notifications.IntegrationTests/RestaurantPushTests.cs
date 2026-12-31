@@ -1,12 +1,9 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using BuildingBlocks.Domain.Pricing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Modules.Notifications.Application;
-using Modules.Notifications.Infrastructure.Push;
 using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;
@@ -356,7 +353,7 @@ public sealed class RestaurantPushTests
     public async Task ALateRetryAsksAgain()
     {
         await using var rig = await Rig.StartAsync();
-        rig.Sender.Result = PushTokenResult.Retry;
+        rig.Sender.ResultOf = _ => PushTokenResult.Retry;
         var waiter = await rig.NewWaiterAsync();
         await rig.AddDeviceAsync(waiter, "token-a");
         var check = await rig.SeedCheckAsync(waiter);
@@ -487,10 +484,8 @@ public sealed class RestaurantPushTests
         DateTimeOffset? ClaimedUntil,
         DateTimeOffset CreatedAt);
 
-    private sealed class Rig : IAsyncDisposable
+    private sealed class Rig : PushRig
     {
-        private readonly PostgreSqlContainer _database;
-
         private Rig(
             PostgreSqlContainer database,
             NotificationsApiFactory factory,
@@ -499,30 +494,16 @@ public sealed class RestaurantPushTests
             Guid ownerUserId,
             FakePushSender sender,
             FakePresence presence)
+            : base(database, factory, tenantId, sender, presence)
         {
-            _database = database;
-            Factory = factory;
-            TenantId = tenantId;
             OwnerMemberId = ownerMemberId;
             OwnerUserId = ownerUserId;
-            Sender = sender;
-            Presence = presence;
         }
-
-        public NotificationsApiFactory Factory { get; }
-
-        public Guid TenantId { get; }
 
         /// <summary>La membresía del dueño: abre las cuentas, para que el destinatario no sea quien abrió la mesa.</summary>
         public Guid OwnerMemberId { get; }
 
         public Guid OwnerUserId { get; }
-
-        public FakePushSender Sender { get; }
-
-        public FakePresence Presence { get; }
-
-        public string ConnectionString => _database.GetConnectionString();
 
         /// <summary><paramref name="fakeSender"/> in <c>false</c> leaves the real log sender of the <c>log</c> provider.</summary>
         public static async Task<Rig> StartAsync(
@@ -540,17 +521,7 @@ public sealed class RestaurantPushTests
                 },
                 configureServices: services =>
                 {
-                    services.RemoveAll<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>();
-                    services.AddSingleton<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>(new RecordingMemberPublisher());
-                    if (fakeSender)
-                    {
-                        services.RemoveAll<IPushSender>();
-                        services.AddSingleton<IPushSender>(sender);
-                    }
-
-                    services.RemoveAll<ITaskNoticePresence>();
-                    services.AddSingleton<ITaskNoticePresence>(presence);
-                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
+                    UseDoubles(services, fakeSender ? sender : null, presence);
                     configure?.Invoke(services);
                 });
             var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
@@ -624,24 +595,6 @@ public sealed class RestaurantPushTests
                 [new(Guid.CreateVersion7(), Guid.CreateVersion7(), "PLT-1", "Hamburguesa", 1m, 18_500m, 8, null, false)],
                 "COP", PriceRounding.LegacyFor("COP"), new MemberId(waiter), "Mesero", DateTimeOffset.UtcNow);
 
-        public async Task AddDeviceAsync(Guid memberId, string token)
-        {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(
-                """
-                INSERT INTO notifications.push_devices (id, tenant_id, member_id, installation_id, platform, token, registered_at, renewed_at)
-                VALUES (@id, @tenant, @member, @installation, 'android', @token, now(), now())
-                """,
-                connection);
-            command.Parameters.AddWithValue("id", Guid.CreateVersion7());
-            command.Parameters.AddWithValue("tenant", TenantId);
-            command.Parameters.AddWithValue("member", memberId);
-            command.Parameters.AddWithValue("installation", Guid.NewGuid());
-            command.Parameters.AddWithValue("token", token);
-            await command.ExecuteNonQueryAsync(Ct);
-        }
-
         /// <summary>La fila que el consumidor escribe para un mesero y una cuenta.</summary>
         public async Task InsertDeliveryAsync(Guid memberId, Guid checkId, DateTimeOffset createdAt)
         {
@@ -712,25 +665,6 @@ public sealed class RestaurantPushTests
             client.PostAsync(
                 new Uri($"/api/v1/tenants/{TenantId}/restaurant/items/{itemId}/ready", UriKind.Relative), content: null, Ct);
 
-        public async Task<T> ScalarAsync<T>(string sql)
-        {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(sql, connection);
-            return (T)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
-        public async Task<int> RunAsync(DateTimeOffset? now = null) =>
-            await Factory.Services.GetRequiredService<PushDeliveryProcessor>().RunAsync(now ?? DateTimeOffset.UtcNow, Ct);
-
-        public async Task ExecuteAsync(string sql)
-        {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(sql, connection);
-            await command.ExecuteNonQueryAsync(Ct);
-        }
-
         public async Task<List<DeliveryRow>> DeliveriesAsync()
         {
             await using var connection = new NpgsqlConnection(ConnectionString);
@@ -758,35 +692,6 @@ public sealed class RestaurantPushTests
             }
 
             return rows;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            Factory.Dispose();
-            await _database.DisposeAsync();
-        }
-    }
-
-    private sealed class FakePresence : ITaskNoticePresence
-    {
-        public bool Connected { get; set; }
-
-        public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) => Task.FromResult(Connected);
-
-        public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) => Task.FromResult(Connected);
-    }
-
-    /// <summary>Records every send; there is no FCM in the tests.</summary>
-    private sealed class FakePushSender : IPushSender
-    {
-        public ConcurrentQueue<(PushMessage Message, string Token)> Sent { get; } = new();
-
-        public PushTokenResult Result { get; set; } = PushTokenResult.Accepted;
-
-        public Task<PushTokenResult> SendAsync(PushMessage message, string token, CancellationToken cancellationToken)
-        {
-            Sent.Enqueue((message, token));
-            return Task.FromResult(Result);
         }
     }
 }
