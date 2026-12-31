@@ -36,4 +36,17 @@ public sealed class RfidCountTests
             (variant, 18, (decimal?)19, 20m, RfidCountStatus.Differs, (Guid?)adjustment),
             (line.VariantId, line.TagsRead, line.ManualQty, line.ExpectedQty, line.Status, line.AdjustmentId));
     }
+
+    [Fact]
+    public void ALineKeepsTheTasksItLeft()
+    {
+        var result = new RfidCountResult(Guid.CreateVersion7(), 18, null, 18, 20, RfidCountStatus.Differs, null);
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+
+        var line = RfidCountLine.Create(result, null, [first, second]);
+
+        Assert.Equal([first, second], line.TaskIds);
+        Assert.Empty(RfidCountLine.Create(result, null).TaskIds);
+    }
 }

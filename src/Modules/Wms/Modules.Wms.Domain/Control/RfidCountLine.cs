@@ -4,6 +4,8 @@ namespace Modules.Wms.Domain.Control;
 /// explicar después la diferencia y ningún DTO lo lleva.</summary>
 public sealed class RfidCountLine
 {
+    private readonly List<RfidCountLineTask> _tasks = [];
+
     private RfidCountLine()
     {
     }
@@ -24,10 +26,15 @@ public sealed class RfidCountLine
     /// <summary>El ajuste propuesto o reutilizado, sin FK; nulo si no se propuso ninguno.</summary>
     public Guid? AdjustmentId { get; private set; }
 
-    public static RfidCountLine Create(RfidCountResult result, Guid? adjustmentId)
+    /// <summary>Las tareas <c>Count</c> que el producto dejó o reutilizó.</summary>
+    public IReadOnlyList<RfidCountLineTask> Tasks => _tasks;
+
+    public IReadOnlyList<Guid> TaskIds => [.. _tasks.Select(task => task.TaskId)];
+
+    public static RfidCountLine Create(RfidCountResult result, Guid? adjustmentId, IReadOnlyList<Guid>? taskIds = null)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return new RfidCountLine
+        var line = new RfidCountLine
         {
             Id = Guid.CreateVersion7(),
             VariantId = result.VariantId,
@@ -37,5 +44,7 @@ public sealed class RfidCountLine
             Status = result.Status,
             AdjustmentId = adjustmentId,
         };
+        line._tasks.AddRange((taskIds ?? []).Select(RfidCountLineTask.Create));
+        return line;
     }
 }
