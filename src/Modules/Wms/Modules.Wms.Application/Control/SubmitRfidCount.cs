@@ -55,7 +55,7 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
             .When(command => RfidEpcRules.HasValidCount(command.Epcs, 0, RfidEpcRules.MaxPerCount));
 
         RuleFor(command => command.Quantities)
-            .Must(quantities => quantities.Count <= MaxQuantities && HasNoRepeatedVariant(quantities))
+            .Must(quantities => quantities.Count <= MaxQuantities && HasNoRepeatedVariant(quantities.Select(item => item?.VariantId)))
             .WithMessage($"Up to {MaxQuantities} quantities are allowed, one per variant.");
         RuleForEach(command => command.Quantities)
             .NotNull()
@@ -63,7 +63,7 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
             .When(command => command.Quantities.Count <= MaxQuantities);
 
         RuleFor(command => command.Placements)
-            .Must(placements => placements.Count <= MaxPlacements && HasNoRepeatedPlacement(placements))
+            .Must(placements => placements.Count <= MaxPlacements && HasNoRepeatedVariant(placements.Select(item => item?.VariantId)))
             .WithMessage($"Up to {MaxPlacements} placements are allowed, one per variant.");
         RuleForEach(command => command.Placements)
             .NotNull()
@@ -73,16 +73,11 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
         RuleFor(command => command.DeviceId).MustBeADeviceId();
     }
 
-    private static bool HasNoRepeatedVariant(IReadOnlyList<RfidCountQuantityRequest?> quantities)
+    // Un elemento nulo no cuenta: lo atrapa su propia regla.
+    private static bool HasNoRepeatedVariant(IEnumerable<Guid?> variantIds)
     {
         var seen = new HashSet<Guid>();
-        return quantities.All(item => item is null || seen.Add(item.VariantId));
-    }
-
-    private static bool HasNoRepeatedPlacement(IReadOnlyList<RfidCountPlacementRequest?> placements)
-    {
-        var seen = new HashSet<Guid>();
-        return placements.All(item => item is null || seen.Add(item.VariantId));
+        return variantIds.All(id => id is not { } value || seen.Add(value));
     }
 }
 
@@ -113,8 +108,9 @@ public sealed class SubmitRfidCountHandler(
     IClock clock)
     : ICommandHandler<SubmitRfidCountCommand, RfidCountDto>
 {
-    /// <summary>Tareas nuevas que un envío crea como mucho: una lectura vacía de una estantería grande no inunda el pool, y lo que no
-    /// cupo lo crea el siguiente envío, porque las primeras ya están abiertas.</summary>
+    /// <summary>Tareas nuevas que un envío crea como mucho: una lectura vacía de una estantería grande no inunda el pool. Un producto puede
+    /// salir <c>Differs</c> con <c>taskNumbers</c> incompleto o vacío; un siguiente envío crea lo que faltó sólo mientras las primeras sigan
+    /// abiertas, porque una ya cerrada se vuelve a pedir y gasta el tope.</summary>
     private const int MaxNewCounts = 200;
 
     public async Task<RfidCountDto> HandleAsync(SubmitRfidCountCommand command, CancellationToken cancellationToken)
