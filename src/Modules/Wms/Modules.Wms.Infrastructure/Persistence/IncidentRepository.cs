@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Infrastructure.Persistence;
@@ -184,6 +185,49 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .Include(incident => incident.Events)
             .FirstOrDefaultAsync(
                 incident => incident.TenantId == tenantId && incident.AdjustmentId == adjustmentId, cancellationToken);
+
+    public async Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        var ids = variantIds.ToArray();
+        var rows = await (
+                from incident in dbContext.Set<Incident>().AsNoTracking()
+                join adjustment in dbContext.Set<Adjustment>().AsNoTracking()
+                    on incident.AdjustmentId equals (Guid?)adjustment.Id
+                where incident.TenantId == tenantId
+                    && adjustment.TenantId == tenantId
+                    && incident.Type == IncidentType.CountVariance
+                    && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview)
+                    && incident.VariantId != null
+                    && ids.Contains(incident.VariantId.Value)
+                orderby adjustment.Number
+                select new
+                {
+                    incident.OwnerId,
+                    incident.LocationId,
+                    incident.VariantId,
+                    incident.LotId,
+                    incident.StockStatus,
+                    incident.ExpectedQty,
+                    incident.ActualQty,
+                    AdjustmentId = adjustment.Id,
+                    adjustment.Number,
+                })
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. rows
+                .Where(row => row is { LocationId: not null, StockStatus: not null, ExpectedQty: not null, ActualQty: not null })
+                .Select(row => new OpenCountVariance(
+                    new StockKey(
+                        row.OwnerId.Value, row.LocationId!.Value.Value, row.VariantId!.Value, row.LotId?.Value, row.StockStatus!.Value),
+                    row.ExpectedQty!.Value,
+                    row.ActualQty!.Value,
+                    row.AdjustmentId,
+                    row.Number)),
+        ];
+    }
 
     public async Task<IReadOnlyList<Guid>> ListReportersVerifiedByAsync(
         Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>

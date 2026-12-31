@@ -456,6 +456,10 @@ internal sealed partial class TaskWorld
             Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<string>>(
                 [.. Enumerable.Range(0, count).Select(offset => $"NOV-{today:yyyyMMdd}-{world.Incidents.Count + 1 + offset:D4}")]);
+
+        public Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>Estas pruebas no adjuntan fotos: ningún id es evidencia.</summary>

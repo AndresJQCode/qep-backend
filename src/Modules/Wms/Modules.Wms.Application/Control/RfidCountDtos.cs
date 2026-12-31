@@ -36,3 +36,35 @@ public sealed record RfidCountItemDto(
     string? AdjustmentNumber);
 
 public sealed record RfidCountDto(IReadOnlyList<RfidCountItemDto> Items, int UnknownTags);
+
+/// <summary>El mapeo es campo a campo a propósito: <c>ExpectedQty</c> y la clave ajustable de <c>RfidCountResult</c> no salen.</summary>
+internal static class RfidCountDtoMapper
+{
+    public static RfidCountPreviewDto ToPreview(RfidCountReading reading) =>
+        new(
+            [
+                .. reading.Products.Select(product => new RfidCountPreviewItemDto(
+                    product.Variant.VariantId,
+                    product.Variant.ProductName,
+                    product.Variant.VariantName,
+                    product.Variant.Code,
+                    product.Result.TagsRead,
+                    product.Result.Status.ToString())),
+            ],
+            reading.UnknownTags);
+
+    /// <param name="adjustmentNumbers">Por variante, el número del ajuste propuesto o reutilizado.</param>
+    public static RfidCountDto ToDto(RfidCountReading reading, IReadOnlyDictionary<Guid, string> adjustmentNumbers) =>
+        new(
+            [
+                .. reading.Products.Select(product => new RfidCountItemDto(
+                    product.Variant.VariantId,
+                    product.Variant.ProductName,
+                    product.Variant.VariantName,
+                    product.Variant.Code,
+                    product.Result.TagsRead,
+                    product.Result.Status.ToString(),
+                    adjustmentNumbers.GetValueOrDefault(product.Variant.VariantId))),
+            ],
+            reading.UnknownTags);
+}

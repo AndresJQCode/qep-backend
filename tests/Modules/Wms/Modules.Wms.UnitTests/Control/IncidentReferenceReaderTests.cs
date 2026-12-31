@@ -54,6 +54,10 @@ public sealed class IncidentReferenceReaderTests
 
         public Task<IReadOnlyList<string>> NextNumbersAsync(
             Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     // IWarehouseTaskRepository tiene una veintena de miembros y el lector usa uno: el resto lanza, para que una dependencia nueva se note.

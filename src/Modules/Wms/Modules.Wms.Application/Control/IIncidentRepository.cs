@@ -1,8 +1,13 @@
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inventory;
 
 namespace Modules.Wms.Application;
 
 public sealed record IncidentPage(IReadOnlyList<Incident> Items, int TotalCount);
+
+/// <summary>Una diferencia de conteo todavía sin cerrar: la clave contada, lo que vio y el ajuste que la sigue.</summary>
+public sealed record OpenCountVariance(
+    StockKey Key, decimal ExpectedQty, decimal ActualQty, Guid AdjustmentId, string AdjustmentNumber);
 
 public interface IIncidentRepository
 {
@@ -57,6 +62,11 @@ public interface IIncidentRepository
     /// <summary>La <c>CountVariance</c> que ese ajuste cierra, rastreada con sus eventos; <c>null</c> si el ajuste no nació de un
     /// conteo.</summary>
     Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken);
+
+    /// <summary>Las <c>CountVariance</c> <c>Open</c> o <c>InReview</c> de esas variantes que tienen ajuste, con su número, sin rastreo:
+    /// el conteo por RFID no propone otra vez la misma diferencia.</summary>
+    Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 
     /// <summary>Las membresías (sin repetir) que reportaron una novedad que ese <c>Count</c> verifica (<c>verification_task_id</c>), en
     /// cualquier estado y con o sin padre: ninguna puede aprobar el ajuste de su <c>CountVariance</c> (DA-47). No se deriva de las
