@@ -65,6 +65,10 @@ public interface IIncidentRepository
     /// eventos: cuando el saldo cambia desde el conteo, se enlazan al conteo nuevo.</summary>
     Task<IReadOnlyList<Incident>> ListVerifiedByAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken);
 
+    /// <summary>Las <c>CountVariance</c> que ese <c>Count</c> rehace (<c>recount_task_id</c>), rastreadas: si él también queda viejo, pasan
+    /// al siguiente.</summary>
+    Task<IReadOnlyList<Incident>> ListRecountedByAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken);
+
     /// <summary>La <c>CountVariance</c> que ese ajuste cierra, rastreada con sus eventos; <c>null</c> si el ajuste no nació de un
     /// conteo.</summary>
     Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken);

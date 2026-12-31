@@ -418,6 +418,10 @@ internal sealed partial class TaskWorld
             Task.FromResult<IReadOnlyList<Incident>>(
                 [.. world.Incidents.Where(incident => incident.TenantId == tenantId && incident.VerificationTaskId == countTaskId)]);
 
+        public Task<IReadOnlyList<Incident>> ListRecountedByAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Incident>>(
+                [.. world.Incidents.Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId)]);
+
         public Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.AdjustmentId == adjustmentId));
 

@@ -196,6 +196,31 @@ public sealed class IncidentLifecycleTests
         Assert.Throws<InvalidTransitionException>(() => closed.RejectByAdjustment(Supervisor, "x", Now));
     }
 
+    // El enlace del recuento no lo ve nadie: no sube la versión ni deja un hecho, y se puede mover al siguiente recuento.
+    [Fact]
+    public void ACountVarianceRemembersTheCountThatRedoesIt()
+    {
+        var variance = Report(IncidentType.CountVariance);
+        var (version, events) = (variance.Version, variance.Events.Count);
+        var (first, second) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        variance.LinkRecount(first);
+        Assert.Equal(first, variance.RecountTaskId);
+        variance.LinkRecount(second);
+
+        Assert.Equal(second, variance.RecountTaskId);
+        Assert.Equal((version, events), (variance.Version, variance.Events.Count));
+    }
+
+    [Fact]
+    public void OnlyACountVarianceIsRecounted()
+    {
+        var incident = Report();
+
+        Assert.Throws<InvalidOperationException>(() => incident.LinkRecount(Guid.CreateVersion7()));
+        Assert.Null(incident.RecountTaskId);
+    }
+
     [Fact]
     public void TheCounterAndTheReportersOfTheVerifiedIncidentsCannotApproveTheAdjustment()
     {

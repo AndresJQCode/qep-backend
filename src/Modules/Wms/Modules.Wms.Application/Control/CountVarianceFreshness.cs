@@ -172,12 +172,20 @@ public sealed class CountVarianceFreshness(
         {
             var (recountId, number) = await recorder.OpenRecountAsync(variance, target, now, cancellationToken);
             recountNumber = number;
+            // El recuento queda enlazado: quien contó antes no aprueba su ajuste (CountVarianceInvolvement).
+            variance.LinkRecount(recountId);
             // Las novedades del conteo viejo, abiertas o ya cerradas, pasan al nuevo: la separación de funciones se deriva de ellas.
             if (variance.SourceTaskId is { } oldCount)
             {
                 foreach (var verified in await incidents.ListVerifiedByAsync(adjustment.TenantId, oldCount, cancellationToken))
                 {
                     verified.RelinkVerification(recountId, number, now);
+                }
+
+                // Las que el conteo viejo ya rehacía pasan al nuevo: una cadena de recuentos se lee con una sola consulta.
+                foreach (var earlier in await incidents.ListRecountedByAsync(adjustment.TenantId, oldCount, cancellationToken))
+                {
+                    earlier.LinkRecount(recountId);
                 }
             }
         }

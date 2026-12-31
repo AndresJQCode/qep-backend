@@ -156,6 +156,12 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .ThenBy(incident => incident.Number)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Incident>> ListRecountedByAsync(
+        Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
+        await dbContext.Set<Incident>()
+            .Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId)
+            .ToListAsync(cancellationToken);
+
     public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         dbContext.Set<Incident>()
             .AsSplitQuery()

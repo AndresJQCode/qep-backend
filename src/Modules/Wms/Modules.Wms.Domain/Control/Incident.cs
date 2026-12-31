@@ -46,6 +46,11 @@ public sealed class Incident
     /// <c>Done</c>, su gancho resuelve la novedad.</summary>
     public Guid? FollowUpTaskId { get; private set; }
 
+    /// <summary>En una <c>CountVariance</c> rechazada porque el saldo cambió, el <c>Count</c> que la rehace. Con él se sabe quién contó
+    /// antes al aprobar el ajuste del recuento. No es <see cref="VerificationTaskId"/>: ése también decide quién puede contar (DA-45), y
+    /// dejaría sin hacer el recuento a quien contó.</summary>
+    public Guid? RecountTaskId { get; private set; }
+
     public LocationId? LocationId { get; private set; }
 
     public Guid? VariantId { get; private set; }
@@ -226,6 +231,14 @@ public sealed class Incident
     {
         EnsureUnresolved("link-follow-up");
         FollowUpTaskId = taskId;
+    }
+
+    /// <summary>Enlaza el <c>Count</c> que rehace el conteo de esta <c>CountVariance</c>, en cualquier estado, y lo mueve al siguiente si
+    /// ese también queda viejo. No sube la versión ni deja hecho: no cambia nada de lo que un supervisor ve.</summary>
+    public void LinkRecount(Guid countTaskId)
+    {
+        EnsureCountVariance();
+        RecountTaskId = countTaskId;
     }
 
     /// <summary>El saldo cambió desde el conteo y el sistema pidió uno nuevo (decisión del owner, 2026-11-27): la novedad pasa a
