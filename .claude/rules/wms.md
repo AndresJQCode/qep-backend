@@ -558,3 +558,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   así que no se compara el string. `FK_intelligence_ai_requests_warehouse` va a mano en la migración (el snapshot no la conoce),
   `member_id` está en `WmsUserReferenceProbe` y `CK_relocation_proposals_ai` exige explicación e id juntos en `AiAssisted` y ninguno en
   `Rules`.
+- **Las etiquetas RFID son `wms.rfid_tags`, no `Identifier`** (spec 2026-12-31, 967): sólo dicen qué variante lleva cada EPC y no mueven
+  stock. `AssignRfidTagsHandler` toma `RfidTagLock.KeyFor(tenantId)` **antes** de leer: sin él, dos teléfonos chocan en
+  `IX_rfid_tags_tenant_epc` y dos lotes solapados en orden distinto se traban (500). La etiqueta de una variante que ya no está en Catalog
+  cuenta como libre (`lookup` no la devuelve y asociarla la reasigna sin `reassign`), no hay ruta para desasociar y por eso tener etiquetas
+  **no** impide borrar el producto (no van en `WmsUsageSql`). La auditoría va por lote: una fila por petición y por variante anterior.

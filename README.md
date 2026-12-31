@@ -10284,8 +10284,8 @@ pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fi
 **Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddWmsModulePolicies` (`WmsRegistration`) y
 `RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
-`wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`. El resto es de fases
-posteriores.
+`wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`; las de etiquetas RFID,
+`wms.document.read` para consultar y `wms.receipt.perform` para asociar. El resto es de fases posteriores.
 
 **Lo que nace solo.**
 
@@ -10634,6 +10634,28 @@ definición de cada cifra en §5). Las tres son lecturas por bodega, con una sol
   recurso, bodega y fechas. Si no se puede escribir, la petición falla y no salen datos.
 - **Despliegue:** sin migración. El permiso llega a `admin` y al «Supervisor de bodega» de los tenants a los que se les prenda `wms` desde ahora; en
   los que ya lo tienen se agrega a mano en la consola de roles, con todos los pods en el build nuevo.
+
+#### Etiquetas RFID
+
+Spec `docs/superpowers/specs/2026-12-31-wms-rfid-tags-967-design.md`. Registro de qué variante lleva cada etiqueta RFID (una por bulto),
+para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, series, placas ni identificadores.
+
+| Ruta (bajo `/wms`) | Permiso | Cuerpo y respuesta |
+| --- | --- | --- |
+| `POST /rfid-tags/lookup` | `wms.document.read` | `{ epcs }` → `{ items: [{ epc, variantId, productName, variantName, code }] }`. No escribe y no pide `Idempotency-Key` |
+| `POST /rfid-tags` | `wms.receipt.perform` | Con `Idempotency-Key` (UUID). `{ variantId, epcs, reassign }` → `{ assigned, unchanged, conflicts: [...] }`, con la forma de `items` en `conflicts` |
+
+- **EPC:** hexadecimal, de 4 a 124 caracteres y múltiplo de 4; se guarda y se responde en mayúsculas. De 1 a 500 por petición (se cuenta
+  antes de quitar repetidos); un repetido cuenta una vez. `lookup` responde sólo las conocidas, en el orden pedido.
+- **`reassign`** (ausente es `false`): una etiqueta de otra variante sale en `conflicts` y no cambia; con `true` pasa a la nueva y
+  `conflicts` llega vacío. `assigned` cuenta las nuevas y las reasignadas; `assigned + unchanged + conflicts.length` es la cantidad de EPC
+  distintos. La etiqueta de una variante que ya no está en el catálogo cuenta como libre.
+- **Errores:** 422 `validation.failed` con `errors.epcs` (cantidad) o `errors["epcs[3]"]` (formato); 422 `wms.profile.variant_unknown`;
+  403; 428 `wms.idempotency_key_required`; 409 `wms.idempotency_key_reused` si la llave se repite con otro cuerpo.
+- **Concurrencia:** un candado por tenant antes de leer; el segundo teléfono recibe la etiqueta en `conflicts` o en `unchanged`, nunca un 500.
+- **Auditoría** (`wms.rfid_tag`, el id del recurso es la variante destino): `wms.rfid_tag.assigned` una por petición y
+  `wms.rfid_tag.reassigned` una por cada variante anterior, con los `epcs`.
+- **Migración:** `Wms` `AddRfidTags` (tabla `wms.rfid_tags`, única por `(tenant_id, epc)`), aditiva.
 
 ## Verificación
 
