@@ -1,10 +1,10 @@
-using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Hr.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
 
@@ -283,13 +283,37 @@ public sealed class PositionReportsToApiTests : IClassFixture<HrApiFixture>
 
         await UpdatedAsync(tenant, position, 1, new { name = "Analista", reportsToId = IdOf(boss) });
 
-        var first = Assert.Single(await UpdatedFieldsAsync(IdOf(position)));
+        var first = Assert.Single(await ChangedFieldsAsync("hr.settings.updated", IdOf(position)));
         Assert.Equal(["reportsToId"], first);
 
         await UpdatedAsync(tenant, position, 2, new { name = "Analista sénior", reportsToId = IdOf(boss) });
 
-        var all = await UpdatedFieldsAsync(IdOf(position));
+        var all = await ChangedFieldsAsync("hr.settings.updated", IdOf(position));
         Assert.Equal(["name", "reportsToId"], all.Select(fields => string.Join(',', fields)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task CreatingWithABossAndAFrequencyIsAudited()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var boss = await CreateAsync(tenant, new { name = "Coordinador" });
+
+        var position = await CreateAsync(tenant, new { name = "Analista", reportsToId = IdOf(boss), examFrequencyMonths = 12 });
+
+        var fields = Assert.Single(await ChangedFieldsAsync("hr.settings.created", IdOf(position)));
+        Assert.Equal(["examFrequencyMonths", "name", "reportsToId"], fields.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ChangingTheExamFrequencyIsAudited()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var position = await CreateAsync(tenant, new { name = "Analista", examFrequencyMonths = 12 });
+
+        await UpdatedAsync(tenant, position, 1, new { name = "Analista", examFrequencyMonths = 6 });
+
+        var fields = Assert.Single(await ChangedFieldsAsync("hr.settings.updated", IdOf(position)));
+        Assert.Equal(["examFrequencyMonths"], fields);
     }
 
     [Fact]
@@ -354,7 +378,7 @@ public sealed class PositionReportsToApiTests : IClassFixture<HrApiFixture>
         }
 
         var saving = UpdateAsync(tenant, b, 1, new { name = "Coordinador", reportsToId = IdOf(a) });
-        await WaitUntilItWaitsForTheTreeAsync(saving);
+        await AdvisoryLockQueue.WaitBehindAsync(holder.Connection, saving, LockWaitTimeout);
         await holder.Transaction.CommitAsync(Ct);
 
         await ProblemAsync(await saving, HttpStatusCode.UnprocessableEntity, "hr.position.reports_to_cycle");
@@ -401,51 +425,17 @@ public sealed class PositionReportsToApiTests : IClassFixture<HrApiFixture>
         return new TreeLock(connection, transaction);
     }
 
-    // Sondeo con tope: la escritura tiene que estar esperando el candado, no sólo demorada. Si termina sin esperar, la prueba falla
-    // diciendo eso.
-    private async Task WaitUntilItWaitsForTheTreeAsync(Task saving)
+    // Cada fila es la lista de campos de una entrada de auditoría del cargo con esa acción.
+    private async Task<List<string[]>> ChangedFieldsAsync(string action, Guid positionId)
     {
-        await using var connection = new NpgsqlConnection(ConnectionString);
-        await connection.OpenAsync(Ct);
-        var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < LockWaitTimeout)
-        {
-            await using var command = new NpgsqlCommand(
-                """
-                SELECT count(*) FROM pg_locks
-                WHERE locktype = 'advisory' AND NOT granted AND classid = @namespace::oid
-                  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                """,
-                connection);
-            command.Parameters.AddWithValue("namespace", PositionTreeLock.Namespace);
-            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
-            {
-                return;
-            }
-
-            Assert.False(saving.IsCompleted, "The write finished without waiting for the position tree lock.");
-            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
-        }
-
-        Assert.Fail("The write never waited for the position tree lock.");
-    }
-
-    // La auditoría no tiene API de lectura acá. Cada fila es la lista de campos de un «hr.settings.updated» del cargo.
-    private async Task<List<string[]>> UpdatedFieldsAsync(Guid positionId)
-    {
-        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(
-            "SELECT row_to_json(a)::text FROM audit.entries a WHERE action = 'hr.settings.updated' AND resource_id = @id",
-            connection);
-        command.Parameters.AddWithValue("id", positionId.ToString());
         var rows = new List<string[]>();
-        await using var reader = await command.ExecuteReaderAsync(Ct);
-        while (await reader.ReadAsync(Ct))
+        foreach (var json in await AuditRowsAsync(_fixture.Factory, positionId.ToString()))
         {
-            using var row = JsonDocument.Parse(reader.GetString(0));
-            rows.Add(row.RootElement.GetProperty("changed_fields").EnumerateArray().Select(field => field.GetString()!).ToArray());
+            using var row = JsonDocument.Parse(json);
+            if (row.RootElement.GetProperty("action").GetString() == action)
+            {
+                rows.Add(row.RootElement.GetProperty("changed_fields").EnumerateArray().Select(field => field.GetString()!).ToArray());
+            }
         }
 
         return rows;
