@@ -176,10 +176,11 @@ public sealed class NotificationsDbContextMappingTests
             name => Assert.True(name.Length <= 64));
     }
 
-    // Spec 2026-12-04 (push de mensaje entrante) §2.6: a delivery names either a task (task and warehouse) or a conversation. The consumers
-    // insert these rows with raw SQL naming the columns, so the names are checked here, and the CHECK keeps a row with neither out.
+    // Spec 2026-12-04 (push de mensaje entrante) §2.6 and spec 982: a delivery names a task (task and warehouse), a conversation or a
+    // restaurant check. The consumers insert these rows with raw SQL naming the columns, so the names are checked here, and the CHECK
+    // keeps a row with none out.
     [Fact]
-    public void APushDeliveryTargetsEitherATaskOrAConversation()
+    public void APushDeliveryTargetsATaskAConversationOrARestaurantCheck()
     {
         using var context = new NotificationsDbContextFactory().CreateDbContext([]);
         var delivery = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(PushDelivery))!;
@@ -188,10 +189,11 @@ public sealed class NotificationsDbContextMappingTests
         Assert.True(columns["task_id"]);
         Assert.True(columns["warehouse_id"]);
         Assert.True(columns["conversation_id"]);
+        Assert.True(columns["restaurant_check_id"]);
         var check = Assert.Single(delivery.GetCheckConstraints());
         Assert.Equal("CK_push_deliveries_target", check.Name);
         Assert.Equal(
-            "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL",
+            "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL OR restaurant_check_id IS NOT NULL",
             check.Sql);
         Assert.True(PushKinds.ConversationMessageReceived.Length <= PushDelivery.KindMaxLength);
     }

@@ -12,6 +12,7 @@ paths:
   - "src/BuildingBlocks/**/PublicLinkTokens.cs"
   - "src/BuildingBlocks/**/RichText/**"
   - "src/Modules/Notifications/**/*Format*"
+  - "src/Modules/Notifications/**/InApp/RestaurantPushConsumer.cs"
   - "src/Modules/Tenancy/**/*Format*"
 ---
 
@@ -424,6 +425,12 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **Cocina (spec 909).** La exclusión de categorías se fija **al enviar** (`check_items.skips_kitchen`, con sus hijas expandidas en
   ese momento): cambiar la configuración no mueve lo ya enviado. Una comanda sale de la lista cuando no queda un plato de cocina en
   `Sent` ni uno cancelado sin entregar hace 10 minutos o menos (`RestaurantLimits.KitchenCancelledVisibleFor`).
+- **Marcar listo publica `pos.check-item.ready.v1`** (spec 982) dentro de la misma transacción, sólo cuando el plato cambia. Su
+  `waiterId` es `KitchenRound.WaiterId` (quien envió esa comanda), no `TableCheck.WaiterId` (quien abrió la mesa). Notifications lo
+  agrupa: omite la fila nueva sólo mientras otra de ese mesero y cuenta siga **sin reclamar** (`attempts = 0`). No quites esa
+  condición: una fila ya reclamada pudo haber preguntado qué estaba listo antes de este plato. La ventana de 15 s cuenta desde que
+  salió el aviso anterior (`COALESCE(completed_at, created_at)`), y un candado de transacción
+  (`AdvisoryLockNamespaces.RestaurantReadyPush`, por tenant, mesero y cuenta) evita dos avisos inmediatos entre réplicas.
 - **El borrador de comanda con IA (spec 980) son dos transacciones con la llamada en medio y no guarda lo dictado** (ni el menú ni la
   respuesta: ni en log, excepción, auditoría o tabla). Al modelo van referencias cortas (`p1`), nunca `variantId`, y la comanda
   dictada viaja sólo como `Question`. Lo que elige se comprueba después de la llamada con `FindManyAsync` y `UnsellableReason`, la

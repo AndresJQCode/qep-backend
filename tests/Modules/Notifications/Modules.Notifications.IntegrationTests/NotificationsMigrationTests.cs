@@ -12,10 +12,15 @@ namespace Modules.Notifications.IntegrationTests;
 /// nullable column and a <c>CHECK</c> every existing row meets. A task delivery written before it stays the same after it, and a row that
 /// names neither a task nor a conversation is refused. The database comes migrated, so the test goes back to the previous migration (the
 /// <c>Down</c>), writes the row the old code would write, and migrates up again.
+///
+/// <para>Spec 982: <c>AddRestaurantPushDeliveries</c> adds a nullable column and widens the same <c>CHECK</c>, with the same two
+/// guarantees.</para>
 /// </summary>
 public sealed class NotificationsMigrationTests
 {
     private const string MigrationSuffix = "_AddConversationPushDeliveries";
+
+    private const string RestaurantMigrationSuffix = "_AddRestaurantPushDeliveries";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -137,6 +142,93 @@ public sealed class NotificationsMigrationTests
 
         Assert.Equal(1L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM notifications.push_deliveries"));
     }
+
+    [Fact]
+    public async Task ARestaurantDeliveryNeedsNoTaskNorConversation()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+
+        await ExecuteAsync(connectionString, $"""
+            INSERT INTO notifications.push_deliveries
+                (id, tenant_id, member_id, kind, restaurant_check_id, dedupe_key, status, attempts, created_at)
+            VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'RestaurantItemsReady',
+                    '{Guid.CreateVersion7()}', 'restaurant-item-ready:x', 'Pending', 0, now())
+            """);
+
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM notifications.push_deliveries"));
+    }
+
+    [Fact]
+    public async Task TheRestaurantUpKeepsTheTaskAndConversationDeliveries()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(PreviousOf(context, RestaurantMigrationSuffix), Ct);
+        await ExecuteAsync(connectionString, TaskAndConversationRows());
+        var before = await RowsAsync(connectionString);
+
+        await migrator.MigrateAsync(null, Ct);
+
+        Assert.Equal(before, await RowsAsync(connectionString));
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(
+                connectionString, "SELECT count(*) FROM notifications.push_deliveries WHERE restaurant_check_id IS NOT NULL"));
+    }
+
+    // The Down (a manual rollback only) deletes the restaurant rows, which the narrower CHECK would refuse.
+    [Fact]
+    public async Task TheDownDropsOnlyTheRestaurantDeliveries()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        await ExecuteAsync(connectionString, TaskAndConversationRows());
+        var before = await RowsAsync(connectionString);
+        await ExecuteAsync(connectionString, $"""
+            INSERT INTO notifications.push_deliveries
+                (id, tenant_id, member_id, kind, restaurant_check_id, dedupe_key, status, attempts, created_at)
+            VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'RestaurantItemsReady',
+                    '{Guid.CreateVersion7()}', 'restaurant-item-ready:x', 'Pending', 0, now())
+            """);
+
+        await migrator.MigrateAsync(PreviousOf(context, RestaurantMigrationSuffix), Ct);
+
+        Assert.Equal(before, await RowsAsync(connectionString));
+
+        await migrator.MigrateAsync(null, Ct);
+
+        Assert.Equal(before, await RowsAsync(connectionString));
+    }
+
+    private static string PreviousOf(NotificationsDbContext context, string suffix)
+    {
+        var migrations = context.Database.GetMigrations().ToList();
+        var target = migrations.Single(id => id.EndsWith(suffix, StringComparison.Ordinal));
+        return migrations[migrations.IndexOf(target) - 1];
+    }
+
+    private static string TaskAndConversationRows() => $"""
+        INSERT INTO notifications.push_deliveries
+            (id, tenant_id, member_id, kind, task_id, warehouse_id, dedupe_key, status, attempts, created_at)
+        VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'WmsTaskUrgent',
+                '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'wms-urgent-free:old', 'Pending', 0, '2026-12-01T12:00:00Z');
+        INSERT INTO notifications.push_deliveries
+            (id, tenant_id, member_id, kind, conversation_id, dedupe_key, status, attempts, created_at)
+        VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'ConversationMessageReceived',
+                '{Guid.CreateVersion7()}', 'messaging-inbound:a', 'Sent', 1, '2026-12-01T13:00:00Z');
+        """;
+
+    // Every column of every row but the new one, so the same text compares before and after the migration.
+    private static Task<string> RowsAsync(string connectionString) =>
+        ScalarAsync<string>(connectionString, """
+            SELECT string_agg((to_jsonb(delivery) - 'restaurant_check_id')::text, ';' ORDER BY delivery.created_at)
+            FROM notifications.push_deliveries AS delivery
+            """);
 
     private static NotificationsDbContext NewContext(string connectionString) =>
         new(new DbContextOptionsBuilder<NotificationsDbContext>()

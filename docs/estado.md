@@ -542,6 +542,11 @@ No fue un solo reporte en verde: cuatro fallas y WMS, cuyo proceso se cayó a la
   en platos del menú, dudas y lo que no existe, sin escribir en la cuenta ni guardar el texto. Tope por miembro de 120 por
   hora y 600 por día (`Pos:RoundDraft`). Migración `AddRoundDraftRequests` (sólo crea). [Spec](superpowers/specs/2026-12-31-restaurant-round-draft-design.md).
   Falta: la suite completa, medir una llamada real al proveedor y la app (https://trello.com/c/z42uHbjD).
+- **Restaurante, aviso de platos listos (982, tarjeta https://trello.com/c/V3C7IvXf):** en `develop` sin push. Marcar listo
+  publica `pos.check-item.ready.v1` y Notifications manda un push sólo con datos al mesero de la comanda, si al enviar sigue
+  activo, con permiso y con algo listo. Migración `AddRestaurantPushDeliveries` (columna que admite nulos y `CHECK` más
+  amplio). [Spec](superpowers/specs/2026-12-31-restaurant-items-ready-push-design.md). Falta: la suite completa, un envío
+  real por FCM y la app (https://trello.com/c/5Fvknktt). Durante el rollout un aviso puede perderse.
 - **Revisión de código, no pruebas:** código postal en la entrega (`1dfaaf3c4`) y abrir la conversación de un cliente
   (`40b5d800`).
 

@@ -85,6 +85,8 @@ public static class NotificationsInfrastructureExtensions
         services.AddSingleton<InAppOutboxConsumer, ConversationsInAppConsumer>();
         // Spec 2026-12-04 (push de mensaje entrante) §2.2: push only, a consumer of its own so it never holds back the bell of assignments.
         services.AddSingleton<InAppOutboxConsumer, ConversationsPushConsumer>();
+        // Spec 982: push only as well, the waiter's ready items.
+        services.AddSingleton<InAppOutboxConsumer, RestaurantPushConsumer>();
         services.AddSingleton<InAppOutboxConsumer, WholesaleInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, BillingInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, SupportInAppConsumer>();

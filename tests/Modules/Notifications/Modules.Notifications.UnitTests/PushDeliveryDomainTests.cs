@@ -50,6 +50,33 @@ public sealed class PushDeliveryDomainTests
     }
 
     [Fact]
+    public void ACreatedRestaurantDeliveryNamesOnlyTheCheck()
+    {
+        var tenant = Guid.CreateVersion7();
+        var member = Guid.CreateVersion7();
+        var check = Guid.CreateVersion7();
+
+        var row = PushDelivery.CreateForRestaurantCheck(tenant, member, check, "restaurant-item-ready:" + Guid.NewGuid(), Now);
+
+        Assert.Equal("RestaurantItemsReady", row.Kind);
+        Assert.Equal((tenant, member, check), (row.TenantId, row.MemberId, row.RestaurantCheckId));
+        Assert.Null(row.TaskId);
+        Assert.Null(row.WarehouseId);
+        Assert.Null(row.ConversationId);
+        Assert.Null(row.InAppNotificationId);
+        Assert.Equal(PushDeliveryStatus.Pending, row.Status);
+        Assert.Equal(Now, row.CreatedAt);
+    }
+
+    // skip_reason is a varchar(32).
+    [Fact]
+    public void TheNothingReadyReasonFitsItsColumn()
+    {
+        Assert.Equal("nothing_ready", PushSkipReasons.NothingReady);
+        Assert.True(PushSkipReasons.NothingReady.Length <= 32);
+    }
+
+    [Fact]
     public void AConversationDeliveryNeedsADedupeKey() =>
         Assert.Throws<ArgumentException>(() =>
             PushDelivery.CreateForConversation(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), " ", Now));

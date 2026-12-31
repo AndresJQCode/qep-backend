@@ -14,6 +14,9 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// <para>Spec 2026-12-04 (push de mensaje entrante) §3: an inbound message's push carries <c>kind</c>, <c>tenantId</c>,
 /// <c>conversationId</c> and, only when there is one, <c>contactName</c>; never a task, a bell entry or the message text. It lives
 /// <see cref="ConversationTimeToLive"/> and collapses by conversation, so a phone back online gets one notice per chat, the last.</para>
+///
+/// <para>Spec 982: the push of a waiter's ready items carries <c>kind</c>, <c>tenantId</c>, <c>checkId</c> and always <c>tableName</c>.
+/// It lives <see cref="RestaurantTimeToLive"/> and collapses by check.</para>
 /// </summary>
 internal static partial class FcmMessages
 {
@@ -27,6 +30,14 @@ internal static partial class FcmMessages
     /// <c>INVALID_ARGUMENT</c> because it assumes a fixed body of ours, so the name is kept short and on one line.</summary>
     internal const int ContactNameMaxLength = 100;
 
+    /// <summary>Short: a phone back online half an hour later would announce plates already served, and FCM does not re-check.</summary>
+    internal static readonly TimeSpan RestaurantTimeToLive = TimeSpan.FromMinutes(10);
+
+    internal const int TableNameMaxLength = 40;
+
+    /// <summary>The app drops an incomplete message, so an empty name still names a table.</summary>
+    internal const string TableNameFallback = "Mesa";
+
     internal static Message Build(PushMessage message, string token)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -34,9 +45,13 @@ internal static partial class FcmMessages
 
         return message switch
         {
-            { TaskId: { } taskId, WarehouseId: { } warehouseId } => ForTask(message, taskId, warehouseId, token),
-            { TaskId: null, WarehouseId: null, ConversationId: { } conversationId } => ForConversation(message, conversationId, token),
-            _ => throw new ArgumentException("A push names a task and its warehouse, or a conversation.", nameof(message)),
+            { TaskId: { } taskId, WarehouseId: { } warehouseId, CheckId: null } => ForTask(message, taskId, warehouseId, token),
+            { TaskId: null, WarehouseId: null, ConversationId: { } conversationId, CheckId: null } =>
+                ForConversation(message, conversationId, token),
+            { TaskId: null, WarehouseId: null, ConversationId: null, CheckId: { } checkId } =>
+                ForRestaurantCheck(message, checkId, token),
+            _ => throw new ArgumentException(
+                "A push names a task and its warehouse, a conversation or a restaurant check.", nameof(message)),
         };
     }
 
@@ -65,12 +80,26 @@ internal static partial class FcmMessages
             ["tenantId"] = message.TenantId.ToString("D"),
             ["conversationId"] = conversationId.ToString("D"),
         };
-        if (ContactName(message.ContactName) is { Length: > 0 } contactName)
+        if (OneLine(message.ContactName, ContactNameMaxLength) is { Length: > 0 } contactName)
         {
             data["contactName"] = contactName;
         }
 
         return Addressed(token, data, ConversationTimeToLive, conversationId);
+    }
+
+    private static Message ForRestaurantCheck(PushMessage message, Guid checkId, string token)
+    {
+        var tableName = OneLine(message.TableName, TableNameMaxLength);
+        var data = new Dictionary<string, string>
+        {
+            ["kind"] = message.Kind,
+            ["tenantId"] = message.TenantId.ToString("D"),
+            ["checkId"] = checkId.ToString("D"),
+            ["tableName"] = tableName.Length > 0 ? tableName : TableNameFallback,
+        };
+
+        return Addressed(token, data, RestaurantTimeToLive, checkId);
     }
 
     private static Message Addressed(string token, Dictionary<string, string> data, TimeSpan timeToLive, Guid collapseKey)
@@ -93,8 +122,8 @@ internal static partial class FcmMessages
     }
 
     // The same «one line» rule as the WhatsApp templates (TaskNoticeWhatsAppSender.OneLine, in Bootstrapper, which this module cannot
-    // reference): any run of whitespace becomes one space. Cut at ContactNameMaxLength without splitting a surrogate pair.
-    private static string ContactName(string? value)
+    // reference): any run of whitespace becomes one space. Cut at maxLength without splitting a surrogate pair.
+    private static string OneLine(string? value, int maxLength)
     {
         if (value is null)
         {
@@ -102,12 +131,12 @@ internal static partial class FcmMessages
         }
 
         var oneLine = Whitespace().Replace(value, " ").Trim();
-        if (oneLine.Length <= ContactNameMaxLength)
+        if (oneLine.Length <= maxLength)
         {
             return oneLine;
         }
 
-        var length = char.IsHighSurrogate(oneLine[ContactNameMaxLength - 1]) ? ContactNameMaxLength - 1 : ContactNameMaxLength;
+        var length = char.IsHighSurrogate(oneLine[maxLength - 1]) ? maxLength - 1 : maxLength;
         return oneLine[..length].TrimEnd();
     }
 

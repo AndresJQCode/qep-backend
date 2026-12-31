@@ -11,6 +11,7 @@ public sealed class MarkCheckItemReadyHandler(
     IFloorRepository floors,
     IPosUnitOfWork unitOfWork,
     IPosAuditPublisher auditPublisher,
+    ICheckItemEventPublisher checkItemEvents,
     IRestaurantRealtime realtime,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
@@ -31,12 +32,15 @@ public sealed class MarkCheckItemReadyHandler(
         var check = await CheckByItem.LockAsync(checks, command.TenantId, command.ItemId, cancellationToken);
 
         var now = clock.UtcNow;
+        // La comanda del plato: dice a quién avisar y es lo que se responde.
+        var round = check.Rounds.Single(candidate => candidate.Items.Any(item => item.Id == itemId));
         if (check.MarkItemReady(itemId, member, now))
         {
             var item = check.FindItem(itemId);
             auditPublisher.Publish(
                 command.TenantId, executionContext.SubjectId, "restaurant.item.ready", "check_item",
                 item.Id.Value.ToString(), "success", CheckItemAudit.FieldsOf(check, item), now);
+            checkItemEvents.PublishReady(round, item, now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             // Cocina también: puede haber otras pantallas mirando.
@@ -45,7 +49,6 @@ public sealed class MarkCheckItemReadyHandler(
         }
 
         // La comanda y no la cuenta: la cocina no tiene restaurant.table.read y la cuenta lleva precios.
-        var round = check.Rounds.Single(candidate => candidate.Items.Any(item => item.Id == itemId));
         var tableName = await TableCheckDetails.TableNameAsync(check, floors, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         return KitchenTickets.ToDto(round, tableName, calendar);
