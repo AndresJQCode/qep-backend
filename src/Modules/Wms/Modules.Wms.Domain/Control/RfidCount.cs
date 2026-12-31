@@ -34,7 +34,10 @@ public sealed class RfidCount
 
     public IReadOnlyList<RfidCountLine> Lines => _lines;
 
+    /// <summary>El <paramref name="id"/> lo pone quien cuenta: la auditoría de los ajustes que propone ya lo nombra antes de que
+    /// existan las líneas.</summary>
     public static RfidCount Create(
+        Guid id,
         Guid tenantId,
         WarehouseId warehouse,
         LocationId rack,
@@ -50,7 +53,7 @@ public sealed class RfidCount
 
         var count = new RfidCount
         {
-            Id = Guid.CreateVersion7(),
+            Id = id,
             TenantId = tenantId,
             WarehouseId = warehouse,
             RackId = rack,

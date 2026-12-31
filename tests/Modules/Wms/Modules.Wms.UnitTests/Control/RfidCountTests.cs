@@ -9,6 +9,7 @@ public sealed class RfidCountTests
     [Fact]
     public void ACountKeepsWhoWhereWhenAndItsResult()
     {
+        var id = Guid.CreateVersion7();
         var tenant = Guid.CreateVersion7();
         var warehouse = WarehouseId.New();
         var rack = LocationId.New();
@@ -20,8 +21,9 @@ public sealed class RfidCountTests
         var result = new RfidCountResult(variant, 18, 19, 19, 20, RfidCountStatus.Differs, null);
 
         var count = RfidCount.Create(
-            tenant, warehouse, rack, member, "c72-01", occurred, recorded, 2, [RfidCountLine.Create(result, adjustment)]);
+            id, tenant, warehouse, rack, member, "c72-01", occurred, recorded, 2, [RfidCountLine.Create(result, adjustment)]);
 
+        Assert.Equal(id, count.Id);
         Assert.Equal(
             (tenant, warehouse, rack, member, "c72-01", 2),
             (count.TenantId, count.WarehouseId, count.RackId, count.CountedBy, count.DeviceId, count.UnknownTags));
