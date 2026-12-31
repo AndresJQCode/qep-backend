@@ -691,6 +691,25 @@ internal sealed partial class TaskWorld
                     .Distinct(),
             ]);
 
+        public Task<IReadOnlyList<Modules.Wms.Domain.Control.AskedCount>> FindLastCountsAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            IReadOnlyCollection<Modules.Wms.Domain.Inventory.StockKey> keys,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Control.AskedCount>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId
+                        && task.Type == WarehouseTaskType.Count
+                        && task.WarehouseId.Value == warehouseId)
+                    .SelectMany(task => task.Lines.Select(line => (
+                        Key: new Modules.Wms.Domain.Inventory.StockKey(
+                            task.OwnerId.Value, line.FromLocationId.Value, line.VariantId!.Value, line.LotId?.Value, line.StockStatus),
+                        task.CreatedAt)))
+                    .GroupBy(asked => asked.Key)
+                    .Select(group => new Modules.Wms.Domain.Control.AskedCount(group.Key, group.Max(asked => asked.CreatedAt))),
+            ]);
+
         public Task<bool> HasMemberClaimedAsync(Guid tenantId, Guid taskId, Guid memberId, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, taskId)?.Events.Any(value => value.Kind == TaskEventKind.Claimed && value.MemberId == memberId) == true);
 

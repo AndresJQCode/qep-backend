@@ -639,6 +639,43 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
 
     private sealed record OpenCountRow(Guid TaskId, Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus);
 
+    public async Task<IReadOnlyList<AskedCount>> FindLastCountsAsync(
+        Guid tenantId, Guid warehouseId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        var locations = keys.Select(key => key.LocationId).Distinct().ToArray();
+        var variants = keys.Select(key => key.VariantId).Distinct().ToArray();
+        var rows = await dbContext.Database
+            .SqlQuery<LastCountRow>(
+                $"""
+                SELECT t.owner_id AS "OwnerId", l.from_location_id AS "LocationId", l.variant_id AS "VariantId", l.lot_id AS "LotId",
+                       l.stock_status AS "StockStatus", max(t.created_at) AS "LastAskedAt"
+                FROM wms.tasks t
+                JOIN wms.task_lines l ON l.task_id = t.id
+                WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId} AND t.type = 'Count'
+                  AND l.from_location_id = ANY({locations}) AND l.variant_id = ANY({variants})
+                GROUP BY t.owner_id, l.from_location_id, l.variant_id, l.lot_id, l.stock_status
+                """)
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. rows
+                .Where(row => Enum.TryParse<StockStatus>(row.StockStatus, out _))
+                .Select(row => new AskedCount(
+                    new StockKey(row.OwnerId, row.LocationId, row.VariantId, row.LotId, Enum.Parse<StockStatus>(row.StockStatus)),
+                    row.LastAskedAt)),
+        ];
+    }
+
+    private sealed record LastCountRow(
+        Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus, DateTimeOffset LastAskedAt);
+
     public Task<WarehouseTask?> FindInProgressOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         WithLines(OfTenant(tenantId))
             .FirstOrDefaultAsync(

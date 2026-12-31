@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
@@ -251,6 +252,46 @@ public sealed class TaskCandidateQueryTests
         // Un Move sobre la misma clave nunca es un Count.
         await a.SaveAsync(a.Move());
         Assert.Null(await FindAsync(s.BinA, null));
+    }
+
+    [Fact]
+    public async Task FindLastCountsAsyncReturnsTheNewestOfEachKey()
+    {
+        await using var a = await ArrangeTasksAsync();
+        var s = a.Setup;
+        var lot = await CreateLotAsync(a.Factory, s, s.VariantId, "L-1");
+        var older = NewCount(s, s.BinA, createdAt: Now.AddDays(-3));
+        var newer = NewCount(s, s.BinA, createdAt: Now.AddDays(-2));
+        var cancelled = NewCount(s, a.Destination, createdAt: Now.AddDays(-1));
+        var open = NewCount(s, s.BinA, lot: lot, createdAt: Now.AddHours(-4));
+        // El Move sale del mismo slot y es más nuevo que todos los conteos.
+        await a.SaveAsync(older, newer, cancelled, open, a.Move());
+        await ExecuteAsync(
+            a.Database,
+            """
+            UPDATE wms.task_lines SET line_status = 'Done', quantity_counted = 1 WHERE task_id IN (@older, @newer);
+            UPDATE wms.tasks SET status = 'Done', completed_at = now() WHERE id IN (@older, @newer);
+            UPDATE wms.tasks SET status = 'Cancelled', cancelled_at = now() WHERE id = @cancelled
+            """,
+            ("older", older.Id),
+            ("newer", newer.Id),
+            ("cancelled", cancelled.Id));
+        await using var scope = a.Factory.Services.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>();
+
+        StockKey KeyAt(Guid location, Guid? withLot = null) =>
+            new(s.OwnerId, location, s.VariantId, withLot, StockStatus.Available);
+        StockKey[] keys = [KeyAt(s.BinA), KeyAt(a.Destination)];
+
+        Assert.Equal(
+            [
+                new AskedCount(KeyAt(s.BinA), Now.AddDays(-2)),
+                new AskedCount(KeyAt(a.Destination), Now.AddDays(-1)),
+                new AskedCount(KeyAt(s.BinA, lot), Now.AddHours(-4)),
+            ],
+            (await tasks.FindLastCountsAsync(s.TenantId, s.WarehouseId, keys, Ct)).OrderBy(found => found.LastAskedAt));
+        Assert.Empty(await tasks.FindLastCountsAsync(s.TenantId, Guid.CreateVersion7(), keys, Ct));
+        Assert.Empty(await tasks.FindLastCountsAsync(Guid.CreateVersion7(), s.WarehouseId, keys, Ct));
     }
 
     [Fact]
