@@ -592,11 +592,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (huso, Catalog: se piden antes); lo cuida `RfidCountPoolTests`. La excepción es Catalog cuando entre la lectura sin candado y la de
   adentro aparece una variante que no se había pedido: se pide con el candado puesto.
 - **Quien contó por RFID no aprueba:** quién no aprueba sale de `CountVarianceInvolvement` (lo usa `ApproveAdjustmentHandler`): los
-  reportantes de lo que verificaba el `Count` de origen; quienes reportaron los conteos que rehace (`recount_task_id`); las membresías de todo
+  reportantes de lo que verificaba el `Count` de origen; quienes reportaron los conteos que rehace (`recount_task_id`), incluidos los de la
+  misma clave cuyo recuento se **canceló** (el conteo que se abre después no los enlaza: no los filtres sólo por el `Count` de origen); las membresías de todo
   `RfidCount` con una línea en cualquiera de esos ajustes o que dejó o reutilizó su `Count` (un conteo repetido reutiliza el ajuste de otro);
   y, si hubo RFID, quienes reportaron cualquier novedad de la misma clave, en cualquier estado, más quienes contaron por RFID las de esa
   clave que quedaron viejas: un ajuste por RFID no sale de un `Count` que las enlace. Sí puede contar ese `Count`: DA-45 es de quien reportó
   una novedad, y la respuesta del RFID no le dice qué falta.
+- **Límites conocidos de «quién no aprueba»:** (1) los recuentos abiertos, o con el ajuste propuesto, al desplegar la 988 conservan la regla
+  vieja: `recount_task_id` no se rellena; (2) anterior a la 988: si se cancela el `Count` de quien reportó un faltante y otra novedad de la misma
+  clave abre otro, quien reportó primero puede aprobar ese ajuste; (3) anterior a la 988: quien tiene a la vez `wms.adjustment.propose` y
+  `wms.adjustment.approve` puede proponer a mano la misma diferencia con `autoApprove`.
 - **El conteo por RFID resuelve por slot (976):** lo que difiere y no cabe en una clave deja un `Count` por clave
   (`RfidCountRules.SlotsToCount`: sin ubicaciones con placa, sin claves negativas, `Available`+`Received` juntos en el muelle), con origen
   `RfidCount` y hasta 200 nuevos por envío (lo que no cupo entra en otro envío sólo mientras los primeros sigan abiertos); un no esperado con slot propone la entrada (por lote, un `Count`). Candados: `rfid-count` →

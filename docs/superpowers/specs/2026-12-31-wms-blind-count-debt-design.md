@@ -112,6 +112,13 @@ se queda: el sistema sólo pone el número de la tarea o el nombre del conteo.
 4. **Sólo si hubo RFID** (la novedad no tiene `SourceTaskId`, o el punto 3 trajo a alguien): quienes reportaron cualquier novedad de la misma clave;
    y, de las `CountVariance` de esa clave que tienen `RecountTaskId`, también quienes las contaron por RFID.
 
+**Desviaciones del punto 4 y del punto 2** (al implementar y revisar):
+- De esas `CountVariance` con `RecountTaskId` se excluye además a quien **dejó o reutilizó por RFID su `Count` de origen**. Motivo: quien leyó
+  dos slots podía aprobar el recuento que después se hizo por RFID, contra CA-3.
+- **Recuento cancelado.** Las `CountVariance` de la misma clave cuyo `RecountTaskId` es un `Count` `Cancelled` cuentan como rehechas por el
+  conteo que sigue (entran al punto 2 y al 3, haya habido RFID o no). Motivo: el `Count` que se abre después no las enlaza, así que quien había
+  contado podía aprobar su ajuste. Sin migración: se lee el estado de la tarea, filtrado por tenant.
+
 **Misma clave:** tenant, dueño, ubicación y variante iguales; el estado, uno de `BlindCount.StatusesCountedWith` (una novedad sin estado cuenta como
 `Available`, como en `CountVerificationHook`); el lote igual o nulo en la novedad, y cualquiera si la clave no tiene lote. Va en cualquier estado y
 sin límite de fecha, y `Guid.Empty` (el sistema) no cuenta.

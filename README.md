@@ -10384,8 +10384,14 @@ lote, con `quantityDelta`, `status`, `capturedUom` y `capturedQty` nulos y `seri
 había ni lo que hay, y el 422 `wms.stock.insufficient` no trae `available`. Con el permiso, todo llega completo.
 
 **Quién no aprueba un ajuste de conteo** (422 `wms.incident.self_resolution`; se comparan membresías): quien contó o reportó el faltante;
-quien contó en los conteos que ese ajuste rehace (cuando el saldo cambió y se pidió otro); quien contó o mandó a contar por RFID; y, si hubo
-RFID, quien reportó cualquier novedad de la misma clave (dueño, ubicación, variante, lote y estado), aunque ya esté cerrada.
+quien contó en los conteos que ese ajuste rehace (cuando el saldo cambió y se pidió otro, aunque ese recuento se haya cancelado y lo haga un
+conteo posterior); quien contó o mandó a contar por RFID; y, si hubo RFID, quien reportó cualquier novedad de la misma clave (dueño,
+ubicación, variante, lote y estado), aunque ya esté cerrada.
+
+**Límites conocidos.** Los recuentos abiertos, o con el ajuste propuesto, al desplegar conservan la regla anterior (la columna del enlace no se
+rellena). Si se cancela el `Count` de quien reportó un faltante y otra novedad de la misma clave abre otro, quien reportó primero puede aprobar
+ese ajuste. Quien tiene a la vez `wms.adjustment.propose` y `wms.adjustment.approve` puede proponer a mano la misma diferencia con
+`autoApprove`. Los dos últimos son anteriores a este cambio.
 
 **`Idempotency-Key`.** Sin header en una ruta IK: 428 `wms.idempotency_key_required`. Misma clave y mismo cuerpo: la respuesta guardada
 con **200** (aunque el original fuera 201). Misma clave con otro cuerpo: 409 `wms.idempotency_key_reused`. El `request_hash` sale del DTO
