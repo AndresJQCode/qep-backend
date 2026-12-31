@@ -47,7 +47,11 @@ public sealed class ApproveAdjustmentHandler(
                 : [];
             // Un conteo por RFID que encuentra la misma diferencia reutiliza el ajuste: quien lo envió también contó.
             var counters = await rfidCounts.ListCountersOfAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken);
-            variance.EnsureNotInvolvedInApproval(member, [.. reporters, .. counters]);
+            // Y quien dejó o reutilizó por RFID el Count del que salió provocó la diferencia, la haya contado él u otra persona.
+            var requesters = variance.SourceTaskId is { } sourceTaskId
+                ? await rfidCounts.ListCountersOfTaskAsync(command.TenantId, sourceTaskId, cancellationToken)
+                : [];
+            variance.EnsureNotInvolvedInApproval(member, [.. reporters, .. counters, .. requesters]);
         }
 
         var now = clock.UtcNow;

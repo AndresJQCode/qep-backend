@@ -16,4 +16,13 @@ internal sealed class RfidCountRepository(WmsDbContext dbContext) : IRfidCountRe
             .Select(count => count.CountedBy)
             .Distinct()
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> ListCountersOfTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        await dbContext.RfidCounts
+            .AsNoTracking()
+            .Where(count => count.TenantId == tenantId && count.Lines.Any(line => line.Tasks.Any(task => task.TaskId == taskId)))
+            .Select(count => count.CountedBy)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 }

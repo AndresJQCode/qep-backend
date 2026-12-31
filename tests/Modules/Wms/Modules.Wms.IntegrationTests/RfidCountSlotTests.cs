@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.RfidCountTestSupport;
 using static Modules.Wms.IntegrationTests.RfidTagTestSupport;
@@ -196,5 +199,213 @@ public sealed class RfidCountSlotTests
         var adjustment = Assert.Single((await AdjustmentsAsync(s.Manager)).Items);
         var line = Assert.Single(adjustment.Lines);
         Assert.Equal((plan.Bin2A, product.Id, -2m), (line.LocationId, line.VariantId, line.QuantityDelta));
+    }
+
+    [Fact]
+    public async Task ReadingAgainReturnsTheSameOpenCounts()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        string[] epcs = [.. product.Epcs.Take(18)];
+        var first = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs);
+        var (_, counter) = await SeedCounterAsync(factory);
+        using var _c = counter;
+        var taken = await NextAsync(counter, s.WarehouseId);
+        Assert.Equal("InProgress", taken.Status);
+
+        var again = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs);
+
+        Assert.Equal(Assert.Single(first.Items).TaskNumbers, Assert.Single(again.Items).TaskNumbers);
+        Assert.Equal(2, (await CountTasksAsync(database)).Count);
+    }
+
+    [Fact]
+    public async Task ACountOpenedByAnIncidentIsReused()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        var (_, operatorClient) = await SeedOperatorAsync(factory);
+        using var _o = operatorClient;
+        using var report = new HttpRequestMessage(HttpMethod.Post, $"{WmsUrl()}/incidents")
+        {
+            Content = JsonContent.Create(new
+            {
+                warehouseId = s.WarehouseId,
+                type = "LocationMismatch",
+                locationId = plan.Bin1A,
+                variantId = product.Id,
+                note = "No está donde debería",
+                occurredAt = DateTimeOffset.UtcNow,
+                deviceId = "zebra-01",
+            }),
+        };
+        report.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var reported = await operatorClient.SendAsync(report, Ct);
+        Assert.True(reported.StatusCode == HttpStatusCode.Created, await BodyAsync(reported));
+        var opened = Assert.Single(await CountTasksAsync(database));
+
+        var count = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, [.. product.Epcs.Take(18)]);
+
+        var numbers = Assert.Single(count.Items).TaskNumbers;
+        Assert.Equal(2, numbers.Count);
+        Assert.Contains(opened.Number, numbers);
+        var tasks = await CountTasksAsync(database);
+        Assert.Equal(["Incident", "RfidCount"], tasks.Select(task => task.SourceType));
+    }
+
+    [Fact]
+    public async Task AClosedCountIsNotReused()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        string[] epcs = [.. product.Epcs.Take(18)];
+        var first = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs);
+        var (_, counter) = await SeedCounterAsync(factory);
+        using var _c = counter;
+        var taken = await NextAsync(counter, s.WarehouseId);
+        var counted = await CountAsync(counter, taken, taken.Lines[0].FromLocationId == plan.Bin1A ? 12m : 8m);
+        Assert.True(counted.StatusCode == HttpStatusCode.OK, await BodyAsync(counted));
+
+        var again = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs);
+
+        var numbers = Assert.Single(again.Items).TaskNumbers;
+        Assert.Equal(2, numbers.Count);
+        Assert.DoesNotContain(taken.Number, numbers);
+        Assert.Single(numbers.Except(Assert.Single(first.Items).TaskNumbers));
+        Assert.Equal(3, (await CountTasksAsync(database)).Count);
+    }
+
+    [Fact]
+    public async Task TheSameKeyLeavesTheSameTasks()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        var body = SubmitBody(plan.Rack, [.. product.Epcs.Take(18)]);
+        var key = Guid.NewGuid().ToString();
+
+        var first = await SubmitRawAsync(s.Manager, s.WarehouseId, body, key);
+        var second = await SubmitRawAsync(s.Manager, s.WarehouseId, body, key);
+
+        Assert.True(first.StatusCode == HttpStatusCode.OK, await BodyAsync(first));
+        Assert.True(second.StatusCode == HttpStatusCode.OK, await BodyAsync(second));
+        // La repetición sale del recibo (jsonb), que no conserva el orden de las propiedades.
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(await BodyAsync(first)), JsonNode.Parse(await BodyAsync(second))));
+        Assert.Equal(2, (await CountTasksAsync(database)).Count);
+        Assert.Equal(2L, await CountRowsAsync(database, "rfid_count_tasks"));
+    }
+
+    // La que manda: el envío espera a quien está abriendo el Count de uno de sus slots y devuelve ese mismo.
+    [Fact]
+    public async Task ACountWaitsForWhoeverIsOpeningTheSameSlot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+        var recorder = scope.ServiceProvider.GetRequiredService<TaskIncidentRecorder>();
+        var target = await recorder.LockCountTargetAsync(
+            s.TenantId, s.WarehouseId, s.OwnerId, plan.Bin1A, product.Id, null, StockStatus.Available, Ct);
+
+        var submit = SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, [.. product.Epcs.Take(18)]));
+        Assert.NotSame(submit, await Task.WhenAny(submit, Task.Delay(TimeSpan.FromMilliseconds(500), Ct)));
+        var opened = await recorder.OpenCountsAsync(
+            s.TenantId, [target!], TaskSourceType.Manual, Guid.CreateVersion7(), DateOnly.FromDateTime(DateTime.UtcNow), 1,
+            DateTimeOffset.UtcNow, Ct);
+        await unitOfWork.SaveChangesAsync(Ct);
+        var response = await submit;
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var item = Assert.Single((await Tasks.TaskApiSupport.ReadAsync<RfidCountDto>(response)).Items);
+        Assert.Contains(Assert.Single(opened).Number, item.TaskNumbers);
+        Assert.Equal(2, (await CountTasksAsync(database)).Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoSimultaneousCountsLeaveTheSameTasks(bool sameKey)
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        var body = SubmitBody(plan.Rack, [.. product.Epcs.Take(18)]);
+        var key = Guid.NewGuid().ToString();
+
+        var responses = await Task.WhenAll(
+            SubmitRawAsync(s.Manager, s.WarehouseId, body, key),
+            SubmitRawAsync(s.Manager, s.WarehouseId, body, sameKey ? key : Guid.NewGuid().ToString()));
+
+        var numbers = new List<IReadOnlyList<string>>();
+        foreach (var response in responses)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+            numbers.Add(Assert.Single((await Tasks.TaskApiSupport.ReadAsync<RfidCountDto>(response)).Items).TaskNumbers);
+        }
+
+        Assert.Equal(2, numbers[0].Count);
+        Assert.Equal(numbers[0], numbers[1]);
+        Assert.Equal(2, (await CountTasksAsync(database)).Count);
+    }
+
+    // DA-17 y DA-47: quien leyó la estantería provocó la diferencia que el Count encontró, aunque la haya contado otra persona.
+    [Fact]
+    public async Task WhoeverCountedByRfidCannotApproveWhatTheSlotCountFound()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, product) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        string[] rfid =
+            [WmsPermissions.DocumentRead, WmsPermissions.CountPerform, WmsPermissions.AdjustmentApprove];
+        var (_, first) = await SeedMemberAsync(factory, "01900000-0000-7000-8000-000000000031", rfid);
+        var (_, second) = await SeedMemberAsync(factory, "01900000-0000-7000-8000-000000000032", rfid);
+        var (_, counter) = await SeedCounterAsync(factory);
+        var (_, approver) = await SeedMemberAsync(
+            factory,
+            "01900000-0000-7000-8000-000000000033",
+            WmsPermissions.DocumentRead,
+            WmsPermissions.AdjustmentApprove);
+        using var _a = first;
+        using var _b = second;
+        using var _c = counter;
+        using var _d = approver;
+        string[] epcs = [.. product.Epcs.Take(18)];
+        var sent = await SubmitAsync(first, s.WarehouseId, plan.Rack, epcs);
+        var reused = await SubmitAsync(second, s.WarehouseId, plan.Rack, epcs);
+        Assert.Equal(Assert.Single(sent.Items).TaskNumbers, Assert.Single(reused.Items).TaskNumbers);
+
+        // Quien contó por RFID sí puede contar un slot; el que falta lo cuenta otra persona.
+        var own = await NextAsync(first, s.WarehouseId);
+        var counted = await CountAsync(first, own, own.Lines[0].FromLocationId == plan.Bin1A ? 12m : 8m);
+        Assert.True(counted.StatusCode == HttpStatusCode.OK, await BodyAsync(counted));
+        var other = await NextAsync(counter, s.WarehouseId);
+        var shorted = await CountAsync(counter, other, other.Lines[0].FromLocationId == plan.Bin1A ? 10m : 6m);
+        Assert.True(shorted.StatusCode == HttpStatusCode.OK, await BodyAsync(shorted));
+        var adjustment = Assert.Single((await AdjustmentsAsync(s.Manager)).Items);
+
+        foreach (var involved in new[] { first, second })
+        {
+            var denied = await AdjustmentTestSupport.ActionRawAsync(
+                involved, adjustment.Id, "approve", new { version = adjustment.Version });
+            Assert.True(denied.StatusCode == HttpStatusCode.UnprocessableEntity, await BodyAsync(denied));
+            Assert.Equal("wms.incident.self_resolution", await CodeOfAsync(denied));
+        }
+
+        var approved = await AdjustmentTestSupport.ActionRawAsync(
+            approver, adjustment.Id, "approve", new { version = adjustment.Version });
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
     }
 }
