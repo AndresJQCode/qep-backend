@@ -72,6 +72,30 @@ public sealed class RoundDraftMenuTests
     }
 
     [Fact]
+    public void ATwoLetterDishMatchesExactly()
+    {
+        var menu = RoundDraftMenu.Select(
+            [Product("Ajiaco"), Product("Ternera"), Product("Té")], "me regalas un té", 2);
+
+        Assert.Equal(["Té"], NamesSent(menu));
+    }
+
+    [Fact]
+    public void ATwoLetterDishKeepsItsTurnInABigMenu()
+    {
+        List<RestaurantMenuProduct> products =
+        [
+            .. Enumerable.Range(1, 400).Select(number => Product($"Hamburguesa {number:000}")),
+            Product("Té"),
+        ];
+
+        var names = NamesSent(RoundDraftMenu.Select(products, "una hamburguesa y un té", 10));
+
+        Assert.Equal(10, names.Length);
+        Assert.Contains("Té", names);
+    }
+
+    [Fact]
     public void NothingAlikeSendsAnEmptyMenu()
     {
         var menu = RoundDraftMenu.Select([Product("Caramelo"), Product("Ajiaco")], "una carne, por favor", 1);

@@ -16,12 +16,16 @@ internal sealed record RoundDraftMenu(string InputJson, IReadOnlyDictionary<stri
     /// <summary>Cuántos productos se leen como máximo del catálogo.</summary>
     public const int MaxRead = 5000;
 
-    private const int MinWordLength = 3;
+    // Una palabra de 2 letras («té») sólo cuenta si es igual; las demás comparan el prefijo, de 3 o más.
+    private const int MinWordLength = 2;
+
+    private const int MinPrefixLength = 3;
 
     private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
     {
         "una", "uno", "unas", "unos", "dos", "tres", "cuatro", "cinco", "con", "sin", "para", "por", "favor", "los", "las", "del", "que",
-        "mejor", "regalas", "regala", "quiero", "dame", "nos", "mas", "pero",
+        "mejor", "regalas", "regala", "quiero", "dame", "nos", "mas", "pero", "un", "de", "la", "el", "me", "no", "en", "lo", "le", "al",
+        "se", "si", "ya", "es", "mi", "su", "da",
     };
 
     // Deja las tildes y escapa < y >: un nombre de producto no puede cerrar la marca de los datos.
@@ -60,11 +64,16 @@ internal sealed record RoundDraftMenu(string InputJson, IReadOnlyDictionary<stri
     private static List<RestaurantMenuProduct> Closest(IReadOnlyList<RestaurantMenuProduct> products, string text, int max)
     {
         var dictated = Words(text);
+        // Muchos productos comparten categoría: sus palabras se sacan una vez.
+        var categories = products
+            .Select(product => product.CategoryName ?? string.Empty)
+            .Distinct(StringComparer.Ordinal)
+            .ToDictionary(category => category, Words, StringComparer.Ordinal);
         var scored = products
             .Select(product =>
             {
                 var name = Words(product.Name);
-                var category = Words(product.CategoryName ?? string.Empty);
+                var category = categories[product.CategoryName ?? string.Empty];
                 double[] scores = [.. dictated.Select(word => Score(word, name, category))];
                 return (Product: product, Scores: scores, Total: scores.Sum());
             })
@@ -112,13 +121,18 @@ internal sealed record RoundDraftMenu(string InputJson, IReadOnlyDictionary<stri
     private static double Similarity(string left, string right)
     {
         var shorter = Math.Min(left.Length, right.Length);
+        if (shorter < MinPrefixLength)
+        {
+            return string.Equals(left, right, StringComparison.Ordinal) ? 1 : 0;
+        }
+
         var prefix = 0;
         while (prefix < shorter && left[prefix] == right[prefix])
         {
             prefix++;
         }
 
-        return prefix >= Math.Max(MinWordLength, shorter - 1) ? (double)prefix / Math.Max(left.Length, right.Length) : 0;
+        return prefix >= Math.Max(MinPrefixLength, shorter - 1) ? (double)prefix / Math.Max(left.Length, right.Length) : 0;
     }
 
     // Minúsculas, sin tildes, partidas por lo que no sea letra o dígito, sin repetir y sin palabras vacías.
