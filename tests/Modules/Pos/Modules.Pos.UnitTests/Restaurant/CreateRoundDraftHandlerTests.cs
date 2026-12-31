@@ -196,6 +196,7 @@ public sealed class CreateRoundDraftHandlerTests
             case RestaurantAiOutcome.RateLimited:
                 var limited = Assert.IsType<RoundDraftRateLimitedException>(error);
                 Assert.Equal(code, limited.Code);
+                Assert.Equal("El servicio de IA está ocupado. Intenta de nuevo en un momento.", limited.Message);
                 Assert.Equal(TimeSpan.FromSeconds(retrySeconds ?? 30), limited.RetryAfter);
                 break;
             default:

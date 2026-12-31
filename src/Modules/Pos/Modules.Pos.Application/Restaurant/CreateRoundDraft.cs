@@ -99,7 +99,8 @@ public sealed class CreateRoundDraftHandler(
             RoundDraftRequestStatus.Ok => draft!,
             RoundDraftRequestStatus.Unavailable => throw Unavailable(),
             RoundDraftRequestStatus.RateLimited =>
-                throw new RoundDraftRateLimitedException(result.RetryAfter ?? ProviderRetryAfter),
+                throw new RoundDraftRateLimitedException(
+                    result.RetryAfter ?? ProviderRetryAfter, RoundDraftRateLimitedException.ProviderBusy),
             RoundDraftRequestStatus.InvalidAnswer => throw new UpstreamServiceException(
                 RoundDraftErrorCodes.InvalidAnswer, "La IA respondió algo que no se puede usar. Intenta de nuevo."),
             _ => throw new UpstreamServiceException(
