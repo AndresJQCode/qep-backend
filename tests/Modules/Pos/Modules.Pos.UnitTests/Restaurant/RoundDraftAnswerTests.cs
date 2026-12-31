@@ -127,6 +127,21 @@ public sealed class RoundDraftAnswerTests
         Assert.Equal([new RoundDraftUnmatchedDto("limonadas", 2m)], none.Unmatched);
     }
 
+    [Fact]
+    public void AQuestionOffersAtMostEightOptions()
+    {
+        var refs = Enumerable.Range(1, 12).ToDictionary(number => $"p{number}", _ => Guid.CreateVersion7());
+        var sellable = refs.ToDictionary(entry => entry.Value, entry => entry.Key);
+        var options = string.Join(',', refs.Keys.Select(key => $"\"{key}\""));
+        var proposal = RoundDraftAnswer.TryRead(Answer(questions: Question(options)), refs);
+
+        var draft = RoundDraftAnswer.TryResolve(proposal!, sellable);
+
+        Assert.Equal(
+            ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"],
+            Assert.Single(draft!.Questions).Options.Select(option => option.ProductName));
+    }
+
     [Theory]
     [InlineData("-1")]
     [InlineData("100000")]

@@ -31,6 +31,9 @@ internal sealed record ProposedQuestion(IReadOnlyList<Guid> VariantIds, string T
 /// </summary>
 internal static class RoundDraftAnswer
 {
+    /// <summary>Cuántas opciones ofrece como máximo una pregunta; el prompt lo pide y aquí se cumple.</summary>
+    private const int MaxQuestionOptions = 8;
+
     /// <summary>La forma y los valores; las refs pasan a VariantId con el mapa de esta llamada. No toca el catálogo.</summary>
     public static RoundDraftProposal? TryRead(string json, IReadOnlyDictionary<string, Guid> refs)
     {
@@ -82,6 +85,7 @@ internal static class RoundDraftAnswer
         {
             var options = question.VariantIds
                 .Where(sellable.ContainsKey)
+                .Take(MaxQuestionOptions)
                 .Select(variantId => new RoundDraftOptionDto(variantId, sellable[variantId]))
                 .ToList();
             if (options.Count > 1)
