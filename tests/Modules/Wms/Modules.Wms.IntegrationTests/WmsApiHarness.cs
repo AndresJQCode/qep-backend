@@ -145,15 +145,25 @@ internal static partial class WmsApiHarness
         return lease;
     }
 
-    /// <summary>Abre base, fábrica y tenant sembrado con host propio y workers: para lo que no puede usar el pool.</summary>
+    /// <summary>Abre base, fábrica y tenant sembrado con host propio: para lo que no puede usar el pool.</summary>
+    /// <param name="withoutWorkers">El host no corre <c>IHostedService</c>, como los del pool.</param>
+    /// <param name="kestrel">El host escucha en un puerto libre con Kestrel en vez de <c>TestServer</c>.</param>
     public static async Task<(TestDatabase Database, QepApiFactory Factory)> OpenAsync(
         IEnumerable<TenantModuleKey>? modules = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        bool withoutWorkers = false,
+        bool kestrel = false)
     {
         var database = await StartDatabaseAsync();
-        var factory = new QepApiFactory(database.GetConnectionString(), configureServices);
+        var factory = new QepApiFactory(database.GetConnectionString(), configureServices, pooled: withoutWorkers);
         return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
         {
+            if (kestrel)
+            {
+                // Antes de usar la fábrica: después ya no tiene efecto.
+                factory.UseKestrel(0);
+            }
+
             await SeedTenantAsync(factory, modules: modules);
             return (database, factory);
         });

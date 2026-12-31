@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Qep.Testing;
 
@@ -42,12 +45,26 @@ internal static class UntrackedClients
     /// Lo mismo que <c>WebApplicationFactory.CreateClient()</c> con sus <c>ClientOptions</c> (redirecciones, cookies y
     /// <c>BaseAddress</c>), pero sin agregarlo a la lista de la fabrica: esa lista guarda cada cliente hasta que el host se cierra, y
     /// un host del pool vive todo el ensamblado. El cliente lo dispone quien lo crea.
+    /// Con <c>UseKestrel</c> no hay <c>TestServer</c>: la petición sale por un socket de verdad.
     /// </summary>
     public static HttpClient CreateUntrackedClient(this WebApplicationFactory<Program> factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
+        // Primero los servicios: arrancan el host, y con Kestrel ahí se fija BaseAddress.
+        var server = factory.Services.GetRequiredService<IServer>();
         var options = factory.ClientOptions;
-        HttpMessageHandler handler = factory.Server.CreateHandler();
+#pragma warning disable CA2000 // El HttpClient se queda con la cadena de handlers y la dispone al disponerse.
+        HttpMessageHandler handler = server is TestServer
+            ? factory.Server.CreateHandler()
+            // Cookies y redirecciones las ponen los handlers de abajo, como con TestServer. La espera larga del 100 Continue evita
+            // que una máquina cargada mande el cuerpo antes de que el servidor responda.
+            : new SocketsHttpHandler
+            {
+                UseCookies = false,
+                AllowAutoRedirect = false,
+                Expect100ContinueTimeout = TimeSpan.FromSeconds(30),
+            };
+#pragma warning restore CA2000
         if (options.HandleCookies)
         {
             handler = new Microsoft.AspNetCore.Mvc.Testing.Handlers.CookieContainerHandler { InnerHandler = handler };

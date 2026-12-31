@@ -59,6 +59,14 @@ internal sealed class WmsHost : IAsyncDisposable
         return new WmsHost(database, factory, lease: null);
     }
 
+    /// <summary>Un host propio con Kestrel y sin workers: para lo que aplica el servidor y <c>TestServer</c> ignora, como el tope
+    /// de cuerpo.</summary>
+    public static async Task<WmsHost> OpenKestrelAsync()
+    {
+        var (database, factory) = await WmsApiHarness.OpenAsync(withoutWorkers: true, kestrel: true);
+        return new WmsHost(database, factory, lease: null);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_lease is not null)

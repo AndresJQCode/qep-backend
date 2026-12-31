@@ -158,6 +158,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `MigratedPostgres.CliDockerHost`, como `DockerAsync`; si no, sale `failed to connect to the docker API at npipe://./pipe/kiri`.
   En el Mac no hay pipe: Kiri expone `~/.kiri/run/docker.sock` y `unix://` sirve igual a los dos clientes. Sin `DOCKER_HOST`, el
   Mac también cae a Docker Desktop (el contexto activo y `/var/run/docker.sock` apuntan allá).
+- **Un límite que aplica Kestrel (`RequestSizeLimitAttribute`) se prueba con `factory.UseKestrel(0)`**, antes de usar la
+  fábrica: `TestServer` lo ignora y la prueba sólo vería el metadato. `CreateUntrackedClient` ya sale por un socket en ese caso
+  (`factory.Server` lanza `NotSupportedException`). Ejemplo: `RfidTagKestrelTests` (971), en host propio. El 413 de un cuerpo que
+  lee el binder de minimal APIs llega vacío, sin `code`.
 - **Un exportador OTLP sin endpoint cuesta 8 s por host de prueba.** Al apagarse, el SDK intenta enviar a `localhost:4317` y
   espera; eran 8,2 de los ~25 s de cada prueba de integración (2026-11-29). Desde `bad5c3a05`, `QepObservability` sólo registra
   los exportadores con `OpenTelemetry:Endpoint` u `OTEL_EXPORTER_OTLP_*`, y los harness lo fijan vacío. Si un host de prueba
