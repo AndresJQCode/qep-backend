@@ -343,6 +343,7 @@ public sealed class WmsTenantDataPurgerTests
             DateTimeOffset.UtcNow.AddYears(5));
 
         await InsertRfidTagAsync(outbound.Database, Tenant);
+        await RfidCountTestSupport.InsertCountAsync(outbound.Database, Tenant, setup.WarehouseId, setup.BinA, Guid.CreateVersion7());
     }
 
     // El mismo EPC en las dos empresas: la purga de una no puede llevarse el de la otra.
@@ -380,6 +381,7 @@ public sealed class WmsTenantDataPurgerTests
                 Ct),
             HttpStatusCode.Created);
         await InsertRfidTagAsync(database, Witness);
+        await RfidCountTestSupport.InsertCountAsync(database, Witness, anchors.WarehouseId, anchors.FromLocationId, Guid.CreateVersion7());
     }
 
     private static Task<long> MovementsInDefaultAsync(TestDatabase database, Guid tenantId) =>

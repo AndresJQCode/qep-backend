@@ -1,10 +1,6 @@
-using System.Globalization;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
-using Modules.Wms.Domain.Warehousing;
-using Modules.Tenancy.Application;
-using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
 
@@ -13,7 +9,7 @@ namespace Modules.Wms.Application;
 /// <see cref="TaskClosedNotifier"/> que llaman el operario y el supervisor. Con el conteo <c>Done</c>, compara lo contado con el
 /// saldo de esa clave al momento de contar: sin diferencia, el sistema resuelve las novedades que verificaba; con diferencia, propone
 /// un ajuste <c>CountVariance</c> (nunca toca el ledger: el movimiento lo hace el ajuste una vez aprobado) y deja una novedad
-/// <c>CountVariance</c> que lo sigue. Con el conteo <c>Cancelled</c>, desenlaza esas novedades y quedan abiertas. <b>Nunca toma el
+/// <c>CountVariance</c> que lo sigue (<see cref="CountVarianceProposer"/>). Con el conteo <c>Cancelled</c>, desenlaza esas novedades y quedan abiertas. <b>Nunca toma el
 /// <c>count-key</c></b>: ya tiene la fila del <c>Count</c> (orden de bloqueos); numera ajuste y novedad al final.
 /// <para>Riesgo T8 #3: lo esperado y el reparto de la diferencia siguen <see cref="BlindCount"/> (Available y Received se cuentan juntos), y sin
 /// diferencia devuelve con un <c>Putaway</c> lo que un <c>CrossDock</c> ya cerrado declaró corto y sí estaba (<see cref="CrossDockShortReturns"/>).</para>
@@ -25,9 +21,7 @@ namespace Modules.Wms.Application;
 public sealed class CountVerificationHook(
     IIncidentRepository incidents,
     IStockReadQueries stock,
-    IAdjustmentRepository adjustments,
-    IWmsAuditRecorder auditRecorder,
-    IExecutionContext executionContext,
+    CountVarianceProposer proposer,
     WmsNumberingDay numberingDay,
     CrossDockShortReturns shortReturns,
     IWarehouseRepository warehouses)
@@ -103,65 +97,27 @@ public sealed class CountVerificationHook(
             return;
         }
 
-        var adjustmentNumber = await adjustments.NextNumberAsync(
-            task.TenantId, await numberingDay.OfAsync(task.TenantId, closed.Now, cancellationToken), cancellationToken);
-        var adjustment = Adjustment.Propose(
-            task.TenantId,
-            adjustmentNumber,
-            task.OwnerId,
+        var draft = new CountVarianceDraft(
             task.WarehouseId,
-            AdjustmentReason.CountVariance,
+            key,
+            onHand,
+            atDock,
+            counted,
             task.Number,
-            closed.OccurredAt,
-            // La diferencia se reparte entre los estados con la regla de BlindCount: el faltante sale primero de la clave verificada.
-            [
-                .. BlindCount.Split(line.StockStatus, atDock, onHand, delta)
-                    .Select(share => AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, share.Status, share.Delta, null, null)),
-            ],
-            closed.ActorMemberId,
-            closed.Now);
-        adjustments.Add(adjustment);
-        auditRecorder.Record(
-            task.TenantId,
-            executionContext.SubjectId,
-            WmsActorType.Human,
-            AdjustmentProposed,
-            Resources.Adjustment,
-            adjustment.Id.ToString(),
-            new Dictionary<string, string?>
-            {
-                ["ownerId"] = task.OwnerId.Value.ToString(),
-                ["number"] = adjustment.Number,
-                ["reason"] = adjustment.Reason.ToString(),
-                ["lineCount"] = adjustment.Lines.Count.ToString(CultureInfo.InvariantCulture),
-                ["note"] = adjustment.Note,
-                ["source"] = "count",
-                ["taskNumber"] = task.Number,
-            },
-            closed.Now);
-
-        var incidentNumber = await incidents.NextNumberAsync(
-            task.TenantId, await numberingDay.OfAsync(task.TenantId, closed.Now, cancellationToken), cancellationToken);
-        var variance = Incident.Report(
-            task.TenantId,
-            incidentNumber,
-            task.WarehouseId,
-            task.OwnerId,
-            IncidentType.CountVariance,
-            new IncidentSubject(
-                task.Id, line.Id, line.FromLocationId, line.RequireVariant(), line.LotId, line.StockStatus, expected, counted),
-            $"Conteo {task.Number}: contó {counted.ToString("0.######", CultureInfo.InvariantCulture)} y el sistema tenía "
-            + expected.ToString("0.######", CultureInfo.InvariantCulture) + ".",
-            null,
-            null,
-            [],
+            $"Conteo {task.Number}",
+            task.Id,
+            line.Id,
             closed.ActorMemberId,
             null,
             closed.OperationKey,
             closed.OccurredAt,
-            closed.Now);
-        variance.AttachAdjustment(adjustment.Id);
-        incidents.Add(variance);
+            new Dictionary<string, string?> { ["source"] = "count", ["taskNumber"] = task.Number });
+        var variance = (await proposer.ProposeAsync(
+            task.TenantId,
+            await numberingDay.OfAsync(task.TenantId, closed.Now, cancellationToken),
+            [draft],
+            closed.Now,
+            cancellationToken))[0].Variance;
 
         foreach (var incident in mine)
         {

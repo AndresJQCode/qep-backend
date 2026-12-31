@@ -19,7 +19,8 @@ public sealed class ApproveAdjustmentHandler(
     AdjustmentDtoComposer composer,
     IIncidentRepository incidents,
     WmsCaller caller,
-    CountVarianceFreshness freshness)
+    CountVarianceFreshness freshness,
+    IRfidCountRepository rfidCounts)
     : ICommandHandler<ApproveAdjustmentCommand, AdjustmentDto>
 {
     public async Task<AdjustmentDto> HandleAsync(ApproveAdjustmentCommand command, CancellationToken cancellationToken)
@@ -44,7 +45,9 @@ public sealed class ApproveAdjustmentHandler(
             var reporters = variance.SourceTaskId is { } countTaskId
                 ? await incidents.ListReportersVerifiedByAsync(command.TenantId, countTaskId, cancellationToken)
                 : [];
-            variance.EnsureNotInvolvedInApproval(member, reporters);
+            // Un conteo por RFID que encuentra la misma diferencia reutiliza el ajuste: quien lo envió también contó.
+            var counters = await rfidCounts.ListCountersOfAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken);
+            variance.EnsureNotInvolvedInApproval(member, [.. reporters, .. counters]);
         }
 
         var now = clock.UtcNow;

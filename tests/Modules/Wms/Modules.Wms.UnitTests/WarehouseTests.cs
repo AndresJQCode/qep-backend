@@ -602,6 +602,36 @@ public sealed class WarehouseTests
         Assert.Equal(before + 1, warehouse.Version);
     }
 
+    // Tarjeta 974: lo esperado de un conteo por RFID suma todo lo que cuelga de la estantería, también lo bloqueado.
+    [Fact]
+    public void TheSubtreeOfARackIsItselfItsLevelsAndItsBins()
+    {
+        var warehouse = NewWarehouse();
+        var zone = Add(warehouse, null, "Z-A", LocationKind.Zone);
+        var rack = Add(warehouse, zone.Id, "RK-1", LocationKind.Rack);
+        var first = Add(warehouse, rack.Id, "RK-1-1", LocationKind.Level);
+        var second = Add(warehouse, rack.Id, "RK-1-2", LocationKind.Level);
+        var bin = Add(warehouse, first.Id, "A-01", LocationKind.Bin);
+        var blocked = Add(warehouse, first.Id, "A-02", LocationKind.Bin);
+        var upper = Add(warehouse, second.Id, "B-01", LocationKind.Bin);
+        warehouse.UpdateLocation(
+            blocked.Id, first.Id, blocked.Code, blocked.Kind, blocked.Role, true, true, blocked.Capacity, 0, [], LocationStatus.Blocked, Now);
+        var neighbour = Add(warehouse, zone.Id, "RK-2", LocationKind.Rack);
+        var neighbourLevel = Add(warehouse, neighbour.Id, "RK-2-1", LocationKind.Level);
+        Add(warehouse, neighbourLevel.Id, "C-01", LocationKind.Bin);
+
+        var subtree = warehouse.PhysicalSubtreeOf(rack.Id);
+
+        Assert.Equal(
+            new[] { rack.Code, first.Code, second.Code, bin.Code, blocked.Code, upper.Code }.Order(),
+            subtree.Select(location => location.Code).Order());
+        Assert.Empty(warehouse.PhysicalSubtreeOf(LocationId.New()));
+    }
+
+    private static Location Add(Warehouse warehouse, LocationId? parent, string code, LocationKind kind) =>
+        warehouse.AddLocation(
+            LocationId.New(), parent, code, kind, LocationRole.Storage, true, true, LocationCapacity.None, 0, [], Now);
+
     /// <summary>Simula una bodega que guardó un pod viejo después de la migración (V-20): sin la ubicación HANDLING ni su id.</summary>
     private static Warehouse WithoutHandling(Warehouse warehouse)
     {

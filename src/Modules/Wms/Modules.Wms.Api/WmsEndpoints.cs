@@ -25,6 +25,7 @@ public static class WmsEndpoints
         UomEndpoints.Map(group);
         VariantProfileEndpoints.Map(group);
         RfidTagEndpoints.Map(group);
+        RfidCountEndpoints.Map(group);
         StockEndpoints.Map(group);
         AdjustmentEndpoints.Map(group);
         ImportEndpoints.Map(group);
