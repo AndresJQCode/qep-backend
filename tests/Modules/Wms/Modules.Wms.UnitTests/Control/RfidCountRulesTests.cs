@@ -150,4 +150,96 @@ public sealed class RfidCountRulesTests
     [Fact]
     public void AFractionalStockNeverMatchesWholeTags() =>
         Assert.Equal(RfidCountStatus.Differs, Evaluate(3, [Stock(2.5m)]).Status);
+
+    private static IReadOnlyList<StockKey> Slots(RfidCountResult result, IReadOnlyList<StockOnHand> balances, Guid? dock = null) =>
+        RfidCountRules.SlotsToCount(result, balances, location => location == dock);
+
+    private static IReadOnlyList<StockKey> SlotsOf(
+        IReadOnlyList<StockOnHand> balances, Guid? dock = null, int tagsRead = 1) =>
+        Slots(Evaluate(tagsRead, balances), balances, dock);
+
+    private static List<StockKey> InKeyOrder(params StockKey[] keys) => [.. keys.Order(StockKeyComparer.Instance)];
+
+    [Fact]
+    public void TwoSlotsAskForACountOfEach()
+    {
+        var other = SlotKey with { LocationId = OtherSlot };
+        StockOnHand[] balances = [new(other, 8), Stock(12)];
+
+        Assert.Equal(InKeyOrder(SlotKey, other), SlotsOf(balances, tagsRead: 18));
+    }
+
+    [Theory]
+    [InlineData("lot")]
+    [InlineData("status")]
+    [InlineData("owner")]
+    public void TwoLotsStatusesOrOwnersInASlotAskForOneCountEach(string what)
+    {
+        var second = what switch
+        {
+            "lot" => SlotKey with { LotId = Guid.CreateVersion7() },
+            "status" => SlotKey with { Status = StockStatus.Damaged },
+            _ => SlotKey with { OwnerId = Guid.CreateVersion7() },
+        };
+
+        Assert.Equal(InKeyOrder(SlotKey, second), SlotsOf([Stock(10), new(second, 10)]));
+    }
+
+    [Theory]
+    [InlineData("oneRow")]
+    [InlineData("matches")]
+    [InlineData("untagged")]
+    [InlineData("serial")]
+    [InlineData("unexpected")]
+    public void AProductThatIsNotSplitAsksForNoCount(string what)
+    {
+        StockOnHand[] two = [Stock(12), new(SlotKey with { LocationId = OtherSlot }, 8)];
+        StockOnHand[] balances = what switch
+        {
+            "oneRow" => [Stock(20)],
+            "unexpected" => [],
+            _ => two,
+        };
+        var result = what switch
+        {
+            "matches" => Evaluate(20, balances),
+            "untagged" => Evaluate(0, balances, hasTags: false),
+            "serial" => Evaluate(18, balances, isSerial: true),
+            _ => Evaluate(18, balances),
+        };
+
+        Assert.Empty(Slots(result, balances));
+    }
+
+    [Fact]
+    public void AHandlingUnitTakesItsLocationOut()
+    {
+        var other = SlotKey with { LocationId = OtherSlot };
+        var onPallet = Guid.CreateVersion7();
+
+        Assert.Equal([SlotKey], SlotsOf([Stock(5), new(other with { HandlingUnitId = onPallet }, 5)]));
+        Assert.Equal(
+            [other],
+            SlotsOf([Stock(5), new(SlotKey with { HandlingUnitId = onPallet }, 5), new(other, 3)]));
+        Assert.Empty(SlotsOf([new(SlotKey with { HandlingUnitId = onPallet }, 20)]));
+    }
+
+    [Fact]
+    public void ANegativeSlotIsLeftOut()
+    {
+        var other = SlotKey with { LocationId = OtherSlot };
+
+        Assert.Equal([other], SlotsOf([Stock(-3), new(other, 5)]));
+    }
+
+    [Fact]
+    public void AtTheReceivingDockAvailableAndReceivedAreOneCount()
+    {
+        var received = SlotKey with { Status = StockStatus.Received };
+        var other = SlotKey with { LocationId = OtherSlot };
+
+        Assert.Equal([SlotKey], SlotsOf([new(received, 4), Stock(5)], dock: Slot));
+        Assert.Equal(InKeyOrder(received, other), SlotsOf([new(received, 4), new(other, 5)], dock: Slot));
+        Assert.Equal(InKeyOrder(SlotKey, received), SlotsOf([Stock(5), new(received, 4)]));
+    }
 }
