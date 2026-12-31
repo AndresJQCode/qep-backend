@@ -93,7 +93,7 @@ Bajo `/api/v1/tenants/{tenantId}/wms/warehouses/{warehouseId}`, permiso `wms.cou
 | `epcs` | string[] | **Obligatorio**, de 0 a 2.000 medidos antes de quitar repetidos; el formato de `/rfid-tags`. `[]` vale: nada leído |
 | `quantities` | objeto[] | Ausente o `null` es `[]`. Hasta 500, sin `variantId` repetido |
 | `quantities[].variantId` | uuid | Tiene que existir en el catálogo de la empresa |
-| `quantities[].quantity` | decimal | **Obligatorio**, de 0 a 10^12, con los decimales del perfil (`BaseUomPrecision`; sin perfil, `VariantLogisticsProfile.DefaultPrecisionFor(SalesUnit)`) |
+| `quantities[].quantity` | decimal | **Obligatorio**, de 0 a menos de 10^12 (en la revisión: 10^12 desborda `numeric(18,6)`), con los decimales del perfil (`BaseUomPrecision`; sin perfil, `VariantLogisticsProfile.DefaultPrecisionFor(SalesUnit)`) |
 | `occurredAt` | fecha con zona | **Obligatorio** |
 | `deviceId` | string | **Obligatorio**, hasta 64 (`MustBeADeviceId`) |
 | `items[].tagsRead` | int | Etiquetas RFID distintas leídas de ese producto. No cambia aunque venga en `quantities` |
@@ -189,14 +189,22 @@ El conteo por RFID lo llama con:
   `(tenant_id, operation_key)`, y un conteo deja varias novedades con la misma llave. La repetición ya la cubre el recibo.
 - Auditoría: los campos de siempre, con `source = rfid_count`, `rfidCountId` y `rackCode` en vez de `taskNumber`.
 
-Lo que ya funciona sin tocarlo, con `SourceTaskId` nulo: quien contó no aprueba (`EnsureNotInvolvedInApproval` compara `ReportedBy`);
+**Quien contó no aprueba, tampoco quien reutilizó el ajuste.** `EnsureNotInvolvedInApproval` compara `ReportedBy`, que es quien propuso.
+`ApproveAdjustmentHandler` suma además los `counted_by` de todo `RfidCount` del tenant con una línea que apunte a ese ajuste
+(`IRfidCountRepository.ListCountersOfAdjustmentAsync`). Cambiado en la revisión: el conteo que repite la diferencia de otro recibe su
+ajuste, y sin esto su autor lo aprobaba (DA-17, DA-47). Contradice «la aprobación de ajustes no cambia» del contrato: se tocó porque la
+reutilización, que el contrato sí pide, abre ese hueco; el código de error y el resto de la aprobación quedan igual.
+
+Lo que ya funciona sin tocarlo, con `SourceTaskId` nulo:
 `post` resuelve la novedad y `reject` la rechaza; y si el saldo de la clave cambió, la frescura rechaza el ajuste y abre un `Count` de ese
 slot, con el texto «desde el conteo anterior».
 
 **Ajuste ya abierto para la misma clave.** Antes de proponer se leen las `CountVariance` abiertas (`Open` o `InReview`) de esas variantes:
 
 - Misma clave, mismo `ExpectedQty` y mismo `ActualQty` → es la misma diferencia: no se crea otro y `adjustmentNumber` es el del que ya
-  existe, venga de un `Count` o de otro conteo por RFID, esté `Proposed` o `Approved`.
+  existe, venga de un `Count` o de otro conteo por RFID, esté `Proposed` o `Approved`. Si hubiera varios, el de número menor.
+- Sólo se reutiliza si el `OccurredAt` de ese ajuste sigue en la ventana de `LedgerEntryRules`; si ya salió, se propone uno nuevo (cambiado
+  en la revisión: el viejo no se puede contabilizar y contar otra vez no dejaba salida).
 - Cualquier otra → se propone uno nuevo y el viejo no se toca. No se pueden contabilizar los dos: al contabilizar el primero cambia el
   saldo y la frescura rechaza el otro.
 
@@ -230,7 +238,9 @@ slot, con el texto «desde el conteo anterior».
 
 - Índices: `IX_rfid_counts_tenant_occurred` (`tenant_id, occurred_at`), `IX_rfid_counts_warehouse` (`warehouse_id`), `IX_rfid_counts_rack`
   (`rack_id`), `IX_rfid_count_lines_count_variant` único (`rfid_count_id, variant_id`), e **`IX_rfid_tags_tenant_variant`**
-  (`tenant_id, variant_id`) sobre `wms.rfid_tags`: «¿la variante tiene alguna etiqueta RFID?» hoy recorrería todas las de la empresa.
+  (`tenant_id, variant_id`) sobre `wms.rfid_tags`: «¿la variante tiene alguna etiqueta RFID?» hoy recorrería todas las de la empresa. Y,
+  agregado en la revisión, `IX_rfid_count_lines_adjustment` (`adjustment_id`, parcial `adjustment_id IS NOT NULL`): la aprobación busca
+  quién contó por ese ajuste.
 - Migración `AddRfidCounts`: el `Up` sólo trae `CreateTable` y `CreateIndex`. **Aditiva**: un pod viejo no conoce las tablas. No borra ni
   transforma datos. El índice sobre `rfid_tags` frena sus escrituras mientras se crea; la tabla es nueva y chica.
 - Los EPC no se guardan: la tarjeta pide el resultado.
@@ -297,6 +307,9 @@ arman desde `RfidCountResult` con un mapeo explícito, y una prueba compara el c
 CA-3 pide el ajuste con «un solo slot, un lote y un estado». Hay dos casos que lo cumplen y **no** lo proponen, porque el camino de ajustes no
 los representa: mercancía **dentro de una placa** (`AdjustmentLine` y la frescura sólo conocen saldo suelto) y el mismo producto de **dos
 dueños** (un ajuste es de un dueño). Salen `Differs` sin `adjustmentNumber`.
+
+Tampoco lo propone una fila con **saldo negativo**, que el inventario básico puede dejar en una ubicación de la estantería (cambiado en la
+revisión): la novedad no admite cantidades negativas y un solo producto tumbaba el conteo entero. Sale `Differs` sin `adjustmentNumber`.
 
 ### Decisiones
 
@@ -384,7 +397,8 @@ Crear:
 - `W/Modules.Wms.Application/Control/RfidCountRack.cs`: resolver bodega, estantería y subárbol.
 - `W/Modules.Wms.Application/Control/RfidCountReader.cs`: la lectura compartida y `RfidCountVariants`.
 - `W/Modules.Wms.Application/Control/RfidCountLock.cs`: la clave del candado.
-- `W/Modules.Wms.Application/Control/IRfidCountRepository.cs`: el puerto (`void Add(RfidCount count)`).
+- `W/Modules.Wms.Application/Control/IRfidCountRepository.cs`: el puerto (`void Add(RfidCount count)` y, desde la revisión,
+  `ListCountersOfAdjustmentAsync(tenantId, adjustmentId, ct)`).
 - `W/Modules.Wms.Application/Control/PreviewRfidCount.cs` y `SubmitRfidCount.cs`: query o command, validador y handler.
 - `W/Modules.Wms.Infrastructure/Persistence/RfidCountModel.cs` y `RfidCountRepository.cs`: mapeo e implementación.
 - `W/Modules.Wms.Infrastructure/Persistence/Migrations/<fecha>_AddRfidCounts.cs` y su `.Designer.cs`: generados con `dotnet ef`.
@@ -406,6 +420,9 @@ Modificar:
 - `W/Modules.Wms.Application/Control/IAdjustmentRepository.cs` e `IIncidentRepository.cs`: `NextNumbersAsync`, y en el segundo
   `ListOpenCountVariancesAsync`.
 - `W/Modules.Wms.Application/Incidents/CountVerificationHook.cs`: llama a `CountVarianceProposer`.
+- `W/Modules.Wms.Application/Control/ApproveAdjustment.cs`: quien contó por RFID no aprueba (agregado en la revisión).
+- `W/Modules.Wms.Domain/Inventory/LedgerEntryRules.cs`: `IsOccurredAtInWindow`, la ventana como pregunta, para no reutilizar un ajuste
+  vencido (agregado en la revisión).
 - `W/Modules.Wms.Infrastructure/Persistence/AdjustmentRepository.cs`, `IncidentRepository.cs`, `RfidTagRepository.cs` y
   `StockReadQueries.cs`: las implementaciones.
 - `W/Modules.Wms.Infrastructure/Persistence/RfidTagModel.cs`: `IX_rfid_tags_tenant_variant`.
@@ -471,8 +488,9 @@ Cambio: `StockOnHand(StockKey Key, decimal OnHand)`; `enum RfidCountStatus { Mat
 - `WmsDbContextMappingTests.AddRfidCountsOnlyAddsTablesAndIndexes`: todas las `UpOperations` son `CreateTableOperation` o
   `CreateIndexOperation`; las tablas son `rfid_counts` y `rfid_count_lines`, y entre los índices está `IX_rfid_tags_tenant_variant`.
 
-Cambio: `RfidCount.Create(Guid tenantId, WarehouseId warehouse, LocationId rack, Guid countedBy, string deviceId, DateTimeOffset occurredAt,
-DateTimeOffset recordedAt, int unknownTags, IReadOnlyList<RfidCountLine> lines)`; `RfidCountLine.Create(RfidCountResult result, Guid? adjustmentId)`;
+Cambio: `RfidCount.Create(Guid id, Guid tenantId, WarehouseId warehouse, LocationId rack, Guid countedBy, string deviceId, DateTimeOffset occurredAt,
+DateTimeOffset recordedAt, int unknownTags, IReadOnlyList<RfidCountLine> lines)`; `RfidCountLine.Create(RfidCountResult result, Guid? adjustmentId)`
+(el `id` lo pone quien cuenta: la auditoría de los ajustes ya nombra `rfidCountId` antes de que existan las líneas);
 modelo, `DbSet`, repositorio, su registro y la migración:
 
 ```powershell
@@ -525,12 +543,12 @@ el caso sin diferencia, los `CrossDock` y resolver las novedades verificadas con
 
 - `UpToTwoThousandEpcsAndNoneIsValid`: 0 y 2.000 pasan; 2.001 da **un** error en `Epcs`; `null` falla en `Epcs`. En los dos validadores.
 - `AMalformedEpcNamesItsPosition`: `["ABCD", "XYZ"]` falla en `Epcs[1]`.
-- `AQuantityIsRequiredAndNeverNegative`: `null`, `-1` y 10^12 + 1 fallan en `Quantities[0].Quantity`; 0 y 2,5 pasan.
+- `AQuantityIsRequiredAndNeverNegative`: `null`, `-1` y 10^12 fallan en `Quantities[0].Quantity`; 0 y 2,5 pasan.
 - `ARepeatedVariantOrMoreThanFiveHundredQuantitiesFail`: fallan en `Quantities`; un elemento `null` falla en `Quantities[0]`, sin excepción.
 - `OccurredAtAndDeviceIdAreRequired`: fallan en su campo; 65 caracteres de `deviceId` también.
 
 `RfidTagValidatorTests` sigue en verde sin editarse. Cambio: `RfidEpcRules.HasValidCount(epcs, min, max)` y `EpcCount(min, max)`, con
-`MaxPerCount = 2000`; y
+`min = 1` y `max = 500` por defecto (así los validadores de etiquetas no se tocan) y `MaxPerCount = 2000`; y
 
 - `PreviewRfidCountRequest(Guid LocationId, IReadOnlyList<string>? Epcs)`
 - `SubmitRfidCountRequest(Guid LocationId, IReadOnlyList<string>? Epcs, IReadOnlyList<RfidCountQuantityRequest?>? Quantities, DateTimeOffset? OccurredAt, string? DeviceId) : IIdempotentRequest`
