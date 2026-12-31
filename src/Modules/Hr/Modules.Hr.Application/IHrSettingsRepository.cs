@@ -3,7 +3,8 @@ using Modules.Hr.Domain;
 namespace Modules.Hr.Application;
 
 /// <param name="InUse">
-/// Los ids que ya no se pueden eliminar: referenciados por algún registro de cargo y lugar, y las sedes con algún centro.
+/// Los ids que ya no se pueden eliminar: referenciados por algún registro de cargo y lugar, las sedes con algún centro y los cargos a
+/// los que otro les reporta.
 /// </param>
 public sealed record HrSettingsSnapshot(
     IReadOnlyList<Site> Sites,

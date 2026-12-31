@@ -292,6 +292,50 @@ public sealed class PositionReportsToApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(["name", "reportsToId"], all.Select(fields => string.Join(',', fields)).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task DeletingAPositionThatAnotherReportsToIs409()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var boss = await CreateAsync(tenant, new { name = "Coordinador" });
+        var position = await CreateAsync(tenant, new { name = "Analista", reportsToId = IdOf(boss) });
+
+        await ProblemAsync(await tenant.Hr.DeleteAsync(UrlOf(tenant, boss), Ct), HttpStatusCode.Conflict, "hr.settings.in_use");
+        Assert.Equal("Coordinador", (await StoredAsync(tenant, boss)).GetProperty("name").GetString());
+
+        // También si quien le reporta está archivado.
+        Assert.Equal(HttpStatusCode.OK, (await tenant.Hr.PostAsync($"{UrlOf(tenant, position)}/archive", null, Ct)).StatusCode);
+        await ProblemAsync(await tenant.Hr.DeleteAsync(UrlOf(tenant, boss), Ct), HttpStatusCode.Conflict, "hr.settings.in_use");
+
+        await UpdatedAsync(tenant, position, 2, new { name = "Analista", reportsToId = (Guid?)null });
+        Assert.Equal(HttpStatusCode.NoContent, (await tenant.Hr.DeleteAsync(UrlOf(tenant, boss), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task APositionThatAnotherReportsToIsInUse()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var boss = await CreateAsync(tenant, new { name = "Coordinador" });
+        var position = await CreateAsync(tenant, new { name = "Analista", reportsToId = IdOf(boss) });
+
+        Assert.True((await StoredAsync(tenant, boss)).GetProperty("inUse").GetBoolean());
+        Assert.False((await StoredAsync(tenant, position)).GetProperty("inUse").GetBoolean());
+        var updated = await UpdatedAsync(tenant, boss, 1, new { name = "Coordinador general" });
+        Assert.True(updated.GetProperty("inUse").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ArchivingAPositionThatAnotherReportsToIsAllowed()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var boss = await CreateAsync(tenant, new { name = "Coordinador" });
+        var position = await CreateAsync(tenant, new { name = "Analista", reportsToId = IdOf(boss) });
+
+        var response = await tenant.Hr.PostAsync($"{UrlOf(tenant, boss)}/archive", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(IdOf(boss), BossOf(await StoredAsync(tenant, position)));
+    }
+
     // La «otra petición»: toma el candado del árbol del tenant y pone A bajo B sin confirmar todavía. El PUT de B bajo A tiene que
     // esperar y, al leer la lista después del candado, ver lo que la otra confirmó.
     [Fact]

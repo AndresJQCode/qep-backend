@@ -76,6 +76,15 @@ internal sealed class HrSettingsRepository(HrDbContext dbContext) : IHrSettingsR
             inUse.Add(workplace.SiteId.Value);
         }
 
+        // Un cargo al que otro le reporta, archivado o no, tampoco se elimina: la FK cuenta a los dos. Sale de los cargos ya cargados.
+        foreach (var position in positions)
+        {
+            if (position.ReportsToId is { } boss)
+            {
+                inUse.Add(boss.Value);
+            }
+        }
+
         return new HrSettingsSnapshot(sites, workplaces, areas, positions, inUse);
     }
 
@@ -93,7 +102,9 @@ internal sealed class HrSettingsRepository(HrDbContext dbContext) : IHrSettingsR
                 || assignment.WorkplaceId == workplace,
             cancellationToken);
         return referenced
-            || await dbContext.Workplaces.AnyAsync(candidate => candidate.TenantId == tenantId && candidate.SiteId == site, cancellationToken);
+            || await dbContext.Workplaces.AnyAsync(candidate => candidate.TenantId == tenantId && candidate.SiteId == site, cancellationToken)
+            || await dbContext.Positions.AnyAsync(
+                candidate => candidate.TenantId == tenantId && candidate.ReportsToId == position, cancellationToken);
     }
 
     public Task<bool> SiteHasActiveWorkplacesAsync(Guid tenantId, SiteId siteId, CancellationToken cancellationToken) =>
