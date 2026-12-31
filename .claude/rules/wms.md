@@ -562,6 +562,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   stock. `AssignRfidTagsHandler` toma `RfidTagLock.KeyFor(tenantId)` **antes** de leer: sin él, dos teléfonos chocan en
   `IX_rfid_tags_tenant_epc` y dos lotes solapados en orden distinto responden 500. Con el candado puesto no se abre otra conexión:
   Catalog se consulta antes, con una lectura sin candado, y bajo el candado sólo por las variantes que aparecieron entretanto (con muchas
-  peticiones esperando, pedirla ahí agota el pool del pod). La etiqueta RFID de una variante que ya no está en Catalog cuenta como libre
+  peticiones esperando, pedirla ahí agota el pool del pod; lo cuida `RfidTagPoolTests.RequestsWaitingForTheLockDoNotStarveItsHolder`).
+  La etiqueta RFID de una variante que ya no está en Catalog cuenta como libre
   (`lookup` no la devuelve y asociarla la reasigna sin `reassign`), no hay ruta para desasociar y por eso tener etiquetas RFID **no**
   impide borrar el producto (no van en `WmsUsageSql`). La auditoría va por lote: una fila por petición y por variante anterior.
