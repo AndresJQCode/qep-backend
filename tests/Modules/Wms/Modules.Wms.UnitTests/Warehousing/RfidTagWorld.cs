@@ -29,6 +29,9 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
 
     public bool HasMembership { get; set; } = true;
 
+    /// <summary>Lo que otra petición confirmó mientras esta esperaba el candado.</summary>
+    public Action? WhileWaitingForTheLock { get; set; }
+
     public DateTimeOffset UtcNow { get; set; } = new(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
 
     public Guid SubjectId { get; } = Guid.Parse("01900000-0000-7000-8000-000000000002");
@@ -81,7 +84,11 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
     public Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IAsyncDisposable>(new Transaction(this));
 
-    public Task LockAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task LockAsync(string key, CancellationToken cancellationToken)
+    {
+        WhileWaitingForTheLock?.Invoke();
+        return Task.CompletedTask;
+    }
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {

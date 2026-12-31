@@ -61,15 +61,25 @@ public sealed class AssignRfidTagsHandler(
 
         var epcs = RfidEpc.Distinct(command.Epcs);
 
+        // Catalog se consulta por otra conexión. Pedirla con el candado puesto obliga a quien lo tiene a competir por el pool del pod
+        // con los que esperan el candado, y con muchos en espera se agota. Por eso las variantes ajenas se piden antes, con una lectura
+        // sin candado; bajo el candado sólo se piden las que aparecieron entretanto. Reasignando no hacen falta.
+        var others = new OtherVariants(catalog, command);
+        if (!command.Reassign)
+        {
+            await others.LoadAsync(await tags.ListAsync(command.TenantId, epcs, cancellationToken), cancellationToken);
+        }
+
         // S26: el await using deshace todo si SaveChangesAsync lanza OperationReplayedException (la perdedora de dos peticiones iguales).
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         // Primero el candado y después la lectura: quien llega segundo ve lo que la primera petición ya confirmó.
         await unitOfWork.LockAsync(RfidTagLock.KeyFor(command.TenantId), cancellationToken);
         var existing = (await tags.ListForUpdateAsync(command.TenantId, epcs, cancellationToken))
             .ToDictionary(tag => tag.Epc, StringComparer.Ordinal);
-        var others = command.Reassign
-            ? []
-            : await VariantsOfOthersAsync(command, existing.Values, cancellationToken);
+        if (!command.Reassign)
+        {
+            await others.LoadAsync(existing.Values, cancellationToken);
+        }
 
         var now = clock.UtcNow;
         var added = new List<RfidTag>();
@@ -86,7 +96,7 @@ public sealed class AssignRfidTagsHandler(
             {
                 unchanged++;
             }
-            else if (others.TryGetValue(tag.VariantId, out var other))
+            else if (others.Known.TryGetValue(tag.VariantId, out var other))
             {
                 conflicts.Add(RfidTagDtoMapper.ToDto(tag, other));
             }
@@ -114,16 +124,6 @@ public sealed class AssignRfidTagsHandler(
         return dto;
     }
 
-    // Las variantes que Catalog todavía conoce entre las etiquetas de otra variante, en una sola lectura.
-    private async Task<Dictionary<Guid, WmsVariantSnapshot>> VariantsOfOthersAsync(
-        AssignRfidTagsCommand command, IEnumerable<RfidTag> existing, CancellationToken cancellationToken)
-    {
-        Guid[] ids = [.. existing.Select(tag => tag.VariantId).Where(id => id != command.VariantId).Distinct()];
-        return ids.Length == 0
-            ? []
-            : (await catalog.GetVariantsAsync(command.TenantId, ids, cancellationToken)).ToDictionary(variant => variant.VariantId);
-    }
-
     private void Audit(
         AssignRfidTagsCommand command, string action, IReadOnlyList<string> epcs, Guid? previousVariantId, DateTimeOffset now)
     {
@@ -147,5 +147,28 @@ public sealed class AssignRfidTagsHandler(
             command.VariantId.ToString(),
             fields,
             now);
+    }
+
+    /// <summary>Las variantes de las etiquetas RFID que son de otra variante y que Catalog todavía conoce. Cada id se pide una sola
+    /// vez: el que ya se pidió y Catalog no conoce es de una etiqueta libre.</summary>
+    private sealed class OtherVariants(IWmsCatalogReader catalog, AssignRfidTagsCommand command)
+    {
+        private readonly HashSet<Guid> _asked = [command.VariantId];
+
+        public Dictionary<Guid, WmsVariantSnapshot> Known { get; } = [];
+
+        public async Task LoadAsync(IEnumerable<RfidTag> tags, CancellationToken cancellationToken)
+        {
+            Guid[] missing = [.. tags.Select(tag => tag.VariantId).Where(_asked.Add)];
+            if (missing.Length == 0)
+            {
+                return;
+            }
+
+            foreach (var variant in await catalog.GetVariantsAsync(command.TenantId, missing, cancellationToken))
+            {
+                Known[variant.VariantId] = variant;
+            }
+        }
     }
 }

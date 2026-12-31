@@ -86,6 +86,18 @@ public sealed class AssignRfidTagsHandlerTests
     }
 
     [Fact]
+    public async Task ATagTakenWhileWaitingForTheLockIsAConflict()
+    {
+        _world.WhileWaitingForTheLock = () => _world.Tag("AAAA", _sand);
+
+        var result = await AssignAsync(_food, ["AAAA"]);
+
+        Assert.Equal(0, result.Assigned);
+        Assert.Equal(new RfidTagDto("AAAA", _sand, "Arena Y", "5 kg", "AY-5"), Assert.Single(result.Conflicts));
+        Assert.Equal(_sand, Assert.Single(_world.Tags).VariantId);
+    }
+
+    [Fact]
     public async Task ReassignMovesThemAndLeavesNoConflicts()
     {
         var moved = _world.Tag("BBBB", _sand);
