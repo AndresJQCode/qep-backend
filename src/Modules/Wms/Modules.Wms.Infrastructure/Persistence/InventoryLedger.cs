@@ -70,6 +70,10 @@ internal sealed class InventoryLedger(
         // origen de su entrada, con las de una placa que viaja entera ya asignadas. Sin series en el lote no se toca serial_units.
         var serials = await LockAndResolveSerialsAsync(batch, variants, locations, cancellationToken);
 
+        // Tarjeta 991: el candado de cada producto, compartido, antes que los saldos (StockVariantLock). Quien contabiliza la entrada de un
+        // no esperado lo toma exclusivo y así ningún movimiento confirma entre su última comprobación y su asiento.
+        await unitOfWork.LockAllSharedAsync(StockVariantLock.KeysFor(tenantId, variants.Keys), cancellationToken);
+
         if (carried.Count > 0)
         {
             await LockAndRevalidateCarriedAsync(batch, carried, locations, cancellationToken);
