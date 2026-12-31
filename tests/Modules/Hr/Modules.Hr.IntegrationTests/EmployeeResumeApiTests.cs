@@ -225,6 +225,12 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
             Assert.Single(error.Value.EnumerateArray()).GetString());
     }
 
+    // El texto va escrito aquí a propósito: el archivo ajeno y el inexistente tienen que responder lo mismo.
+    private static async Task AssertFileNotFoundDetailAsync(HttpResponseMessage response, Guid fileId) =>
+        Assert.Equal(
+            $"File '{fileId}' was not found or was not uploaded.",
+            (await JsonOfAsync(response)).GetProperty("detail").GetString());
+
     [Fact]
     public async Task HiringWithAResumeAnswersItAtVersionOne()
     {
@@ -273,6 +279,11 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, fileId));
 
         await AssertResumeErrorAsync(response, code);
+        if (code == "hr.file.not_found")
+        {
+            await AssertFileNotFoundDetailAsync(response, fileId);
+        }
+
         Assert.Equal(0, await TotalEmployeesAsync(tenant));
         // El documento no quedó tomado: el mismo alta sin el archivo entra.
         await HireAsync(tenant, HireBody(setup));
@@ -301,6 +312,7 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, file));
 
         await AssertResumeErrorAsync(response, "hr.file.not_found");
+        await AssertFileNotFoundDetailAsync(response, file);
         Assert.Equal(1, await TotalEmployeesAsync(tenant));
     }
 
@@ -314,6 +326,7 @@ public sealed class EmployeeResumeApiTests : IClassFixture<HrApiFixture>
         var response = await PostEmployeeAsync(tenant, HireWithResumeBody(setup, file, contractFileId: file));
 
         await AssertResumeErrorAsync(response, "hr.file.not_found");
+        await AssertFileNotFoundDetailAsync(response, file);
         Assert.Equal(0, await TotalEmployeesAsync(tenant));
     }
 

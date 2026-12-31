@@ -84,6 +84,10 @@ public static class AdvisoryLockNamespaces
     /// <c>created</c>, <c>converted</c> y <c>deleted</c> del mismo pedido (tarjeta 719). Sigue la serie que no es fecha.</summary>
     public const int PipelineOrder = 20261138;
 
+    /// <summary>Árbol de cargos de un tenant (Hr, <c>PositionTreeLock</c>): segunda clave <c>hashtext(tenantId)</c>. Serializa los cambios
+    /// de jefe para que dos a la vez no cierren un ciclo (tarjeta 963). Sigue la serie que no es fecha.</summary>
+    public const int HrPositionTree = 20261139;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

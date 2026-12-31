@@ -48,23 +48,6 @@ public sealed class MedicalExamActivityApiTests : IClassFixture<HrApiFixture>
         return await BodyAsync(response);
     }
 
-    private async Task<List<string>> AuditRowsAsync(string resourceId)
-    {
-        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand("SELECT row_to_json(a)::text FROM audit.entries a WHERE resource_id = @id", connection);
-        command.Parameters.AddWithValue("id", resourceId);
-        var rows = new List<string>();
-        await using var reader = await command.ExecuteReaderAsync(Ct);
-        while (await reader.ReadAsync(Ct))
-        {
-            rows.Add(reader.GetString(0));
-        }
-
-        return rows;
-    }
-
     [Fact]
     public async Task ActivityNeverContainsRestrictionsRecommendationsOrProvider()
     {
@@ -97,7 +80,7 @@ public sealed class MedicalExamActivityApiTests : IClassFixture<HrApiFixture>
             ["type", "examDate", "hasDocument"],
             created.GetProperty("changes").EnumerateArray().Select(change => change.GetProperty("field").GetString()));
         Assert.All(
-            AuditRows(await AuditRowsAsync(examId.ToString())),
+            AuditRows(await AuditRowsAsync(_fixture.Factory, examId.ToString())),
             row => Assert.All(Secrets, secret => Assert.DoesNotContain(secret, row)));
     }
 
@@ -152,7 +135,7 @@ public sealed class MedicalExamActivityApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "hr.medical_exam.document_updated", examId));
         Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "hr.medical_exam.deleted", examId));
         Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "hr.medical_exam.exit_not_attended", employeeId));
-        Assert.All(await AuditRowsAsync(employeeId), row => Assert.DoesNotContain("SECRET-NOTE", row));
+        Assert.All(await AuditRowsAsync(_fixture.Factory, employeeId), row => Assert.DoesNotContain("SECRET-NOTE", row));
     }
 
     [Fact]

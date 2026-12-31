@@ -95,6 +95,11 @@ public sealed class LegalParameterWriterTests
             world.Log.Add("Save");
             return world.ThrowOnSave ? throw new InvalidOperationException("boom") : Task.CompletedTask;
         }
+
+        // El escritor de parámetros legales no abre transacciones propias ni toma el candado de cargos.
+        public Task<IHrTransaction> BeginTransactionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task LockPositionTreeAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FakeCacheVersion(World world) : ILegalParameterCacheVersion

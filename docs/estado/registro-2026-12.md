@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-30 — **RRHH: cada cargo guarda a quién reporta y el organigrama se lee de una vez (`GET /hr/org-chart`),** sin nombres para quien no lee contratos.
+  Migración `AddPositionReportsTo` (sólo añade); rama `feature/hr-org-chart-963`, tarjeta https://trello.com/c/VV741RY9.
+- 2026-12-30 — **RRHH: el 422 «archivo no encontrado» se construye en un solo método,** así un archivo ya usado no se distingue de uno inexistente por el texto.
+  Deuda de la 952, sin cambio de contrato ni migración; rama `refactor/hr-file-not-found-959`, tarjeta https://trello.com/c/qimrmkdc.
 - 2026-12-30 — **RRHH: la hoja de vida se puede adjuntar al crear el empleado (`resumeFileId`),** y su error sale en su propio campo, distinto del PDF del contrato.
   Sin migración; rama `feature/employee-create-resume-952`, tarjeta https://trello.com/c/wHWmF4WG.
 - 2026-12-30 — **RRHH: la ficha del empleado guarda su hoja de vida en PDF,** y la adjunta o quita quien gestiona empleados, sin permisos de contrato.

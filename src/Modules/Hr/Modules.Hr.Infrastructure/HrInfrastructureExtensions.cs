@@ -39,6 +39,7 @@ public static class HrInfrastructureExtensions
         services.AddScoped<IEmployeeActivityLog, EmployeeActivityLog>();
         services.AddScoped<IMedicalExamRepository, MedicalExamRepository>();
         services.AddScoped<IMedicalExamOverviewReader, MedicalExamOverviewReader>();
+        services.AddScoped<IOrgChartReader, OrgChartReader>();
         services.AddScoped<IExcelMedicalExamImporter, ClosedXmlMedicalExamImporter>();
         services.AddScoped<IMedicalExamImportTemplateBuilder, ClosedXmlMedicalExamImportTemplateBuilder>();
         services.AddScoped<IHrMemberPhones, HrMemberPhones>();
