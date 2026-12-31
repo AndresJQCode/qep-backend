@@ -52,7 +52,7 @@ public sealed class PushDevice
     public static bool IsValidPlatform(string? platform) => string.Equals(platform, AndroidPlatform, StringComparison.Ordinal);
 
     public static PushDevice Create(
-        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, Guid? sessionId = null)
+        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now)
     {
         if (!IsValidPlatform(platform))
         {
@@ -72,7 +72,6 @@ public sealed class PushDevice
             InstallationId = installationId,
             Platform = platform,
             Token = token,
-            SessionId = sessionId,
             RegisteredAt = now,
             RenewedAt = now,
         };

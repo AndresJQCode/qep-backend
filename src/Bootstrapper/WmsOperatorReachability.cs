@@ -55,11 +55,8 @@ internal sealed class WmsOperatorReachability(
             .Where(device => device.TenantId == tenantId && ids.Contains(device.MemberId))
             .Select(device => new { device.MemberId, device.SessionId })
             .ToListAsync(cancellationToken);
-        var sessionIds = devices.Where(device => device.SessionId is not null).Select(device => device.SessionId!.Value).Distinct().ToArray();
-        var revoked = await deviceSessions.FindRevokedAsync(sessionIds, cancellationToken);
-        reachable.UnionWith(devices
-            .Where(device => device.SessionId is not { } sessionId || !revoked.Contains(sessionId))
-            .Select(device => device.MemberId));
+        var live = await deviceSessions.ExceptRevokedAsync(devices, device => device.SessionId, cancellationToken);
+        reachable.UnionWith(live.Select(device => device.MemberId));
         return reachable;
     }
 }

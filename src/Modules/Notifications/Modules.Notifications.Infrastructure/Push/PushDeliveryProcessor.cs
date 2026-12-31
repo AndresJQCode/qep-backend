@@ -201,28 +201,24 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
 
         // Tenant and member both: a device registered to another membership of the same person is never a destination.
-        var devices = await dbContext.PushDevices.AsNoTracking()
+        var registered = await dbContext.PushDevices.AsNoTracking()
             .Where(device => device.TenantId == delivery.TenantId && device.MemberId == delivery.MemberId)
             .Select(device => new { device.Id, device.Token, device.SessionId })
             .ToListAsync(cancellationToken);
-        if (devices.Count == 0)
+        if (registered.Count == 0)
         {
             await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.NoDevice, now));
             return;
         }
 
-        // Spec 989: a device of a revoked session gets nothing; one without a known session keeps receiving. No try: sending without
-        // knowing would be the defect itself, so a failure leaves the claim alive and the row is retried.
-        var sessionIds = devices.Where(device => device.SessionId is not null).Select(device => device.SessionId!.Value).Distinct().ToArray();
-        if (sessionIds.Length > 0)
+        // Spec 989: no try: sending without knowing which sessions were revoked would be the defect itself, so a failure leaves the claim
+        // alive and the row is retried.
+        var devices = await services.GetRequiredService<IPushDeviceSessions>()
+            .ExceptRevokedAsync(registered, device => device.SessionId, cancellationToken);
+        if (devices.Count == 0)
         {
-            var revoked = await services.GetRequiredService<IPushDeviceSessions>().FindRevokedAsync(sessionIds, cancellationToken);
-            devices.RemoveAll(device => device.SessionId is { } sessionId && revoked.Contains(sessionId));
-            if (devices.Count == 0)
-            {
-                await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.SessionRevoked, now));
-                return;
-            }
+            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.SessionRevoked, now));
+            return;
         }
 
         // The checks above read other modules and can take a while: confirm the row is still this pass's and push the lease forward in the
