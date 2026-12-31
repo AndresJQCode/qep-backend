@@ -62,6 +62,8 @@ public sealed class CreateRoundDraftHandler(
             throw Unavailable();
         }
 
+        // Sin candado, para no leer el menú de quien ya está en su tope; el que decide es el de StartAsync.
+        await EnsureWithinLimitAsync(command.TenantId, member, clock.UtcNow, cancellationToken);
         var currency = check.Currency ?? await tenantDefaultCurrency.GetAsync(command.TenantId, cancellationToken);
         var menu = RoundDraftMenu.Select(
             await menuReader.ListAsync(command.TenantId, currency, RoundDraftMenu.MaxRead, cancellationToken),
@@ -114,17 +116,23 @@ public sealed class CreateRoundDraftHandler(
         await requests.LockMemberAsync(command.TenantId, member, cancellationToken);
 
         var now = clock.UtcNow;
-        var times = await requests.ListMemberTimesAsync(command.TenantId, member, now - TimeSpan.FromDays(1), cancellationToken);
-        if (limits.RetryAfter(times, now) is { } wait)
-        {
-            throw new RoundDraftRateLimitedException(wait);
-        }
+        await EnsureWithinLimitAsync(command.TenantId, member, now, cancellationToken);
 
         var request = RoundDraftRequest.Start(Guid.CreateVersion7(), command.TenantId, command.CheckId, member, now);
         requests.Add(request);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return request;
+    }
+
+    private async Task EnsureWithinLimitAsync(
+        Guid tenantId, MemberId member, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var times = await requests.ListMemberTimesAsync(tenantId, member, now - TimeSpan.FromDays(1), cancellationToken);
+        if (limits.RetryAfter(times, now) is { } wait)
+        {
+            throw new RoundDraftRateLimitedException(wait);
+        }
     }
 
     // Lo que el modelo eligió se comprueba otra vez contra el catálogo, con la misma regla de POST /rounds: un producto apagado mientras

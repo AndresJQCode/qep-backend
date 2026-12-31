@@ -158,6 +158,8 @@ public sealed class CreateRoundDraftHandlerTests
         Assert.Equal("restaurant.ai.rate_limited", error.Code);
         Assert.Equal(TimeSpan.FromMinutes(30), error.RetryAfter);
         Assert.Empty(_world.Analyst.Asks);
+        // En su tope ni siquiera se lee el menú.
+        Assert.Empty(_world.Menu.Reads);
         Assert.Equal(120, _world.DraftRequests.Stored.Count);
     }
 
