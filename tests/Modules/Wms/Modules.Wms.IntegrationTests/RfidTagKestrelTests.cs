@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using static Modules.Wms.IntegrationTests.RfidTagTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -96,42 +94,4 @@ public sealed class RfidTagKestrelTests
     // 500 EPC distintos de ese largo: el prefijo y el número, con ceros en medio.
     private static string[] Epcs(int length, string prefix) =>
         [.. Enumerable.Range(1, 500).Select(number => prefix + number.ToString("X", CultureInfo.InvariantCulture).PadLeft(length - prefix.Length, '0'))];
-
-    // Los espacios van antes de la llave final: sigue siendo JSON válido y hay que leerlo entero.
-    private static byte[] Padded(string json, int length) =>
-        Encoding.UTF8.GetBytes(json[..^1] + new string(' ', length - Encoding.UTF8.GetByteCount(json)) + '}');
-
-    /// <summary>El estado y el cuerpo de la respuesta, como <c>413 []</c>.</summary>
-    private static async Task<string> PostAsync(HttpClient client, string url, byte[] body, bool chunked, string? key)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, url)
-        {
-            Content = chunked ? new UnsizedContent(body) : new ByteArrayContent(body),
-        };
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        request.Headers.TransferEncodingChunked = chunked;
-        // El cliente espera a que el servidor conteste antes de mandar el cuerpo. No evita que lo escriba: lo hace con
-        // Content-Length y por trozos, y el 413 le llega igual (medido el 2026-12-31: 1000 peticiones, ningún reset).
-        request.Headers.ExpectContinue = true;
-        if (key is not null)
-        {
-            request.Headers.Add("Idempotency-Key", key);
-        }
-
-        using var response = await client.SendAsync(request, Ct);
-        return $"{(int)response.StatusCode} [{await BodyAsync(response)}]";
-    }
-
-    /// <summary>Un cuerpo sin largo declarado: viaja en trozos.</summary>
-    private sealed class UnsizedContent(byte[] body) : HttpContent
-    {
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
-            stream.WriteAsync(body).AsTask();
-
-        protected override bool TryComputeLength(out long length)
-        {
-            length = 0;
-            return false;
-        }
-    }
 }
