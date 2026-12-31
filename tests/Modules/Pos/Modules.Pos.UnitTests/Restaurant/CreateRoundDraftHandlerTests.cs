@@ -268,6 +268,41 @@ public sealed class CreateRoundDraftHandlerTests
         Assert.Equal((11L, 22L), (request.InputTokens, request.OutputTokens));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureAfterTheAnswerStillRecordsWhatWasSpent(bool recordingFailsToo)
+    {
+        var check = Seed();
+        _world.Analyst.Result = FakeRestaurantAiAnalyst.Answer(OneBurger);
+        var failure = new TimeoutException("catalog");
+        if (recordingFailsToo)
+        {
+            // El primer guardado es el del intento; el segundo, el que lo completa.
+            _world.UnitOfWork.OnSave.Enqueue(() => null);
+            _world.UnitOfWork.OnSave.Enqueue(() => new InvalidOperationException("save"));
+        }
+
+        var handler = new CreateRoundDraftHandler(
+            _world.Context(RestaurantPermissions.TableServe), new CreateRoundDraftValidator(), _world.Members, _world.Checks,
+            _world.Analyst, _world.DefaultCurrency, _world.Menu, new FailingProductLookup(failure), _world.DraftRequests,
+            _world.UnitOfWork, _world.Audit, new RoundDraftLimits(120, 600, 300), _world.Clock);
+
+        var thrown = await Assert.ThrowsAsync<TimeoutException>(() =>
+            handler.HandleAsync(new CreateRoundDraftCommand(_world.TenantId, check.Id.Value, E5), Ct));
+
+        Assert.Same(failure, thrown);
+        if (recordingFailsToo)
+        {
+            return;
+        }
+
+        var request = Assert.Single(_world.DraftRequests.Stored);
+        Assert.Equal(RoundDraftRequestStatus.InvalidAnswer, request.Status);
+        Assert.Equal((11L, 22L), (request.InputTokens, request.OutputTokens));
+        Assert.Equal("restaurant.round.drafted", Assert.Single(_world.Audit.Entries).Action);
+    }
+
     [Fact]
     public async Task TheCallHappensOutsideAnyTransaction()
     {

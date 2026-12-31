@@ -196,6 +196,20 @@ internal sealed class InMemoryRoundDraftRequestRepository(FakeUnitOfWork unitOfW
             .ToList());
 }
 
+/// <summary>Un catálogo que falla al comprobar lo que el modelo eligió.</summary>
+internal sealed class FailingProductLookup(Exception failure) : IPosProductLookup
+{
+    public Task<IReadOnlyDictionary<Guid, PosProductRef>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) => throw failure;
+
+    public Task<(IReadOnlyList<PosCatalogProductRef> Items, int Total)> SearchAsync(
+        Guid tenantId, string? search, Guid? categoryId, int page, int pageSize, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<PosProductRef?> FindByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>Como la base: no escribe con un token ya cancelado.</summary>
 internal sealed class CancellationAwareUnitOfWork(IPosUnitOfWork inner) : IPosUnitOfWork
 {

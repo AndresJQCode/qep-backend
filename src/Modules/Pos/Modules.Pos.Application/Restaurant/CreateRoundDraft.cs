@@ -78,9 +78,18 @@ public sealed class CreateRoundDraftHandler(
                 command.TenantId, RoundDraftPrompt.Purpose, RoundDraftPrompt.Instructions, menu.InputJson, text,
                 RoundDraftPrompt.OutputSchemaJson),
             CancellationToken.None);
-        var draft = result is { Outcome: RestaurantAiOutcome.Ok, OutputJson: { } json }
-            ? await ResolveAsync(command.TenantId, currency, json, menu)
-            : null;
+        RoundDraftDto? draft;
+        try
+        {
+            draft = result is { Outcome: RestaurantAiOutcome.Ok, OutputJson: { } json }
+                ? await ResolveAsync(command.TenantId, currency, json, menu)
+                : null;
+        }
+        catch
+        {
+            await RecordFailureAsync(request, UsageOf(result));
+            throw;
+        }
 
         var (status, errorCode) = result.Outcome switch
         {
@@ -177,6 +186,19 @@ public sealed class CreateRoundDraftHandler(
             now);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
+    }
+
+    // La respuesta ya se pagó y no se pudo usar: queda con su consumo. Sube la excepción original, también si registrarla falla.
+    private async Task RecordFailureAsync(RoundDraftRequest request, RoundDraftUsage usage)
+    {
+        try
+        {
+            await CompleteAsync(request, RoundDraftRequestStatus.InvalidAnswer, RoundDraftErrorCodes.InvalidAnswer, usage);
+        }
+        catch (Exception)
+        {
+            // La fila queda Pending, como la de un proceso que murió.
+        }
     }
 
     private static RoundDraftUsage UsageOf(RestaurantAiResult result) =>
