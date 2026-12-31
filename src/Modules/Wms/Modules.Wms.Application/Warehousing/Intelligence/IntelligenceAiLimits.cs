@@ -8,8 +8,6 @@ namespace Modules.Wms.Application;
 /// las cuenta <see cref="RollingRequestLimit"/>.</summary>
 public sealed record IntelligenceAiLimits(int RequestsPerHour, int RequestsPerDay)
 {
-    public static readonly TimeSpan Hour = TimeSpan.FromHours(1);
-
     public static readonly TimeSpan Day = TimeSpan.FromDays(1);
 
     /// <summary>Cuánto falta para que el miembro pueda consultar otra vez, o <c>null</c> si puede ya.</summary>

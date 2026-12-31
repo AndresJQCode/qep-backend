@@ -8,8 +8,6 @@ namespace Modules.Ai.Application;
 /// freno de abuso con BYOK: un miembro, o un script con su cookie, no vacía la cuenta del tenant.</summary>
 public sealed record CopilotLimits(int MessagesPerHour, int MessagesPerDay)
 {
-    public static readonly TimeSpan Hour = TimeSpan.FromHours(1);
-
     public static readonly TimeSpan Day = TimeSpan.FromDays(1);
 
     /// <summary>Cuánto falta para que el miembro pueda preguntar otra vez, o <c>null</c> si puede ya. Ventanas móviles: una pregunta deja de
