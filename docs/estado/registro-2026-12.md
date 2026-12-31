@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **WMS: el conteo por RFID crea una tarea «Contar» por saldo cuando la diferencia está repartida, y ubica lo que no se esperaba (`placements`, `taskNumbers`),** sin dejar entrar dos veces la misma mercancía.
+  Migración `AddRfidCountTasks` (sólo crea); rama `feature/wms-rfid-count-slots-976`, tarjeta https://trello.com/c/e9i9e8GO.
 - 2026-12-31 — **Restaurante: el mesero recibe un aviso en el celular cuando cocina marca listos sus platos (push `RestaurantItemsReady`),** uno por cuenta y agrupado cada 15 s.
   Migración `AddRestaurantPushDeliveries` (sólo añade); rama `feature/restaurant-items-ready-push-982`, tarjeta https://trello.com/c/V3C7IvXf.
 - 2026-12-31 — **WMS: la bodega cuenta una estantería con RFID (`/rfid-counts` y `/preview`) y propone el ajuste de lo que no cuadra,** sin decir la cantidad esperada; quien contó no puede aprobarlo.
