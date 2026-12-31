@@ -203,8 +203,8 @@ por hora gastaría más de 9 millones de tokens de entrada por hora.
 
 **Si el menú tiene más de 300 productos**, `RoundDraftMenu.Select` escoge por parecido con lo dictado, en memoria y sin otra consulta:
 
-1. **Palabras.** `Words(text)`: minúsculas, sin tildes (`FormD` sin `NonSpacingMark`), partidas por todo lo que no sea letra o dígito, de 3
-   o más caracteres, sin repetir y sin las palabras vacías (`una`, `uno`, `unas`, `unos`, `dos`, `tres`, `cuatro`, `cinco`, `con`, `sin`,
+1. **Palabras.** `Words(text)`: minúsculas, sin tildes (`FormD` sin `NonSpacingMark`), partidas por todo lo que no sea letra o dígito, de 2
+   o más caracteres (las de 2 sólo valen si son iguales), sin repetir y sin las palabras vacías (`una`, `uno`, `unas`, `unos`, `dos`, `tres`, `cuatro`, `cinco`, `con`, `sin`,
    `para`, `por`, `favor`, `los`, `las`, `del`, `que`, `mejor`, `regalas`, `regala`, `quiero`, `dame`, `nos`, `mas`, `pero`).
 2. **Parecido de dos palabras.** `p` es el largo del prefijo común. Si `p >= max(3, menor largo − 1)`, vale `p / mayor largo`; si no, 0. Así
    «limonadas» encuentra «Limonada» y «panes», «Pan», y «carne» no encuentra «Caramelo».
