@@ -41,7 +41,7 @@ Evidencia: ninguna
 ## Diseño
 
 **Nombres.** En el código, `RfidTag` y `RfidEpc`; en prosa, «etiqueta RFID», nunca «etiqueta» a secas: `docs/glosario.md` ya usa
-**Etiqueta** (`Tag`) para la marca de los clientes. El glosario se pone al día al cerrar la rama, no en ella.
+**Etiqueta** (`Tag`) para la marca de los clientes.
 
 **Lo verificado.** No hay RFID ni EPC en `src/`, `tests/` ni `README.md`; el único rastro es la no-meta de
 `docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md:72`. `Identifier` nace con el perfil (`Identifier.ForVariant`) y
@@ -101,7 +101,9 @@ Es el de la tarjeta, sin cambios. Los dos responden 200.
   `assigned + unchanged + conflicts.length` es la cantidad de EPC distintos.
 - El tope de 500 se mide sobre la lista recibida, antes de quitar repetidos.
 - `reassign` ausente es `false`. `variantId` ausente llega como `Guid.Empty`, que Catalog no conoce: `wms.profile.variant_unknown`.
-- Claves del mapa `errors`: `Epcs` (cantidad) y `Epcs[3]` (formato).
+- Claves del mapa `errors`: `epcs` (cantidad) y `epcs[3]` (formato): el manejador central (`ApiExceptionHandler`) las pasa a camelCase.
+- Las dos rutas cortan el cuerpo en 128 KB (`RequestSizeLimitAttribute`) con 413; el lote válido más grande pesa unos 64 KB. Como en
+  `HrEndpoints`, el 413 no se declara en `ProducesProblem`.
 - Lo que ya da el filtro de idempotencia y el contrato de la tarjeta no nombra: 409 `wms.idempotency_key_reused` si la llave se repite
   con otro cuerpo, y 428 también si no es un UUID.
 
@@ -113,9 +115,12 @@ Es el de la tarjeta, sin cambios. Los dos responden 200.
 1. `WmsAuthorization.EnsureAsync` con `ReceiptPerform`; validador; `WmsCaller.RequireAsync` (la membresía de `assigned_by`).
 2. La variante existe según `IWmsCatalogReader.GetVariantsAsync`; si no, `WmsDomainException(ProfileVariantUnknown)`. Una inactiva se
    acepta: puede tener bultos en bodega, y el perfil logístico hace lo mismo.
-3. `await using` de `BeginTransactionAsync` y, como **primera** sentencia, `LockAsync(RfidTagLock.KeyFor(tenantId))`.
-4. Una lectura de las etiquetas existentes por `epc`, después del candado.
-5. Si hay de otra variante y `reassign=false`, una lectura a Catalog con las variantes de esas etiquetas.
+3. Con `reassign=false`, **antes** de la transacción: una lectura sin candado de las etiquetas existentes por `epc` (`ListAsync`) y, si hay
+   de otra variante, una lectura a Catalog con las variantes de esas etiquetas.
+4. `await using` de `BeginTransactionAsync` y, como **primera** sentencia, `LockAsync(RfidTagLock.KeyFor(tenantId))`.
+5. Se relee con `ListForUpdateAsync`: la clasificación sale **sólo** de esta lectura. Catalog se consulta otra vez únicamente si apareció
+   una variante que no se había pedido (la pedida que Catalog no conoce es de una etiqueta libre). Así quien tiene el candado no necesita
+   una segunda conexión, que con muchas peticiones esperando agota el pool del pod. Con `reassign=true` no hay lectura previa.
 6. Cada EPC distinto cae en uno de estos casos:
 
 | Etiqueta | `reassign=false` | `reassign=true` |
@@ -246,6 +251,9 @@ Modificar:
 - `I/WmsUnitOfWorkTests.cs`, `I/WmsUserReferenceProbeTests.cs` e `I/WmsTenantDataPurgerTests.cs`: índice traducido, retención y purga.
 - `README.md`, § «Módulo Wms (bodegas)»: subsección «Etiquetas RFID» con el contrato, los errores y la migración, y la frase de permisos,
   que hoy dice que las rutas de Bodegas usan cuatro.
+- `tests/ArchitectureTests/ArchitectureTests/ValidationErrorKeys.snapshot.txt`: las claves `epcs` y `epcs[]` de los dos validadores
+  nuevos; sin ellas falla `ValidationErrorKeyTests.EveryValidatorRuleKeepsItsHttpKey`. El simulacro del gate lo avisa como
+  «Requiere autorización del owner».
 - `.claude/rules/wms.md`: una entrada con lo que no se ve en el código: no es `Identifier`, el candado va antes de leer, la etiqueta de
   una variante borrada cuenta como libre, no bloquea borrar el producto y la auditoría va por lote.
 
@@ -354,7 +362,7 @@ una nace en verde, demuestra el RED quitando un momento la pieza que protege (el
 con Edit.
 
 - `TagsAreAssignedAndLookedUpWithTheirProduct` (CA-1, CA-2, CA-7): asocia dos, las consulta en minúsculas y `wms.stock_movements`,
-  `wms.stock_balances`, `wms.serial_units` y `wms.identifiers` tienen las mismas filas que antes.
+  `wms.stock_balances`, `wms.serial_units`, `wms.identifiers` y `wms.handling_units` tienen las mismas filas que antes.
 - `ReassignChangesTheProductAndAuditsThePreviousOne` (CA-3, CA-10): lo confirma `lookup`, y `audit.entries` trae `previousVariantId`.
 - `BadRequestsAnswerTheirCode` (CA-5): lista vacía, 501 y EPC mal formado dan 422 `validation.failed` con `errors`; variante inventada, 422
   `wms.profile.variant_unknown`; sin llave, 428 `wms.idempotency_key_required`.
