@@ -10286,7 +10286,8 @@ pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fi
 `RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
 `wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`; las de etiquetas RFID,
-`wms.document.read` para consultar y `wms.receipt.perform` para asociar. El resto es de fases posteriores.
+`wms.document.read` para consultar y `wms.receipt.perform` para asociar; las del conteo por RFID, `wms.count.perform`. El resto es de
+fases posteriores.
 
 **Lo que nace solo.**
 
@@ -10660,6 +10661,46 @@ para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, s
 - **Auditoría** (`wms.rfid_tag`, el id del recurso es la variante destino): `wms.rfid_tag.assigned` una por petición y
   `wms.rfid_tag.reassigned` una por cada variante anterior, con los `epcs`.
 - **Migración:** `Wms` `AddRfidTags` (tabla `wms.rfid_tags`, única por `(tenant_id, epc)`), aditiva.
+
+#### Conteo por RFID
+
+Spec `docs/superpowers/specs/2026-12-31-wms-rfid-count-design.md`. La app de bodega lee las etiquetas RFID de una estantería, compara con
+las existencias y, con la diferencia confirmada, propone el ajuste. **Es a ciegas:** ninguna respuesta ni mensaje de error dice lo que el
+sistema esperaba, la diferencia ni por qué no se propuso un ajuste.
+
+Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuesta 200:
+
+| Ruta | Cuerpo y respuesta |
+| --- | --- |
+| `POST /rfid-counts/preview` | `{ locationId, epcs }` → `{ items: [{ variantId, productName, variantName, code, tagsRead, status }], unknownTags }`. No escribe y no pide `Idempotency-Key` |
+| `POST /rfid-counts` | Con `Idempotency-Key` (UUID). `{ locationId, epcs, quantities: [{ variantId, quantity }], occurredAt, deviceId }` → lo mismo, más `adjustmentNumber` (o `null`) en cada producto |
+
+- **`locationId`** es una ubicación `Rack`; cuentan ella y todo lo que cuelga de ella, en cualquier estado (bloqueada incluida), con lo
+  reservado.
+- **`epcs`** es obligatorio, de 0 a 2.000 (medidos antes de quitar repetidos), con el formato de las etiquetas RFID; `[]` es «no se leyó
+  nada» y ausente es 422. Cada etiqueta vale 1 unidad.
+- **`quantities`** reemplaza lo leído de ese producto; hasta 500, sin repetir variante, con los decimales de su unidad. `quantity` ausente es
+  422. `occurredAt` admite de 30 días atrás a 5 minutos adelante; `deviceId`, hasta 64.
+- **`status`:** `Matches` (cuadra), `Differs` (no cuadra), `Untagged` (tiene existencias, ninguna etiqueta RFID registrada y no se escribió
+  cantidad), `Unexpected` (no tiene existencias en la estantería), `SerialTracked` (por serie; gana a los demás). `items` va por nombre de
+  producto, de variante y código. `unknownTags` son los EPC distintos sin registrar o de una variante que ya no está en el catálogo.
+- **Ajuste:** uno `CountVariance` en `Proposed` por producto que no cuadra **y** está en una sola fila de saldo suelta (un dueño, un slot,
+  un lote, un estado, sin placa). No mueve stock hasta aprobarlo y contabilizarlo. **No proponen:** varios slots, lotes, estados o dueños,
+  mercancía en placa, por serie, sin existencias y sin etiquetar. Si ya hay una diferencia abierta con la misma clave y cantidades, se
+  devuelve su número y no se crea otro. Quien haya contado por RFID ese ajuste (lo propusiera o lo reutilizara) no lo aprueba (422
+  `wms.incident.self_resolution`).
+- **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
+  `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
+  `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `occurredAt`, `deviceId`); 422
+  `wms.movement.occurred_at_out_of_range`; 404 `wms.warehouse.not_found` y `wms.location.not_found` (la de otra bodega o empresa responde
+  igual); 422 `wms.rfid_count.location_not_rack`.
+- **Concurrencia:** un candado por estantería; el segundo envío lee después del primero. No bloquea saldos: se compara con el saldo del
+  momento del envío.
+- **Lo guardado:** `wms.rfid_counts` y `wms.rfid_count_lines` (quién, qué estantería, cuándo y el resultado por producto, con lo esperado, que
+  nunca sale). Los EPC no se guardan. Contar no se audita; el ajuste propuesto sí (`wms.adjustment.proposed`, `source = rfid_count`). Una
+  estantería con conteos no se borra (422 `wms.location.has_stock`).
+- **Migración:** `Wms` `AddRfidCounts`, aditiva (las dos tablas y sus índices, más `IX_rfid_tags_tenant_variant` sobre `wms.rfid_tags`, que
+  frena las escrituras de esa tabla mientras se crea).
 
 ## Verificación
 
