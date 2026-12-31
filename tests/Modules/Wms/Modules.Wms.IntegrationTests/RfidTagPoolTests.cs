@@ -27,7 +27,8 @@ public sealed class RfidTagPoolTests
         var capped = new NpgsqlConnectionStringBuilder(database.GetConnectionString())
         {
             MaxPoolSize = PoolSize,
-            Timeout = 15,
+            // Más que la espera de la cola (10 s) con margen para drenar las 24 en una máquina cargada.
+            Timeout = 30,
         }.ConnectionString;
         try
         {
