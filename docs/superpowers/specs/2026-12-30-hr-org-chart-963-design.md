@@ -195,9 +195,9 @@ lista sólo lo que cambió, con `HrSettingsSupport.Diff`. Nunca valores.
 
 `Decisión tomada: elegirse a sí mismo es ciclo aunque el cargo esté archivado, y un jefe archivado que además depende de él es inválido; alternativa: mirar primero el archivado; se deshace con: reordenar EnsureCanReportTo; fuente: la tarjeta define el ciclo como «es él mismo o depende de él» y no dice cuál gana.`
 
-`Decisión tomada: la vigencia se resuelve en memoria con EffectiveDated.CurrentOf sobre una proyección; alternativa: repetirla en SQL, como MedicalExamOverviewReader; se deshace con: mover el orden por fecha a la consulta; fuente: CA pide el mismo cargo que GET /hr/employees, que usa CurrentOf, y aquí no hay página que resolver en la base.`
+`Decisión tomada: la vigencia se resuelve en memoria con EffectiveDated.CurrentOf sobre una proyección; alternativa: repetirla en SQL, como MedicalExamOverviewReader; se deshace con: mover el orden por fecha a la consulta; fuente: la tarjeta pide el mismo cargo que GET /hr/employees, que usa CurrentOf, y aquí no hay página que resolver en la base.`
 
-`Decisión tomada: un IOrgChartReader propio; alternativa: reutilizar IHrSettingsRepository.ListAsync más IEmployeeRepository; se deshace con: componer desde esos dos; fuente: ListAsync hace nueve consultas y EmployeeRepository carga salarios y prórrogas que esta pantalla no usa.`
+`Decisión tomada: un IOrgChartReader propio; alternativa: reutilizar IHrSettingsRepository.ListAsync más IEmployeeRepository; se deshace con: componer desde esos dos; fuente: ListAsync hace ocho consultas y EmployeeRepository carga salarios y prórrogas que esta pantalla no usa.`
 
 `Decisión tomada: las áreas quedan en SaveArea.cs con comandos tipados y se quita NamedSettingKind; alternativa: dejar el enum con un solo valor; se deshace con: revertir el commit de la Tarea 6; fuente: SaveSite.cs y SaveWorkplace.cs ya son un archivo por recurso. El HTTP de las áreas no cambia.`
 
