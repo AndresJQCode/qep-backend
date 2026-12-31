@@ -112,6 +112,21 @@ public sealed class RfidCountRulesTests
         Assert.Null(Evaluate(1, []).AdjustableKey);
     }
 
+    // El inventario básico puede dejar una ubicación en negativo: se informa, y no tumba el conteo de la estantería proponiendo sobre él.
+    [Fact]
+    public void ANegativeBalanceIsReportedWithoutAKey()
+    {
+        var result = Evaluate(0, [Stock(-3)]);
+
+        Assert.Equal((RfidCountStatus.Differs, -3m), (result.Status, result.ExpectedQty));
+        Assert.Null(result.AdjustableKey);
+    }
+
+    // «No debería estar aquí» es lo que se leyó y no tiene existencias ahí, aunque después se escriba que hay cero.
+    [Fact]
+    public void ReadTagsStayUnexpectedEvenWhenZeroIsTyped() =>
+        Assert.Equal(RfidCountStatus.Unexpected, Evaluate(1, [], manualQty: 0).Status);
+
     [Theory]
     [InlineData(18, 20, null)]
     [InlineData(1, 0, null)]

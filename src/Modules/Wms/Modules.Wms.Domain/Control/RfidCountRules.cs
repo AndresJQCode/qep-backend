@@ -21,7 +21,7 @@ public static class RfidCountRules
 {
     /// <summary>La cantidad escrita reemplaza a lo leído; cada etiqueta RFID vale 1 unidad. Sólo hay clave ajustable cuando no cuadra y
     /// todo lo del producto es una sola fila de saldo suelta: un ajuste es de un dueño, un slot, un lote y un estado, y no conoce
-    /// placas.</summary>
+    /// placas. Un saldo negativo (lo deja el inventario básico) tampoco: una novedad no admite cantidades negativas.</summary>
     public static RfidCountResult Evaluate(RfidCountFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
@@ -29,7 +29,8 @@ public static class RfidCountRules
         var expected = facts.Balances.Sum(balance => balance.OnHand);
         var counted = facts.ManualQty ?? facts.TagsRead;
         var status = StatusOf(facts, counted, expected);
-        StockKey? adjustable = status == RfidCountStatus.Differs && facts.Balances is [var only] && only.Key.HandlingUnitId is null
+        StockKey? adjustable = status == RfidCountStatus.Differs
+            && facts.Balances is [{ OnHand: >= 0m, Key.HandlingUnitId: null } only]
             ? only.Key
             : null;
         return new RfidCountResult(facts.VariantId, facts.TagsRead, facts.ManualQty, counted, expected, status, adjustable);
