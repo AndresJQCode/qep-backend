@@ -2466,6 +2466,8 @@ Modules.Wms.Application.AcceptShortOutboundOrderValidator | . | version
 Modules.Wms.Application.AllocateOutboundOrderValidator | . | outboundOrderId
 Modules.Wms.Application.AllocateOutboundOrderValidator | . | version
 Modules.Wms.Application.AskIntelligenceQuestionValidator | . | question
+Modules.Wms.Application.AssignRfidTagsValidator | . | epcs
+Modules.Wms.Application.AssignRfidTagsValidator | . | epcs[]
 Modules.Wms.Application.AssignTaskValidator | . | memberId
 Modules.Wms.Application.AssignTaskValidator | . | reason
 Modules.Wms.Application.CancelOutboundOrderValidator | . | outboundOrderId
@@ -2609,6 +2611,8 @@ Modules.Wms.Application.LocationFullTaskLineValidator | . | deviceId
 Modules.Wms.Application.LocationFullTaskLineValidator | . | locationId
 Modules.Wms.Application.LocationFullTaskLineValidator | . | note
 Modules.Wms.Application.LocationFullTaskLineValidator | . | occurredAt
+Modules.Wms.Application.LookupRfidTagsValidator | . | epcs
+Modules.Wms.Application.LookupRfidTagsValidator | . | epcs[]
 Modules.Wms.Application.NextTaskValidator | . | deviceId
 Modules.Wms.Application.OpenHandlingUnitValidator | . | deviceId
 Modules.Wms.Application.OpenHandlingUnitValidator | . | occurredAt

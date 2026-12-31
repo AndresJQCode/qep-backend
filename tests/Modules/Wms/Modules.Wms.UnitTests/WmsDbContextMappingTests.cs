@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Modules.Wms.Domain.Warehousing;
 using Modules.Wms.Infrastructure.Persistence;
+using Modules.Wms.Infrastructure.Persistence.Migrations;
 
 namespace Modules.Wms.UnitTests;
 
@@ -19,6 +21,33 @@ public sealed class WmsDbContextMappingTests
                 .Options);
 
         Assert.False(context.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public void AnRfidTagIsOnePerTenantAndEpc()
+    {
+        using var context = new WmsDbContext(
+            new DbContextOptionsBuilder<WmsDbContext>()
+                .UseNpgsql("Host=localhost;Database=none", npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", WmsDbContext.Schema))
+                .Options);
+        var tag = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(RfidTag))!;
+
+        var index = tag.GetIndexes().Single(found => found.GetDatabaseName() == "IX_rfid_tags_tenant_epc");
+
+        Assert.True(index.IsUnique);
+        Assert.Equal(["tenant_id", "epc"], index.Properties.Select(property => property.GetColumnName()));
+        Assert.Contains("CK_rfid_tags_epc", tag.GetCheckConstraints().Select(check => check.Name));
+    }
+
+    // La migración es aditiva: un pod viejo atiende contra el esquema nuevo sin enterarse.
+    [Fact]
+    public void AddRfidTagsOnlyAddsItsTable()
+    {
+        var operations = new AddRfidTags().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        Assert.Equal("rfid_tags", Assert.IsType<CreateTableOperation>(operations[0]).Name);
+        Assert.Equal("rfid_tags", Assert.IsType<CreateIndexOperation>(operations[1]).Table);
     }
 
     [Fact]
