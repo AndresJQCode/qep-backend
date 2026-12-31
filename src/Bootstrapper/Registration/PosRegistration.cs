@@ -108,6 +108,8 @@ internal static class PosRegistration
         services.AddScoped<IPosCustomerLookup, PosCustomerLookup>();
         // Spec 909: el hub pregunta el permiso actual del miembro.
         services.AddScoped<IPosMemberPermissions, PosMemberPermissions>();
+        // Spec 980: la IA del borrador de comanda entra por un puerto propio; Pos no referencia Ai.
+        services.AddScoped<IRestaurantAiAnalyst, RestaurantAiAnalyst>();
         return services;
     }
 
