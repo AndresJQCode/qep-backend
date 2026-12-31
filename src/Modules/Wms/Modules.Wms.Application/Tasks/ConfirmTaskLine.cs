@@ -50,7 +50,7 @@ public sealed class ConfirmTaskLineValidator : AbstractValidator<ConfirmTaskLine
     public ConfirmTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.Quantity).GreaterThan(0m);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.OverrideReason)
             .Must(reason => reason is null || reason.Trim().Length <= OverrideReasonMaxLength)
             .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.");

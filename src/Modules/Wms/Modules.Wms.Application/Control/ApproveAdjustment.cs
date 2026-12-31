@@ -20,7 +20,7 @@ public sealed class ApproveAdjustmentHandler(
     IIncidentRepository incidents,
     WmsCaller caller,
     CountVarianceFreshness freshness,
-    IRfidCountRepository rfidCounts)
+    CountVarianceInvolvement involvement)
     : ICommandHandler<ApproveAdjustmentCommand, AdjustmentDto>
 {
     public async Task<AdjustmentDto> HandleAsync(ApproveAdjustmentCommand command, CancellationToken cancellationToken)
@@ -34,24 +34,16 @@ public sealed class ApproveAdjustmentHandler(
             executionContext, command.TenantId, WmsPermissions.AdjustmentApprove, adjustment.OwnerId.Value, adjustment.WarehouseId.Value, cancellationToken);
         WmsVersions.Ensure(adjustment.Version, command.Version);
 
-        // Un ajuste que propuso un conteo no lo aprueba quien contó ni quien reportó el faltante (DA-17, DA-47). Se comparan
+        // Un ajuste que propuso un conteo no lo aprueba quien contó ni quien reportó el faltante (DA-17, DA-47;
+        // CountVarianceInvolvement dice quiénes). Se comparan
         // membresías (WmsCaller), nunca SubjectId. Sin novedad detrás, el ajuste se aprueba como siempre y no pide membresía.
         // G-5: el ajuste guarda la membresía de quien aprueba, así que siempre se pide (sin membresía activa, 403).
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
         var variance = await incidents.FindByAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken);
         if (variance is not null)
         {
-            // Los reportantes salen de toda novedad que el Count de origen verificaba, sin mirar su estado ni su padre.
-            var reporters = variance.SourceTaskId is { } countTaskId
-                ? await incidents.ListReportersVerifiedByAsync(command.TenantId, countTaskId, cancellationToken)
-                : [];
-            // Un conteo por RFID que encuentra la misma diferencia reutiliza el ajuste: quien lo envió también contó.
-            var counters = await rfidCounts.ListCountersOfAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken);
-            // Y quien dejó o reutilizó por RFID el Count del que salió provocó la diferencia, la haya contado él u otra persona.
-            var requesters = variance.SourceTaskId is { } sourceTaskId
-                ? await rfidCounts.ListCountersOfTaskAsync(command.TenantId, sourceTaskId, cancellationToken)
-                : [];
-            variance.EnsureNotInvolvedInApproval(member, [.. reporters, .. counters, .. requesters]);
+            var involved = await involvement.ListAsync(adjustment, variance, cancellationToken);
+            variance.EnsureNotInvolvedInApproval(member, involved);
         }
 
         var now = clock.UtcNow;

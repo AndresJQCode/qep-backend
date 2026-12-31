@@ -63,7 +63,8 @@ public sealed class ProposeAdjustmentValidator : AbstractValidator<ProposeAdjust
             line.RuleFor(item => item.Status)
                 .Must(AdjustmentEnums.IsStatus)
                 .WithMessage($"The status must be one of: {string.Join(", ", Enum.GetNames<StockStatus>())}.");
-            line.RuleFor(item => item.QuantityDelta).NotEqual(0m).WithMessage("The quantity cannot be zero.");
+            line.RuleFor(item => item.QuantityDelta).NotEqual(0m).WithMessage("The quantity cannot be zero.").FitsQuantityColumn();
+            line.RuleFor(item => item.CapturedQty).FitsQuantityColumn();
             line.RuleFor(item => item.LotCode).MaximumLength(Lot.CodeMaxLength);
             line.RuleFor(item => item.CapturedUom).MaximumLength(AdjustmentLine.CapturedUomMaxLength);
             line.RuleFor(item => item.Serials).MustBeSerials();

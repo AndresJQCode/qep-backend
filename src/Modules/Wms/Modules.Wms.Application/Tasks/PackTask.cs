@@ -111,7 +111,7 @@ public sealed class PackTaskLineValidator : AbstractValidator<PackTaskLineComman
     public PackTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(PackRules.QuantityLimit);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }
@@ -122,7 +122,7 @@ public sealed class UnpackTaskLineValidator : AbstractValidator<UnpackTaskLineCo
     public UnpackTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(PackRules.QuantityLimit);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }
@@ -141,9 +141,6 @@ public sealed class CloseHandlingUnitValidator : AbstractValidator<CloseHandling
 /// filas de asignación que se mueven.</summary>
 public static class PackRules
 {
-    /// <summary>La columna es <c>numeric(18,6)</c>: una cantidad mayor desbordaría en la base.</summary>
-    public const decimal QuantityLimit = 1_000_000_000_000m;
-
     /// <summary>La placa del cuerpo: del tenant, del pedido de salida del <c>Pack</c>, del dueño de la tarea y en <paramref name="station"/>; si
     /// no, 422 <c>wms.handling_unit.invalid</c>. La fila se bloquea antes de leerla (§7: placa antes que saldos).</summary>
     public static async Task<HandlingUnit> RequireUnitAsync(

@@ -256,6 +256,25 @@ public sealed class InboundCloseApiTests
         Assert.True(incident.CanBeRejected);
     }
 
+    // La columna es numeric(18,6): PostgreSQL redondea esta cantidad al billón y el conteo tardío salía como 500.
+    [Fact]
+    public async Task ALateCountThatDoesNotFitTheColumnIsAValidationError()
+    {
+        var s = await ArrangeAsync("LC-2");
+        await using var _ = s.F;
+        var receipt = await s.F.StartReceiptAsync(s.Document.Id);
+        await s.F.CountAsync(receipt.Id, CountBody(s.Variant, 10));
+        await s.F.ConfirmAsync(receipt.Id, receipt.Version);
+
+        var response = await s.F.CountRawAsync(receipt.Id, CountBody(s.Variant, 999_999_999_999.9999999m));
+
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, body);
+        Assert.Contains("validation.failed", body, StringComparison.Ordinal);
+        Assert.Contains("\"delta\"", body, StringComparison.Ordinal);
+        Assert.Contains("The quantity is too large.", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ClosingNeedsDiscrepancyResolve()
     {

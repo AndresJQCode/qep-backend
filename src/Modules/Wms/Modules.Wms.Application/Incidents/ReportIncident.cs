@@ -50,9 +50,6 @@ public sealed record ReportIncidentCommand(
 /// <c>wms.incident.type_not_allowed</c>. La evidencia no lleva regla aquí: no es texto, y el dominio y el recorder la acotan.</summary>
 public sealed class ReportIncidentValidator : AbstractValidator<ReportIncidentCommand>
 {
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base.
-    private const decimal QuantityLimit = 1_000_000_000_000m;
-
     public ReportIncidentValidator()
     {
         RuleFor(command => command.Type)
@@ -64,7 +61,7 @@ public sealed class ReportIncidentValidator : AbstractValidator<ReportIncidentCo
         RuleFor(command => command.RawCode)
             .Must(code => code is null || code.Trim().Length <= Incident.RawCodeMaxLength)
             .WithMessage($"The scanned code has at most {Incident.RawCodeMaxLength} characters.");
-        RuleFor(command => command.Quantity).InclusiveBetween(0m, QuantityLimit).When(command => command.Quantity is not null);
+        RuleFor(command => command.Quantity).GreaterThanOrEqualTo(0m).FitsQuantityColumn().When(command => command.Quantity is not null);
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.LotId)

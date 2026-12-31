@@ -32,9 +32,6 @@ public sealed record CreatePutawayTaskCommand(
 /// el validador da el 422 <c>validation.failed</c> con el campo.</summary>
 public sealed class CreatePutawayTaskValidator : AbstractValidator<CreatePutawayTaskCommand>
 {
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base.
-    private const decimal QuantityLimit = 1_000_000_000_000m;
-
     public CreatePutawayTaskValidator()
     {
         RuleFor(command => command.Note)
@@ -62,7 +59,7 @@ public sealed class CreatePutawayTaskValidator : AbstractValidator<CreatePutaway
             .When(command => command.HandlingUnitId is not null);
         RuleForEach(command => command.Lines).NotNull();
         RuleForEach(command => command.Lines).ChildRules(line =>
-            line.RuleFor(item => item.Quantity).GreaterThan(0m).LessThan(QuantityLimit));
+            line.RuleFor(item => item.Quantity).GreaterThan(0m).FitsQuantityColumn());
     }
 }
 

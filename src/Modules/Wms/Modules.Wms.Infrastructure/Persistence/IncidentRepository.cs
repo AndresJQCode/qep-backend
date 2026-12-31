@@ -156,6 +156,54 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .ThenBy(incident => incident.Number)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Incident>> ListRecountedByAsync(
+        Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
+        await dbContext.Set<Incident>()
+            .Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CountTrace>> ListTracesOfRecountAsync(
+        Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
+        await TracesAsync(
+            tenantId,
+            dbContext.Set<Incident>().Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId),
+            cancellationToken);
+
+    public async Task<IReadOnlyList<CountTrace>> ListTracesOfKeyAsync(
+        Guid tenantId, StockKey key, IReadOnlyCollection<StockStatus> statuses, CancellationToken cancellationToken)
+    {
+        var owner = new OwnerId(key.OwnerId);
+        var location = new LocationId(key.LocationId);
+        LotId? lot = key.LotId is { } lotId ? new LotId(lotId) : null;
+        var anyUnstated = statuses.Contains(StockStatus.Available);
+        StockStatus[] counted = [.. statuses];
+        var query = dbContext.Set<Incident>().Where(incident => incident.TenantId == tenantId
+            && incident.LocationId == location
+            && incident.VariantId == key.VariantId
+            && incident.OwnerId == owner
+            && (incident.StockStatus == null ? anyUnstated : counted.Contains(incident.StockStatus.Value)));
+        if (lot is not null)
+        {
+            query = query.Where(incident => incident.LotId == null || incident.LotId == lot);
+        }
+
+        return await TracesAsync(tenantId, query, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<CountTrace>> TracesAsync(
+        Guid tenantId, IQueryable<Incident> query, CancellationToken cancellationToken) =>
+        await query
+            .AsNoTracking()
+            .Select(incident => new CountTrace(
+                incident.ReportedBy,
+                incident.AdjustmentId,
+                incident.SourceTaskId,
+                incident.RecountTaskId != null,
+                dbContext.Set<Modules.Wms.Domain.Tasks.WarehouseTask>().Any(task => task.TenantId == tenantId
+                    && task.Id == incident.RecountTaskId
+                    && task.Status == Modules.Wms.Domain.Tasks.WarehouseTaskStatus.Cancelled)))
+            .ToListAsync(cancellationToken);
+
     public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         dbContext.Set<Incident>()
             .AsSplitQuery()

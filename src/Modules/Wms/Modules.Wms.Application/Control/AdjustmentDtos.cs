@@ -37,7 +37,9 @@ public sealed record AdjustmentVersionRequest(long Version) : IVersionedRequest;
 public sealed record RejectAdjustmentRequest(long Version, string Note);
 
 /// <summary><c>Serials</c> (spec serie §7): las series que la línea da de baja o de alta, para que la consola muestre qué se ajustó sin leer
-/// los movimientos (antes de contabilizar todavía no hay movimientos). Siempre presente, vacía si la línea no es por serie.</summary>
+/// los movimientos (antes de contabilizar todavía no hay movimientos). Siempre presente, vacía si la línea no es por serie.
+/// <c>Status</c> y <c>QuantityDelta</c> son nulos para quien no tiene <c>wms.stock.read</c> en un ajuste de conteo
+/// (<see cref="AdjustmentDto.WithoutCountedQuantities"/>): la pantalla muestra «—», no un cero.</summary>
 public sealed record AdjustmentLineDto(
     Guid Id,
     Guid LocationId,
@@ -47,8 +49,8 @@ public sealed record AdjustmentLineDto(
     string VariantCode,
     Guid? LotId,
     string? LotCode,
-    string Status,
-    decimal QuantityDelta,
+    string? Status,
+    decimal? QuantityDelta,
     string BaseUom,
     string? CapturedUom,
     decimal? CapturedQty,
@@ -85,7 +87,30 @@ public sealed record AdjustmentDto(
     string? RejectedByName,
     string? RejectNote,
     long Version,
-    IReadOnlyList<string> AllowedActions);
+    IReadOnlyList<string> AllowedActions)
+{
+    /// <summary>Lo que ve quien no tiene wms.stock.read: un conteo es a ciegas, y la diferencia más lo contado dan lo esperado.</summary>
+    public AdjustmentDto WithoutCountedQuantities() =>
+        Reason != nameof(AdjustmentReason.CountVariance)
+            ? this
+            : this with
+            {
+                // La nota del rechazo, escrita por el sistema o por una persona, puede decir lo que había.
+                RejectNote = null,
+                // Una línea por clave sin estado: en el muelle, el estado y el número de líneas dicen el signo de la diferencia.
+                Lines =
+                [
+                    .. Lines.GroupBy(line => (line.LocationId, line.VariantId, line.LotId)).Select(group => group.First() with
+                    {
+                        Status = null,
+                        QuantityDelta = null,
+                        CapturedUom = null,
+                        CapturedQty = null,
+                        Serials = [],
+                    }),
+                ],
+            };
+}
 
 /// <summary>
 /// Cuántos ajustes hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Las claves del contrato
@@ -199,7 +224,14 @@ public sealed class AdjustmentDtoComposer(
     private IReadOnlyList<string> AllowedActionsOf(Adjustment adjustment) =>
         executionContext.HasPermission(WmsPermissions.AdjustmentApprove) ? WmsActionNames.Of(adjustment.AllowedActions()) : [];
 
-    private AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, AdjustmentDtoContext context) =>
+    // El permiso se lee aquí, como AllowedActionsOf: toda respuesta con un ajuste pasa por este compositor.
+    private AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, AdjustmentDtoContext context)
+    {
+        var dto = ToCompleteDto(adjustment, warehouse, context);
+        return executionContext.HasPermission(WmsPermissions.StockRead) ? dto : dto.WithoutCountedQuantities();
+    }
+
+    private AdjustmentDto ToCompleteDto(Adjustment adjustment, Warehouse warehouse, AdjustmentDtoContext context) =>
         new(
             adjustment.Id,
             adjustment.Number,

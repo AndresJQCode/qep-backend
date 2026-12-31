@@ -165,7 +165,8 @@ public sealed class CountVarianceFreshness(
             && (await tasks.FindNumbersAsync(adjustment.TenantId, [sourceId], cancellationToken)).TryGetValue(sourceId, out var found)
                 ? found
                 : "anterior";
-        var note = $"El saldo cambió desde el conteo {sourceNumber}{change}. Se pidió un conteo nuevo.";
+        string NoteWith(string counted) => $"El saldo cambió desde el conteo {sourceNumber}{counted}. Se pidió un conteo nuevo.";
+        var note = NoteWith(change);
 
         // Orden de bloqueos: count-key → el Count abierto → task-seq. Sin saldos bloqueados todavía. El conteo nuevo es de la misma clave que
         // verificó el viejo.
@@ -187,12 +188,20 @@ public sealed class CountVarianceFreshness(
         {
             var (recountId, number) = await recorder.OpenRecountAsync(variance, target, now, cancellationToken);
             recountNumber = number;
+            // El recuento queda enlazado: quien contó antes no aprueba su ajuste (CountVarianceInvolvement).
+            variance.LinkRecount(recountId);
             // Las novedades del conteo viejo, abiertas o ya cerradas, pasan al nuevo: la separación de funciones se deriva de ellas.
             if (variance.SourceTaskId is { } oldCount)
             {
                 foreach (var verified in await incidents.ListVerifiedByAsync(adjustment.TenantId, oldCount, cancellationToken))
                 {
                     verified.RelinkVerification(recountId, number, now);
+                }
+
+                // Las que el conteo viejo ya rehacía pasan al nuevo: una cadena de recuentos se lee con una sola consulta.
+                foreach (var earlier in await incidents.ListRecountedByAsync(adjustment.TenantId, oldCount, cancellationToken))
+                {
+                    earlier.LinkRecount(recountId);
                 }
             }
         }
@@ -215,7 +224,10 @@ public sealed class CountVarianceFreshness(
 
         // Se confirma antes del throw (como SyncConflict): sin esto el await using deshace el rechazo y el conteo nuevo.
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        throw new WmsDomainException(WmsErrorCodes.AdjustmentCountStale, note);
+        // Guardada va completa; a quien no puede ver el saldo se le responde sin las cantidades.
+        throw new WmsDomainException(
+            WmsErrorCodes.AdjustmentCountStale,
+            NoteWith(executionContext.HasPermission(WmsPermissions.StockRead) ? change : string.Empty));
     }
 
     private static string Format(decimal value) => value.ToString("0.######", CultureInfo.InvariantCulture);

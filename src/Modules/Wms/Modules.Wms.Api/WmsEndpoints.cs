@@ -16,6 +16,9 @@ public static class WmsEndpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/wms")
             .WithTags("Wms");
 
+        // Cualquier ruta que mueva stock puede responder saldo insuficiente: la regla de qué se dice va una sola vez, en el grupo.
+        group.AddEndpointFilter(new StockQuantityVisibilityFilter());
+
         WarehouseEndpoints.Map(group);
         LocationEndpoints.Map(group);
         LayoutEndpoints.Map(group);

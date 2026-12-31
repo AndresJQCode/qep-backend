@@ -100,6 +100,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un `Count` es a ciegas**: lo esperado se calcula al contar (`FindOnHandAsync`) y no se guarda en la línea. Ningún campo de un DTO
   del operario puede llevarlo, ni siquiera «para depurar». El conteo no escribe al ledger: propone un ajuste `CountVariance` y lo
   contabiliza quien lo apruebe.
+- **Después de contado sigue a ciegas (988):** un DTO nuevo con saldos o diferencias pide `wms.stock.read` u oculta la cantidad, como
+  `AdjustmentDto.WithoutCountedQuantities` (una línea por clave y sin estado: en el muelle el estado dice el signo),
+  `IncidentDtoComposer`, `StockQuantityVisibilityFilter` (`available`) y `AdjustmentReplayFilter` (los recibos guardan lo que vio quien actuó).
+  El visor de la bodega (`layout/bins`) es la excepción aprobada: muestra cantidades con `wms.document.read`.
 - **La novedad nace en la transacción del hecho, con su clave.** La única excepción es `SyncConflict`, que se confirma sola antes del
   409: no «arregles» el `SaveChangesAsync` antes del `throw` de `OperatorLineRunner`. Una novedad que cambia stock al resolverse
   (`AcceptIntoStock`) hace **una** llamada al ledger y todo se deshace junto si falla.
@@ -124,7 +128,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Count` de origen, en cualquier estado.
 - **El ajuste `CountVariance` se rechaza solo si el saldo cambió desde el conteo** (`CountVarianceFreshness`, 422
   `wms.adjustment.count_stale`): `approve` y `post` lo comprueban; el rechazo, el `Count` nuevo y el re-enlace se **guardan antes del
-  `throw`** (como `SyncConflict`), así que no muevas el `SaveChangesAsync` ni escribas recibo ahí. `post` toma los saldos
+  `throw`** (como `SyncConflict`), así que no muevas el `SaveChangesAsync` ni escribas recibo ahí. El recuento se enlaza en
+  `incidents.recount_task_id` (`LinkRecount`, y lo heredan las que rehacía el conteo viejo), **no** en `verification_task_id`: ese enlace
+  decide también quién puede contar (DA-45) y dejaría sin recuento a quien contó. `post` toma los saldos
   (`LockBalancesAsync`, orden del ledger) **después** de la primera lectura: el `Count` nuevo toma `count-key` y numeraciones, que
   van antes que los saldos.
 - **`AcceptIntoStock` de un `SyncConflict` es seguro sólo con destino igual, lote presente si la variante es de lotes y cantidad
@@ -241,6 +247,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
   nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
   historia sin dueño.
+- **`adjustments.proposed_by/approved_by/rejected_by` guardan la membresía, y las filas anteriores a G-5 el usuario:** la sonda compara las
+  tres columnas con los dos ids. No dejes sólo uno.
 - **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
   mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
   fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
@@ -584,10 +592,17 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   el número. **Un candado por estantería** (`RfidCountLock`, antes de `adj-seq` e `incident-seq`) y nada de otra conexión con él puesto
   (huso, Catalog: se piden antes); lo cuida `RfidCountPoolTests`. La excepción es Catalog cuando entre la lectura sin candado y la de
   adentro aparece una variante que no se había pedido: se pide con el candado puesto.
-- **Quien contó por RFID no aprueba:** `ApproveAdjustmentHandler` suma a los reportantes las membresías de todo `RfidCount` con una línea en
-  ese ajuste (`ListCountersOfAdjustmentAsync`): un conteo repetido reutiliza el ajuste de otro y sin eso su autor lo aprobaba. Y las de
-  todo `RfidCount` que dejó o reutilizó el `Count` del que salió (`rfid_count_tasks`, `ListCountersOfTaskAsync`), lo haya contado quien lo
-  haya contado. Sí puede contar ese `Count`: DA-45 es de quien reportó una novedad, y la respuesta del RFID no le dice qué falta.
+- **Quien contó por RFID no aprueba:** quién no aprueba sale de `CountVarianceInvolvement` (lo usa `ApproveAdjustmentHandler`): los
+  reportantes de lo que verificaba el `Count` de origen; quienes reportaron los conteos que rehace (`recount_task_id`), incluidos los de la
+  misma clave cuyo recuento se **canceló** (el conteo que se abre después no los enlaza: no los filtres sólo por el `Count` de origen); las membresías de todo
+  `RfidCount` con una línea en cualquiera de esos ajustes o que dejó o reutilizó su `Count` (un conteo repetido reutiliza el ajuste de otro);
+  y, si hubo RFID, quienes reportaron cualquier novedad de la misma clave, en cualquier estado, más quienes contaron por RFID las de esa
+  clave que quedaron viejas: un ajuste por RFID no sale de un `Count` que las enlace. Sí puede contar ese `Count`: DA-45 es de quien reportó
+  una novedad, y la respuesta del RFID no le dice qué falta.
+- **Límites conocidos de «quién no aprueba»:** (1) los recuentos abiertos, o con el ajuste propuesto, al desplegar la 988 conservan la regla
+  vieja: `recount_task_id` no se rellena; (2) anterior a la 988: si se cancela el `Count` de quien reportó un faltante y otra novedad de la misma
+  clave abre otro, quien reportó primero puede aprobar ese ajuste; (3) anterior a la 988: quien tiene a la vez `wms.adjustment.propose` y
+  `wms.adjustment.approve` puede proponer a mano la misma diferencia con `autoApprove`.
 - **El conteo por RFID resuelve por slot (976):** lo que difiere y no cabe en una clave deja un `Count` por clave
   (`RfidCountRules.SlotsToCount`: sin ubicaciones con placa, sin claves negativas, `Available`+`Received` juntos en el muelle), con origen
   `RfidCount`; un no esperado con slot propone la entrada (por lote, un `Count`). **Topes y prioridad (991):** a lo sumo 1.000 tareas por

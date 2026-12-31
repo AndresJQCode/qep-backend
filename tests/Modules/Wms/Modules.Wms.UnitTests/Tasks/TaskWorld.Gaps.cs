@@ -11,6 +11,12 @@ internal sealed partial class TaskWorld
             Context(), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeProfiles(this), ActorNamer(),
             new FakeOwners(this));
 
+    // Las novedades de estas pruebas no traen documento de entrada, ajuste ni fotos: sus puertos no se llaman.
+    public IncidentDtoComposer IncidentComposer() =>
+        new(
+            Context(), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeMembers(this), new FakeTasks(this),
+            new FakeProfiles(this), null!, new IncidentReferenceReader(new FakeTasks(this), null!, new FakeEvidence()));
+
     public MovementActorNamer ActorNamer() => new(new FakeMembers(this));
 
     public IWmsCatalogReader Catalog() => new FakeCatalog(this);

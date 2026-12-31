@@ -578,6 +578,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("receipt_id");
 
+                    b.Property<Guid?>("RecountTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recount_task_id");
+
                     b.Property<DateTimeOffset>("ReportedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reported_at");
@@ -677,12 +681,18 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "TenantId", "InboundDocumentId", "Type" }, "IX_incidents_inbound_open")
                         .HasFilter("status IN ('Open','InReview') AND inbound_document_id IS NOT NULL");
 
+                    b.HasIndex(new[] { "TenantId", "LocationId", "VariantId" }, "IX_incidents_key")
+                        .HasFilter("location_id IS NOT NULL AND variant_id IS NOT NULL");
+
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status" }, "IX_incidents_open")
                         .HasFilter("status IN ('Open','InReview')");
 
                     b.HasIndex(new[] { "TenantId", "OperationKey" }, "IX_incidents_operation_key")
                         .IsUnique()
                         .HasFilter("operation_key IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "RecountTaskId" }, "IX_incidents_recount")
+                        .HasFilter("recount_task_id IS NOT NULL");
 
                     b.HasIndex(new[] { "TenantId", "ReportedAt", "Number" }, "IX_incidents_tenant_reported");
 
