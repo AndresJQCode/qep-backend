@@ -21,9 +21,11 @@ public sealed class RfidTagKestrelTests
     [Fact]
     public async Task ABodyOverTheLimitIs413WithoutABody()
     {
-        var (database, factory) = await OpenKestrelAsync();
-        await using var _ = new OwnHost(factory, database);
+        await using var host = await WmsHost.OpenKestrelAsync();
+        var (database, factory) = (host.Database, host.Factory);
         var s = await ArrangeTagsAsync(factory);
+        // Se cierra antes que el host: con Kestrel tiene un socket abierto.
+        using var manager = s.Manager;
         var lookup = $$"""{"epcs":["{{Epc}}"]}""";
         var assign = JsonSerializer.Serialize(new { variantId = s.Food, epcs = new[] { Epc }, reassign = false });
         (string Name, string Url, string Json, string? Key)[] routes =
@@ -70,9 +72,9 @@ public sealed class RfidTagKestrelTests
     [Fact]
     public async Task TheLargestValidBatchPassesAndReportsItsTime()
     {
-        var (database, factory) = await OpenKestrelAsync();
-        await using var _ = new OwnHost(factory, database);
-        var s = await ArrangeTagsAsync(factory);
+        await using var host = await WmsHost.OpenKestrelAsync();
+        var s = await ArrangeTagsAsync(host.Factory);
+        using var manager = s.Manager;
         var longest = Epcs(length: 124, prefix: "E280");
         var common = Epcs(length: 24, prefix: "3034");
         await AssignAsync(s.Manager, s.Food, [Epc]);
@@ -95,19 +97,6 @@ public sealed class RfidTagKestrelTests
     private static string[] Epcs(int length, string prefix) =>
         [.. Enumerable.Range(1, 500).Select(number => prefix + number.ToString("X", CultureInfo.InvariantCulture).PadLeft(length - prefix.Length, '0'))];
 
-    // Host propio: Kestrel en vez de TestServer, que ignora el tope de cuerpo.
-    private static async Task<(TestDatabase Database, QepApiFactory Factory)> OpenKestrelAsync()
-    {
-        var database = await StartDatabaseAsync();
-        var factory = new QepApiFactory(database.GetConnectionString(), pooled: true);
-        return await DisposeOnFailureAsync(() => DisposeHostAsync(factory, database), async () =>
-        {
-            factory.UseKestrel(0);
-            await SeedTenantAsync(factory);
-            return (database, factory);
-        });
-    }
-
     // Los espacios van antes de la llave final: sigue siendo JSON válido y hay que leerlo entero.
     private static byte[] Padded(string json, int length) =>
         Encoding.UTF8.GetBytes(json[..^1] + new string(' ', length - Encoding.UTF8.GetByteCount(json)) + '}');
@@ -121,7 +110,8 @@ public sealed class RfidTagKestrelTests
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.TransferEncodingChunked = chunked;
-        // Sin esto, Kestrel puede cerrar la conexión mientras el cliente todavía escribe.
+        // El cliente espera a que el servidor conteste antes de mandar el cuerpo. No evita que lo escriba: lo hace con
+        // Content-Length y por trozos, y el 413 le llega igual (medido el 2026-12-31: 1000 peticiones, ningún reset).
         request.Headers.ExpectContinue = true;
         if (key is not null)
         {
@@ -143,10 +133,5 @@ public sealed class RfidTagKestrelTests
             length = 0;
             return false;
         }
-    }
-
-    private sealed class OwnHost(QepApiFactory factory, TestDatabase database) : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync() => DisposeHostAsync(factory, database);
     }
 }
