@@ -198,6 +198,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<HandlingLocations>();
         services.AddScoped<TaskIncidentRecorder>();
         services.AddScoped<CountVarianceFreshness>();
+        services.AddScoped<CountVarianceInvolvement>();
         services.AddScoped<IncidentReferenceReader>();
         services.AddScoped<IncidentDtoComposer>();
         services.AddScoped<InboundDocumentComposer>();

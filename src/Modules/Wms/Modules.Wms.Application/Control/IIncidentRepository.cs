@@ -5,6 +5,10 @@ namespace Modules.Wms.Application;
 
 public sealed record IncidentPage(IReadOnlyList<Incident> Items, int TotalCount);
 
+/// <summary>Lo que hace falta de una novedad para saber quién participó en ella.</summary>
+/// <param name="WasRecounted">Su conteo quedó viejo y otro <c>Count</c> lo rehízo.</param>
+public sealed record CountTrace(Guid ReportedBy, Guid? AdjustmentId, Guid? SourceTaskId, bool WasRecounted);
+
 /// <summary>Una diferencia de conteo todavía sin cerrar: la clave contada, lo que vio, el ajuste que la sigue y la fecha física con
 /// la que ese ajuste se contabilizaría.</summary>
 public sealed record OpenCountVariance(
@@ -68,6 +72,15 @@ public interface IIncidentRepository
     /// <summary>Las <c>CountVariance</c> que ese <c>Count</c> rehace (<c>recount_task_id</c>), rastreadas: si él también queda viejo, pasan
     /// al siguiente.</summary>
     Task<IReadOnlyList<Incident>> ListRecountedByAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken);
+
+    /// <summary>Lo de las <c>CountVariance</c> que ese <c>Count</c> rehace, sin rastreo.</summary>
+    Task<IReadOnlyList<CountTrace>> ListTracesOfRecountAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken);
+
+    /// <summary>Lo de toda novedad de esa clave, en cualquier estado y sin límite de fecha, sin rastreo: mismo dueño, ubicación y variante,
+    /// estado en <paramref name="statuses"/> (sin estado cuenta como <c>Available</c>) y el mismo lote o ninguno. Una clave sin lote las
+    /// toma de cualquiera.</summary>
+    Task<IReadOnlyList<CountTrace>> ListTracesOfKeyAsync(
+        Guid tenantId, StockKey key, IReadOnlyCollection<StockStatus> statuses, CancellationToken cancellationToken);
 
     /// <summary>La <c>CountVariance</c> que ese ajuste cierra, rastreada con sus eventos; <c>null</c> si el ajuste no nació de un
     /// conteo.</summary>

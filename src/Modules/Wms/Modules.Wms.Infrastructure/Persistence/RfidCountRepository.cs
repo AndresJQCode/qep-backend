@@ -8,23 +8,22 @@ internal sealed class RfidCountRepository(WmsDbContext dbContext) : IRfidCountRe
 {
     public void Add(RfidCount count) => dbContext.RfidCounts.Add(count);
 
-    public async Task<IReadOnlyList<Guid>> ListCountersOfAdjustmentAsync(
-        Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken) =>
-        await dbContext.RfidCounts
+    public async Task<IReadOnlyList<Guid>> ListCountersAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Guid> adjustmentIds,
+        IReadOnlyCollection<Guid> taskIds,
+        CancellationToken cancellationToken)
+    {
+        Guid?[] adjustments = [.. adjustmentIds.Select(id => (Guid?)id)];
+        var tasks = taskIds.ToArray();
+        return await dbContext.RfidCounts
             .AsNoTracking()
-            .Where(count => count.TenantId == tenantId && count.Lines.Any(line => line.AdjustmentId == adjustmentId))
+            .Where(count => count.TenantId == tenantId
+                && count.Lines.Any(line => adjustments.Contains(line.AdjustmentId) || line.Tasks.Any(task => tasks.Contains(task.TaskId))))
             .Select(count => count.CountedBy)
             .Distinct()
             .ToListAsync(cancellationToken);
-
-    public async Task<IReadOnlyList<Guid>> ListCountersOfTaskAsync(
-        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
-        await dbContext.RfidCounts
-            .AsNoTracking()
-            .Where(count => count.TenantId == tenantId && count.Lines.Any(line => line.Tasks.Any(task => task.TaskId == taskId)))
-            .Select(count => count.CountedBy)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+    }
 
     public async Task<Guid?> FindRackOfUnexpectedAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken)
     {
