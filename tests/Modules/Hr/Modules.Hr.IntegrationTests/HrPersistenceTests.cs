@@ -609,6 +609,66 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
     }
 
     [Fact]
+    public async Task APositionKeepsItsBoss()
+    {
+        var tenant = Guid.NewGuid();
+        var boss = Position.Create(PositionId.New(), tenant, "Coordinador", Now);
+        var position = Position.Create(PositionId.New(), tenant, "Analista", Now, boss.Id);
+        await InScopeAsync(async provider =>
+        {
+            var settings = provider.GetRequiredService<IHrSettingsRepository>();
+            settings.Add(boss);
+            settings.Add(position);
+            await SaveAsync(provider);
+        });
+
+        var read = await InScopeAsync(provider =>
+            provider.GetRequiredService<IHrSettingsRepository>().FindPositionAsync(tenant, position.Id, Ct));
+
+        Assert.Equal(boss.Id, read!.ReportsToId);
+    }
+
+    // La misma carrera que la de arriba, con la FK del cargo a su jefe: entre la revisión de «en uso» y el borrado, otro cargo
+    // empieza a reportarle.
+    [Fact]
+    public async Task DeletingAPositionThatAnotherJustStartedReportingToIsTheInUseConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+
+        await using var deleting = _world.Factory.Services.CreateAsyncScope();
+        var repository = deleting.ServiceProvider.GetRequiredService<IHrSettingsRepository>();
+        repository.Remove((await repository.FindPositionAsync(tenant, settings.Position.Id, Ct))!);
+
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IHrSettingsRepository>().Add(
+                Position.Create(PositionId.New(), tenant, "Auxiliar", Now, settings.Position.Id));
+            await SaveAsync(provider);
+        });
+
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(() => SaveAsync(deleting.ServiceProvider));
+        Assert.Equal("hr.settings.in_use", exception.Code);
+    }
+
+    // La otra causa de la misma FK: el jefe se eliminó después de elegirlo. No es «en uso», es un jefe que ya no existe.
+    [Fact]
+    public async Task ReportingToAPositionThatWasJustDeletedIsInvalid()
+    {
+        var tenant = Guid.NewGuid();
+        var orphan = Position.Create(PositionId.New(), tenant, "Auxiliar", Now, PositionId.New());
+
+        var exception = await Assert.ThrowsAsync<HrDomainException>(() => InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IHrSettingsRepository>().Add(orphan);
+            await SaveAsync(provider);
+        }));
+
+        Assert.Equal("hr.position.reports_to_invalid", exception.Code);
+        Assert.Equal("reportsToId", Assert.Single(exception.FieldErrors).Key);
+    }
+
+    [Fact]
     public async Task ListCountsRespectSearchButNotStatus()
     {
         var tenant = Guid.NewGuid();

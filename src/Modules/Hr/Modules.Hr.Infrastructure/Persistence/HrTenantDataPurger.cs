@@ -55,6 +55,10 @@ internal sealed class HrTenantDataPurger(HrDbContext dbContext) : ITenantDataPur
             $"DELETE FROM hr.workplaces WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM hr.sites WHERE tenant_id = {tenantId}", cancellationToken);
+        // Los cargos se apuntan entre sí con RESTRICT: se suelta el jefe antes de borrarlos. No cuenta como fila purgada.
+        await dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE hr.positions SET reports_to_id = NULL WHERE tenant_id = {tenantId} AND reports_to_id IS NOT NULL",
+            cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM hr.positions WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(

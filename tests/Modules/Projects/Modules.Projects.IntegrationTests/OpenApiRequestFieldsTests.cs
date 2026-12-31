@@ -25,6 +25,8 @@ public sealed class OpenApiRequestFieldsTests
         // La ausencia es un 422: va obligatorio aunque acepte null.
         ("SaveIpcRateRequest", "expectedRate", "number", "double", true),
         ("MembershipProfileUpdateRequest", "phone", "string", "-", false),
+        ("PositionRequest", "reportsToId", "string", "uuid", false),
+        ("PositionRequest", "examFrequencyMonths", "integer", "int32", false),
     ];
 
     [Fact]

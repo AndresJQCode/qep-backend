@@ -66,11 +66,51 @@ public sealed class OrganizationTests
     {
         var position = Position.Create(PositionId.New(), TenantId, "Analista", Now);
 
-        position.Rename("Analista senior", Now.AddMinutes(1));
+        position.Update("Analista senior", null, null, Now.AddMinutes(1));
         position.Archive(Now.AddMinutes(2));
         position.Unarchive(Now.AddMinutes(3));
 
         Assert.Equal(4, position.Version);
         Assert.False(position.Archived);
+    }
+
+    [Fact]
+    public void UpdatingAPositionChangesEverythingInOneVersion()
+    {
+        var boss = PositionId.New();
+        var position = Position.Create(PositionId.New(), TenantId, "Analista", Now);
+
+        position.Update("Analista senior", boss, 12, Now.AddMinutes(1));
+
+        Assert.Equal("Analista senior", position.Name);
+        Assert.Equal(boss, position.ReportsToId);
+        Assert.Equal(12, position.ExamFrequencyMonths);
+        Assert.Equal(2, position.Version);
+    }
+
+    [Fact]
+    public void APositionIsBornWithItsBossAndFrequencyAtVersionOne()
+    {
+        var boss = PositionId.New();
+
+        var position = Position.Create(PositionId.New(), TenantId, "Analista", Now, boss, 24);
+
+        Assert.Equal(boss, position.ReportsToId);
+        Assert.Equal(24, position.ExamFrequencyMonths);
+        Assert.Equal(1, position.Version);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(37)]
+    public void APositionRejectsAFrequencyOutOfRange(int months)
+    {
+        var onCreate = Rejects(() => Position.Create(PositionId.New(), TenantId, "Analista", Now, null, months));
+        var position = Position.Create(PositionId.New(), TenantId, "Analista", Now);
+        var onUpdate = Rejects(() => position.Update("Analista", null, months, Now));
+
+        Assert.Equal("hr.settings.exam_frequency_invalid", onCreate.Code);
+        Assert.Equal("hr.settings.exam_frequency_invalid", onUpdate.Code);
+        Assert.Equal(1, position.Version);
     }
 }

@@ -47,6 +47,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   filas de `storage.file_resources` y los borra `StorageTenantDataPurger`, en cualquier estado, primero de R2, sin preguntar a
   `IHrDocumentReferences` (en la eliminación no queda nadie que los use). Un evento publicado desde el purgador lo consumiría Storage
   sobre filas ya borradas. Fuera de la eliminación, la regla de arriba sigue igual.
+- **Todo camino nuevo que escriba `positions.reports_to_id` con un valor toma `IHrUnitOfWork.LockPositionTreeAsync` antes de leer el
+  cargo y la lista, dentro de una transacción.** La versión de cada cargo no alcanza: A bajo B y B bajo A tocan filas distintas, y los
+  dos pasan `PositionTree.EnsureCanReportTo` si cada uno leyó antes de que el otro confirmara. Conservar el jefe o quitarlo no lo
+  necesita, ni el alta (a un cargo que aún no existe nadie le reporta). Spec
+  [`2026-12-30-hr-org-chart-963-design.md`](../../docs/superpowers/specs/2026-12-30-hr-org-chart-963-design.md), «Concurrencia».
 - **Un camino nuevo que agregue días de contrato pasa por `ContractPayrollGuard.EnsureExtendingFreeAsync`, que mira las quincenas
   congeladas de la compañía con o sin resultado del empleado; uno que quite días o edite registros usa las del empleado
   (`ListForEmployeeAsync`).** Mezclarlos bloquea de más o deja pasar una quincena pagada sin la persona. Hoy agregan días el alta,

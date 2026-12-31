@@ -176,6 +176,28 @@ internal static class HrApiHarness
         return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
+    /// <summary>Las filas de <c>audit.entries</c> de un recurso, cada una como JSON.</summary>
+    public static async Task<List<string>> AuditRowsAsync(QepApiFactory factory, string resourceId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT row_to_json(a)::text FROM audit.entries a WHERE resource_id = @resourceId", connection);
+        command.Parameters.AddWithValue("resourceId", resourceId);
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
+    }
+
     // El stub concede sólo los defaults de tenancy cuando X-Permissions no está, así que el permiso
     // de hr se pide explícito: cada 403 queda atribuible al permiso o al tenant.
     public static HttpClient CreateClient(

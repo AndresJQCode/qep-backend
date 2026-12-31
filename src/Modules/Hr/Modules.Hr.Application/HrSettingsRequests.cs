@@ -1,3 +1,6 @@
+using System.Text.Json;
+using BuildingBlocks.Application;
+
 namespace Modules.Hr.Application;
 
 /// <summary>
@@ -11,5 +14,20 @@ public sealed record SiteRequest(Guid? CompanyId, string? Name, string? Address,
 /// <param name="RiskClass">El nombre del miembro de <c>ArlRiskClass</c>: «III», no «3».</param>
 public sealed record WorkplaceRequest(string? Name, Guid? SiteId, string? CiiuCode, string? RiskClass, bool? HighRiskPension);
 
-/// <summary>Área y cargo: sólo un nombre.</summary>
+/// <summary>Área: sólo un nombre. El nombre del cargo se valida con su misma regla.</summary>
 public sealed record NamedSettingRequest(string? Name);
+
+/// <summary>
+/// El cuerpo de <c>POST /hr/positions</c> y <c>PUT /hr/positions/{id}</c>. Los dos campos distinguen ausente de <c>null</c>: en el
+/// <c>PUT</c> ausente conserva, <c>null</c> quita y un valor guarda, así un frontend que sólo manda el nombre no borra nada.
+/// </summary>
+public sealed record PositionRequest(string? Name)
+{
+    // Propiedades y no parámetros del constructor: con un valor por defecto en el constructor, /openapi/v1.json responde 500 (ver
+    // UpdateTaxRateRequest). JsonFieldType es lo que hace que el OpenAPI publique su tipo.
+    [JsonFieldType(typeof(Guid))]
+    public JsonElement ReportsToId { get; init; }
+
+    [JsonFieldType(typeof(int))]
+    public JsonElement ExamFrequencyMonths { get; init; }
+}
