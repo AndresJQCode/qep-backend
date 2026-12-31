@@ -34,7 +34,9 @@ public sealed class PostAdjustmentHandler(
     IIncidentRepository incidents,
     CountVarianceFreshness freshness,
     CrossDockShortReturns shortReturns,
-    AdjustmentSerials serials)
+    AdjustmentSerials serials,
+    WmsNumberingDay numberingDay,
+    IDefaultVariantProfiles defaultProfiles)
     : ICommandHandler<PostAdjustmentCommand, AdjustmentDto>
 {
     public async Task<AdjustmentDto> HandleAsync(PostAdjustmentCommand command, CancellationToken cancellationToken)
@@ -44,6 +46,10 @@ public sealed class PostAdjustmentHandler(
         var key = scope.Key ?? throw new InvalidOperationException("Posting an adjustment must run behind the server idempotency key.");
 
         var started = Stopwatch.GetTimestamp();
+
+        // Tarjeta 991: lo que pide otra conexión va antes de la transacción. Con el candado de la estantería puesto, los demás post de la
+        // bodega esperan con su conexión y el pool se agota.
+        var (actorId, context) = await LoadOutsideTheTransactionAsync(command, cancellationToken);
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
         if (!await unitOfWork.TryLockDocumentAsync(command.AdjustmentId, cancellationToken))
@@ -51,10 +57,9 @@ public sealed class PostAdjustmentHandler(
             throw new ResourceConflictException(WmsErrorCodes.DocumentBusy, "Este ajuste se está procesando en este momento. Intenta de nuevo en unos segundos.");
         }
 
+        // La lectura de afuera no decide nada: con el documento tomado se vuelve a leer y a mirar la versión y el estado.
         var adjustment = await adjustments.GetAsync(command.TenantId, command.AdjustmentId, cancellationToken)
             ?? throw WmsNotFound.Adjustment(command.AdjustmentId);
-        await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.AdjustmentApprove, adjustment.OwnerId.Value, adjustment.WarehouseId.Value, cancellationToken);
         WmsVersions.Ensure(adjustment.Version, command.Version);
         adjustment.EnsurePostable();
 
@@ -65,7 +70,6 @@ public sealed class PostAdjustmentHandler(
         var now = clock.UtcNow;
         var occurredAt = adjustment.OccurredAt ?? now;
         var entries = AdjustmentPosting.EntriesFor(adjustment, adjustmentLocation, occurredAt, MovementReason.Adjustment);
-        var actorId = await caller.RequireAsync(command.TenantId, cancellationToken);
 
         // Un ajuste de conteo sólo vale con el saldo que el conteo vio: si cambió se rechaza solo (422 count_stale, ya guardado). Con el
         // saldo igual, se bloquean los saldos en el orden del ledger y se vuelve a mirar, para que nada cambie hasta el movimiento.
@@ -120,12 +124,30 @@ public sealed class PostAdjustmentHandler(
             now);
         events.PublishAdjustmentPosted(adjustment, now);
 
-        var dto = await composer.ComposeAsync(adjustment, null, cancellationToken);
+        var dto = await composer.ComposeAsync(adjustment, null, context, cancellationToken);
         receipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         metrics.RecordConfirmDuration(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return dto;
+    }
+
+    private async Task<(Guid ActorId, AdjustmentDtoContext Context)> LoadOutsideTheTransactionAsync(
+        PostAdjustmentCommand command, CancellationToken cancellationToken)
+    {
+        var adjustment = await adjustments.FindAsync(command.TenantId, command.AdjustmentId, cancellationToken)
+            ?? throw WmsNotFound.Adjustment(command.AdjustmentId);
+        await authorization.EnsureAsync(
+            executionContext, command.TenantId, WmsPermissions.AdjustmentApprove, adjustment.OwnerId.Value, adjustment.WarehouseId.Value, cancellationToken);
+        WmsVersions.Ensure(adjustment.Version, command.Version);
+        adjustment.EnsurePostable();
+
+        var actorId = await caller.RequireAsync(command.TenantId, cancellationToken);
+        // El huso, para numerar el conteo nuevo de un ajuste vencido: el reloj de la empresa recuerda su respuesta en esta petición.
+        await numberingDay.OfAsync(command.TenantId, clock.UtcNow, cancellationToken);
+        await defaultProfiles.EnsureAsync(
+            command.TenantId, [.. adjustment.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
+        return (actorId, await composer.LoadContextAsync(adjustment, cancellationToken));
     }
 
     /// <summary>

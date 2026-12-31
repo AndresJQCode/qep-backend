@@ -320,6 +320,18 @@ internal sealed partial class TaskWorld
             return Task.CompletedTask;
         }
 
+        public Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken)
+        {
+            world.Log.AddRange(keys.Select(key => $"lock {key}"));
+            return Task.CompletedTask;
+        }
+
+        public Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken)
+        {
+            world.Log.AddRange(keys.Select(key => $"lock-shared {key}"));
+            return Task.CompletedTask;
+        }
+
         public void DiscardPendingChanges() => world.Log.Add("discard");
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
@@ -613,6 +625,14 @@ internal sealed partial class TaskWorld
             return Task.FromResult(Find(tenantId, id) is not null);
         }
 
+        public Task<IReadOnlyList<Guid>> LockManyAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken)
+        {
+            Guid[] found = [.. taskIds.Where(id => Find(tenantId, id) is not null).Order()];
+            world.Log.AddRange(found.Select(_ => "lock-task"));
+            return Task.FromResult<IReadOnlyList<Guid>>(found);
+        }
+
         public Task<WarehouseTask?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
         {
             world.Log.Add("load-task");
@@ -689,6 +709,25 @@ internal sealed partial class TaskWorld
                                 line.StockStatus))))
                     .Where(found => keys.Contains(found.Key))
                     .Distinct(),
+            ]);
+
+        public Task<IReadOnlyList<Modules.Wms.Domain.Control.AskedCount>> FindLastCountsAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            IReadOnlyCollection<Modules.Wms.Domain.Inventory.StockKey> keys,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Control.AskedCount>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId
+                        && task.Type == WarehouseTaskType.Count
+                        && task.WarehouseId.Value == warehouseId)
+                    .SelectMany(task => task.Lines.Select(line => (
+                        Key: new Modules.Wms.Domain.Inventory.StockKey(
+                            task.OwnerId.Value, line.FromLocationId.Value, line.VariantId!.Value, line.LotId?.Value, line.StockStatus),
+                        task.CreatedAt)))
+                    .GroupBy(asked => asked.Key)
+                    .Select(group => new Modules.Wms.Domain.Control.AskedCount(group.Key, group.Max(asked => asked.CreatedAt))),
             ]);
 
         public Task<bool> HasMemberClaimedAsync(Guid tenantId, Guid taskId, Guid memberId, CancellationToken cancellationToken) =>

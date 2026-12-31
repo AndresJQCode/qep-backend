@@ -93,6 +93,10 @@ internal sealed class RfidTagWorld : IRfidTagRepository, IWmsCatalogReader, IWms
         return Task.CompletedTask;
     }
 
+    public Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         Tags.AddRange(_pending);
