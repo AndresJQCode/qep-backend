@@ -88,6 +88,9 @@ internal static class RfidCountTestSupport
         (Guid VariantId, decimal Quantity)[]? quantities = null) =>
         await ReadAsync<RfidCountDto>(await SubmitRawAsync(client, warehouseId, SubmitBody(locationId, epcs, quantities)));
 
+    public static Task<long> CountRowsAsync(TestDatabase database, string table) =>
+        ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table}");
+
     /// <summary>Lo que un preview no puede tocar.</summary>
     public static Task<string> WrittenRowsAsync(TestDatabase database) =>
         ScalarAsync<string>(

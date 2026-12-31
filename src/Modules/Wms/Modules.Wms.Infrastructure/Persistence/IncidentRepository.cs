@@ -212,6 +212,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
                     incident.ActualQty,
                     AdjustmentId = adjustment.Id,
                     adjustment.Number,
+                    adjustment.OccurredAt,
                 })
             .ToListAsync(cancellationToken);
 
@@ -225,7 +226,8 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
                     row.ExpectedQty!.Value,
                     row.ActualQty!.Value,
                     row.AdjustmentId,
-                    row.Number)),
+                    row.Number,
+                    row.OccurredAt)),
         ];
     }
 

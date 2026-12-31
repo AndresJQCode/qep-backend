@@ -38,7 +38,7 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
     /// <summary>Como las líneas de un ajuste.</summary>
     private const int MaxQuantities = 500;
 
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base.
+    // La columna es numeric(18,6): desde este valor desborda en la base, así que queda fuera.
     private const decimal QuantityLimit = 1_000_000_000_000m;
 
     public SubmitRfidCountValidator()
@@ -168,9 +168,11 @@ public sealed class SubmitRfidCountHandler(
         var pending = new List<RfidCountResult>();
         foreach (var result in adjustable.Select(product => product.Result))
         {
+            // La de un ajuste que ya salió de la ventana del ledger no se reutiliza: nadie lo podría contabilizar.
             var same = open.FirstOrDefault(variance => variance.Key == result.AdjustableKey
                 && variance.ExpectedQty == result.ExpectedQty
-                && variance.ActualQty == result.CountedQty);
+                && variance.ActualQty == result.CountedQty
+                && (variance.AdjustmentOccurredAt is not { } at || LedgerEntryRules.IsOccurredAtInWindow(at, now)));
             if (same is null)
             {
                 pending.Add(result);

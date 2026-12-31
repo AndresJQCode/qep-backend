@@ -10,10 +10,14 @@ public static class LedgerEntryRules
     /// </summary>
     public const int ClockToleranceMinutes = MaxFutureMinutes;
 
+    /// <summary>La misma ventana como pregunta: lo que se fechó fuera de ella ya no se puede contabilizar.</summary>
+    public static bool IsOccurredAtInWindow(DateTimeOffset occurredAt, DateTimeOffset now) =>
+        occurredAt >= now.AddDays(-MaxPastDays) && occurredAt <= now.AddMinutes(MaxFutureMinutes);
+
     /// <summary>S12: la fecha física no puede ser de hace más de 30 días ni estar más de 5 minutos en el futuro.</summary>
     public static void EnsureOccurredAtInWindow(DateTimeOffset occurredAt, DateTimeOffset now)
     {
-        if (occurredAt < now.AddDays(-MaxPastDays) || occurredAt > now.AddMinutes(MaxFutureMinutes))
+        if (!IsOccurredAtInWindow(occurredAt, now))
         {
             throw new WmsDomainException(
                 WmsErrorCodes.MovementOccurredAtOutOfRange,

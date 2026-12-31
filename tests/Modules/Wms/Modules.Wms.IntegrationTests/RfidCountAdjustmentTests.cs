@@ -31,9 +31,6 @@ public sealed class RfidCountAdjustmentTests
         return page!.Items.Single(item => item.Number == number);
     }
 
-    private static Task<long> CountRowsAsync(TestDatabase database, string table) =>
-        ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table}");
-
     private static Task<HttpClient> MemberAsync(QepApiFactory factory, string subject, params string[] permissions) =>
         Tasks.TaskApiSupport.SeedMemberAsync(factory, subject, permissions).ContinueWith(task => task.Result.Client, TaskScheduler.Default);
 
@@ -319,6 +316,84 @@ public sealed class RfidCountAdjustmentTests
             WmsPermissions.DocumentRead,
             WmsPermissions.CountPerform,
             WmsPermissions.AdjustmentApprove);
+
+    // El inventario básico puede dejar una ubicación de la estantería en negativo: sobre eso no se propone, y lo demás sí.
+    [Fact]
+    public async Task ANegativeBalanceDoesNotBringDownTheCountOfTheRack()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var negative = await StockedAsync(factory, plan, "A negativo", 2, 1m, plan.Bin1A);
+        Assert.Equal(1, await ExecuteAsync(
+            database,
+            "UPDATE wms.stock_balances SET on_hand = -3, allows_negative = true WHERE location_id = @bin AND variant_id = @variant",
+            ("bin", plan.Bin1A),
+            ("variant", negative.Id)));
+        var shortage = await StockedAsync(factory, plan, "B falta", 4, 4m, plan.Bin2A);
+
+        var count = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, [.. shortage.Epcs.Take(3)]);
+
+        Assert.Equal(
+            [(negative.Id, "Differs"), (shortage.Id, "Differs")], count.Items.Select(item => (item.VariantId, item.Status)));
+        Assert.Null(count.Items[0].AdjustmentNumber);
+        Assert.NotNull(count.Items[1].AdjustmentNumber);
+        Assert.Equal(1L, await CountRowsAsync(database, "adjustments"));
+    }
+
+    // El ledger no contabiliza un movimiento de hace más de 30 días: devolver ese número dejaría la diferencia sin salida.
+    [Fact]
+    public async Task AnAdjustmentOutOfTheLedgerWindowIsNotReused()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var proposed = await ArrangeProposedAsync(database, factory);
+        var s = proposed.Plan.Setup;
+        Assert.Equal(1, await ExecuteAsync(
+            database,
+            "UPDATE wms.adjustments SET occurred_at = now() - interval '31 days' WHERE number = @number",
+            ("number", proposed.Number)));
+        string[] epcs = [.. proposed.Product.Epcs.Take(18)];
+
+        var again = await SubmitAsync(s.Manager, s.WarehouseId, proposed.Plan.Rack, epcs);
+        var third = await SubmitAsync(s.Manager, s.WarehouseId, proposed.Plan.Rack, epcs);
+
+        var fresh = Assert.Single(again.Items).AdjustmentNumber;
+        Assert.NotNull(fresh);
+        Assert.NotEqual(proposed.Number, fresh);
+        Assert.Equal(fresh, Assert.Single(third.Items).AdjustmentNumber);
+        Assert.Equal(2L, await CountRowsAsync(database, "adjustments"));
+    }
+
+    // En un muelle de recepción dentro de la estantería, el sobrante entra como Received: mercancía que nadie ha almacenado.
+    [Fact]
+    public async Task ASurplusInAReceivingBinUnderTheRackIsApprovedAndPosted()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var plan = await ArrangeRackAsync(database, factory);
+        var s = plan.Setup;
+        var created = await s.Manager.PostAsJsonAsync(
+            $"{WmsUrl()}/warehouses/{s.WarehouseId}/locations",
+            new LocationRequest(plan.Level1, "RK-1-L1-R", "Bin", "Receiving", true, false, null, null, null, 0, null),
+            Ct);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await BodyAsync(created));
+        var dock = (await created.Content.ReadFromJsonAsync<LocationDto>(Ct))!.Id;
+        var product = await StockedAsync(factory, plan, "Cuido", 5, 3m, dock);
+
+        var count = await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, product.Epcs);
+
+        var adjustment = await GetAdjustmentAsync(s.Manager, Assert.Single(count.Items).AdjustmentNumber!);
+        using var approver = await ApproverAsync(factory);
+        var approved = await ApproveAsync(approver, adjustment);
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
+        var posted = await PostRawAsync(
+            approver, adjustment.Id, (await approved.Content.ReadFromJsonAsync<AdjustmentDto>(Ct))!.Version);
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await BodyAsync(posted));
+        Assert.Equal(3m, await OnHandAsync(database, dock, product.Id, StockStatus.Available));
+        Assert.Equal(2m, await OnHandAsync(database, dock, product.Id, StockStatus.Received));
+    }
 
     [Fact]
     public async Task IfTheStockChangedTheAdjustmentIsRejectedAndASlotCountOpens()

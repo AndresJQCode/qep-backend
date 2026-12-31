@@ -35,9 +35,6 @@ public sealed class RfidCountApiTests
         Assert.Equal(code, await CodeOfAsync(response));
     }
 
-    private static Task<long> CountRowsAsync(TestDatabase database, string table) =>
-        ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table}");
-
     // 18 leídas de 20 en un slot: la diferencia que propone un ajuste.
     private static async Task<(Plan Plan, Product Product)> ArrangeShortageAsync(TestDatabase database, QepApiFactory factory)
     {

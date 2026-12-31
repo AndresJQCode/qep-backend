@@ -5,9 +5,15 @@ namespace Modules.Wms.Application;
 
 public sealed record IncidentPage(IReadOnlyList<Incident> Items, int TotalCount);
 
-/// <summary>Una diferencia de conteo todavía sin cerrar: la clave contada, lo que vio y el ajuste que la sigue.</summary>
+/// <summary>Una diferencia de conteo todavía sin cerrar: la clave contada, lo que vio, el ajuste que la sigue y la fecha física con
+/// la que ese ajuste se contabilizaría.</summary>
 public sealed record OpenCountVariance(
-    StockKey Key, decimal ExpectedQty, decimal ActualQty, Guid AdjustmentId, string AdjustmentNumber);
+    StockKey Key,
+    decimal ExpectedQty,
+    decimal ActualQty,
+    Guid AdjustmentId,
+    string AdjustmentNumber,
+    DateTimeOffset? AdjustmentOccurredAt);
 
 public interface IIncidentRepository
 {
