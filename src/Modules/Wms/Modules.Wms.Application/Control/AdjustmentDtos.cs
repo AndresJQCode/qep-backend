@@ -115,8 +115,6 @@ public sealed record AdjustmentStatusCountsDto(
 public sealed record AdjustmentPageDto(
     IReadOnlyList<AdjustmentDto> Items, int Page, int PageSize, int TotalCount, AdjustmentStatusCountsDto Counts);
 
-/// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog, el código del
-/// lote de los lotes (incluidos los que la misma transacción acaba de crear) y la unidad base del perfil logístico de la variante.</summary>
 /// <summary>Lo que <see cref="AdjustmentDtoComposer"/> lee para nombrar lo que trae un ajuste.</summary>
 public sealed record AdjustmentDtoContext(
     IReadOnlyDictionary<Guid, WmsVariantSnapshot> Variants,
@@ -125,6 +123,8 @@ public sealed record AdjustmentDtoContext(
     MovementActorNames Actors,
     IReadOnlyDictionary<OwnerId, string> OwnerNames);
 
+/// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog, el código del
+/// lote de los lotes (incluidos los que la misma transacción acaba de crear) y la unidad base del perfil logístico de la variante.</summary>
 public sealed class AdjustmentDtoComposer(
     IExecutionContext executionContext,
     IWarehouseRepository warehouses,

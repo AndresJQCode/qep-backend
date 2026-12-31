@@ -39,7 +39,7 @@ public sealed class CountVarianceFreshness(
     public async Task LockRackAsync(Adjustment adjustment, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(adjustment);
-        if (await rfidCounts.FindRackOfUnexpectedAsync(adjustment.TenantId, adjustment.Id, cancellationToken) is { } rack)
+        if (await RackOfUnexpectedAsync(adjustment, cancellationToken) is { } rack)
         {
             await unitOfWork.LockAsync(RfidCountLock.KeyFor(adjustment.TenantId, rack), cancellationToken);
         }
@@ -64,7 +64,8 @@ public sealed class CountVarianceFreshness(
             await RejectAndRecountAsync(
                 adjustment, variance, key, $": había {Format(expected)} y ahora hay {Format(current)}", now, cancellationToken);
         }
-        else if (await ShowedUpInTheRackAsync(adjustment, key.VariantId, cancellationToken))
+        else if (await ShowedUpInTheRackAsync(
+            adjustment, await RackOfUnexpectedAsync(adjustment, cancellationToken), key.VariantId, cancellationToken))
         {
             // Sin cantidades: el conteo es a ciegas.
             await RejectAndRecountAsync(adjustment, variance, key, string.Empty, now, cancellationToken);
@@ -93,7 +94,8 @@ public sealed class CountVarianceFreshness(
         // Se bloquean también las claves que el conteo vio y el ajuste no mueve (un faltante que sólo toca lo Available deja fuera lo
         // Received): sin eso, lo Received podría cambiar entre la lectura y el movimiento. La bodega se lee antes de los saldos.
         var atDock = await AtDockAsync(adjustment, key, cancellationToken);
-        if (await rfidCounts.FindRackOfUnexpectedAsync(adjustment.TenantId, adjustment.Id, cancellationToken) is not null)
+        var rack = await RackOfUnexpectedAsync(adjustment, cancellationToken);
+        if (rack is not null)
         {
             // La fila que no existe no se puede bloquear: mientras esto se tenga, nadie mueve el producto. Antes de los saldos.
             await unitOfWork.LockAsync(StockVariantLock.KeyFor(adjustment.TenantId, key.VariantId), cancellationToken);
@@ -102,7 +104,7 @@ public sealed class CountVarianceFreshness(
         await stock.LockBalancesAsync(
             adjustment.TenantId, [.. keysToLock.Concat(BlindCountOnHand.KeysOf(key, atDock)).Distinct()], cancellationToken);
         if (await CountedOnHandAsync(adjustment.TenantId, key, atDock, cancellationToken) != expected
-            || await ShowedUpInTheRackAsync(adjustment, key.VariantId, cancellationToken))
+            || await ShowedUpInTheRackAsync(adjustment, rack, key.VariantId, cancellationToken))
         {
             throw new RequestConcurrencyException(
                 "concurrency.conflict", "El saldo cambió mientras se contabilizaba el ajuste. Intenta de nuevo.");
@@ -130,11 +132,16 @@ public sealed class CountVarianceFreshness(
     private async Task<decimal> CountedOnHandAsync(Guid tenantId, StockKey key, bool atDock, CancellationToken cancellationToken) =>
         (await BlindCountOnHand.ReadAsync(stock, tenantId, key, atDock, cancellationToken)).Values.Sum();
 
+    // La estantería contada si el ajuste es la entrada de un no esperado; null en los demás.
+    private Task<Guid?> RackOfUnexpectedAsync(Adjustment adjustment, CancellationToken cancellationToken) =>
+        rfidCounts.FindRackOfUnexpectedAsync(adjustment.TenantId, adjustment.Id, cancellationToken);
+
     // Sólo para la entrada de un no esperado: la variante con existencias en cualquier ubicación física de la estantería, sea cual sea el
     // dueño, el lote o el estado.
-    private async Task<bool> ShowedUpInTheRackAsync(Adjustment adjustment, Guid variantId, CancellationToken cancellationToken)
+    private async Task<bool> ShowedUpInTheRackAsync(
+        Adjustment adjustment, Guid? rackOfUnexpected, Guid variantId, CancellationToken cancellationToken)
     {
-        if (await rfidCounts.FindRackOfUnexpectedAsync(adjustment.TenantId, adjustment.Id, cancellationToken) is not { } rack)
+        if (rackOfUnexpected is not { } rack)
         {
             return false;
         }

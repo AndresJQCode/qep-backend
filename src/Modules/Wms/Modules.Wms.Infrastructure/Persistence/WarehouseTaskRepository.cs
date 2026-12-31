@@ -641,16 +641,21 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return
         [
             .. rows
-                .Where(row => Enum.TryParse<StockStatus>(row.StockStatus, out _))
-                .Select(row => new OpenCountRef(
-                    row.TaskId,
-                    new StockKey(row.OwnerId, row.LocationId, row.VariantId, row.LotId, Enum.Parse<StockStatus>(row.StockStatus))))
-                .Where(found => wanted.Contains(found.Key))
+                .SelectMany(row => row.ToKey() is { } key && wanted.Contains(key) ? new[] { new OpenCountRef(row.TaskId, key) } : [])
                 .Distinct(),
         ];
     }
 
-    private sealed record OpenCountRow(Guid TaskId, Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus);
+    // Las columnas con que una consulta devuelve la clave de stock de una línea.
+    private abstract record StockKeyRow(Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus)
+    {
+        /// <summary>null con un estado que este build no conoce.</summary>
+        public StockKey? ToKey() =>
+            Enum.TryParse<StockStatus>(StockStatus, out var status) ? new StockKey(OwnerId, LocationId, VariantId, LotId, status) : null;
+    }
+
+    private sealed record OpenCountRow(Guid TaskId, Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus)
+        : StockKeyRow(OwnerId, LocationId, VariantId, LotId, StockStatus);
 
     public async Task<IReadOnlyList<AskedCount>> FindLastCountsAsync(
         Guid tenantId, Guid warehouseId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken)
@@ -676,18 +681,12 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 """)
             .ToListAsync(cancellationToken);
 
-        return
-        [
-            .. rows
-                .Where(row => Enum.TryParse<StockStatus>(row.StockStatus, out _))
-                .Select(row => new AskedCount(
-                    new StockKey(row.OwnerId, row.LocationId, row.VariantId, row.LotId, Enum.Parse<StockStatus>(row.StockStatus)),
-                    row.LastAskedAt)),
-        ];
+        return [.. rows.SelectMany(row => row.ToKey() is { } key ? new[] { new AskedCount(key, row.LastAskedAt) } : [])];
     }
 
     private sealed record LastCountRow(
-        Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus, DateTimeOffset LastAskedAt);
+        Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string StockStatus, DateTimeOffset LastAskedAt)
+        : StockKeyRow(OwnerId, LocationId, VariantId, LotId, StockStatus);
 
     public Task<WarehouseTask?> FindInProgressOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         WithLines(OfTenant(tenantId))
