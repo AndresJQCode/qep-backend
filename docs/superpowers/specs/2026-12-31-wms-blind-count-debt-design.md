@@ -16,11 +16,11 @@ usuario con ajustes compara el id equivocado, y una cantidad justo en el tope re
 
 | Criterio | Pasos |
 | --- | --- |
-| **CA-1.** Sin `wms.stock.read`, ni las novedades `CountVariance` ni sus ajustes (lista y detalle) dejan ver o deducir la cantidad esperada; con el permiso todo sigue igual. El contrato resultante se comenta para `[frontend]` y `[android]` si lo leen. | 1 a 5 |
-| **CA-2.** Quien reportó una novedad de esa misma clave no aprueba el ajuste de una diferencia encontrada por RFID (422 `wms.incident.self_resolution`); un tercero sí. | 7, 8 |
-| **CA-3.** Quien contó en el conteo original no aprueba el ajuste de su recuento, por tarea ni por RFID; un tercero sí. | 6, 7, 9 |
-| **CA-4.** La sonda retiene al usuario cuya membresía propuso, aprobó o rechazó un ajuste, con una prueba que crea el ajuste por la API y no a mano. | 10 |
-| **CA-5.** Cada validador de la lista rechaza 1.000.000.000.000 con 422 `validation.failed`, con su prueba. | 11 |
+| **CA-1.** Sin `wms.stock.read`, ni las novedades `CountVariance` ni sus ajustes (lista y detalle) dejan ver o deducir la cantidad esperada; con el permiso todo sigue igual. El contrato resultante se comenta para `[frontend]` y `[android]` si lo leen. | 1 a 4 |
+| **CA-2.** Quien reportó una novedad de esa misma clave no aprueba el ajuste de una diferencia encontrada por RFID (422 `wms.incident.self_resolution`); un tercero sí. | 6, 7 |
+| **CA-3.** Quien contó en el conteo original no aprueba el ajuste de su recuento, por tarea ni por RFID; un tercero sí. | 5, 6, 8 |
+| **CA-4.** La sonda retiene al usuario cuya membresía propuso, aprobó o rechazó un ajuste, con una prueba que crea el ajuste por la API y no a mano. | 9 |
+| **CA-5.** Cada validador de la lista rechaza 1.000.000.000.000 con 422 `validation.failed`, con su prueba. | 10 |
 
 Necesidad: https://trello.com/c/wGTCYyvJ
 
@@ -31,9 +31,8 @@ Evidencia: ninguna
 ### Lo que el código dice distinto de la tarjeta
 
 - **Pendiente 1.** Es cierto, y hay más sitios: la nota del rechazo automático («había 8 y ahora hay 7») queda en `adjustments.reject_note` y en
-  `incidents.resolution_note`, y sale también en el 422 `wms.adjustment.count_stale`. Fuera de novedades y ajustes, el visor de la bodega
-  (`GET …/layout/bins` y `/bins/{id}`) entrega existencias y movimientos con sólo `wms.document.read`, y el 422 `wms.stock.insufficient` trae
-  `available`. Ver «Vías».
+  `incidents.resolution_note`, y sale también en el 422 `wms.adjustment.count_stale`. El 422 `wms.stock.insufficient` trae
+  `available`. Ver «Vías revisadas» y, por el visor de la bodega, «Para que lo decida el owner».
 - **Pendiente 3.** `OpenRecountAsync` no enlaza la `CountVariance` rechazada, pero `CountVarianceFreshness.RejectAndRecountAsync` sí pasa al `Count`
   nuevo las novedades que el viejo verificaba. Falta quien contó, por tarea y por RFID.
 - **Pendiente 4.** Es cierto desde G-5 (`2ff946be6`, 2026-11-28). Las filas anteriores guardan el id de **usuario** (lo dice el doc de
@@ -50,7 +49,6 @@ Evidencia: ninguna
 | --- | --- | --- |
 | Application, `Control` | `AdjustmentDto.WithoutCountedQuantities()`, aplicado por `AdjustmentDtoComposer` | Permiso leído en el compositor, como `AllowedActionsOf` |
 | Application, `Incidents` | `IncidentDtoComposer` recibe `IExecutionContext` | El mismo |
-| Application, `Warehousing/Layout` | `ListLayoutBinsHandler`, `GetLayoutBinHandler` | El permiso se lee en el handler |
 | Domain, `Inventory` | `StockInsufficientException.WithoutAvailable()` | Excepción con `IHasProblemExtensions` |
 | Api | `StockQuantityVisibilityFilter`, `AdjustmentReplayFilter` | `IEndpointFilter`, como `IdempotencyKeyFilter` |
 | Domain, `Control` | `Incident.RecountTaskId` y `LinkRecount` | Enlace por `Guid` sin FK, como `FollowUpTaskId` |
@@ -71,8 +69,6 @@ La regla es una: `executionContext.HasPermission(WmsPermissions.StockRead)`. Con
 | Ajuste con `reason = CountVariance`: lista, ficha y la respuesta de `POST /adjustments`, `approve`, `post` y `reject` | `rejectNote` nulo. Una línea por ubicación, variante y lote, con `quantityDelta`, `status`, `capturedUom` y `capturedQty` nulos y `serials` vacía |
 | 422 `wms.adjustment.count_stale` | el mismo código y la misma frase, sin «: había … y ahora hay …» |
 | 422 `wms.stock.insufficient` | sin la extensión `available` |
-| `GET …/layout/bins`, cada `items[]` | `units` y `occupancyPct` nulos |
-| `GET …/layout/bins/{id}` | `units` y `occupancyPct` nulos; `stock[].onHand`, `stock[].reserved` y `recentMovements[].quantity` nulos |
 
 `actualQty` se queda: es lo contado, no lo esperado, y sin la diferencia no permite calcularlo. Número, estado, producto, ubicación, personas,
 historia y enlaces se quedan. La historia de una `CountVariance` sólo lleva nombres de resolución en `detail`.
@@ -90,9 +86,10 @@ se queda: el sistema sólo pone el número de la tarea o el nombre del conteo.
 | Vía | Resultado |
 | --- | --- |
 | Lista y ficha de novedades y de ajustes; respuestas de `review`, `approve`, `post`, `reject` y proponer | Se cierra en los compositores, que todas usan |
-| Repetición de `post` | La clave del servidor (`adjustment:{id}:post:{version}`) devuelve el recibo de quien contabilizó, tal cual lo vio. `AdjustmentReplayFilter` la oculta |
+| Repetición de `post` y de proponer | La clave del servidor (`adjustment:{id}:post:{version}`) devuelve el recibo de quien contabilizó, tal cual lo vio, y la de proponer, el de quien propuso. `AdjustmentReplayFilter` las oculta |
+| Repetición de `resolve`, de contar y del conteo por RFID | Sus recibos no llevan lo esperado |
 | 422 `count_stale` y `stock.insufficient` | Se cierran |
-| Visor de la bodega | Se cierra: el movimiento `Adjustment` lleva la diferencia exacta, y la ficha, el saldo |
+| Visor de la bodega | **Queda abierta**, porque su contrato está aprobado: ver «Para que lo decida el owner» |
 | Respuesta y preview del conteo por RFID; detalle y eventos de una tarea `Count` | No la muestran: 974 y DA-39. `quantityPlanned` va en 0 y los eventos llevan lo contado |
 | Búsqueda, filtros y orden de `GET /adjustments` y `GET /incidents` | No hay búsqueda; se filtra por estado, bodega, tipo y documento, y se ordena por fecha y número |
 | `GET /stock*`, series, productos del plano, exportación de existencias | Piden `wms.stock.read` o `wms.stock.export`. No hay exportación de ajustes ni de novedades |
@@ -102,7 +99,6 @@ se queda: el sistema sólo pone el número de la tarea o el nombre del conteo.
 | Reubicación y perfil operativo | Piden `wms.intelligence.*`, que no trae el operario |
 | Eventos y hub | `wms.adjustment.posted.v1` lleva `lineCount` y `reason`; `wmsStockMoved`, ids y códigos. `wms.balance.changed.v1` es de servidor a servidor |
 | Auditoría | Guarda la nota del rechazo automático, pero ninguna ruta HTTP la lee. No cambia |
-| Estado de pantalla y franja de ocupación del visor | Dicen un rango («parcial»), no una cantidad. No cambian |
 | Contar por RFID varias veces hasta que salga `Matches` | Es el contrato de la 974 («sólo se sabe si cuadra»). Sin signo no hay búsqueda por mitades, y cada intento deja un ajuste a su nombre |
 
 ### 2. Quién no aprueba
@@ -137,16 +133,28 @@ El `Up` sólo agrega. Un pod viejo no conoce la columna y sigue insertando con n
 
 ### 4. Contrato HTTP: qué cambia y para quién
 
-Sólo para quien no tiene `wms.stock.read`. Pasan a admitir nulo: `AdjustmentLineDto.status` y `quantityDelta`; `LayoutBinDto.occupancyPct` y `units`;
-`LayoutBinDetailDto.occupancyPct` y `units`; `LayoutBinStockDto.onHand` y `reserved`; `LayoutBinMovementDto.quantity`. Los demás ya lo admitían. No
+Sólo para quien no tiene `wms.stock.read`. Pasan a admitir nulo `AdjustmentLineDto.status` y `quantityDelta`; los demás ya lo admitían. No
 cambian rutas, permisos ni códigos.
 
 - **`qep-frontend`** (leído en `develop` con `git show`; el checkout estaba en `main`): lee todo. `expectedQty`, `note`, `resolutionNote` y
-  `rejectNote` toleran nulo y muestran «—» o nada (`wms-incidents.api.ts`, `incident-detail-page.tsx`, `adjustment-sheet.tsx`). `quantityDelta`,
-  `units`, `occupancyPct` y `onHand` pasan por `num()`, que convierte nulo en 0: no se rompe, pero muestra «−0» o «0» hasta que se actualice. No lee
+  `rejectNote` toleran nulo y muestran «—» o nada (`wms-incidents.api.ts`, `incident-detail-page.tsx`, `adjustment-sheet.tsx`). `quantityDelta`
+  pasa por `num()`, que convierte nulo en 0: no se rompe, pero muestra «−0» hasta que se actualice. No lee
   `available` del error. **Necesita tarjeta `[frontend]`:** «—» y un aviso de que falta el permiso.
-- **`qep-android`** (`develop`): no lee ajustes, novedades ni el visor, y de los errores usa sólo el código. Las versiones instaladas siguen igual y no
+- **`qep-android`** (`develop`): no lee ajustes ni novedades, y de los errores usa sólo el código. Las versiones instaladas siguen igual y no
   necesita tarjeta; se comenta el contrato y ya.
+
+### Para que lo decida el owner
+
+`GET …/warehouses/{id}/layout/bins` muestra las unidades y la ocupación de cada slot, y `GET …/layout/bins/{locationId}`, las existencias por producto
+y los 10 últimos movimientos, con su cantidad. Las dos piden sólo `wms.document.read`, así que el operario las puede leer: antes de un conteo ve el
+saldo, y después, el movimiento del ajuste con la diferencia. Por ahí **se deduce lo esperado**, aunque las novedades y los ajustes ya no lo digan.
+
+No se cambió: el owner aprobó ese contrato, con ese permiso, el 2026-12-07 (tarjeta `tMGZi9oU`, D-9 de
+`2026-12-07-wms-visor-agregados-design.md`), y CA-1 sólo nombra las novedades `CountVariance` y sus ajustes.
+
+**Recomendación:** mantener el permiso de las dos rutas y, sin `wms.stock.read`, entregar nulas las cantidades (`units`, `occupancyPct`, `onHand`,
+`reserved` y la `quantity` de los movimientos), con la misma regla de este spec. El plano, los estados y los productos se siguen viendo. Mientras no
+se decida, el conteo no es del todo a ciegas para quien abra el visor.
 
 ### Decisiones
 
@@ -155,9 +163,8 @@ cambian rutas, permisos ni códigos.
 - Decisión tomada: ocultar por `reason = CountVariance`, también en un ajuste manual con ese motivo; alternativa: buscar si tiene una novedad detrás; se deshace con: cambiar la condición; fuente: `Adjustment.Reason` y el costo de una lectura más por página.
 - Decisión tomada: ocultar enteras las notas de la novedad y el motivo del rechazo, aunque los haya escrito una persona; alternativa: quitar los números del texto; se deshace con: devolver el campo; fuente: `CountVarianceProposer`, `CountVarianceFreshness` y `RejectAdjustment`.
 - Decisión tomada: `actualQty` sigue visible; alternativa: ocultarla también; se deshace con: anularla en `ToSummary`; fuente: CA-1, que habla de lo esperado.
-- Decisión tomada: cerrar también el visor de la bodega, contra la D-9 del spec `2026-12-07-wms-visor-agregados-design.md`; alternativa: dejarlo porque la tarjeta no lo nombra; se deshace con: quitar la condición de los dos handlers; fuente: `LayoutQueries.cs`, que con `wms.document.read` da el saldo del slot y el movimiento del ajuste.
 - Decisión tomada: quitar `available` del 422 `wms.stock.insufficient` con un filtro del grupo WMS; alternativa: quitarlo para todos; se deshace con: borrar el filtro; fuente: `ConcurrentAdjustmentTests`, que lo exige con el permiso, y que ningún cliente lo lee.
-- Decisión tomada: ocultar la repetición de `post` con un filtro delante del de idempotencia; alternativa: guardar el recibo sin cantidades, que se las quitaría a quien sí tiene el permiso; se deshace con: borrar el filtro; fuente: `IdempotencyKeyFilter.Replay`.
+- Decisión tomada: ocultar la repetición de `post` y de proponer con un filtro delante del de idempotencia; alternativa: guardar el recibo sin cantidades, que se las quitaría a quien sí tiene el permiso; se deshace con: borrar el filtro; fuente: `IdempotencyKeyFilter.Replay`.
 - Decisión tomada: «reportó una novedad de esa misma clave» va en cualquier estado y sin límite de fecha; alternativa: sólo las abiertas o las posteriores al último ajuste contabilizado; se deshace con: filtrar en `ListTracesOfKeyAsync`; fuente: el texto de CA-2 y la regla del `Count`, que tampoco mira el estado. Quien quede fuera puede rechazar el ajuste, y otra persona aprobar.
 - Decisión tomada: la regla de la misma clave aplica también al `Count` que dejó o reutilizó un conteo por RFID; alternativa: sólo a la novedad sin `SourceTaskId`; se deshace con: quitar esa mitad de la condición; fuente: la 976, donde la diferencia la encuentra el RFID y el slot lo dice el `Count`.
 - Decisión tomada: columna nueva `incidents.recount_task_id`; alternativa: reutilizar `verification_task_id`, sin migración; se deshace con: quitar la columna; fuente: `LockNextCandidateAsync` y `CountSelfVerificationRule`, que con ese enlace le negarían el recuento a quien contó.
@@ -167,7 +174,7 @@ cambian rutas, permisos ni códigos.
 
 ### Alternativas descartadas
 
-- **Camino corto: anular `expectedQty` y `quantityDelta` en los DTO.** Quedan la nota, el motivo, el 422, el signo en el muelle y el visor.
+- **Camino corto: anular `expectedQty` y `quantityDelta` en los DTO.** Quedan la nota, el motivo, el 422 y el signo en el muelle.
 - **Darle o quitarle permisos al operario.** `wms.document.read` es obligatorio para trabajar, y las plantillas no pisan los roles que ya existen.
 - **Recorrer la cadena al aprobar por `tasks.source_id`.** Un `Count` reutilizado tiene otro origen y no lleva al conteo anterior.
 - **Copiar a `rfid_count_tasks` el `Count` nuevo.** Cubre sólo a quien contó por RFID, y esa fila es inmutable.
@@ -205,7 +212,7 @@ cambian rutas, permisos ni códigos.
 | Archivo | Responsabilidad |
 | --- | --- |
 | `Api/StockQuantityVisibilityFilter.cs` | Quita `available` del 422 de saldo insuficiente |
-| `Api/AdjustmentReplayFilter.cs` | Oculta las cantidades en la repetición de `post` |
+| `Api/AdjustmentReplayFilter.cs` | Oculta las cantidades en la repetición de `post` y de proponer |
 | `App/Control/CountVarianceInvolvement.cs` | Quién no aprueba un ajuste de conteo |
 | `App/QuantityColumnRules.cs` | `FitsQuantityColumn`, el tope de `numeric(18,6)` |
 | `Inf/Persistence/Migrations/<fecha>_AddIncidentRecountTask.cs` y su `Designer` | La columna y los dos índices |
@@ -222,19 +229,18 @@ cambian rutas, permisos ni códigos.
 | --- | --- |
 | `App/Control/AdjustmentDtos.cs` | Campos nulables, `WithoutCountedQuantities` y su uso en el compositor |
 | `App/Incidents/IncidentDtoComposer.cs`, `IncidentDtos.cs` | Ocultar en la fila y en la ficha; el motivo en el doc |
-| `App/Warehousing/Layout/LayoutDtos.cs`, `LayoutQueries.cs` | Campos nulables y la condición en los dos handlers |
 | `App/Control/CountVarianceFreshness.cs` | Sólo el texto que se lanza y el enlace del recuento en `RejectAndRecountAsync` |
 | `App/Control/ApproveAdjustment.cs` | Llama a `CountVarianceInvolvement` en vez de armar la lista |
-| `App/Control/IIncidentRepository.cs`, `IRfidCountRepository.cs` | Los puertos del paso 7 |
+| `App/Control/IIncidentRepository.cs`, `IRfidCountRepository.cs` | Los puertos del paso 6 |
 | `App/Tasks/{CountTaskLine,ShortTaskLine,TakeTaskLine,PackTask,WrongItem,ConfirmTaskLine}.cs`, `App/Incidents/ReportIncident.cs`, `App/Control/ProposeAdjustment.cs` | Sólo la regla de la cantidad y la constante que sobra |
 | `Dom/Control/Incident.cs`, `Dom/Inventory/StockInsufficientException.cs` | `RecountTaskId`, `LinkRecount`; `WithoutAvailable` |
 | `Api/WmsEndpoints.cs`, `AdjustmentEndpoints.cs` | Colgar los filtros |
 | `Inf/WmsInfrastructureExtensions.cs` | Registrar `CountVarianceInvolvement` |
 | `Inf/Persistence/{IncidentModel,IncidentRepository,RfidCountRepository,WmsUserReferenceProbe}.cs`, `Migrations/WmsDbContextModelSnapshot.cs` | Columna, índices, consultas y sonda |
 | `UT/Tasks/TaskWorld.Gaps.cs`, `TaskWorld.Writes.cs` | El compositor de novedades y los métodos nuevos en `FakeIncidents` |
-| `UT/Control/AdjustmentDtoComposerTests.cs`, `IncidentLifecycleTests.cs` | Casos de los pasos 1 y 6 |
+| `UT/Control/AdjustmentDtoComposerTests.cs`, `IncidentLifecycleTests.cs` | Casos de los pasos 1 y 5 |
 | `IT/Incidents/CountVarianceStaleApiTests.cs` | Su aprobador pasa a tener `wms.stock.read`: espera «había 8 y ahora hay 7» |
-| `IT/WarehouseLayoutApiTests.cs`, `IT/WmsUserReferenceProbeTests.cs`, `IT/Tasks/TaskCountRecordingApiTests.cs` | Casos de los pasos 5, 10 y 11 |
+| `IT/WmsUserReferenceProbeTests.cs`, `IT/Tasks/TaskCountRecordingApiTests.cs` | Casos de los pasos 9 y 10 |
 | `README.md` | Secciones de ajustes, novedades («Códigos» y «El `Count` es a ciegas») y conteo por RFID: qué se oculta y quién no aprueba |
 | `.claude/rules/wms.md` | Las reglas de «a ciegas», «quien contó por RFID no aprueba», el rechazo automático y la sonda |
 
@@ -300,20 +306,15 @@ public AdjustmentDto WithoutCountedQuantities() =>
   - `AnRfidCountWithQuantityZeroDoesNotRevealTheBalance`: el caso de la tarjeta, enviando cantidad 0.
   - `RepeatingAPostDoesNotRevealTheQuantities`: alguien con el permiso contabiliza; otra persona con `AdjustmentApprove` y sin `StockRead` repite con
     la misma versión y recibe 200 sin cantidades; el primero repite y las recibe.
-- Cambio: `AdjustmentReplayFilter`, puesto en la ruta `post` **antes** de `UseServerIdempotencyKey` (el primero en agregarse es el de afuera). Si falta
+  - `ActionsDoNotRevealTheQuantitiesEither`: sin `StockRead`, las respuestas de `approve` y de `reject` de un ajuste de conteo, la de `review` de su
+    novedad y la de proponer un ajuste `CountVariance` (también repetida con la misma `Idempotency-Key`) traen los nulos.
+- Cambio: `AdjustmentReplayFilter`, puesto en `post` y en `POST /adjustments` **antes** del filtro de idempotencia de cada una (el primero en agregarse es el de afuera). Si falta
   el permiso y el resultado es `ContentHttpResult`, deserializa el `AdjustmentDto` con `JsonSerializerOptions.Web` y responde
   `Results.Ok(dto.WithoutCountedQuantities())`. Lo demás pasa igual.
 
-**5. El visor.** Cubre CA-1.
-- Pruebas en `IT/WarehouseLayoutApiTests.cs`: `WithoutStockReadTheBinsDoNotSayTheirUnits` y
-  `WithoutStockReadTheDetailDoesNotSayQuantities` (con un ajuste contabilizado: el movimiento sale sin `quantity`, y siguen el producto, el lote, el
-  estado y las placas). Si `ADocumentReaderCanReadTheLayout` afirma cantidades sin el permiso, se ajusta a lo nuevo.
-- Cambio: los campos de «Contrato HTTP» pasan a `decimal?`, y cada handler los llena sólo con `StockRead`. `LayoutBinProjector` no cambia: los
-  totales, los grupos y los filtros se calculan igual.
-
 ### Bloque 2: quién aprueba (CA-2 y CA-3)
 
-**6. El enlace del recuento.** Cubre CA-3.
+**5. El enlace del recuento.** Cubre CA-3.
 - Pruebas: en `UT/Control/IncidentLifecycleTests.cs`, `ACountVarianceRemembersTheCountThatRedoesIt` (guarda el id, se puede cambiar, y no sube la
   versión ni agrega evento) y `OnlyACountVarianceIsRecounted` (`InvalidOperationException`). En
   `IT/Incidents/CountVarianceRecountApprovalTests.cs`, `TheRejectedVarianceIsLinkedToItsRecount`, con el `Count` nuevo y con uno que ya estaba
@@ -323,7 +324,7 @@ public AdjustmentDto WithoutCountedQuantities() =>
   `if` que ya mira `variance.SourceTaskId`, lo mismo para cada una de `incidents.ListRecountedByAsync(tenantId, oldCount)`. El
   `SaveChangesAsync` y el `throw` no se mueven.
 
-**7. Quién participó.** Cubre CA-2 y CA-3; lo prueban los pasos 8 y 9.
+**6. Quién participó.** Cubre CA-2 y CA-3; lo prueban los pasos 7 y 8.
 - Puertos:
 
 ```csharp
@@ -347,13 +348,13 @@ Task<IReadOnlyList<Guid>> ListCountersAsync(
 - Las pruebas de aprobación que ya existen siguen verdes: `WhoeverCountedTheSameDifferenceCannotApproveIt`,
   `WhoeverCountedByRfidCannotApproveWhatTheSlotCountFound` y las de `CountVarianceAdjustmentTests`.
 
-**8. Reportó y otro contó por RFID.** Cubre CA-2. En `IT/RfidCountApprovalTests.cs`:
+**7. Reportó y otro contó por RFID.** Cubre CA-2. En `IT/RfidCountApprovalTests.cs`:
 - `WhoReportedTheSlotCannotApproveWhatRfidFound`: A declara `LocationMismatch` por `POST /incidents` en el slot con esa variante; B envía el conteo por
   RFID; A recibe 422 `wms.incident.self_resolution` y un tercero, 200.
 - `AReportAlreadyResolvedStillCounts`: igual, con la novedad de A resuelta con `Accept` antes del conteo.
 - `AReportOfAnotherSlotDoesNotCount`: A reportó otra ubicación y aprueba (200).
 
-**9. Contó y otro recontó.** Cubre CA-3. El saldo cambia entre los dos conteos, y el rechazo lo dispara un aprobador.
+**8. Contó y otro recontó.** Cubre CA-3. El saldo cambia entre los dos conteos, y el rechazo lo dispara un aprobador.
 - En `IT/Incidents/CountVarianceRecountApprovalTests.cs`: `TheFirstCounterCannotApproveTheRecount` (y un tercero sí);
   `NeitherOfTheFirstTwoCountersApprovesASecondRecount` (dos recuentos seguidos); `TheRecountOfAReusedCountAlsoExcludesTheFirstCounter` (el `Count` ya
   estaba abierto por otra novedad); `TheFirstCounterCanStillDoTheRecount` (lo reclama y lo cuenta: DA-45 no se amplió).
@@ -364,7 +365,7 @@ Task<IReadOnlyList<Guid>> ListCountersAsync(
 
 ### Bloque 3: sonda, tope y documentación (CA-4 y CA-5)
 
-**10. La sonda.** Cubre CA-4.
+**9. La sonda.** Cubre CA-4.
 - Pruebas en `IT/WmsUserReferenceProbeTests.cs`: `WhoProposedApprovedOrRejectedAnAdjustmentIsRetained`, con tres personas y todo por la API: A propone
   dos ajustes, B aprueba uno y C rechaza el otro. Sin movimientos, la sonda retiene a las tres por su id de usuario, y a una cuarta con membresía y
   sin nada, no. `EachAdjustmentStampRetainsTheUserEvenWithoutAnyMovement` se conserva como el caso de las filas anteriores a G-5 y se renombra a
@@ -372,7 +373,7 @@ Task<IReadOnlyList<Guid>> ListCountersAsync(
 - Cambio: cada columna de `wms.adjustments` se compara con `ANY(membershipIds)` o con `userId`. Se corrigen los docs de la clase y de su prueba, que
   dicen que ahí se guarda el usuario.
 
-**11. El tope.** Cubre CA-5.
+**10. El tope.** Cubre CA-5.
 - Pruebas: en `UT/QuantityColumnValidatorTests.cs`, una teoría por validador (`CountTaskLine`, `ShortTaskLine`, `ReportIncident`, `TakeTaskLine`, los
   dos de `PackTask`, `WrongItem`, `ConfirmTaskLine` y `ProposeAdjustment`, con la cantidad y lo capturado): `1000000000000` y
   `999999999999.9999999` fallan en su campo, y `999999999999.999999` pasa. En el ajuste, también los negativos. En
@@ -382,8 +383,8 @@ Task<IReadOnlyList<Guid>> ListCountersAsync(
   (`GreaterThanOrEqualTo(0m)` o `GreaterThan(0m)`). Se borran las constantes que queden sin uso, también `PackRules.QuantityLimit`.
   `SubmitRfidCount` no se toca: ya rechaza el tope y lo está cambiando la 991.
 
-**12. Documentación.** Se actualizan `README.md` y `.claude/rules/wms.md` como dice «Archivos». En la regla quedan tres cosas que no se ven en el código:
-un DTO nuevo con saldos o diferencias pide `wms.stock.read` u oculta la cantidad; el recuento se enlaza con `recount_task_id` y no con
+**11. Documentación.** Se actualizan `README.md` y `.claude/rules/wms.md` como dice «Archivos». En la regla quedan tres cosas que no se ven en el código:
+un DTO nuevo con saldos o diferencias pide `wms.stock.read` u oculta la cantidad (el visor es la excepción aprobada); el recuento se enlaza con `recount_task_id` y no con
 `verification_task_id`; y la sonda mira los dos ids en los ajustes.
 
 Para el cierre: crear la tarjeta `[frontend]` con la tabla de «Qué ve quien no tiene `wms.stock.read`» y comentar en la de Android que no lee esos
@@ -391,7 +392,8 @@ campos. Informar al owner el `Up`: una columna nulable y dos índices.
 
 ## Atajos prohibidos
 
-- Anular sólo `expectedQty` y `quantityDelta`, y dejar las notas, el estado de la línea, el 422 o el visor.
+- Anular sólo `expectedQty` y `quantityDelta`, y dejar las notas, el estado de la línea o los 422.
+- Tocar el visor de la bodega (`LayoutQueries.cs`, los DTO `LayoutBin*`): su contrato está aprobado.
 - Reescribir las notas guardadas, o quitarles los números con una expresión regular.
 - Devolver 0 en vez de nulo: es un dato falso.
 - Enlazar el recuento con `verification_task_id`, o recorrer `tasks.source_id` al aprobar.
