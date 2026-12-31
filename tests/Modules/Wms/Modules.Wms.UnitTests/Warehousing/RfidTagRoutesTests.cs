@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Api;
@@ -13,18 +14,24 @@ public sealed class RfidTagRoutesTests
 {
     private const string Base = "/api/v1/tenants/{tenantId:guid}/wms";
 
-    [Fact]
-    public void EachRouteAsksForItsPermission()
+    private static List<RouteEndpoint> RfidTagEndpoints()
     {
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
         using var app = builder.Build();
         app.MapWmsEndpoints();
 
-        var routes = ((IEndpointRouteBuilder)app).DataSources
+        return ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>()
             .Where(endpoint => endpoint.RoutePattern.RawText!.StartsWith(Base + "/rfid-tags", StringComparison.Ordinal))
+            .ToList();
+    }
+
+    [Fact]
+    public void EachRouteAsksForItsPermission()
+    {
+        var routes = RfidTagEndpoints()
             .Select(endpoint => (
                 Method: endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single(),
                 Route: endpoint.RoutePattern.RawText![Base.Length..],
@@ -39,4 +46,11 @@ public sealed class RfidTagRoutesTests
         ];
         Assert.Equal(expected, routes);
     }
+
+    // El lote válido más grande pesa unos 64 KB: un cuerpo mayor se corta antes de leerlo entero.
+    [Fact]
+    public void EachRouteCapsItsBody() =>
+        Assert.Equal(
+            [131_072L, 131_072L],
+            RfidTagEndpoints().Select(endpoint => endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize));
 }

@@ -10651,6 +10651,7 @@ para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, s
 - **`reassign`** (ausente es `false`): una etiqueta de otra variante sale en `conflicts` y no cambia; con `true` pasa a la nueva y
   `conflicts` llega vacío. `assigned` cuenta las nuevas y las reasignadas; `assigned + unchanged + conflicts.length` es la cantidad de EPC
   distintos. La etiqueta de una variante que ya no está en el catálogo cuenta como libre.
+- **Tope de cuerpo:** 128 KB en las dos rutas (413); el lote válido más grande pesa unos 64 KB.
 - **Errores:** 422 `validation.failed` con `errors.epcs` (cantidad) o `errors["epcs[3]"]` (formato); 422 `wms.profile.variant_unknown`;
   403; 428 `wms.idempotency_key_required`; 409 `wms.idempotency_key_reused` si la llave se repite con otro cuerpo.
 - **Concurrencia:** un candado por tenant antes de leer; el segundo teléfono recibe la etiqueta en `conflicts` o en `unchanged`, nunca un 500.
