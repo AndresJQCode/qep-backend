@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using BuildingBlocks.Domain.Pricing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -23,6 +24,8 @@ namespace Modules.Notifications.IntegrationTests;
 public sealed class RestaurantPushTests
 {
     private const string WaiterRole = "mesero";
+
+    private const string Consumer = "notifications.push.restaurant";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -49,6 +52,151 @@ public sealed class RestaurantPushTests
         Assert.Empty(rig.Sender.Sent);
         var delivery = Assert.Single(await rig.DeliveriesAsync());
         Assert.Equal(("Skipped", reason), (delivery.Status, delivery.SkipReason));
+    }
+
+    [Fact]
+    public async Task AReadyItemCreatesOneDeliveryForItsWaiter()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await rig.NewWaiterAsync();
+        var check = await rig.SeedCheckAsync(waiter);
+
+        var message = await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+
+        var delivery = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(
+            (waiter, (Guid?)check.Id.Value, "RestaurantItemsReady", "restaurant-item-ready:" + check.ItemId.Value, "Pending",
+                (DateTimeOffset?)null),
+            (delivery.MemberId, delivery.CheckId, delivery.Kind, delivery.DedupeKey, delivery.Status, delivery.ClaimedUntil));
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, message))!.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task ARepublishedEventWritesNoSecondDelivery()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+        await rig.RunAsync();
+
+        await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ItemsReadyWhileOneWaitsShareItsDelivery()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        var check = await rig.SeedCheckAsync(waiter);
+
+        await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+        await rig.ReadyEventAsync(check.Id.Value, Guid.CreateVersion7(), waiter);
+
+        Assert.Single(await rig.DeliveriesAsync());
+    }
+
+    [Fact]
+    public async Task ASecondItemAfterASentOneWaits()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+        await rig.RunAsync();
+        var first = Assert.Single(await rig.DeliveriesAsync());
+
+        await rig.ReadyEventAsync(check.Id.Value, Guid.CreateVersion7(), waiter);
+
+        var second = (await rig.DeliveriesAsync())[1];
+        Assert.Equal(("Pending", (DateTimeOffset?)first.CreatedAt.AddSeconds(15)), (second.Status, second.ClaimedUntil));
+        Assert.Equal(0, await rig.RunAsync(first.CreatedAt.AddSeconds(5)));
+        Assert.Single(rig.Sender.Sent);
+        Assert.Equal(1, await rig.RunAsync(first.CreatedAt.AddSeconds(16)));
+        Assert.Equal(2, rig.Sender.Sent.Count);
+    }
+
+    // A claimed row may already have asked what is ready, so it must not hide a new plate.
+    [Fact]
+    public async Task AClaimedDeliveryDoesNotHideANewItem()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+        await rig.ExecuteAsync(
+            "UPDATE notifications.push_deliveries SET attempts = 1, claimed_until = now() + interval '2 minutes' "
+            + $"WHERE member_id = '{waiter}'");
+
+        await rig.ReadyEventAsync(check.Id.Value, Guid.CreateVersion7(), waiter);
+
+        Assert.Equal(2, (await rig.DeliveriesAsync()).Count);
+    }
+
+    [Fact]
+    public async Task EachWaiterAndEachCheckHasItsOwnDelivery()
+    {
+        await using var rig = await Rig.StartAsync();
+        var laura = await rig.NewWaiterAsync();
+        var andres = await rig.NewWaiterAsync();
+        var checkId = Guid.CreateVersion7();
+        var otherCheckId = Guid.CreateVersion7();
+
+        await rig.ReadyEventAsync(checkId, Guid.CreateVersion7(), laura);
+        await rig.ReadyEventAsync(checkId, Guid.CreateVersion7(), andres);
+        await rig.ReadyEventAsync(otherCheckId, Guid.CreateVersion7(), laura);
+
+        var deliveries = await rig.DeliveriesAsync();
+        Assert.Equal(3, deliveries.Count);
+        Assert.All(deliveries, delivery => Assert.Null(delivery.ClaimedUntil));
+    }
+
+    [Fact]
+    public async Task OffProviderWritesNoRestaurantDelivery()
+    {
+        await using var rig = await Rig.StartAsync(provider: "off");
+        var waiter = await rig.NewWaiterAsync();
+
+        var message = await rig.ReadyEventAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), waiter);
+
+        Assert.Empty(await rig.DeliveriesAsync());
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, message))!.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoRestaurantDelivery()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(rig.Factory.Services, rig.TenantId);
+
+        var message = await rig.ReadyEventAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), waiter);
+
+        Assert.Empty(await rig.DeliveriesAsync());
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, message))!.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task ABrokenEventDoesNotHoldBackTheNext()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        var broken = await InsertOutboxAsync(
+            rig.ConnectionString,
+            "pos.check-item.ready.v1",
+            JsonSerializer.Serialize(new { tenantId = rig.TenantId, checkId = Guid.CreateVersion7(), itemId = Guid.CreateVersion7() }),
+            DateTimeOffset.UtcNow.AddSeconds(-1));
+        var checkId = Guid.CreateVersion7();
+
+        await rig.ReadyEventAsync(checkId, Guid.CreateVersion7(), waiter);
+
+        Assert.Equal(checkId, Assert.Single(await rig.DeliveriesAsync()).CheckId);
+        Assert.Null((await FindInboxAsync(rig.ConnectionString, Consumer, broken))!.ProcessedAt);
     }
 
     /// <summary>Un plato de una comanda: su id y la cuenta.</summary>
@@ -220,6 +368,18 @@ public sealed class RestaurantPushTests
             command.Parameters.AddWithValue("key", "restaurant-item-ready:" + Guid.CreateVersion7());
             command.Parameters.AddWithValue("created", createdAt);
             await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        /// <summary><c>pos.check-item.ready.v1</c> as Pos writes it (camelCase, ids only), and one drain of the restaurant's push consumer.
+        /// Returns the outbox message's id.</summary>
+        public async Task<Guid> ReadyEventAsync(Guid checkId, Guid itemId, Guid waiterId)
+        {
+            var id = await InsertOutboxAsync(
+                ConnectionString,
+                "pos.check-item.ready.v1",
+                JsonSerializer.Serialize(new { tenantId = TenantId, checkId, itemId, waiterId, occurredAt = DateTimeOffset.UtcNow }));
+            await DrainAsync(Factory, Consumer);
+            return id;
         }
 
         public async Task<int> RunAsync(DateTimeOffset? now = null) =>
