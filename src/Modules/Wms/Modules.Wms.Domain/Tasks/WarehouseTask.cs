@@ -129,9 +129,9 @@ public sealed class WarehouseTask
         return task;
     }
 
-    /// <summary>El conteo de verificación que genera una novedad (spec §6.2 y §8.4): nace publicado, sin asignado y del sistema
-    /// (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>, y sus hechos de creación no llevan persona). <paramref name="sourceId"/> es
-    /// la novedad que lo originó. Cada línea es una clave sin destino con lo planeado en cero (<see cref="WarehouseTaskLine.CreateCount"/>).</summary>
+    /// <summary>El conteo de verificación que genera el sistema: una novedad (spec §6.2 y §8.4) o un conteo por RFID que no cuadra
+    /// (tarjeta 976). Nace publicado, sin asignado y del sistema (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>, y sus hechos de
+    /// creación no llevan persona). <paramref name="sourceId"/> es lo que lo originó, según <paramref name="sourceType"/>. Cada línea es una clave sin destino con lo planeado en cero (<see cref="WarehouseTaskLine.CreateCount"/>).</summary>
     public static WarehouseTask CreateCount(
         Guid tenantId,
         string number,

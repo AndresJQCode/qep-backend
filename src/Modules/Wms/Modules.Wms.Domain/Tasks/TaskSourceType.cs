@@ -13,4 +13,8 @@ public enum TaskSourceType
 
     /// <summary>La generó la asignación de un pedido de salida (el <c>Replenish</c>): <c>SourceId</c> es el pedido de salida (spec T5 §5.5).</summary>
     OutboundOrder,
+
+    /// <summary>La generó un conteo por RFID que no cuadra y no cabe en una sola clave de saldo (el <c>Count</c> de un slot):
+    /// <c>SourceId</c> es el conteo (tarjeta 976).</summary>
+    RfidCount,
 }

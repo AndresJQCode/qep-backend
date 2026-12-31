@@ -32,6 +32,9 @@ public sealed class TaskIncidentRecorder(
         Guid? OpenCountId,
         string? OpenCountNumber);
 
+    /// <summary>El <c>Count</c> de un destino, el que ya estaba abierto o el recién creado, con su número.</summary>
+    public sealed record OpenedCount(VerificationTarget Target, Guid TaskId, string Number);
+
     /// <summary>Primera mitad de la verificación (DA-44), que va <b>antes de numerar la novedad</b>: si la novedad pide un conteo
     /// ciego de su ubicación y la variante no es de series (a una de series no se le genera <c>Count</c>: el supervisor acepta),
     /// toma el <c>count-key</c> de la clave, busca el <c>Count</c> abierto sobre ella y, si hay uno, lo bloquea y confirma que sigue
@@ -182,8 +185,52 @@ public sealed class TaskIncidentRecorder(
         }
 
         var number = await tasks.NextNumberAsync(source.TenantId, await numberingDay.OfAsync(source.TenantId, now, cancellationToken), cancellationToken);
+        var count = AddCount(source.TenantId, number, target, TaskSourceType.Incident, source.Id, now);
+        return (count.Id, count.Number);
+    }
+
+    /// <summary>Los <c>Count</c> de varios destinos ya bloqueados (<see cref="LockCountTargetsAsync"/>): reutiliza el abierto y crea los
+    /// que faltan, en el orden recibido y a lo sumo <paramref name="maxNew"/> nuevos; los que no caben no vienen en el resultado. Numera
+    /// con una sola llamada, y sólo si falta alguno, así que <c>task-seq</c> va después de todos los candados de conteo.</summary>
+    public async Task<IReadOnlyList<OpenedCount>> OpenCountsAsync(
+        Guid tenantId,
+        IReadOnlyList<VerificationTarget> targets,
+        TaskSourceType sourceType,
+        Guid sourceId,
+        DateOnly numberingDay,
+        int maxNew,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var missing = Math.Min(maxNew, targets.Count(target => target.OpenCountId is null));
+        var numbers = missing > 0
+            ? await tasks.NextNumbersAsync(tenantId, numberingDay, missing, cancellationToken)
+            : [];
+
+        var opened = new List<OpenedCount>();
+        var created = 0;
+        foreach (var target in targets)
+        {
+            if (target.OpenCountId is { } openId)
+            {
+                opened.Add(new OpenedCount(target, openId, target.OpenCountNumber ?? string.Empty));
+            }
+            else if (created < missing)
+            {
+                var count = AddCount(tenantId, numbers[created++], target, sourceType, sourceId, now);
+                opened.Add(new OpenedCount(target, count.Id, count.Number));
+            }
+        }
+
+        return opened;
+    }
+
+    private WarehouseTask AddCount(
+        Guid tenantId, string number, VerificationTarget target, TaskSourceType sourceType, Guid sourceId, DateTimeOffset now)
+    {
         var count = WarehouseTask.CreateCount(
-            source.TenantId,
+            tenantId,
             number,
             new WarehouseId(target.WarehouseId),
             new OwnerId(target.OwnerId),
@@ -192,11 +239,11 @@ public sealed class TaskIncidentRecorder(
                 target.LotId is { } lot ? new LotId(lot) : null,
                 target.Status,
                 new LocationId(target.LocationId))],
-            TaskSourceType.Incident,
-            source.Id,
+            sourceType,
+            sourceId,
             now);
         tasks.Add(count);
-        return (count.Id, count.Number);
+        return count;
     }
 
     /// <summary>Segunda mitad: con la novedad ya armada, la enlaza al <c>Count</c> abierto o genera uno nuevo, de una línea, publicado,
@@ -217,20 +264,7 @@ public sealed class TaskIncidentRecorder(
         }
 
         var number = await tasks.NextNumberAsync(incident.TenantId, await numberingDay.OfAsync(incident.TenantId, now, cancellationToken), cancellationToken);
-        var count = WarehouseTask.CreateCount(
-            incident.TenantId,
-            number,
-            new WarehouseId(target.WarehouseId),
-            new OwnerId(target.OwnerId),
-            [WarehouseTaskLine.CreateCount(
-                target.VariantId,
-                target.LotId is { } lot ? new LotId(lot) : null,
-                target.Status,
-                new LocationId(target.LocationId))],
-            TaskSourceType.Incident,
-            incident.Id,
-            now);
-        tasks.Add(count);
+        var count = AddCount(incident.TenantId, number, target, TaskSourceType.Incident, incident.Id, now);
         incident.LinkVerification(count.Id, now, count.Number);
     }
 
