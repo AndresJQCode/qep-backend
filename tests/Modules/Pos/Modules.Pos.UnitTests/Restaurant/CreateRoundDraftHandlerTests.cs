@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Domain.Pricing;
 using FluentValidation;
 using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
@@ -140,6 +141,23 @@ public sealed class CreateRoundDraftHandlerTests
         await DraftAsync(check.Id.Value, $"   {text}   ");
 
         Assert.Equal(text, Assert.Single(_world.Analyst.Asks).Question);
+    }
+
+    [Fact]
+    public async Task TheMenuIsReadInTheCurrencyOfTheCheckOrElseTheTenantOne()
+    {
+        var fresh = Seed();
+        var inDollars = _world.NewCheck(_world.Floors.Stored[0].Tables[1]);
+        inDollars.SendRound(
+            new KitchenRoundId(Guid.CreateVersion7()),
+            [new CheckItemInput(Guid.CreateVersion7(), Guid.CreateVersion7(), "PLT-1", "Limonada", 1m, 3m, 0, null)],
+            "USD", PriceRounding.LegacyFor("USD"), new MemberId(_world.WaiterId), "Laura Gómez", RestaurantWorld.Now);
+        _world.Checks.Stored.Add(inDollars);
+
+        await DraftAsync(inDollars.Id.Value);
+        await DraftAsync(fresh.Id.Value);
+
+        Assert.Equal([("USD", 5000), ("COP", 5000)], _world.Menu.Reads);
     }
 
     [Fact]
