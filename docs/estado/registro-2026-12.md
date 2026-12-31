@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **RRHH: un examen médico ya no acepta el PDF de otro registro, y todos los PDF admiten nombres de 260 caracteres,** con `hr.file.invalid` si el nombre no sirve.
+  Migración `WidenHrDocumentFileNames` (sólo ensancha, aprobada por el owner); rama `fix/hr-pdf-debt-957`, tarjeta https://trello.com/c/ZDyjI6Sv.
 - 2026-12-30 — **RRHH: cada cargo guarda a quién reporta y el organigrama se lee de una vez (`GET /hr/org-chart`),** sin nombres para quien no lee contratos.
   Migración `AddPositionReportsTo` (sólo añade); rama `feature/hr-org-chart-963`, tarjeta https://trello.com/c/VV741RY9.
 - 2026-12-30 — **RRHH: el 422 «archivo no encontrado» se construye en un solo método,** así un archivo ya usado no se distingue de uno inexistente por el texto.

@@ -21,7 +21,7 @@ internal sealed class HrDocumentStore(IStorageSystemUploads uploads) : IHrDocume
         // La tabla general de Storage también admite imágenes y documentos de Office: que sólo entre un PDF es regla de Hr.
         if (!HrDocumentPolicy.IsValidDeclaration(fileName, mimeType, sizeBytes))
         {
-            throw new HrDomainException(HrErrorCodes.FileInvalid, "The file must be a PDF of up to 10 MB.");
+            throw new HrDomainException(HrErrorCodes.FileInvalid, HrDocumentPolicy.InvalidDeclarationDetail);
         }
 
         SystemUploadSession session;
@@ -30,12 +30,13 @@ internal sealed class HrDocumentStore(IStorageSystemUploads uploads) : IHrDocume
             session = await uploads.OpenAsync(
                 tenantId, OwnerType, tenantId, fileName, mimeType, sizeBytes, HrDocumentPolicy.MaxSizeBytes, cancellationToken);
         }
-        // El caso de uso ya filtró nombre, tipo y tamaño: llegar acá es una declaración que Storage ve distinto. La pantalla recibe el
-        // código de Hr, no uno de Storage que no conoce.
+        // El caso de uso filtra la extensión, el tipo y el tamaño; el nombre lo decide Storage. La pantalla recibe el código de Hr, no
+        // uno de Storage que no conoce.
         catch (StorageDomainException exception) when (exception.Code is
-            "storage.file.type_not_allowed" or "storage.file.mime_mismatch" or "storage.file.size_invalid")
+            "storage.file.name_invalid" or "storage.file.name_too_long" or "storage.file.type_not_allowed"
+            or "storage.file.mime_mismatch" or "storage.file.size_invalid")
         {
-            throw new HrDomainException(HrErrorCodes.FileInvalid, "The file must be a PDF of up to 10 MB.");
+            throw new HrDomainException(HrErrorCodes.FileInvalid, HrDocumentPolicy.InvalidDeclarationDetail);
         }
 
         return new HrUploadSession(session.FileId, session.UploadUrl, session.Headers);

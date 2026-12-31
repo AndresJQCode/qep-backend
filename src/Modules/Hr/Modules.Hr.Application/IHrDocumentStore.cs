@@ -1,3 +1,5 @@
+using Modules.Hr.Domain;
+
 namespace Modules.Hr.Application;
 
 /// <summary>La sesión de subida abierta: el navegador hace el <c>PUT</c> con exactamente <see cref="Headers"/> (van firmados).</summary>
@@ -20,6 +22,10 @@ public static class HrDocumentPolicy
     public const long MaxSizeBytes = 10_485_760;
 
     public const string MimeType = "application/pdf";
+
+    /// <summary>El <c>detail</c> de <c>hr.file.invalid</c>, el mismo lo rechace el caso de uso o el adaptador.</summary>
+    public static readonly string InvalidDeclarationDetail =
+        $"The file must be a PDF of up to 10 MB with a simple name of up to {DocumentRef.FileNameMaxLength} characters.";
 
     /// <summary>Un nombre con <c>.pdf</c>, el tipo PDF y de 1 byte a 10 MB. Lo revisan el caso de uso y el adaptador, porque la tabla
     /// general de Storage también admite imágenes y documentos de Office.</summary>

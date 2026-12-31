@@ -3673,7 +3673,8 @@ permisos de empleado: las de `/files/*` exigen permisos de contrato.
 - **El `PUT` no pide `If-Match`** y siempre sube `employee.version`, también si reenvías el mismo archivo. Se puede usar en empleados
   retirados o desactivados, y tener hoja de vida no impide eliminar un alta recién hecha. Si otra escritura del mismo empleado gana
   la carrera, responde `412 concurrency.conflict`.
-- **Errores:** `422 hr.file.invalid` (la subida no es un PDF de hasta 10 MB), `422 hr.file.not_found` (no existe, es de otro tenant,
+- **Errores:** `422 hr.file.invalid` (la subida no es un PDF de hasta 10 MB, o su nombre trae una ruta o pasa de 260
+  caracteres), `422 hr.file.not_found` (no existe, es de otro tenant,
   no se terminó de subir o ya lo usa otro registro de RRHH) y `422 hr.file.rejected`; en los tres la hoja de vida anterior se
   conserva. `404 hr.employee.not_found`, `404 hr.file.not_found` al pedir una que no hay y `403` sin permiso o con otro tenant en
   la ruta.
