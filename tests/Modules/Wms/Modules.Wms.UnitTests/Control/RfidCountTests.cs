@@ -46,7 +46,7 @@ public sealed class RfidCountTests
 
         var line = RfidCountLine.Create(result, null, [first, second]);
 
-        Assert.Equal([first, second], line.TaskIds);
-        Assert.Empty(RfidCountLine.Create(result, null).TaskIds);
+        Assert.Equal([first, second], line.Tasks.Select(task => task.TaskId));
+        Assert.Empty(RfidCountLine.Create(result, null).Tasks);
     }
 }

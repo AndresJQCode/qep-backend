@@ -81,7 +81,6 @@ internal static class RfidCountModel
         line.HasIndex("RfidCountId", nameof(RfidCountLine.VariantId)).IsUnique().HasDatabaseName("IX_rfid_count_lines_count_variant");
         // Al aprobar un ajuste de conteo se busca quién lo contó por RFID.
         line.HasIndex(value => value.AdjustmentId, "IX_rfid_count_lines_adjustment").HasFilter("adjustment_id IS NOT NULL");
-        line.Ignore(value => value.TaskIds);
         line.HasMany(value => value.Tasks)
             .WithOne()
             .HasForeignKey("RfidCountLineId")

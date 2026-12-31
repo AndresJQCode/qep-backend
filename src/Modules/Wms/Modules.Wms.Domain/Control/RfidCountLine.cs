@@ -29,8 +29,6 @@ public sealed class RfidCountLine
     /// <summary>Las tareas <c>Count</c> que el producto dejó o reutilizó.</summary>
     public IReadOnlyList<RfidCountLineTask> Tasks => _tasks;
 
-    public IReadOnlyList<Guid> TaskIds => [.. _tasks.Select(task => task.TaskId)];
-
     public static RfidCountLine Create(RfidCountResult result, Guid? adjustmentId, IReadOnlyList<Guid>? taskIds = null)
     {
         ArgumentNullException.ThrowIfNull(result);
