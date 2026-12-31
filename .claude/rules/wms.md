@@ -577,4 +577,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (huso, Catalog: se piden antes); lo cuida `RfidCountPoolTests`. La excepción es Catalog cuando entre la lectura sin candado y la de
   adentro aparece una variante que no se había pedido: se pide con el candado puesto.
 - **Quien contó por RFID no aprueba:** `ApproveAdjustmentHandler` suma a los reportantes las membresías de todo `RfidCount` con una línea en
-  ese ajuste (`ListCountersOfAdjustmentAsync`): un conteo repetido reutiliza el ajuste de otro y sin eso su autor lo aprobaba.
+  ese ajuste (`ListCountersOfAdjustmentAsync`): un conteo repetido reutiliza el ajuste de otro y sin eso su autor lo aprobaba. Y las de
+  todo `RfidCount` que dejó o reutilizó el `Count` del que salió (`rfid_count_tasks`, `ListCountersOfTaskAsync`), lo haya contado quien lo
+  haya contado. Sí puede contar ese `Count`: DA-45 es de quien reportó una novedad, y la respuesta del RFID no le dice qué falta.
+- **El conteo por RFID resuelve por slot (976):** lo que difiere y no cabe en una clave deja un `Count` por clave
+  (`RfidCountRules.SlotsToCount`: sin ubicaciones con placa, sin claves negativas, `Available`+`Received` juntos en el muelle), con origen
+  `RfidCount` y hasta 200 nuevos por envío; un no esperado con slot propone la entrada (por lote, un `Count`). Candados: `rfid-count` →
+  todos los `count-key` (orden de `StockKeyComparer`) → los `Count` abiertos por id → `adj-seq` → `incident-seq` → `task-seq`, nunca saldos.
+  Para varias claves usa `LockCountTargetsAsync` y `OpenCountsAsync`, no el singular en un ciclo. `rfid_count_tasks` cae en `CASCADE` con la
+  tarea porque la purga borra `tasks` antes que `rfid_counts`. `SubmitRfidCountRequest.Placements` lleva `JsonIgnore` si es nulo: sin eso
+  cambiaría el hash de un envío sin él y un reintento que cruce el despliegue recibiría 409.

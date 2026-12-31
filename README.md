@@ -10679,7 +10679,7 @@ para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, s
 
 #### Conteo por RFID
 
-Spec `docs/superpowers/specs/2026-12-31-wms-rfid-count-design.md`. La app de bodega lee las etiquetas RFID de una estantería, compara con
+Specs `docs/superpowers/specs/2026-12-31-wms-rfid-count-design.md` y `2026-12-31-wms-rfid-count-slots-design.md`. La app de bodega lee las etiquetas RFID de una estantería, compara con
 las existencias y, con la diferencia confirmada, propone el ajuste. **Es a ciegas:** ninguna respuesta ni mensaje de error dice lo que el
 sistema esperaba, la diferencia ni por qué no se propuso un ajuste.
 
@@ -10688,7 +10688,7 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
 | Ruta | Cuerpo y respuesta |
 | --- | --- |
 | `POST /rfid-counts/preview` | `{ locationId, epcs }` → `{ items: [{ variantId, productName, variantName, code, tagsRead, status }], unknownTags }`. No escribe y no pide `Idempotency-Key` |
-| `POST /rfid-counts` | Con `Idempotency-Key` (UUID). `{ locationId, epcs, quantities: [{ variantId, quantity }], occurredAt, deviceId }` → lo mismo, más `adjustmentNumber` (o `null`) en cada producto |
+| `POST /rfid-counts` | Con `Idempotency-Key` (UUID). `{ locationId, epcs, quantities: [{ variantId, quantity }], occurredAt, deviceId, placements: [{ variantId, locationId }] }` → lo mismo, más `adjustmentNumber` (o `null`) y `taskNumbers` en cada producto |
 
 - **`locationId`** es una ubicación `Rack`; cuentan ella y todo lo que cuelga de ella, en cualquier estado (bloqueada incluida), con lo
   reservado.
@@ -10696,6 +10696,10 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
   nada» y ausente es 422. Cada etiqueta vale 1 unidad.
 - **`quantities`** reemplaza lo leído de ese producto; hasta 500, sin repetir variante, con los decimales de su unidad. `quantity` ausente es
   422. `occurredAt` admite de 30 días atrás a 5 minutos adelante; `deviceId`, hasta 64.
+- **`placements`** (sólo el envío) dice dónde está un producto leído que el sistema no esperaba. Opcional (ausente o `null` es «ninguno»),
+  hasta 500, sin repetir variante ni elementos `null`; `locationId` es un slot (`Bin`) de la estantería contada. No lleva cantidad: es la
+  contada. **`taskNumbers`** es siempre una lista (`[]` si no hay), sin repetir y en orden de número, con los `Count` creados y los que ya
+  estaban abiertos; nunca viene llena a la vez que `adjustmentNumber`.
 - **`status`:** `Matches` (cuadra), `Differs` (no cuadra), `Untagged` (tiene existencias, ninguna etiqueta RFID registrada y no se escribió
   cantidad), `Unexpected` (no tiene existencias en la estantería), `SerialTracked` (por serie; gana a los demás). `items` va por nombre de
   producto, de variante y código. `unknownTags` son los EPC distintos sin registrar o de una variante que ya no está en el catálogo.
@@ -10707,18 +10711,30 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
   abierta con la misma clave y cantidades, se devuelve su número (el menor, si hubiera varias) y no se crea otro, salvo que la fecha de ese
   ajuste ya haya salido de la ventana de 30 días del ledger: entonces se propone uno nuevo. Quien haya contado por RFID ese ajuste (lo propusiera o lo reutilizara) no lo aprueba (422
   `wms.incident.self_resolution`).
+- **Un `Count` por slot:** un producto que no cuadra y no cabe en una sola fila de saldo suelta deja una tarea `Count` por clave (dueño,
+  slot, lote y estado), publicada, sin asignar, del sistema y con origen `RfidCount` (el id del conteo); en el muelle de recepción
+  `Available` y `Received` son una sola. No se crea donde el producto está en placa ni para una clave con saldo negativo. Si la clave ya
+  tiene un `Count` abierto (de una novedad, un recuento u otro conteo) se devuelve el suyo. Hasta 200 tareas nuevas por envío; lo que no
+  cupo lo crea el siguiente. Quien contó por RFID puede contar esos slots, pero no aprobar el ajuste que salga de ellos.
+- **Producto no esperado con su slot:** si sigue `Unexpected` al enviar y lo contado es mayor que 0, propone un ajuste `CountVariance` de
+  `+contado` (dueño propio, sin lote, `Available`); si el producto va por lote, abre un `Count` de ese slot, donde se escanea el lote. Sin
+  slot, con cantidad 0, por serie o si ya no es inesperado, el slot no tiene efecto y no es un error. Un slot bloqueado se acepta (el ledger
+  responde `wms.location.blocked` al contabilizar mientras siga así).
 - **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
   `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
-  `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `occurredAt`, `deviceId`); 422
+  `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `placements`, `placements[0]`,
+  `placements[0].variantId`, `occurredAt`, `deviceId`); 404 `wms.location.not_found` si la ubicación de un `placements` no existe en la
+  bodega y 422 `wms.rfid_count.slot_not_in_rack` si existe y no es un slot de esa estantería; 422
   `wms.movement.occurred_at_out_of_range`; 404 `wms.warehouse.not_found` y `wms.location.not_found` (la de otra bodega o empresa responde
   igual); 422 `wms.rfid_count.location_not_rack`.
-- **Concurrencia:** un candado por estantería; el segundo envío lee después del primero. No bloquea saldos: se compara con el saldo del
-  momento del envío.
+- **Concurrencia:** un candado por estantería; el segundo envío lee después del primero. Los `Count` toman además el `count-key` de cada
+  clave, antes de numerar. No bloquea saldos: se compara con el saldo del momento del envío.
 - **Lo guardado:** `wms.rfid_counts` y `wms.rfid_count_lines` (quién, qué estantería, cuándo y el resultado por producto, con lo esperado, que
   nunca sale). Los EPC no se guardan. Contar no se audita; el ajuste propuesto sí (`wms.adjustment.proposed`, `source = rfid_count`). Una
   estantería con conteos no se borra (422 `wms.location.has_stock`).
 - **Migración:** `Wms` `AddRfidCounts`, aditiva (las dos tablas y sus índices, más `IX_rfid_tags_tenant_variant` sobre `wms.rfid_tags`, que
-  frena las escrituras de esa tabla mientras se crea).
+  frena las escrituras de esa tabla mientras se crea), y `AddRfidCountTasks`, aditiva (`wms.rfid_count_tasks`, qué tareas dejó o reutilizó
+  cada producto, y su índice). El backend termina de desplegarse antes de publicar la app que manda `placements`.
 
 ## Verificación
 
