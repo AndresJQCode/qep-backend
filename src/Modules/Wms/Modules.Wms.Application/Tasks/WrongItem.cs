@@ -70,7 +70,7 @@ public sealed class WrongItemTaskLineValidator : AbstractValidator<WrongItemTask
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.ScannedCode).NotEmpty().MaximumLength(ScannedCodeMaxLength);
         RuleFor(command => command.VariantId).NotEmpty();
-        RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(PackRules.QuantityLimit);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");

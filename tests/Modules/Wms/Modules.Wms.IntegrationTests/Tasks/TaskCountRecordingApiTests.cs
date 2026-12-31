@@ -48,6 +48,23 @@ public sealed class TaskCountRecordingApiTests
     private static Task<string> TaskStatusAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", id));
 
+    // La columna es numeric(18,6): justo en el tope la base lo rechazaba con un 500.
+    [Fact]
+    public async Task ACountAtTheColumnLimitIsAValidationError()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var c = await ArrangeCountingAsync(database, factory);
+        using var _r = c.Shortage.ReporterClient;
+        using var _c = c.Client;
+
+        var response = await CountAsync(c, 1_000_000_000_000m);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation.failed", await CodeOfAsync(response));
+        Assert.Contains("\"quantityCounted\"", await BodyAsync(response), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task CountingWhatTheSystemHasClosesTheIncidentsWithoutAdjustment()
     {

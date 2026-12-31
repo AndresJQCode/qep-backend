@@ -37,13 +37,10 @@ public sealed record CountTaskLineCommand(
 /// <summary>La ventana y el piso de <c>OccurredAt</c> no se miran aquí: los aplican la tarea y el ledger, con el código del ledger.</summary>
 public sealed class CountTaskLineValidator : AbstractValidator<CountTaskLineCommand>
 {
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base.
-    private const decimal QuantityLimit = 1_000_000_000_000m;
-
     public CountTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.QuantityCounted).InclusiveBetween(0m, QuantityLimit);
+        RuleFor(command => command.QuantityCounted).GreaterThanOrEqualTo(0m).FitsQuantityColumn();
         RuleFor(command => command.OccurredAt).NotNull();
     }
 }
