@@ -1,8 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Api;
 using Modules.Pos.Application.Restaurant;
+using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
+using Modules.Pos.Infrastructure.Persistence;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 using static Modules.Pos.IntegrationTests.RestaurantScene;
@@ -207,6 +212,106 @@ public sealed class RestaurantRoundDraftApiTests
             [.. draft.Items.Select(item => Item(item.VariantId, item.Quantity, item.Note))]);
 
         await DetailAsync(sent, HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task EachErrorHasItsStatusAndCode()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Factory(database);
+        var scene = await ArrangeSceneAsync(factory, database);
+        var tenant = scene.Restaurant.Tenant;
+        var reader = await InviteMemberAsync(factory, database, tenant, [RestaurantPermissions.TableRead], "cashier");
+        Task<HttpResponseMessage> Draft(string? text = E5) => DraftAsync(scene, scene.Manager, scene.CheckId, text);
+
+        // La política responde un 403 sin cuerpo; el código authorization.denied lo pone el handler y lo prueban las unitarias.
+        Assert.Equal(HttpStatusCode.Forbidden, (await DraftAsync(scene, reader.Client, scene.CheckId, E5)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.Client.GetAsync($"{scene.Url}/ai-status", Ct)).StatusCode);
+
+        var invalid = await ProblemAsync(await Draft("   "), HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.True(invalid.GetProperty("errors").TryGetProperty("text", out _));
+
+        await ProblemAsync(
+            await DraftAsync(scene, scene.Manager, Guid.CreateVersion7(), E5),
+            HttpStatusCode.NotFound, "restaurant.check.not_found");
+
+        _analyst.Availability = new RestaurantAiAvailability(false, "no_provider_key");
+        await ProblemAsync(await Draft(), HttpStatusCode.UnprocessableEntity, "restaurant.ai.unavailable");
+        _analyst.Availability = new RestaurantAiAvailability(true, null);
+        Assert.Empty(_analyst.Asks);
+
+        _analyst.Respond = _ => FakeRestaurantAiAnalyst.Failure(RestaurantAiOutcome.RateLimited, TimeSpan.FromSeconds(12));
+        var limited = await ProblemAsync(await Draft(), HttpStatusCode.TooManyRequests, "restaurant.ai.rate_limited");
+        Assert.Equal(12, limited.GetProperty("retryAfterSeconds").GetInt32());
+
+        _analyst.Respond = _ => FakeRestaurantAiAnalyst.Failure(RestaurantAiOutcome.ProviderFailed);
+        await ProblemAsync(await Draft(), HttpStatusCode.BadGateway, "restaurant.ai.provider_failed");
+
+        _analyst.Respond = _ => FakeRestaurantAiAnalyst.Ok("""{"items":[]}""");
+        await ProblemAsync(await Draft(), HttpStatusCode.BadGateway, "restaurant.ai.invalid_answer");
+
+        Assert.Equal(HttpStatusCode.OK, (await ReleaseAsync(scene)).StatusCode);
+        await ProblemAsync(await Draft(), HttpStatusCode.UnprocessableEntity, "restaurant.check.closed");
+    }
+
+    [Fact]
+    public async Task WithTheRestaurantOffEverythingIsForbiddenAndWithTheAiOffTheStatusSaysWhy()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Factory(database);
+        var scene = await ArrangeSceneAsync(factory, database);
+        _analyst.Availability = new RestaurantAiAvailability(false, "module_off");
+
+        var status = await scene.Manager.GetFromJsonAsync<RestaurantAiStatusDto>($"{scene.Url}/ai-status", Ct);
+
+        Assert.Equal(new RestaurantAiStatusDto(false, "module_off"), status);
+        await ProblemAsync(
+            await DraftAsync(scene, scene.Manager, scene.CheckId, E5),
+            HttpStatusCode.UnprocessableEntity, "restaurant.ai.unavailable");
+
+        await DisableModuleAsync(database, scene.TenantId, "restaurant");
+
+        // Como el resto del restaurante: los permisos dejan de concederse y la política responde 403 sin cuerpo.
+        Assert.Equal(HttpStatusCode.Forbidden, (await scene.Manager.GetAsync($"{scene.Url}/ai-status", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await DraftAsync(scene, scene.Manager, scene.CheckId, E5)).StatusCode);
+        Assert.Empty(_analyst.Asks);
+    }
+
+    [Fact]
+    public async Task TwoAtOnceOnTheLastSlotLeaveOne()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Factory(database);
+        var scene = await ArrangeSceneAsync(factory, database);
+        var waiter = await InviteMemberAsync(factory, database, scene.Restaurant.Tenant, WaiterPermissions, "cashier");
+        var member = new MemberId(waiter.MembershipId);
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<PosDbContext>();
+            for (var attempt = 0; attempt < 119; attempt++)
+            {
+                db.RoundDraftRequests.Add(RoundDraftRequest.Start(
+                    Guid.CreateVersion7(), scene.TenantId, scene.CheckId, member, DateTimeOffset.UtcNow.AddMinutes(-10)));
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // Con el candado del miembro retenido, las dos hacen fila: la segunda cuenta la primera.
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await using var held = await HoldAsync(
+            holder, "SELECT pg_advisory_xact_lock(20261140, hashtext(@key))",
+            ("key", $"{scene.TenantId}:{waiter.MembershipId}"));
+        var first = DraftAsync(scene, waiter.Client, scene.CheckId, E5);
+        var second = DraftAsync(scene, waiter.Client, scene.CheckId, E5);
+        await WaitUntilAsync(
+            async () => await WaitingOnAsync(database, "pg_advisory_xact_lock") == 2,
+            "two drafts to be waiting on the member lock", first, second);
+        await held.RollbackAsync(Ct);
+
+        var statuses = new[] { (await first).StatusCode, (await second).StatusCode };
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.TooManyRequests], statuses.Order());
+        Assert.Single(_analyst.Asks);
     }
 
     /// <summary>Un producto con la opción «Tamaño» en dos valores, en una categoría.</summary>
