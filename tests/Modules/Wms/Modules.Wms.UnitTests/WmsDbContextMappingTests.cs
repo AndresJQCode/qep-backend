@@ -92,6 +92,10 @@ public sealed class WmsDbContextMappingTests
             ["rfid_count_lines", "rfid_counts"],
             operations.OfType<CreateTableOperation>().Select(table => table.Name).Order());
         Assert.Contains(operations.OfType<CreateIndexOperation>(), index => index.Name == "IX_rfid_tags_tenant_variant");
+        // La aprobación busca quién contó por el ajuste de la línea; la mayoría de las líneas no propone ninguno.
+        Assert.Equal(
+            "adjustment_id IS NOT NULL",
+            operations.OfType<CreateIndexOperation>().Single(index => index.Name == "IX_rfid_count_lines_adjustment").Filter);
     }
 
     [Fact]

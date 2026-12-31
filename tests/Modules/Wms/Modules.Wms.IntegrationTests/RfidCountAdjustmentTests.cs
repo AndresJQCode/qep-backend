@@ -289,6 +289,37 @@ public sealed class RfidCountAdjustmentTests
         Assert.Equal("Resolved", await ScalarAsync<string>(database, "SELECT status FROM wms.incidents"));
     }
 
+    // Otra persona cuenta lo mismo y recibe el ajuste del primero: quien contó no aprueba, sea cual sea el conteo que lo propuso.
+    [Fact]
+    public async Task WhoeverCountedTheSameDifferenceCannotApproveIt()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var proposed = await ArrangeProposedAsync(database, factory);
+        var s = proposed.Plan.Setup;
+        using var second = await SecondCounterAsync(factory);
+        var again = await SubmitAsync(second, s.WarehouseId, proposed.Plan.Rack, [.. proposed.Product.Epcs.Take(18)]);
+        Assert.Equal(proposed.Number, Assert.Single(again.Items).AdjustmentNumber);
+        var adjustment = await GetAdjustmentAsync(s.Manager, proposed.Number);
+        using var third = await ApproverAsync(factory);
+
+        var denied = await ApproveAsync(second, adjustment);
+        var approved = await ApproveAsync(third, adjustment);
+
+        Assert.True(denied.StatusCode == HttpStatusCode.UnprocessableEntity, await BodyAsync(denied));
+        Assert.Equal("wms.incident.self_resolution", await CodeOfAsync(denied));
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
+    }
+
+    // Quien cuenta por segunda vez, con permiso de aprobar.
+    private static Task<HttpClient> SecondCounterAsync(QepApiFactory factory) =>
+        MemberAsync(
+            factory,
+            "01900000-0000-7000-8000-000000000007",
+            WmsPermissions.DocumentRead,
+            WmsPermissions.CountPerform,
+            WmsPermissions.AdjustmentApprove);
+
     [Fact]
     public async Task IfTheStockChangedTheAdjustmentIsRejectedAndASlotCountOpens()
     {

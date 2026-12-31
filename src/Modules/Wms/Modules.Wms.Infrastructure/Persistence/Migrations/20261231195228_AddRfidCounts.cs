@@ -79,6 +79,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                 columns: new[] { "tenant_id", "variant_id" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_rfid_count_lines_adjustment",
+                schema: "wms",
+                table: "rfid_count_lines",
+                column: "adjustment_id",
+                filter: "adjustment_id IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_rfid_count_lines_count_variant",
                 schema: "wms",
                 table: "rfid_count_lines",

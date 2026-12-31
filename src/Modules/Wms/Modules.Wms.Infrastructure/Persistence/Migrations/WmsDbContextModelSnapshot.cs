@@ -886,6 +886,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_rfid_count_lines_count_variant");
 
+                    b.HasIndex(new[] { "AdjustmentId" }, "IX_rfid_count_lines_adjustment")
+                        .HasFilter("adjustment_id IS NOT NULL");
+
                     b.ToTable("rfid_count_lines", "wms", t =>
                         {
                             t.HasCheckConstraint("CK_rfid_count_lines_status", "status IN ('Matches','Differs','Untagged','Unexpected','SerialTracked')");

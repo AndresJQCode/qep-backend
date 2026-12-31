@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Modules.Wms.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(WmsDbContext))]
-    [Migration("20261231185922_AddRfidCounts")]
+    [Migration("20261231195228_AddRfidCounts")]
     partial class AddRfidCounts
     {
         /// <inheritdoc />
@@ -888,6 +888,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex("RfidCountId", "VariantId")
                         .IsUnique()
                         .HasDatabaseName("IX_rfid_count_lines_count_variant");
+
+                    b.HasIndex(new[] { "AdjustmentId" }, "IX_rfid_count_lines_adjustment")
+                        .HasFilter("adjustment_id IS NOT NULL");
 
                     b.ToTable("rfid_count_lines", "wms", t =>
                         {
