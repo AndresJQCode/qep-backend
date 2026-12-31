@@ -83,6 +83,29 @@ public sealed class WmsUserReferenceProbeTests
                 await WithStampsAsync("@stranger", "NULL", "NULL")));
     }
 
+    [Fact]
+    public async Task AnRfidTagAssignedByTheUserRetainsIt()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var user = Guid.Parse(SubjectId);
+        var membershipId = await SeedCallerMembershipAsync(factory);
+        Assert.False(await HasReferencesAsync(factory, user));
+
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.rfid_tags (id, tenant_id, epc, variant_id, assigned_by, assigned_at)
+            VALUES (@id, @t, 'ABCD', @variant, @member, now())
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("t", Guid.Parse(WmsApiHarness.TenantId)),
+            ("variant", Guid.CreateVersion7()),
+            ("member", membershipId));
+
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+
     // Las cuatro columnas del motor de tareas guardan la membresía, como actor_id.
     [Fact]
     public async Task AMemberNamedByATaskRetainsTheUser()

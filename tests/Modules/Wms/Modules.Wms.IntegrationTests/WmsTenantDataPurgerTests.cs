@@ -341,7 +341,22 @@ public sealed class WmsTenantDataPurgerTests
             outbound.Database,
             new MovementAnchors(setup.OwnerId, setup.BinA, setup.Receiving, setup.WarehouseId),
             DateTimeOffset.UtcNow.AddYears(5));
+
+        await InsertRfidTagAsync(outbound.Database, Tenant);
     }
+
+    // El mismo EPC en las dos empresas: la purga de una no puede llevarse el de la otra.
+    private static Task<int> InsertRfidTagAsync(TestDatabase database, Guid tenantId) =>
+        ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.rfid_tags (id, tenant_id, epc, variant_id, assigned_by, assigned_at)
+            VALUES (@id, @t, 'E28011700000021902C74370', @variant, @member, now())
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("t", tenantId),
+            ("variant", Guid.CreateVersion7()),
+            ("member", Guid.CreateVersion7()));
 
     /// <summary>La testigo: su bodega, sus ubicaciones y su dueño, movimientos en las dos particiones y un equipo con su tipo.</summary>
     private static async Task SeedWitnessAsync(QepApiFactory factory, TestDatabase database)
@@ -364,6 +379,7 @@ public sealed class WmsTenantDataPurgerTests
                     EquipmentTestSupport.EquipmentBody("CAR-01", type.GetProperty("id").GetGuid())),
                 Ct),
             HttpStatusCode.Created);
+        await InsertRfidTagAsync(database, Witness);
     }
 
     private static Task<long> MovementsInDefaultAsync(TestDatabase database, Guid tenantId) =>
