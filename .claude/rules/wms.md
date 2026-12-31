@@ -608,7 +608,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   sólo en sus dos únicos pasos, `InventoryLedger.PostAsync` (después de placas y series) y `IStockReadQueries.LockBalancesAsync`; exclusivo
   sólo quien contabiliza la entrada de un no esperado (`CountVarianceFreshness.LockBalancesAsync`), a lo sumo uno por transacción. No lo
   tomes en un handler ni después de los saldos. Un camino que bloquee filas de `stock_balances` por fuera de esos dos se salta el candado y
-  puede trabarse con la entrada. Orden completo: operario → documento (`inventory-document`, o el del ajuste, que es `try`) → `rfid-count`
+  puede trabarse con la entrada. La única excepción es `WmsEmptyBalancePruner`, que borra filas en cero sin este candado: es seguro porque
+  usa `SKIP LOCKED` y no espera (y no mueve mercancía). Orden completo: operario → documento (`inventory-document`, o el del ajuste, que es `try`) → `rfid-count`
   → fila de la tarea y dependientes → `count-key` y los `Count` abiertos → numeraciones → placas y series → `stock-variant` → saldos y
   reservas llevadas → cola de saldos.
 - **`post` de un ajuste pide todo lo de otra conexión antes de la transacción** (991): autorización, membresía, huso, perfil por defecto
@@ -616,4 +617,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   nada: dentro se vuelve a leer y a mirar versión y estado. Con `rfid-count` tomado sólo se usa la conexión propia
   (`RfidCountPoolTests.PostingTheEntriesOfARackDoesNotExhaustThePool`). `approve` sigue componiendo dentro, pero no toma la estantería.
 - **Contar en 0 sin lote** (991): un `Count` sin lote de un producto por lote se cierra con 0 sólo si el slot no tiene existencias de ese
-  dueño y producto (`BlindCountOnHand.HasNoneAsync`); con existencias, 422 `wms.lot.required` sin decir cuánto ni de qué lote.
+  dueño y producto (`BlindCountOnHand.HasNoneAsync`); con existencias, 422 `wms.lot.required` sin decir cuánto ni de qué lote. **Esa
+  respuesta revela si hay o no existencias de ese producto en el slot** (nunca la cantidad, el lote ni el estado) y se acepta porque
+  exige tener tomada esa tarea: no la muevas a una ruta que responda sin ella.

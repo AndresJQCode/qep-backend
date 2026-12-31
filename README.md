@@ -10744,7 +10744,8 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
   rechaza como cualquier ajuste de conteo viejo (422 `wms.adjustment.count_stale`, con recuento del slot), sin decir cantidades.
 - **Cerrar en 0 sin lote:** en un `Count` sin lote de un producto por lote, `count` con 0 y sin `lotId` se acepta si el slot no tiene
   existencias de ese dueño y producto (en ningún lote, estado ni placa): la línea cierra sin lote y no propone nada. Con existencias, o con
-  una cantidad mayor que 0, sigue siendo 422 `wms.lot.required`.
+  una cantidad mayor que 0, sigue siendo 422 `wms.lot.required`. La respuesta al 0 revela si hay o no existencias de ese producto en el
+  slot, nunca la cantidad, el lote ni el estado; se acepta porque exige tener tomada esa tarea.
 - **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
   `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
   `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `placements`, `placements[0]`,
