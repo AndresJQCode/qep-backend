@@ -348,6 +348,35 @@ public sealed class Warehouse
 
     public Location? FindLocation(LocationId id) => _locations.FirstOrDefault(l => l.Id == id);
 
+    /// <summary>La ubicación <paramref name="root"/> y todo lo que cuelga de ella, en cualquier estado y sin virtuales: lo que
+    /// físicamente está en una estantería. Vacía si <paramref name="root"/> no es de esta bodega.</summary>
+    public IReadOnlyList<Location> PhysicalSubtreeOf(LocationId root)
+    {
+        if (FindLocation(root) is not { } start)
+        {
+            return [];
+        }
+
+        var children = _locations.ToLookup(location => location.ParentId);
+        var found = new List<Location>();
+        var queue = new Queue<Location>([start]);
+        while (queue.Count > 0)
+        {
+            var node = queue.Dequeue();
+            if (!node.IsVirtual)
+            {
+                found.Add(node);
+            }
+
+            foreach (var child in children[node.Id])
+            {
+                queue.Enqueue(child);
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>T8 (D-3 y revisión T8a #3): si la ubicación es el muelle. Por identidad (la recepción usa <see cref="ReceivingDockId"/> aunque le
     /// editen el rol) y por rol (un muelle que ya no es el de la bodega conserva su mercancía).</summary>
     public bool IsReceiving(LocationId id) => id == ReceivingDockId || FindLocation(id)?.Role == LocationRole.Receiving;
