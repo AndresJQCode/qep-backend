@@ -65,10 +65,11 @@ internal static class AdvisoryLockQueue
     private static async Task PollAsync(NpgsqlCommand waiting, long count, TimeSpan timeout, Func<Task> checkRequest)
     {
         var clock = Stopwatch.StartNew();
-        while ((long)(await waiting.ExecuteScalarAsync(TestContext.Current.CancellationToken))! < count)
+        long queued;
+        while ((queued = (long)(await waiting.ExecuteScalarAsync(TestContext.Current.CancellationToken))!) < count)
         {
             await checkRequest();
-            Assert.True(clock.Elapsed < timeout, "The request never queued on the lock.");
+            Assert.True(clock.Elapsed < timeout, $"Only {queued} of {count} expected transactions queued on the lock.");
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
     }
