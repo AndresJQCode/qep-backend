@@ -38,12 +38,13 @@ internal static class AdvisoryLockQueue
         });
     }
 
-    /// <summary>Espera a que alguna transacción espere un candado asesor que <paramref name="holder"/> tiene tomado.
+    /// <summary>Espera a que <paramref name="count"/> transacciones (una, si no se dice) esperen un candado asesor que
+    /// <paramref name="holder"/> tiene tomado.
     /// Se cruza por la clave del candado, así que uno ajeno no cuenta y no importa con qué función de hash se calculó.
     /// A diferencia de <see cref="WaitAsync"/>: si <paramref name="request"/> falla, se relanza su error, pero si termina bien sin
     /// encolarse se sigue esperando, porque otro puede estar haciendo su trabajo (un tick del timer que le ganó el reclamo); y el
     /// límite lo da quien llama.</summary>
-    public static async Task WaitBehindAsync(NpgsqlConnection holder, Task request, TimeSpan timeout)
+    public static async Task WaitBehindAsync(NpgsqlConnection holder, Task request, TimeSpan timeout, long count = 1)
     {
         await using var command = new NpgsqlCommand(
             """
@@ -52,7 +53,7 @@ internal static class AdvisoryLockQueue
              WHERE held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.granted AND NOT waiting.granted
             """,
             holder);
-        await PollAsync(command, 1, timeout, async () =>
+        await PollAsync(command, count, timeout, async () =>
         {
             if (request.IsFaulted)
             {
