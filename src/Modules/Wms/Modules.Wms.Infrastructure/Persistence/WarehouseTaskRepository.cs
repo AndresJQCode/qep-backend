@@ -27,6 +27,19 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return locked.Count == 1;
     }
 
+    // La base ordena antes de bloquear: dos transacciones que piden las mismas filas las toman en el mismo orden.
+    public async Task<IReadOnlyList<Guid>> LockManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(taskIds);
+        EnsureTransaction(nameof(LockManyAsync));
+        var ids = taskIds.ToArray();
+        return await dbContext.Database
+            .SqlQuery<Guid>(
+                $"SELECT id AS \"Value\" FROM wms.tasks WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE")
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
     {
         var rows = await OfTenant(tenantId)

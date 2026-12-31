@@ -71,6 +71,9 @@ public interface IWarehouseTaskRepository
     /// el tenant. Se llama antes de <see cref="GetAsync"/> y antes de tocar saldos.</summary>
     Task<bool> LockAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary><see cref="LockAsync"/> de varias tareas en una sentencia, en orden de id. Devuelve las que existen en el tenant.</summary>
+    Task<IReadOnlyList<Guid>> LockManyAsync(Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
+
     /// <summary>El tipo y el origen de la tarea, sin rastreo ni bloqueo; <c>null</c> si no existe en el tenant.</summary>
     Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
 

@@ -353,6 +353,10 @@ public sealed class WmsModuleActivationTests
             return Task.CompletedTask;
         }
 
+        public Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task FlushAsync(CancellationToken cancellationToken)
         {
             Steps.Add("flush");

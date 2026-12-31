@@ -133,6 +133,45 @@ internal sealed partial class WmsUnitOfWork(
             $"SELECT pg_advisory_xact_lock({WmsLockNamespace}, hashtext({key}))", cancellationToken);
     }
 
+    // La subconsulta fija el orden y la función va afuera: así los candados se toman en el orden recibido.
+    public async Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken)
+    {
+        if (EnsureLockable(keys, nameof(LockAllAsync)) is { } all)
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                SELECT pg_advisory_xact_lock({WmsLockNamespace}, hashtext(k.key))
+                FROM (SELECT u.key FROM unnest({all}) WITH ORDINALITY AS u(key, position) ORDER BY u.position) AS k
+                """,
+                cancellationToken);
+        }
+    }
+
+    public async Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken)
+    {
+        if (EnsureLockable(keys, nameof(LockAllSharedAsync)) is { } all)
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                SELECT pg_advisory_xact_lock_shared({WmsLockNamespace}, hashtext(k.key))
+                FROM (SELECT u.key FROM unnest({all}) WITH ORDINALITY AS u(key, position) ORDER BY u.position) AS k
+                """,
+                cancellationToken);
+        }
+    }
+
+    // Las claves a tomar; null si no hay ninguna.
+    private string[]? EnsureLockable(IReadOnlyList<string> keys, string operation)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException($"{operation} requires the transaction from BeginTransactionAsync.");
+        }
+
+        return keys.Count == 0 ? null : [.. keys];
+    }
+
     public void DiscardPendingChanges()
     {
         dbContext.ChangeTracker.Clear();

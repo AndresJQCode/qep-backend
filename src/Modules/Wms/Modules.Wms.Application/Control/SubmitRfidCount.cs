@@ -108,9 +108,12 @@ public sealed class SubmitRfidCountHandler(
     IClock clock)
     : ICommandHandler<SubmitRfidCountCommand, RfidCountDto>
 {
+    /// <summary>Tareas que un envío maneja como mucho, las que ya estaban abiertas y las nuevas: cada una es un candado de fila.</summary>
+    private const int MaxCounts = 1_000;
+
     /// <summary>Tareas nuevas que un envío crea como mucho: una lectura vacía de una estantería grande no inunda el pool. Un producto puede
-    /// salir <c>Differs</c> con <c>taskNumbers</c> incompleto o vacío; un siguiente envío crea lo que faltó sólo mientras las primeras sigan
-    /// abiertas, porque una ya cerrada se vuelve a pedir y gasta el tope.</summary>
+    /// salir <c>Differs</c> con <c>taskNumbers</c> incompleto o vacío; los envíos siguientes piden primero lo que hace más tiempo no se
+    /// pide (<see cref="RfidCountRules.NextToCount"/>), así que llegan a todo aunque lo ya contado siga sin cuadrar.</summary>
     private const int MaxNewCounts = 200;
 
     public async Task<RfidCountDto> HandleAsync(SubmitRfidCountCommand command, CancellationToken cancellationToken)
@@ -150,7 +153,8 @@ public sealed class SubmitRfidCountHandler(
         var submission = new Submission(command, scope, Guid.CreateVersion7(), member, day, occurredAt, now);
         var (differences, counts) = Split(scope, reading, slotOf, self);
         // Los count-key y los Count abiertos van antes que cualquier numeración (adj-seq, incident-seq, task-seq).
-        var targets = await recorder.LockCountTargetsAsync(command.TenantId, scope.Warehouse, counts, cancellationToken);
+        var targets = await recorder.LockCountTargetsAsync(
+            command.TenantId, scope.Warehouse, counts, MaxCounts, MaxNewCounts, cancellationToken);
         var adjustments = await AdjustAsync(submission, differences, cancellationToken);
         var countTasks = await recorder.OpenCountsAsync(
             command.TenantId,
@@ -158,7 +162,6 @@ public sealed class SubmitRfidCountHandler(
             TaskSourceType.RfidCount,
             submission.CountId,
             day,
-            MaxNewCounts,
             now,
             cancellationToken);
         rfidCounts.Add(RfidCount.Create(

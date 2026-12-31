@@ -320,6 +320,18 @@ internal sealed partial class TaskWorld
             return Task.CompletedTask;
         }
 
+        public Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken)
+        {
+            world.Log.AddRange(keys.Select(key => $"lock {key}"));
+            return Task.CompletedTask;
+        }
+
+        public Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken)
+        {
+            world.Log.AddRange(keys.Select(key => $"lock-shared {key}"));
+            return Task.CompletedTask;
+        }
+
         public void DiscardPendingChanges() => world.Log.Add("discard");
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
@@ -611,6 +623,14 @@ internal sealed partial class TaskWorld
         {
             world.Log.Add("lock-task");
             return Task.FromResult(Find(tenantId, id) is not null);
+        }
+
+        public Task<IReadOnlyList<Guid>> LockManyAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken)
+        {
+            Guid[] found = [.. taskIds.Where(id => Find(tenantId, id) is not null).Order()];
+            world.Log.AddRange(found.Select(_ => "lock-task"));
+            return Task.FromResult<IReadOnlyList<Guid>>(found);
         }
 
         public Task<WarehouseTask?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
