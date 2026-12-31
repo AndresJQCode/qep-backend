@@ -1008,18 +1008,7 @@ public sealed class RfidCountSlotTests
 
         var submit = SubmitRawAsync(
             s.Manager, s.WarehouseId, SubmitBody(plan.Rack, [.. split.Epcs.Take(18), .. shortage.Epcs.Take(18)]));
-        await using var observer = new NpgsqlConnection(database.GetConnectionString());
-        await observer.OpenAsync(Ct);
-        var clock = Stopwatch.StartNew();
-        while (await QueryAsync<long>(
-            observer,
-            "SELECT count(*) FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))",
-            ("holder", holder.ProcessID)) == 0)
-        {
-            Assert.False(submit.IsCompleted, "The request finished without waiting for the open count.");
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never waited for the open count.");
-            await Task.Delay(50, Ct);
-        }
+        await WaitForTheRowAsync(database, holder, submit);
 
         var numbering = await QueryAsync<bool>(
             holder,
@@ -1031,5 +1020,62 @@ public sealed class RfidCountSlotTests
 
         Assert.True(numbering, "The request numbered an adjustment before locking the open count.");
         Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
+    // Su count-key no se tomó: con la fila ya en la mano no se puede pedir, así que la clave queda para el envío siguiente.
+    [Fact]
+    public async Task ACountThatClosedWhileTheSubmitWaitedForItIsAskedAgainByTheNextOne()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (plan, split) = await ArrangeSplitAsync(database, factory);
+        var s = plan.Setup;
+        string[] epcs = [.. split.Epcs.Take(18)];
+        var first = Assert.Single((await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs)).Items).TaskNumbers;
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        await using var hold = await holder.BeginTransactionAsync(Ct);
+        var held = await QueryAsync<Guid>(holder, "SELECT id FROM wms.tasks WHERE type = 'Count' ORDER BY id LIMIT 1 FOR UPDATE");
+        var closed = await QueryAsync<string>(holder, "SELECT number FROM wms.tasks WHERE id = @id", ("id", held));
+
+        var submit = SubmitRawAsync(s.Manager, s.WarehouseId, SubmitBody(plan.Rack, epcs));
+        await WaitForTheRowAsync(database, holder, submit);
+        await QueryAsync<long>(
+            holder,
+            """
+            WITH lines AS (
+                UPDATE wms.task_lines SET line_status = 'Done', quantity_counted = 1 WHERE task_id = @id RETURNING 1),
+            closed AS (
+                UPDATE wms.tasks SET status = 'Done', completed_at = now() WHERE id = @id RETURNING 1)
+            SELECT count(*) FROM lines, closed
+            """,
+            ("id", held));
+        await hold.CommitAsync(Ct);
+        var response = await submit;
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var waited = Assert.Single((await Tasks.TaskApiSupport.ReadAsync<RfidCountDto>(response)).Items).TaskNumbers;
+        Assert.Equal(first.Except([closed]), waited);
+        var next = Assert.Single((await SubmitAsync(s.Manager, s.WarehouseId, plan.Rack, epcs)).Items).TaskNumbers;
+        Assert.Equal(2, next.Count);
+        Assert.DoesNotContain(closed, next);
+        Assert.Equal(3, (await CountTasksAsync(database)).Count);
+    }
+
+    // Hasta que la petición espera una fila que holder tiene bloqueada.
+    private static async Task WaitForTheRowAsync(TestDatabase database, NpgsqlConnection holder, Task request)
+    {
+        await using var observer = new NpgsqlConnection(database.GetConnectionString());
+        await observer.OpenAsync(Ct);
+        var clock = Stopwatch.StartNew();
+        while (await QueryAsync<long>(
+            observer,
+            "SELECT count(*) FROM pg_stat_activity WHERE @holder = ANY(pg_blocking_pids(pid))",
+            ("holder", holder.ProcessID)) == 0)
+        {
+            Assert.False(request.IsCompleted, "The request finished without waiting for the open count.");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never waited for the open count.");
+            await Task.Delay(50, Ct);
+        }
     }
 }
