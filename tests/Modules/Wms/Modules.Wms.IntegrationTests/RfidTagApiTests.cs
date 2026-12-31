@@ -76,7 +76,8 @@ public sealed class RfidTagApiTests
             SELECT (SELECT count(*) FROM wms.stock_movements) || '|'
                 || (SELECT coalesce(string_agg(b::text, ';' ORDER BY b.id), '') FROM wms.stock_balances b) || '|'
                 || (SELECT count(*) FROM wms.serial_units) || '|'
-                || (SELECT coalesce(string_agg(i::text, ';' ORDER BY i.id), '') FROM wms.identifiers i)
+                || (SELECT coalesce(string_agg(i::text, ';' ORDER BY i.id), '') FROM wms.identifiers i) || '|'
+                || (SELECT coalesce(string_agg(h::text, ';' ORDER BY h.id), '') FROM wms.handling_units h)
             """);
 
     [Fact]
