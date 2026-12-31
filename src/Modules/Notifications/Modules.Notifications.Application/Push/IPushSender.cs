@@ -9,6 +9,9 @@ namespace Modules.Notifications.Application;
 /// <paramref name="WarehouseId"/>) or a conversation (<paramref name="ConversationId"/>); the FCM adapter rejects any other shape.
 /// <paramref name="ContactName"/> is the only free text a push carries (the title of an inbound message's notice), resolved when sending
 /// and never stored nor logged.</para>
+///
+/// <para>Spec 982: or a restaurant check (<paramref name="CheckId"/>), with the table's current name in <paramref name="TableName"/>,
+/// under the same rule as the contact's name. Its <c>ToString</c> carries both, so a whole message is never logged.</para>
 /// </summary>
 public sealed record PushMessage(
     string Kind,
@@ -17,7 +20,9 @@ public sealed record PushMessage(
     Guid? WarehouseId,
     Guid? NotificationId,
     Guid? ConversationId = null,
-    string? ContactName = null);
+    string? ContactName = null,
+    Guid? CheckId = null,
+    string? TableName = null);
 
 /// <summary>What the provider said about one device token.</summary>
 public enum PushTokenResult
@@ -47,7 +52,8 @@ public interface IPushSender
 
 /// <summary>Spec §4.6: the membership and the module behind a delivery, asked right before sending. Implemented in Bootstrapper
 /// (Notifications references neither Tenancy.Infrastructure nor Wms). Spec 2026-12-04 §2.4: what is checked depends on the push's
-/// <c>kind</c>: a task push needs the <c>wms</c> module; a conversation push needs <c>messaging</c> and <c>messaging.conversation.read</c>.</summary>
+/// <c>kind</c>: a task push needs the <c>wms</c> module; a conversation push needs <c>messaging</c> and <c>messaging.conversation.read</c>;
+/// a restaurant one (spec 982), <c>restaurant</c> and <c>restaurant.table.serve</c>.</summary>
 public interface IPushRecipientGate
 {
     /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c>, <c>module_off</c> or
@@ -58,4 +64,11 @@ public interface IPushRecipientGate
     /// the recipients of an inbound message nobody is assigned to. There are no permissions by connection, so it is every reader of the
     /// tenant (P-2), the same audience as the live notice of the inbox.</summary>
     Task<IReadOnlyList<Guid>> ListConversationReadersAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Spec 982: the current name of the table when that member still has a ready item of their own in that open check;
+    /// <c>null</c> when there is nothing left to pick up. A failure propagates: without it the push cannot be known to be true.</summary>
+    Task<PushReadyTable?> FindReadyTableAsync(Guid tenantId, Guid memberId, Guid checkId, CancellationToken cancellationToken);
 }
+
+/// <summary>The table a waiter's ready items are at. <paramref name="TableName"/> is free text: never stored nor logged.</summary>
+public sealed record PushReadyTable(string TableName);

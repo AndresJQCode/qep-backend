@@ -17,6 +17,7 @@ public sealed class FcmPushSenderTests
     private static readonly Guid Warehouse = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid Notification = Guid.Parse("44444444-4444-4444-4444-444444444444");
     private static readonly Guid Conversation = Guid.Parse("55555555-5555-5555-5555-555555555555");
+    private static readonly Guid Check = Guid.Parse("66666666-6666-6666-6666-666666666666");
 
     [Fact]
     public void FcmMessageIsDataOnlyWithHighPriority()
@@ -110,6 +111,58 @@ public sealed class FcmPushSenderTests
         Assert.Throws<ArgumentException>(() => FcmMessages.Build(new PushMessage("WmsTaskAssigned", Tenant, null, null, null), "token-1"));
         Assert.Throws<ArgumentException>(() => FcmMessages.Build(new PushMessage("WmsTaskAssigned", Tenant, Task, null, null), "token-1"));
     }
+
+    [Fact]
+    public void FcmRestaurantMessageCarriesTheApprovedContract()
+    {
+        var message = FcmMessages.Build(RestaurantPush("Mesa 7"), "token-1");
+
+        Assert.Equal(
+            ["checkId", "kind", "tableName", "tenantId"], message.Data!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Check.ToString("D"), message.Data["checkId"]);
+        Assert.Equal("RestaurantItemsReady", message.Data["kind"]);
+        Assert.Equal("Mesa 7", message.Data["tableName"]);
+        Assert.Equal(Tenant.ToString("D"), message.Data["tenantId"]);
+        Assert.Null(message.Notification);
+        Assert.Equal(Priority.High, message.Android!.Priority);
+        Assert.Equal(Check.ToString("D"), message.Android.CollapseKey);
+        Assert.Equal(TimeSpan.FromMinutes(10), message.Android.TimeToLive);
+    }
+
+    [Fact]
+    public void FcmRestaurantMessageKeepsTheTableNameOnOneLineAndShort()
+    {
+        var multiline = FcmMessages.Build(RestaurantPush("Mesa\r\n7"), "token-1");
+        var longName = FcmMessages.Build(RestaurantPush(new string('a', 60)), "token-1");
+        var emojiAtTheCut = FcmMessages.Build(RestaurantPush(new string('a', 39) + "\U0001F600"), "token-1");
+
+        Assert.Equal("Mesa 7", multiline.Data!["tableName"]);
+        Assert.Equal(new string('a', 40), longName.Data!["tableName"]);
+        Assert.Equal(new string('a', 39), emojiAtTheCut.Data!["tableName"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void FcmRestaurantMessageAlwaysNamesATable(string? name)
+    {
+        var message = FcmMessages.Build(RestaurantPush(name), "token-1");
+
+        Assert.Equal("Mesa", message.Data!["tableName"]);
+    }
+
+    [Fact]
+    public void FcmMessageWithTwoTargetsIsRejected()
+    {
+        Assert.Throws<ArgumentException>(() => FcmMessages.Build(
+            new PushMessage("RestaurantItemsReady", Tenant, Task, Warehouse, null, CheckId: Check), "token-1"));
+        Assert.Throws<ArgumentException>(() => FcmMessages.Build(
+            new PushMessage("RestaurantItemsReady", Tenant, null, null, null, Conversation, CheckId: Check), "token-1"));
+    }
+
+    private static PushMessage RestaurantPush(string? tableName) =>
+        new("RestaurantItemsReady", Tenant, null, null, null, CheckId: Check, TableName: tableName);
 
     [Theory]
     [InlineData(MessagingErrorCode.Unregistered, ErrorCode.NotFound, PushTokenResult.DeleteDevice)]

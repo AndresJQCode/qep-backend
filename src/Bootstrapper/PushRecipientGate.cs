@@ -2,6 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Messaging.Application;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
+using Modules.Pos.Application.Restaurant;
+using Modules.Pos.Domain;
+using Modules.Pos.Domain.Restaurant;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -16,12 +19,14 @@ namespace Bootstrapper;
 ///
 /// <para>Spec 2026-12-04 (push de mensaje entrante) §2.4, by kind: a task push (every kind but the conversation one, unknown kinds
 /// included) needs <c>wms</c> and nothing else; a conversation push needs <c>messaging</c> and <c>messaging.conversation.read</c>
-/// (<c>forbidden</c> if a role was removed between the row and the send).</para>
+/// (<c>forbidden</c> if a role was removed between the row and the send). Spec 982: a restaurant push needs <c>restaurant</c> and
+/// <c>restaurant.table.serve</c>.</para>
 /// </summary>
 internal sealed class PushRecipientGate(
     TenancyDbContext tenancy,
     ITenantModules tenantModules,
-    IRolePermissionChecker permissions) : IPushRecipientGate
+    IRolePermissionChecker permissions,
+    IReadyItemsReader readyItems) : IPushRecipientGate
 {
     public async Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, string kind, CancellationToken cancellationToken)
     {
@@ -35,21 +40,37 @@ internal sealed class PushRecipientGate(
             return PushSkipReasons.MemberInactive;
         }
 
-        var conversation = string.Equals(kind, PushKinds.ConversationMessageReceived, StringComparison.Ordinal);
+        var (module, permission) = RequirementsOf(kind);
         var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
-        if (modules is not null && !modules.IsEnabled(conversation ? TenantModuleKeys.Messaging : TenantModuleKeys.Wms))
+        if (modules is not null && !modules.IsEnabled(module))
         {
             return PushSkipReasons.ModuleOff;
         }
 
-        if (conversation
-            && !await permissions.AnyGrantsAsync(tenant, membership.Roles, MessagingPermissions.ConversationRead, cancellationToken))
+        if (permission is not null
+            && !await permissions.AnyGrantsAsync(tenant, membership.Roles, permission, cancellationToken))
         {
             return PushSkipReasons.Forbidden;
         }
 
         return null;
     }
+
+    public async Task<PushReadyTable?> FindReadyTableAsync(
+        Guid tenantId, Guid memberId, Guid checkId, CancellationToken cancellationToken)
+    {
+        var tableName = await readyItems.FindTableNameAsync(
+            tenantId, new TableCheckId(checkId), new MemberId(memberId), cancellationToken);
+        return tableName is null ? null : new PushReadyTable(tableName);
+    }
+
+    // Spec 982: what each kind asks of the tenant and of the member. A task kind, unknown ones included, asks for no permission.
+    private static (TenantModuleKey Module, string? Permission) RequirementsOf(string kind) => kind switch
+    {
+        PushKinds.ConversationMessageReceived => (TenantModuleKeys.Messaging, MessagingPermissions.ConversationRead),
+        PushKinds.RestaurantItemsReady => (TenantModuleKeys.Restaurant, RestaurantPermissions.TableServe),
+        _ => (TenantModuleKeys.Wms, null),
+    };
 
     /// <summary>Spec 2026-12-04 §2.3: <see cref="ActiveMembersWithPermission"/>, shared with <see cref="WmsMemberDirectory.ListWithPermissionAsync"/>
     /// (active memberships of this tenant, and the permission asked once per combination of roles). Only by the tenant it is given: a member

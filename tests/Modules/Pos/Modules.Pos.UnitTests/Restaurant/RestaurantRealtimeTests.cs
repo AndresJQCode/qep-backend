@@ -71,7 +71,7 @@ public sealed class RestaurantRealtimeTests
 
     private Task<KitchenTicketDto> ReadyAsync(Guid itemId) =>
         new MarkCheckItemReadyHandler(
-                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.Realtime, _world.Members,
+                _world.Checks, _world.Floors, _world.UnitOfWork, _world.Audit, _world.CheckItemEvents, _world.Realtime, _world.Members,
                 _world.Context(RestaurantPermissions.KitchenOperate), _world.Clock, _world.TenantClock)
             .HandleAsync(new MarkCheckItemReadyCommand(_world.TenantId, itemId), Ct);
 

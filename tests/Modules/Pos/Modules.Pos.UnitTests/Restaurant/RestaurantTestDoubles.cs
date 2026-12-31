@@ -122,6 +122,14 @@ internal sealed class FakeRestaurantRealtime(FakeUnitOfWork unitOfWork) : IResta
     }
 }
 
+internal sealed class RecordingCheckItemEvents : ICheckItemEventPublisher
+{
+    public List<CheckItemReadyEvent> Ready { get; } = [];
+
+    public void PublishReady(KitchenRound round, CheckItem item, DateTimeOffset occurredAt) =>
+        Ready.Add(CheckItemEvents.Ready(round, item, occurredAt));
+}
+
 /// <summary>Las capacidades del tenant; <c>null</c> es el tenant sin fila (el stub de desarrollo).</summary>
 internal sealed class FakeTenantModules : ITenantModules
 {
@@ -295,6 +303,8 @@ internal sealed class RestaurantWorld
     public FakeUnitOfWork UnitOfWork { get; }
 
     public RecordingAuditPublisher Audit { get; } = new();
+
+    public RecordingCheckItemEvents CheckItemEvents { get; } = new();
 
     public FakeMembershipDirectory Members { get; } = new();
 
