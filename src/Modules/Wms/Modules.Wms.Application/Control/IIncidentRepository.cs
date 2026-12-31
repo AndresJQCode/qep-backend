@@ -81,4 +81,8 @@ public interface IIncidentRepository
     /// <summary><c>NOV-{yyyyMMdd}-{NNNN}</c> por tenant y día, con lock bloqueante <c>incident-seq:{tenant}</c> de transacción; exige la
     /// transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Los siguientes <paramref name="count"/> números, con un solo lock: <see cref="NextNumberAsync"/> cuenta filas de la
+    /// base, así que dos llamadas sin guardar en medio darían el mismo. Exige la misma transacción.</summary>
+    Task<IReadOnlyList<string>> NextNumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken);
 }

@@ -30,4 +30,8 @@ public interface IAdjustmentRepository
     /// que dos propuestas simultáneas numeran en serie; exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/> y
     /// el lock vive hasta que ella confirme o se deshaga.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Los siguientes <paramref name="count"/> números, con un solo lock: <see cref="NextNumberAsync"/> cuenta filas de la
+    /// base, así que dos llamadas sin guardar en medio darían el mismo. Exige la misma transacción.</summary>
+    Task<IReadOnlyList<string>> NextNumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken);
 }

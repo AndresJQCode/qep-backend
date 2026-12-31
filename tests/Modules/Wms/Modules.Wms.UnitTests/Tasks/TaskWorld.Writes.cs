@@ -451,6 +451,11 @@ internal sealed partial class TaskWorld
 
         public Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken) =>
             Task.FromResult($"NOV-{today:yyyyMMdd}-{world.Incidents.Count + 1:D4}");
+
+        public Task<IReadOnlyList<string>> NextNumbersAsync(
+            Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<string>>(
+                [.. Enumerable.Range(0, count).Select(offset => $"NOV-{today:yyyyMMdd}-{world.Incidents.Count + 1 + offset:D4}")]);
     }
 
     /// <summary>Estas pruebas no adjuntan fotos: ningún id es evidencia.</summary>
