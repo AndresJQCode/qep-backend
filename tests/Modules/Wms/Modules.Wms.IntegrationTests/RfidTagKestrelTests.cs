@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -63,6 +65,35 @@ public sealed class RfidTagKestrelTests
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.rfid_tags"));
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operation_receipts"));
     }
+
+    // Sin umbral de tiempo: la medida se escribe en la salida y depende del equipo.
+    [Fact]
+    public async Task TheLargestValidBatchPassesAndReportsItsTime()
+    {
+        var (database, factory) = await OpenKestrelAsync();
+        await using var _ = new OwnHost(factory, database);
+        var s = await ArrangeTagsAsync(factory);
+        var longest = Epcs(length: 124, prefix: "E280");
+        var common = Epcs(length: 24, prefix: "3034");
+        await AssignAsync(s.Manager, s.Food, [Epc]);
+
+        foreach (var (length, epcs) in new[] { (124, longest), (24, common) })
+        {
+            var clock = Stopwatch.StartNew();
+            var assignment = await AssignAsync(s.Manager, s.Food, epcs);
+            clock.Stop();
+
+            Assert.Equal(500, assignment.Assigned);
+            TestContext.Current.TestOutputHelper!.WriteLine(
+                $"500 EPC nuevos de {length} caracteres: {clock.ElapsedMilliseconds} ms");
+        }
+
+        Assert.Equal(500, (await LookupAsync(s.Manager, longest)).Count);
+    }
+
+    // 500 EPC distintos de ese largo: el prefijo y el número, con ceros en medio.
+    private static string[] Epcs(int length, string prefix) =>
+        [.. Enumerable.Range(1, 500).Select(number => prefix + number.ToString("X", CultureInfo.InvariantCulture).PadLeft(length - prefix.Length, '0'))];
 
     // Host propio: Kestrel en vez de TestServer, que ignora el tope de cuerpo.
     private static async Task<(TestDatabase Database, QepApiFactory Factory)> OpenKestrelAsync()
