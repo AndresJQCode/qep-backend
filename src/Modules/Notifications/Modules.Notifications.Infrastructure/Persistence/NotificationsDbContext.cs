@@ -46,6 +46,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         device.Property(value => value.InstallationId).HasColumnName("installation_id");
         device.Property(value => value.Platform).HasColumnName("platform").HasMaxLength(PushDevice.PlatformMaxLength);
         device.Property(value => value.Token).HasColumnName("token").HasMaxLength(PushDevice.TokenMaxLength);
+        device.Property(value => value.SessionId).HasColumnName("session_id");
         device.Property(value => value.RegisteredAt).HasColumnName("registered_at");
         device.Property(value => value.RenewedAt).HasColumnName("renewed_at");
         device.HasIndex(value => value.InstallationId).IsUnique().HasDatabaseName("UX_push_devices_installation");

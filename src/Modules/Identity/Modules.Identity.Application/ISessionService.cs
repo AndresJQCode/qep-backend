@@ -2,7 +2,7 @@ namespace Modules.Identity.Application;
 
 public sealed record SessionIssueResult(string RawToken, DateTimeOffset ExpiresAt);
 
-public sealed record SessionPrincipal(Guid UserId);
+public sealed record SessionPrincipal(Guid UserId, Guid SessionId);
 
 /// <summary>
 /// Emite, valida y revoca sesiones de token opaco respaldadas por la tabla

@@ -41,6 +41,10 @@ public sealed class PushDevice
 
     public string Token { get; private set; } = string.Empty;
 
+    /// <summary>Spec 989: the session that registered the installation last, or <c>null</c> when it is not known (a row from before the
+    /// link, or a request without a session). A revoked session cuts the pushes; an unknown one does not.</summary>
+    public Guid? SessionId { get; private set; }
+
     public DateTimeOffset RegisteredAt { get; private set; }
 
     public DateTimeOffset RenewedAt { get; private set; }
@@ -48,7 +52,7 @@ public sealed class PushDevice
     public static bool IsValidPlatform(string? platform) => string.Equals(platform, AndroidPlatform, StringComparison.Ordinal);
 
     public static PushDevice Create(
-        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now)
+        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, Guid? sessionId = null)
     {
         if (!IsValidPlatform(platform))
         {
@@ -68,6 +72,7 @@ public sealed class PushDevice
             InstallationId = installationId,
             Platform = platform,
             Token = token,
+            SessionId = sessionId,
             RegisteredAt = now,
             RenewedAt = now,
         };

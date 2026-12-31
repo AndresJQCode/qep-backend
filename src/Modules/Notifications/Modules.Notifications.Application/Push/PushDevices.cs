@@ -11,10 +11,18 @@ public interface IPushDeviceRepository
     /// <summary>
     /// Registers or renews the installation under the caller's membership, in one transaction: a token already held by another
     /// installation is deleted from there, an installation that came from another membership is moved (never two rows), and the
-    /// membership keeps at most <see cref="PushDevice.MaxPerMember"/> devices (the one renewed longest ago goes). The last write wins.
+    /// membership keeps at most <see cref="PushDevice.MaxPerMember"/> devices (the one renewed longest ago goes). The last write wins,
+    /// the session too: a registration without one leaves the installation with none.
     /// </summary>
     Task UpsertAsync(
-        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, CancellationToken cancellationToken);
+        Guid tenantId,
+        Guid memberId,
+        Guid installationId,
+        string platform,
+        string token,
+        Guid? sessionId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
 
     /// <summary>Deletes the installation only when it belongs to the caller's membership; otherwise it changes nothing.</summary>
     /// <returns>How many rows it deleted (0 or 1).</returns>
@@ -48,6 +56,7 @@ public sealed class RegisterPushDeviceHandler(
     IExecutionContext executionContext,
     IMembershipDirectory memberships,
     IPushDeviceRepository repository,
+    IPushRegistrationSession session,
     IClock clock,
     IValidator<RegisterPushDeviceCommand> validator)
     : ICommandHandler<RegisterPushDeviceCommand, bool>
@@ -57,7 +66,9 @@ public sealed class RegisterPushDeviceHandler(
         var memberId = await InAppAuthorization.EnsureMemberAsync(executionContext, memberships, command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
-        await repository.UpsertAsync(command.TenantId, memberId, command.InstallationId, command.Platform, command.Token, clock.UtcNow, cancellationToken);
+        await repository.UpsertAsync(
+            command.TenantId, memberId, command.InstallationId, command.Platform, command.Token, session.SessionId, clock.UtcNow,
+            cancellationToken);
         return true;
     }
 }

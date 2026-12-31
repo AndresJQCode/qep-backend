@@ -18,7 +18,9 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// the membership, the module and, by kind, the permission (<see cref="IPushRecipientGate"/>), for a restaurant delivery whether the
 /// waiter still has something ready (spec 982; a failed read is not caught: the row keeps its claim), whether the member has QEP open (only for
 /// deliveries with a bell entry or a conversation; a failure to ask counts as «not connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
-/// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
+/// whether there is any device, and whether the session that registered each one was revoked (spec 989, <see cref="IPushDeviceSessions"/>,
+/// asked on every attempt after presence; a failed read is not caught: the row keeps its claim). It never sends to a device of another
+/// member: devices are read by tenant and member. A crash between the
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
 ///
 /// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is left untouched, before anything else, and
@@ -201,12 +203,26 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         // Tenant and member both: a device registered to another membership of the same person is never a destination.
         var devices = await dbContext.PushDevices.AsNoTracking()
             .Where(device => device.TenantId == delivery.TenantId && device.MemberId == delivery.MemberId)
-            .Select(device => new { device.Id, device.Token })
+            .Select(device => new { device.Id, device.Token, device.SessionId })
             .ToListAsync(cancellationToken);
         if (devices.Count == 0)
         {
             await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.NoDevice, now));
             return;
+        }
+
+        // Spec 989: a device of a revoked session gets nothing; one without a known session keeps receiving. No try: sending without
+        // knowing would be the defect itself, so a failure leaves the claim alive and the row is retried.
+        var sessionIds = devices.Where(device => device.SessionId is not null).Select(device => device.SessionId!.Value).Distinct().ToArray();
+        if (sessionIds.Length > 0)
+        {
+            var revoked = await services.GetRequiredService<IPushDeviceSessions>().FindRevokedAsync(sessionIds, cancellationToken);
+            devices.RemoveAll(device => device.SessionId is { } sessionId && revoked.Contains(sessionId));
+            if (devices.Count == 0)
+            {
+                await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.SessionRevoked, now));
+                return;
+            }
         }
 
         // The checks above read other modules and can take a while: confirm the row is still this pass's and push the lease forward in the

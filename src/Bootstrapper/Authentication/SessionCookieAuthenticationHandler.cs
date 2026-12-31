@@ -43,7 +43,8 @@ internal sealed class SessionCookieAuthenticationHandler(
 
         var claims = new List<Claim>
         {
-            new(QepClaimTypes.QepSubject, principal.UserId.ToString())
+            new(QepClaimTypes.QepSubject, principal.UserId.ToString()),
+            new(QepClaimTypes.SessionId, principal.SessionId.ToString())
         };
         var identity = new ClaimsIdentity(claims, AuthenticationSchemeName);
         var ticket = new AuthenticationTicket(
