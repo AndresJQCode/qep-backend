@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **WMS: la bodega registra a qué producto pertenece cada etiqueta RFID (`/wms/rfid-tags` y `/lookup`),** para que la app lea por radio sin tocar el stock.
+  Migración `AddRfidTags` (sólo crea); rama `feature/wms-rfid-tags-967`, tarjeta https://trello.com/c/Obn2qhsI.
 - 2026-12-31 — **RRHH: un examen médico ya no acepta el PDF de otro registro, y todos los PDF admiten nombres de 260 caracteres,** con `hr.file.invalid` si el nombre no sirve.
   Migración `WidenHrDocumentFileNames` (sólo ensancha, aprobada por el owner); rama `fix/hr-pdf-debt-957`, tarjeta https://trello.com/c/ZDyjI6Sv.
 - 2026-12-30 — **RRHH: cada cargo guarda a quién reporta y el organigrama se lee de una vez (`GET /hr/org-chart`),** sin nombres para quien no lee contratos.
