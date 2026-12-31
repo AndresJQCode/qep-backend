@@ -104,6 +104,30 @@ public sealed class PosIsolationApiTests
         Assert.True(await probe.HasReferencesAsync(member.UserId, TestContext.Current.CancellationToken));
     }
 
+    // Spec 980: ni quien dictó una comanda, aunque no la haya enviado.
+    [Fact]
+    public async Task TheUserProbeKeepsWhoDictated()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var member = await InviteCashierAsync(factory, database, world.Tenant, CashierPermissions);
+
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<PosDbContext>();
+            db.RoundDraftRequests.Add(RoundDraftRequest.Start(
+                Guid.CreateVersion7(), world.Tenant.TenantId, Guid.CreateVersion7(), new MemberId(member.MembershipId),
+                RestaurantSeed.Now));
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var probe = scope.ServiceProvider.GetServices<IUserReferenceProbe>().Single(item => item.Source == "pos");
+
+        Assert.True(await probe.HasReferencesAsync(member.UserId, TestContext.Current.CancellationToken));
+    }
+
     // Spec 907: tampoco quien envió una comanda ni quien canceló un plato.
     [Theory]
     [InlineData(false)]

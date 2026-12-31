@@ -74,6 +74,9 @@ internal static class RestaurantSeed
         var settings = RestaurantSettings.CreateDefault(tenantId);
         settings.Replace([Guid.CreateVersion7()], Now);
         db.RestaurantSettings.Add(settings);
+        // Spec 980: un intento de borrador con IA, para que el purgador pruebe su tabla.
+        db.RoundDraftRequests.Add(RoundDraftRequest.Start(
+            Guid.CreateVersion7(), tenantId, check.Id.Value, check.WaiterId, Now));
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 }

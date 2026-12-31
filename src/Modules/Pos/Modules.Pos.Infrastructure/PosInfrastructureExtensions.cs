@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Infrastructure.Persistence;
@@ -39,6 +40,17 @@ public static class PosInfrastructureExtensions
         services.AddScoped<IRestaurantSettingsRepository, RestaurantSettingsRepository>();
         services.AddScoped<IKitchenBoardReader, KitchenBoardReader>();
         services.AddScoped<IRestaurantRealtime, RestaurantRealtimeNotifier>();
+        // Spec 980: el tope del borrador con IA y su registro. Application recibe el objeto, no IOptions.
+        services.AddScoped<IRoundDraftRequestRepository, RoundDraftRequestRepository>();
+        services.AddOptions<PosRoundDraftOptions>()
+            .Bind(configuration.GetSection(PosRoundDraftOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<PosRoundDraftOptions>, PosRoundDraftOptionsValidator>();
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<PosRoundDraftOptions>>().Value;
+            return new RoundDraftLimits(options.RequestsPerHour, options.RequestsPerDay, options.MaxMenuProducts);
+        });
         services.AddScoped<IUserReferenceProbe, PosUserReferenceProbe>();
         // Spec 2026-12-09: eliminar una empresa.
         services.AddScoped<ITenantDataPurger, PosTenantDataPurger>();
