@@ -65,7 +65,7 @@ public sealed class RfidCountValidatorTests
     [Theory]
     [InlineData(null)]
     [InlineData("-1")]
-    [InlineData("1000000000001")]
+    [InlineData("1000000000000")]
     public void AQuantityIsRequiredAndNeverNegative(string? quantity)
     {
         var parsed = quantity is null ? (decimal?)null : decimal.Parse(quantity, System.Globalization.CultureInfo.InvariantCulture);
@@ -75,7 +75,7 @@ public sealed class RfidCountValidatorTests
 
     [Fact]
     public void ZeroAndDecimalQuantitiesAreValid() =>
-        Assert.True(Submit(quantities: [Quantity(0m), Quantity(2.5m), Quantity(1_000_000_000_000m)]).IsValid);
+        Assert.True(Submit(quantities: [Quantity(0m), Quantity(2.5m), Quantity(999_999_999_999.999999m)]).IsValid);
 
     [Fact]
     public void ARepeatedVariantOrMoreThanFiveHundredQuantitiesFail()

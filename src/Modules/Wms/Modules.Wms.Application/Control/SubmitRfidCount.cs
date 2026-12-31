@@ -53,7 +53,7 @@ public sealed class SubmitRfidCountValidator : AbstractValidator<SubmitRfidCount
             .WithMessage($"Up to {MaxQuantities} quantities are allowed, one per variant.");
         RuleForEach(command => command.Quantities)
             .NotNull()
-            .ChildRules(item => item.RuleFor(value => value!.Quantity).NotNull().InclusiveBetween(0m, QuantityLimit))
+            .ChildRules(item => item.RuleFor(value => value!.Quantity).NotNull().GreaterThanOrEqualTo(0m).LessThan(QuantityLimit))
             .When(command => command.Quantities.Count <= MaxQuantities);
 
         RuleFor(command => command.OccurredAt).NotNull();
