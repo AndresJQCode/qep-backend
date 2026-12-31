@@ -83,6 +83,16 @@ public sealed class UpdatePositionHandler(
         var reportsTo = PositionChoices.ReportsTo(command.Request.ReportsToId);
         var examFrequency = PositionChoices.ExamFrequency(command.Request.ExamFrequencyMonths);
 
+        // Sólo poner un jefe puede cerrar un ciclo: conservarlo o quitarlo no. El candado va antes de leer el cargo y la lista, para que
+        // los dos ya traigan lo que confirmó quien lo tenía.
+        await using var transaction = reportsTo.Value is null
+            ? null
+            : await unitOfWork.BeginTransactionAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await unitOfWork.LockPositionTreeAsync(command.TenantId, cancellationToken);
+        }
+
         var position = await settings.FindPositionAsync(command.TenantId, new PositionId(command.Id), cancellationToken)
             ?? throw HrNotFound.Position(command.Id);
         HrSettingsSupport.EnsureVersion(position.Version, expectedVersion);
@@ -108,6 +118,10 @@ public sealed class UpdatePositionHandler(
             auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsUpdated, HrAuditActions.Resources.Position,
             command.Id, changed, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         return await composer.PositionAsync(command.TenantId, position, cancellationToken);
     }

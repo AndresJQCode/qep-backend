@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Hr.Application;
 using Modules.Hr.Domain;
 using Npgsql;
@@ -36,6 +37,29 @@ internal sealed class HrUnitOfWork(HrDbContext dbContext) : IHrUnitOfWork
     private const string BirthdayNoticeSettingKey = "PK_birthday_notice_settings";
     private const string DocumentIndex = "IX_employees_tenant_document_number";
     private const string MemberIndex = "IX_employees_tenant_member_id";
+
+    public async Task<IHrTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        new HrTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
+
+    public async Task LockPositionTreeAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The position tree lock needs an open transaction.");
+        }
+
+        var lockNamespace = PositionTreeLock.Namespace;
+        var key = tenantId.ToString("D");
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock({lockNamespace}, hashtext({key}))", cancellationToken);
+    }
+
+    private sealed class HrTransaction(IDbContextTransaction transaction) : IHrTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {

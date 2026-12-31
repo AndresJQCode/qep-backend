@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Hr.Application;
 using Npgsql;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
@@ -288,6 +290,100 @@ public sealed class PositionReportsToApiTests : IClassFixture<HrApiFixture>
 
         var all = await UpdatedFieldsAsync(IdOf(position));
         Assert.Equal(["name", "reportsToId"], all.Select(fields => string.Join(',', fields)).Order(StringComparer.Ordinal));
+    }
+
+    // La «otra petición»: toma el candado del árbol del tenant y pone A bajo B sin confirmar todavía. El PUT de B bajo A tiene que
+    // esperar y, al leer la lista después del candado, ver lo que la otra confirmó.
+    [Fact]
+    public async Task TwoSimultaneousChangesCannotCloseACycle()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var a = await CreateAsync(tenant, new { name = "Gerente" });
+        var b = await CreateAsync(tenant, new { name = "Coordinador" });
+        await using var holder = await HoldTreeLockAsync(tenant);
+        await using (var update = new NpgsqlCommand(
+            "UPDATE hr.positions SET reports_to_id = @boss, version = version + 1 WHERE id = @id", holder.Connection, holder.Transaction))
+        {
+            update.Parameters.AddWithValue("boss", IdOf(b));
+            update.Parameters.AddWithValue("id", IdOf(a));
+            await update.ExecuteNonQueryAsync(Ct);
+        }
+
+        var saving = UpdateAsync(tenant, b, 1, new { name = "Coordinador", reportsToId = IdOf(a) });
+        await WaitUntilItWaitsForTheTreeAsync(saving);
+        await holder.Transaction.CommitAsync(Ct);
+
+        await ProblemAsync(await saving, HttpStatusCode.UnprocessableEntity, "hr.position.reports_to_cycle");
+        Assert.Equal(IdOf(b), BossOf(await StoredAsync(tenant, a)));
+        Assert.Null(BossOf(await StoredAsync(tenant, b)));
+    }
+
+    [Fact]
+    public async Task SavingWithoutABossDoesNotWaitForTheTree()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var position = await CreateAsync(tenant, new { name = "Analista" });
+        await using var holder = await HoldTreeLockAsync(tenant);
+
+        var response = await UpdateAsync(tenant, position, 1, new { name = "Analista sénior" }).WaitAsync(LockWaitTimeout, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static readonly TimeSpan LockWaitTimeout = TimeSpan.FromSeconds(15);
+
+    private string ConnectionString =>
+        _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+
+    private sealed record TreeLock(NpgsqlConnection Connection, NpgsqlTransaction Transaction) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await Connection.DisposeAsync();
+        }
+    }
+
+    private async Task<TreeLock> HoldTreeLockAsync(HrTenant tenant)
+    {
+        var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync(Ct);
+        var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(@namespace, hashtext(@tenant))", connection, transaction);
+        command.Parameters.AddWithValue("namespace", PositionTreeLock.Namespace);
+        command.Parameters.AddWithValue("tenant", tenant.Id.ToString("D"));
+        await command.ExecuteNonQueryAsync(Ct);
+        return new TreeLock(connection, transaction);
+    }
+
+    // Sondeo con tope: la escritura tiene que estar esperando el candado, no sólo demorada. Si termina sin esperar, la prueba falla
+    // diciendo eso.
+    private async Task WaitUntilItWaitsForTheTreeAsync(Task saving)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync(Ct);
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < LockWaitTimeout)
+        {
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT count(*) FROM pg_locks
+                WHERE locktype = 'advisory' AND NOT granted AND classid = @namespace::oid
+                  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                """,
+                connection);
+            command.Parameters.AddWithValue("namespace", PositionTreeLock.Namespace);
+            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
+            {
+                return;
+            }
+
+            Assert.False(saving.IsCompleted, "The write finished without waiting for the position tree lock.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+
+        Assert.Fail("The write never waited for the position tree lock.");
     }
 
     // La auditoría no tiene API de lectura acá. Cada fila es la lista de campos de un «hr.settings.updated» del cargo.
