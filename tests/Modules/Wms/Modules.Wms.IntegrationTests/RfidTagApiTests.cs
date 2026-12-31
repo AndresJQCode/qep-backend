@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
+using static Modules.Wms.IntegrationTests.RfidTagTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -19,45 +20,6 @@ public sealed class RfidTagApiTests
     private const string Second = "E28011700000021902C74371";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static string TagsUrl(string tenantId = TenantId) => $"{WmsUrl(tenantId)}/rfid-tags";
-
-    private sealed record Setup(HttpClient Manager, Guid Food, Guid Sand, Guid MemberId);
-
-    private static async Task<Setup> ArrangeTagsAsync(QepApiFactory factory)
-    {
-        var memberId = await SeedCallerMembershipAsync(factory);
-        var food = await CreateVariantAsync(factory, "CX-20", null, [12], name: "Cuido X");
-        var sand = await CreateVariantAsync(factory, "AY-5", null, [12], name: "Arena Y");
-        return new Setup(CreateManager(factory), food, sand, memberId);
-    }
-
-    private static async Task<HttpResponseMessage> AssignRawAsync(
-        HttpClient client, Guid variantId, string[] epcs, bool reassign = false, string? key = null, string tenantId = TenantId)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, TagsUrl(tenantId))
-        {
-            Content = JsonContent.Create(new { variantId, epcs, reassign }),
-        };
-        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
-        return await client.SendAsync(request, Ct);
-    }
-
-    private static async Task<RfidTagAssignmentDto> AssignAsync(
-        HttpClient client, Guid variantId, string[] epcs, bool reassign = false, string tenantId = TenantId) =>
-        await ReadAsync<RfidTagAssignmentDto>(await AssignRawAsync(client, variantId, epcs, reassign, tenantId: tenantId));
-
-    private static Task<HttpResponseMessage> LookupRawAsync(HttpClient client, string[] epcs, string tenantId = TenantId) =>
-        client.PostAsJsonAsync($"{TagsUrl(tenantId)}/lookup", new { epcs }, Ct);
-
-    private static async Task<IReadOnlyList<RfidTagDto>> LookupAsync(HttpClient client, string[] epcs, string tenantId = TenantId) =>
-        (await ReadAsync<RfidTagLookupDto>(await LookupRawAsync(client, epcs, tenantId))).Items;
-
-    private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
-    {
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
-        return (await response.Content.ReadFromJsonAsync<T>(Ct))!;
-    }
 
     // El recibo se guarda en jsonb: la repetición es el mismo documento, no los mismos bytes.
     private static async Task AssertSameJsonAsync(HttpResponseMessage expected, HttpResponseMessage actual)
