@@ -93,6 +93,11 @@ public static class AdvisoryLockNamespaces
     /// fecha.</summary>
     public const int RestaurantRoundDraft = 20261140;
 
+    /// <summary>Aviso de platos listos de un mesero en una cuenta (Notifications, <c>RestaurantPushConsumer</c>): segunda clave
+    /// <c>hashtext(tenantId:waiterId:checkId)</c>. Serializa mirar si ya hay uno en espera y crear el nuevo: sin él, dos platos en dos
+    /// réplicas dan dos avisos inmediatos (spec 982). Sigue la serie que no es fecha.</summary>
+    public const int RestaurantReadyPush = 20261141;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

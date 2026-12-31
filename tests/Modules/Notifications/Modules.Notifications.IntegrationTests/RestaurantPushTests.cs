@@ -113,16 +113,59 @@ public sealed class RestaurantPushTests
         var check = await rig.SeedCheckAsync(waiter);
         await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
         await rig.RunAsync();
-        var first = Assert.Single(await rig.DeliveriesAsync());
+        var sentAt = await rig.AgeDeliveryAsync(waiter, createdSecondsAgo: 2, sentSecondsAgo: 2);
 
         await rig.ReadyEventAsync(check.Id.Value, Guid.CreateVersion7(), waiter);
 
         var second = (await rig.DeliveriesAsync())[1];
-        Assert.Equal(("Pending", (DateTimeOffset?)first.CreatedAt.AddSeconds(15)), (second.Status, second.ClaimedUntil));
-        Assert.Equal(0, await rig.RunAsync(first.CreatedAt.AddSeconds(5)));
+        Assert.Equal(("Pending", (DateTimeOffset?)sentAt.AddSeconds(15)), (second.Status, second.ClaimedUntil));
+        Assert.Equal(0, await rig.RunAsync(sentAt.AddSeconds(5)));
         Assert.Single(rig.Sender.Sent);
-        Assert.Equal(1, await rig.RunAsync(first.CreatedAt.AddSeconds(16)));
+        Assert.Equal(1, await rig.RunAsync(sentAt.AddSeconds(16)));
         Assert.Equal(2, rig.Sender.Sent.Count);
+    }
+
+    // The window counts from when the previous notice went out, or two could ring almost together.
+    [Fact]
+    public async Task TheWindowCountsFromWhenThePreviousOneWasSent()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, "token-a");
+        var check = await rig.SeedCheckAsync(waiter);
+        await rig.ReadyEventAsync(check.Id.Value, check.ItemId.Value, waiter);
+        await rig.RunAsync();
+        var sentAt = await rig.AgeDeliveryAsync(waiter, createdSecondsAgo: 20, sentSecondsAgo: 1);
+
+        await rig.ReadyEventAsync(check.Id.Value, Guid.CreateVersion7(), waiter);
+
+        Assert.Equal((DateTimeOffset?)sentAt.AddSeconds(15), (await rig.DeliveriesAsync())[1].ClaimedUntil);
+    }
+
+    // Two replicas, two plates of the same waiter and check at once: without a lock neither sees the other's row. The trigger holds each
+    // insert open long enough for the two to overlap.
+    [Fact]
+    public async Task TwoConsumersAtOnceQueueASingleNotice()
+    {
+        await using var rig = await Rig.StartAsync();
+        var waiter = await rig.NewWaiterAsync();
+        var checkId = Guid.CreateVersion7();
+        await rig.ExecuteAsync(
+            """
+            CREATE FUNCTION notifications.slow_push_insert() RETURNS trigger LANGUAGE plpgsql
+                AS 'BEGIN PERFORM pg_sleep(2); RETURN NEW; END';
+            CREATE TRIGGER slow_push_insert BEFORE INSERT ON notifications.push_deliveries
+                FOR EACH ROW EXECUTE FUNCTION notifications.slow_push_insert();
+            """);
+        var first = await rig.InsertReadyEventAsync(checkId, Guid.CreateVersion7(), waiter);
+        var second = await rig.InsertReadyEventAsync(checkId, Guid.CreateVersion7(), waiter);
+
+        await Task.WhenAll(
+            Task.Run(() => DrainAsync(rig.Factory, Consumer), Ct), Task.Run(() => DrainAsync(rig.Factory, Consumer), Ct));
+
+        Assert.Single(await rig.DeliveriesAsync());
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, first))!.ProcessedAt);
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, second))!.ProcessedAt);
     }
 
     // A claimed row may already have asked what is ready, so it must not hide a new plate.
@@ -624,12 +667,37 @@ public sealed class RestaurantPushTests
         /// Returns the outbox message's id.</summary>
         public async Task<Guid> ReadyEventAsync(Guid checkId, Guid itemId, Guid waiterId)
         {
-            var id = await InsertOutboxAsync(
+            var id = await InsertReadyEventAsync(checkId, itemId, waiterId);
+            await DrainAsync(Factory, Consumer);
+            return id;
+        }
+
+        /// <summary>The event alone, without draining it.</summary>
+        public Task<Guid> InsertReadyEventAsync(Guid checkId, Guid itemId, Guid waiterId) =>
+            InsertOutboxAsync(
                 ConnectionString,
                 "pos.check-item.ready.v1",
                 JsonSerializer.Serialize(new { tenantId = TenantId, checkId, itemId, waiterId, occurredAt = DateTimeOffset.UtcNow }));
-            await DrainAsync(Factory, Consumer);
-            return id;
+
+        /// <summary>Moves a member's sent delivery back in time, against the database's clock. Returns when it was sent.</summary>
+        public async Task<DateTimeOffset> AgeDeliveryAsync(Guid memberId, int createdSecondsAgo, int sentSecondsAgo)
+        {
+            await using var connection = new NpgsqlConnection(ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(
+                """
+                UPDATE notifications.push_deliveries
+                SET created_at = now() - make_interval(secs => @created), completed_at = now() - make_interval(secs => @sent)
+                WHERE member_id = @member AND status = 'Sent'
+                RETURNING completed_at
+                """,
+                connection);
+            command.Parameters.AddWithValue("created", (double)createdSecondsAgo);
+            command.Parameters.AddWithValue("sent", (double)sentSecondsAgo);
+            command.Parameters.AddWithValue("member", memberId);
+            await using var reader = await command.ExecuteReaderAsync(Ct);
+            Assert.True(await reader.ReadAsync(Ct));
+            return reader.GetFieldValue<DateTimeOffset>(0);
         }
 
         /// <summary>Quien marca listo en cocina: el dueño, con el stub de desarrollo y sólo el permiso de cocina.</summary>
