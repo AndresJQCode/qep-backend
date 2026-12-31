@@ -242,4 +242,88 @@ public sealed class RfidCountRulesTests
         Assert.Equal(InKeyOrder(received, other), SlotsOf([new(received, 4), new(other, 5)], dock: Slot));
         Assert.Equal(InKeyOrder(SlotKey, received), SlotsOf([Stock(5), new(received, 4)]));
     }
+
+    private static readonly DateTimeOffset Today = new(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+
+    // Ubicaciones en orden: el desempate por StockKeyComparer mira primero la ubicación.
+    private static StockKey KeyNumber(int number, Guid? lot = null, StockStatus status = StockStatus.Available) =>
+        new(Owner, new Guid(number, 0, 0, new byte[8]), Variant, lot, status);
+
+    private static AskedCount AskedDaysAgo(StockKey key, int days) => new(key, Today.AddDays(-days));
+
+    private static StockKey[] NextOf(
+        IReadOnlyList<StockKey> keys, IReadOnlyList<AskedCount> history, int max, Guid? dock = null) =>
+        [.. RfidCountRules.NextToCount(keys, history, location => location == dock, max).Order(StockKeyComparer.Instance)];
+
+    [Fact]
+    public void WhatWasNeverAskedGoesFirst()
+    {
+        var next = NextOf([KeyNumber(1), KeyNumber(2), KeyNumber(3)], [AskedDaysAgo(KeyNumber(1), 1)], 2);
+
+        Assert.Equal([KeyNumber(2), KeyNumber(3)], next);
+    }
+
+    [Fact]
+    public void ThenTheOnesAskedLongestAgo()
+    {
+        var next = NextOf(
+            [KeyNumber(1), KeyNumber(2), KeyNumber(3)],
+            [AskedDaysAgo(KeyNumber(1), 1), AskedDaysAgo(KeyNumber(2), 3), AskedDaysAgo(KeyNumber(3), 2)],
+            2);
+
+        Assert.Equal([KeyNumber(2), KeyNumber(3)], next);
+    }
+
+    [Fact]
+    public void SuccessiveCountsReachEverySlot()
+    {
+        StockKey[] keys = [.. Enumerable.Range(1, 450).Select(number => KeyNumber(number))];
+        var asked = new Dictionary<StockKey, DateTimeOffset>();
+
+        for (var round = 0; round < 3; round++)
+        {
+            var chosen = NextOf(keys, [.. asked.Select(entry => new AskedCount(entry.Key, entry.Value))], 200);
+            Assert.Equal(200, chosen.Length);
+            foreach (var key in chosen)
+            {
+                asked[key] = Today.AddMinutes(round);
+            }
+        }
+
+        Assert.Equal(450, asked.Count);
+    }
+
+    [Fact]
+    public void ASlotWithoutLotWasAskedIfAnyLotWasCounted()
+    {
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var withoutLot = KeyNumber(1);
+        var never = KeyNumber(2);
+
+        Assert.Equal([never], NextOf([withoutLot, never], [AskedDaysAgo(KeyNumber(1, first), 1)], 1));
+        // Con lote sólo mira el suyo: L2 nunca se pidió y gana por el orden de la clave.
+        Assert.Equal(
+            [KeyNumber(1, second)],
+            NextOf([KeyNumber(1, second), never], [AskedDaysAgo(KeyNumber(1, first), 1)], 1));
+    }
+
+    [Fact]
+    public void AtTheReceivingDockBothStatusesShareTheirHistory()
+    {
+        var available = KeyNumber(1);
+        var never = KeyNumber(2);
+        AskedCount[] history = [AskedDaysAgo(KeyNumber(1, status: StockStatus.Received), 1)];
+
+        Assert.Equal([never], NextOf([available, never], history, 1, dock: available.LocationId));
+        Assert.Equal([available], NextOf([available, never], history, 1));
+    }
+
+    [Fact]
+    public void TiesFollowTheStockKeyOrder()
+    {
+        var next = NextOf([KeyNumber(3), KeyNumber(1), KeyNumber(2)], [], 2);
+
+        Assert.Equal([KeyNumber(1), KeyNumber(2)], next);
+    }
 }

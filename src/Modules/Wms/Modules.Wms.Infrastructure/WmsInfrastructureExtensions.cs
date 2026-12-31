@@ -88,6 +88,7 @@ public static class WmsInfrastructureExtensions
         services.AddSingleton<IInventoryEventTelemetry, InventoryEventTelemetry>();
         services.AddScoped<IBalanceReconciliation, BalanceReconciliation>();
         services.AddScoped<IPartitionMaintenance, PartitionMaintenance>();
+        services.AddScoped<IDefaultVariantProfiles, DefaultVariantProfiles>();
         services.AddScoped<IInventoryLedger, InventoryLedger>();
         services.AddScoped<IWarehouseLayoutReadStore, WarehouseLayoutReadStore>();
         // Escritura del plano de la bodega (spec 2026-12-06 §2.3).

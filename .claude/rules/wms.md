@@ -604,9 +604,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `wms.adjustment.approve` puede proponer a mano la misma diferencia con `autoApprove`.
 - **El conteo por RFID resuelve por slot (976):** lo que difiere y no cabe en una clave deja un `Count` por clave
   (`RfidCountRules.SlotsToCount`: sin ubicaciones con placa, sin claves negativas, `Available`+`Received` juntos en el muelle), con origen
-  `RfidCount` y hasta 200 nuevos por envío (lo que no cupo entra en otro envío sólo mientras los primeros sigan abiertos); un no esperado con slot propone la entrada (por lote, un `Count`). Candados: `rfid-count` →
-  todos los `count-key` (orden de `StockKeyComparer`) → los `Count` abiertos por id → `adj-seq` → `incident-seq` → `task-seq`, nunca saldos.
-  Para varias claves usa `LockCountTargetsAsync` y `OpenCountsAsync`, no el singular en un ciclo. `rfid_count_tasks` cae en `CASCADE` con la
+  `RfidCount`; un no esperado con slot propone la entrada (por lote, un `Count`). **Topes y prioridad (991):** a lo sumo 1.000 tareas por
+  envío y 200 nuevas (`MaxCounts`, `MaxNewCounts`); primero las abiertas y, para las nuevas, las claves que hace más tiempo no se piden
+  (`RfidCountRules.NextToCount` sobre `created_at` de las tareas `Count`, en cualquier estado; una clave sin lote cuenta como pedida con
+  cualquier lote). Candados: `rfid-count` → `count-key` **sólo de las que se van a crear** (una sentencia, orden de `StockKeyComparer`) →
+  las filas de los `Count` reutilizados, por id (`rfid_count_tasks` tiene FK a `tasks`: pedirlas al guardar, con `adj-seq` tomado, se traba
+  con quien cierra el `Count`) → `adj-seq` → `incident-seq` → `task-seq`, nunca saldos. Una reutilizada que se cierra durante la espera
+  entra en el siguiente envío. Para varias claves usa `LockCountTargetsAsync` y `OpenCountsAsync`, no el singular en un ciclo. `rfid_count_tasks` cae en `CASCADE` con la
   tarea porque la purga borra `tasks` antes que `rfid_counts`. `SubmitRfidCountRequest.Placements` lleva `JsonIgnore` si es nulo: sin eso
   cambiaría el hash de un envío sin él y un reintento que cruce el despliegue recibiría 409. Durante el rollout un pod viejo puede dar 500
   al listar tareas de origen `RfidCount`, también las de envíos sin `placements`: no conoce el valor.
@@ -614,5 +618,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `rfid_count_lines` que apunta al ajuste): `approve` y `post` la rechazan como vieja si la variante ya tiene existencias bajo la estantería.
   `post` toma antes `LockRackAsync` (`RfidCountLock`, el mismo del envío): documento del ajuste (`try`, no espera) → `rfid-count` →
   `count-key` → `Count` → numeraciones → saldos. `approve` no toma el candado: aprobar no mueve stock. Dos entradas en slots distintos
-  bloquean saldos distintos y sin él se contabilizan las dos. Un movimiento común no toma el candado, así que uno que confirme entre la
-  relectura y el movimiento del ajuste no se ve.
+  bloquean saldos distintos y sin él se contabilizan las dos. Un movimiento común no toma ese candado: lo ve el candado del producto.
+- **Candado por producto (`StockVariantLock`, 991), `stock-variant:{tenant}:{variante}`:** compartido todo el que mueve o bloquea saldos, y
+  sólo en sus dos únicos pasos, `InventoryLedger.PostAsync` (después de placas y series) y `IStockReadQueries.LockBalancesAsync`; exclusivo
+  sólo quien contabiliza la entrada de un no esperado (`CountVarianceFreshness.LockBalancesAsync`), a lo sumo uno por transacción. No lo
+  tomes en un handler ni después de los saldos. Un camino que bloquee filas de `stock_balances` por fuera de esos dos se salta el candado y
+  puede trabarse con la entrada. La única excepción es `WmsEmptyBalancePruner`, que borra filas en cero sin este candado: es seguro porque
+  usa `SKIP LOCKED` y no espera (y no mueve mercancía). Orden completo: operario → documento (`inventory-document`, o el del ajuste, que es `try`) → `rfid-count`
+  → fila de la tarea y dependientes → `count-key` y los `Count` abiertos → numeraciones → placas y series → `stock-variant` → saldos y
+  reservas llevadas → cola de saldos.
+- **`post` de un ajuste pide todo lo de otra conexión antes de la transacción** (991): autorización, membresía, huso, perfil por defecto
+  (`IDefaultVariantProfiles`) y `AdjustmentDtoComposer.LoadContextAsync`. La lectura sin rastreo (`IAdjustmentRepository.FindAsync`) no decide
+  nada: dentro se vuelve a leer y a mirar versión y estado. Con `rfid-count` tomado sólo se usa la conexión propia
+  (`RfidCountPoolTests.PostingTheEntriesOfARackDoesNotExhaustThePool`). `approve` sigue componiendo dentro, pero no toma la estantería.
+- **Contar en 0 sin lote** (991): un `Count` sin lote de un producto por lote se cierra con 0 sólo si el slot no tiene existencias de ese
+  dueño y producto (`BlindCountOnHand.HasNoneAsync`); con existencias, 422 `wms.lot.required` sin decir cuánto ni de qué lote. **Esa
+  respuesta revela si hay o no existencias de ese producto en el slot** (nunca la cantidad, el lote ni el estado) y se acepta porque
+  exige tener tomada esa tarea: no la muevas a una ruta que responda sin ella.

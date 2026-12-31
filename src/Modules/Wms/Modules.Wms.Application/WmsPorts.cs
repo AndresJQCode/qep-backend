@@ -28,6 +28,14 @@ public interface IWmsUnitOfWork
     /// primero confirme en vez de recibir un 409. Exige la de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
     Task LockAsync(string key, CancellationToken cancellationToken);
 
+    /// <summary><see cref="LockAsync"/> de varias claves en una sentencia y en el orden recibido, que es el de quien llama. Sin claves no
+    /// hace nada. Exige la transacción.</summary>
+    Task LockAllAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken);
+
+    /// <summary>Como <see cref="LockAllAsync"/> pero compartido: quienes lo toman así no se esperan entre sí, y sí a quien tenga la clave
+    /// exclusiva.</summary>
+    Task LockAllSharedAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken);
+
     /// <summary>Guarda. Con una transacción abierta, además la confirma.</summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 

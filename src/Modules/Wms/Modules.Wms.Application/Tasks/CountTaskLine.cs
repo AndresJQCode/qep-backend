@@ -56,6 +56,7 @@ public sealed class CountTaskLineHandler(
     IVariantProfileRepository profiles,
     ILotRepository lots,
     IIncidentRepository incidents,
+    IStockReadQueries stock,
     IValidator<CountTaskLineCommand> validator)
     : ICommandHandler<CountTaskLineCommand, TaskDto>
 {
@@ -118,8 +119,14 @@ public sealed class CountTaskLineHandler(
 
         var lot = line.LotId?.Value ?? command.LotId;
 
-        // Sin lote no hay saldo que comparar, y se propondría un ajuste que el ledger rechazaría al contabilizar.
-        if (lot is null && profile?.Tracking == TrackingPolicy.Lot)
+        // Sin lote no hay saldo que comparar, y se propondría un ajuste que el ledger rechazaría al contabilizar. La excepción es un cero
+        // donde el sistema no tiene nada del producto (la tarea de un no esperado): se compara cero con cero y no se propone nada. Con
+        // existencias de algún lote aceptarlo diría «sin diferencia» y escondería el faltante.
+        if (lot is null
+            && profile?.Tracking == TrackingPolicy.Lot
+            && !(command.QuantityCounted == 0m
+                && await BlindCountOnHand.HasNoneAsync(
+                    stock, command.TenantId, task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), cancellationToken)))
         {
             throw new WmsDomainException(WmsErrorCodes.LotRequired, "Esta variante se controla por lote: escanea el lote que contaste.");
         }

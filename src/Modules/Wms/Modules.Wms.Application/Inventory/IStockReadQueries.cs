@@ -118,7 +118,8 @@ public interface IStockReadQueries
     /// <summary>Bloquea (<c>SELECT … FOR UPDATE</c>) las filas de saldo suelto de esas claves, <b>en el orden de
     /// <c>StockKeyComparer</c></b>, el mismo con que el ledger toma sus bloqueos: así nadie puede cambiarlas entre una lectura de
     /// <see cref="FindOnHandAsync"/> y el movimiento que le sigue. Exige la transacción abierta, y quien la llama no puede tomar después
-    /// <c>count-key:</c> ni numeraciones (orden de bloqueos: saldos al final). La clave sin fila no bloquea nada.</summary>
+    /// <c>count-key:</c> ni numeraciones (orden de bloqueos: saldos al final). La clave sin fila no bloquea nada.
+    /// Antes de las filas toma compartido el candado de cada producto (<see cref="StockVariantLock"/>).</summary>
     Task LockBalancesAsync(Guid tenantId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken);
 
     /// <summary>Las claves <c>(variante, ubicación, lote)</c> de ese dueño que ya tienen saldo distinto de cero en algún estado: la carga
