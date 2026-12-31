@@ -18,10 +18,14 @@ internal sealed class HrUnitOfWork(HrDbContext dbContext) : IHrUnitOfWork
         "IX_positions_tenant_normalized_name",
     ];
 
-    // Las FK que apuntan a una configuración (un centro a su sede, un registro de cargo y lugar a su cargo, área, sede o centro). Todas
-    // son RESTRICT: borrar algo que ya se usa la rompe.
+    // Un cargo apunta a su jefe: la misma FK se rompe al borrar el jefe (en uso) y al guardar un jefe que ya se borró.
+    private const string PositionReportsToForeignKey = "FK_positions_positions_reports_to_id";
+
+    // Las FK que apuntan a una configuración (un centro a su sede, un cargo a su jefe, un registro de cargo y lugar a su cargo, área,
+    // sede o centro). Todas son RESTRICT: borrar algo que ya se usa la rompe.
     private static readonly string[] SettingReferenceForeignKeys =
     [
+        PositionReportsToForeignKey,
         "FK_workplaces_sites_site_id",
         "FK_assignment_records_areas_area_id",
         "FK_assignment_records_positions_position_id",
@@ -55,6 +59,10 @@ internal sealed class HrUnitOfWork(HrDbContext dbContext) : IHrUnitOfWork
         {
             throw new ResourceConflictException(
                 HrErrorCodes.SettingsInUse, "Ya se está usando: no se puede eliminar. Archívalo en su lugar.", exception);
+        }
+        catch (DbUpdateException exception) when (IsMissingBoss(exception))
+        {
+            throw PositionReportsToErrors.Invalid();
         }
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, SettingNameIndexes))
         {
@@ -97,4 +105,12 @@ internal sealed class HrUnitOfWork(HrDbContext dbContext) : IHrUnitOfWork
         } postgres
         && SettingReferenceForeignKeys.Contains(postgres.ConstraintName, StringComparer.Ordinal)
         && dbContext.ChangeTracker.Entries<OrganizationSetting>().Any(entry => entry.State == EntityState.Deleted);
+
+    // Va después de la de «en uso»: si no se estaba borrando nada, la FK del jefe sólo se rompe porque el jefe ya no existe.
+    private static bool IsMissingBoss(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.RestrictViolation or PostgresErrorCodes.ForeignKeyViolation,
+            ConstraintName: PositionReportsToForeignKey,
+        };
 }

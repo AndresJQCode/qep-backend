@@ -927,6 +927,10 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("normalized_name");
 
+                    b.Property<Guid?>("ReportsToId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reports_to_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -941,6 +945,9 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasColumnName("version");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReportsToId")
+                        .HasDatabaseName("IX_positions_reports_to_id");
 
                     b.HasIndex("TenantId", "NormalizedName")
                         .IsUnique()
@@ -1468,6 +1475,14 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
                         .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Hr.Domain.Position", b =>
+                {
+                    b.HasOne("Modules.Hr.Domain.Position", null)
+                        .WithMany()
+                        .HasForeignKey("ReportsToId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Hr.Domain.SalaryRecord", b =>
