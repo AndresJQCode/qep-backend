@@ -315,7 +315,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   motor lee por nombre junto con `Unclaimed`/`Skipped`) u `OfferReleased` (pausa, salida, sin señal: sin enfriamiento). **No agregues un
   `TaskEventKind`**: renombrar esos detalles compila y apaga el enfriamiento. El `PUT /me/availability` suelta la oferta en el acto; el
   barrido de señal **no** (no puede bloquear tareas): despierta la bodega y la suelta el motor.
-- **Alcanzable = conectado al hub o con dispositivo push y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
+- **Alcanzable = conectado al hub o con dispositivo push de una sesión sin revocar y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
   la tarea entre celulares mudos cada 3 min). Una falla al preguntar no ofrece nada en esa pasada. Con más de una réplica exige
   `Valkey:Areas:Presence`, como la señal.
 - **`next` exige `Available` sólo con `Wms:Availability:NextRequiresAvailable = true`** (D-8, R5; `WmsAvailabilityOptions`, apagado por
