@@ -121,8 +121,8 @@ Las tres listas viajan siempre, vacías si no hay nada.
 
 | # | Comprobación | Respuesta | ¿Gasta cupo? |
 | --- | --- | --- | --- |
-| 1 | Módulo `restaurant` apagado (política) | 403 `tenancy.module_not_enabled` | No |
-| 2 | Otro tenant o sin permiso (política y handler) | 403 `authorization.denied` | No |
+| 1 | Módulo `restaurant` apagado (política) | 403 sin cuerpo | No |
+| 2 | Otro tenant o sin permiso (política y handler) | 403: por HTTP, sin cuerpo (la política); `authorization.denied` en el handler | No |
 | 3 | `text` ausente, en blanco o de más de 1.000 caracteres sin contar los espacios de los extremos | 422 `validation.failed`, `errors.text` | No |
 | 4 | Sin membresía activa | 403 `authorization.denied` | No |
 | 5 | La cuenta no existe en el tenant | 404 `restaurant.check.not_found` | No |
@@ -401,6 +401,20 @@ respuesta.**
 - Decisión tomada: con el menú vacío se llama igual al modelo; alternativa: responder sin llamar; se deshace con: un retorno temprano en el handler; fuente: el contrato pide `text` y `quantity` por cada cosa, y separarlas es trabajo del modelo.
 - Decisión tomada: la comanda dictada viaja sin redactar números ni correos; alternativa: `IntelligenceQuestionText.Redact`; se deshace con: aplicarlo antes de armar `Question`; fuente: WMS redacta porque guarda la pregunta y aquí no se guarda; tachar números puede dañar cantidades.
 - Decisión tomada: `check_id` sin FK; alternativa: FK a `pos.table_checks`; se deshace con: una migración que la agregue; fuente: `IntelligenceAiRequestModel` (`proposal_id`) y la regla de índices sobre FK de `.claude/rules/quotations-pos-catalog.md`.
+
+### Desviaciones y ajustes de la revisión
+
+- **403 sin cuerpo (filas 1 y 2 de la tabla):** por HTTP la política rechaza antes del handler, como en las demás rutas del
+  restaurante. No llega `tenancy.module_not_enabled` ni `authorization.denied`.
+- **Palabras de 2 letras:** el recorte del menú las admite si son iguales a la del producto («té»). Se suman como vacías `un`, `de`,
+  `la`, `el`, `me`, `no`, `en`, `lo`, `le`, `al`, `se`, `si`, `ya`, `es`, `mi`, `su` y `da`; `te` no, porque es «té» sin la tilde.
+- **Opciones por pregunta:** `RoundDraftAnswer` deja las primeras 8 que se venden, aunque el modelo mande más.
+- **Tope:** además del conteo con candado, que es el que decide, se cuenta sin candado antes de leer el menú. El orden de la tabla
+  no cambia.
+- **429 del proveedor:** mismo código y `retryAfterSeconds`, con «El servicio de IA está ocupado. Intenta de nuevo en un momento.».
+- **Fallo al comprobar la respuesta:** el intento se completa como `InvalidAnswer` con su consumo y se relanza la excepción original.
+- **Menú cortado:** el lector lee uno más del límite para avisar sólo cuando de verdad cortó.
+- **Prueba de los logs:** para verla en rojo, el log temporal fue en `RestaurantAiAnalyst`; `Pos.Application` no tiene `ILogger`.
 
 ### Alternativas descartadas
 
