@@ -1,11 +1,9 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
 using Modules.Notifications.Application;
-using Modules.Notifications.Infrastructure.Push;
 using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;

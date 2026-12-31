@@ -1,12 +1,9 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using BuildingBlocks.Domain.Pricing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Modules.Notifications.Application;
-using Modules.Notifications.Infrastructure.Push;
 using Modules.Pos.Application;
 using Modules.Pos.Application.Restaurant;
 using Modules.Pos.Domain;

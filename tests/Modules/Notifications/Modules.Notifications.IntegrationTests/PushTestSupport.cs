@@ -28,7 +28,7 @@ internal abstract class PushRig(
     /// <summary>The warehouse of the task notices <see cref="NoticeAsync"/> writes.</summary>
     public static readonly Guid NoticeWarehouse = Guid.Parse("88888888-8888-8888-8888-888888888888");
 
-    private const string WmsConsumer = "notifications.in-app.wms";
+    protected const string WmsConsumer = "notifications.in-app.wms";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

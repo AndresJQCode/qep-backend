@@ -1,7 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.InApp;
@@ -22,7 +20,6 @@ namespace Modules.Notifications.IntegrationTests;
 /// </summary>
 public sealed class PushDeliveryTests
 {
-    private const string WmsConsumer = "notifications.in-app.wms";
     private static readonly Guid Warehouse = PushRig.NoticeWarehouse;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

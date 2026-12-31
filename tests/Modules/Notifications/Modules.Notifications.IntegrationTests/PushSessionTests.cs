@@ -1,15 +1,13 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.Tokens;
 using Modules.Identity.Application;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -156,7 +154,6 @@ public sealed class PushSessionTests
     /// <summary>The owner of a tenant with <c>wms</c> on, signing in from as many phones as a test needs.</summary>
     private sealed class Rig : PushRig
     {
-        private const string Issuer = "https://accounts.google.com";
         private const string Audience = "test-audience";
 
         private readonly byte[] _signingKey;
@@ -215,7 +212,7 @@ public sealed class PushSessionTests
             using var response = await SendWithBearerAsync(
                 client,
                 "/api/v1/auth/register-tenant",
-                IssueGoogleIdToken(signingKey, subject, email),
+                GoogleIdToken.Issue(signingKey, Audience, subject, email),
                 JsonContent.Create(new
                 {
                     displayName = "Push Session Org",
@@ -253,7 +250,7 @@ public sealed class PushSessionTests
             var client = NewClient(Factory);
             client.DefaultRequestHeaders.Add("X-Tenant-Id", TenantId.ToString());
             using var response = await SendWithBearerAsync(
-                client, "/api/v1/auth/session", IssueGoogleIdToken(_signingKey, _subject, _email), content: null);
+                client, "/api/v1/auth/session", GoogleIdToken.Issue(_signingKey, Audience, _subject, _email), content: null);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             return client;
         }
@@ -335,22 +332,6 @@ public sealed class PushSessionTests
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", idToken);
             return await client.SendAsync(request, Ct);
-        }
-
-        // A JWT shaped like Google's, signed with Authentication:TestSigningKey (copy of MessagingApiHarness.IssueGoogleIdToken: each
-        // test assembly has its own).
-        private static string IssueGoogleIdToken(byte[] signingKey, string subject, string email)
-        {
-            var credentials = new SigningCredentials(new SymmetricSecurityKey(signingKey), SecurityAlgorithms.HmacSha256);
-            var now = DateTime.UtcNow;
-            var token = new JwtSecurityToken(
-                issuer: Issuer,
-                audience: Audience,
-                claims: [new Claim("sub", subject), new Claim("email", email), new Claim("email_verified", "true")],
-                notBefore: now.AddMinutes(-1),
-                expires: now.AddMinutes(30),
-                signingCredentials: credentials);
-            return new JwtSecurityTokenHandler().WriteToken(token);
         }
     }
 }
