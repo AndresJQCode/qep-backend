@@ -18,6 +18,9 @@ internal sealed class HrSettingsRepository(HrDbContext dbContext) : IHrSettingsR
     public Task<Position?> FindPositionAsync(Guid tenantId, PositionId id, CancellationToken cancellationToken) =>
         dbContext.Positions.SingleOrDefaultAsync(position => position.TenantId == tenantId && position.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Position>> ListPositionsAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.Positions.AsNoTracking().Where(position => position.TenantId == tenantId).ToListAsync(cancellationToken);
+
     public void Add(Site site) => dbContext.Sites.Add(site);
 
     public void Add(Workplace workplace) => dbContext.Workplaces.Add(workplace);

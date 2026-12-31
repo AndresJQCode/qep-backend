@@ -38,7 +38,8 @@ public sealed class HrSettingsComposer(
                 .ToList(),
             snapshot.Positions
                 .Select(position => new PositionDto(
-                    position.Id.Value, position.Name, position.Archived, snapshot.InUse.Contains(position.Id.Value), position.Version, position.ExamFrequencyMonths))
+                    position.Id.Value, position.Name, position.Archived, snapshot.InUse.Contains(position.Id.Value), position.Version, position.ExamFrequencyMonths,
+                    position.ReportsToId?.Value))
                 .OrderBy(dto => dto.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(dto => dto.Id)
                 .ToList(),
             await setup.IsCompleteAsync(tenantId, cancellationToken),
@@ -71,7 +72,7 @@ public sealed class HrSettingsComposer(
     public async Task<PositionDto> PositionAsync(Guid tenantId, Position position, CancellationToken cancellationToken) =>
         new(
             position.Id.Value, position.Name, position.Archived, await settings.IsInUseAsync(tenantId, position.Id.Value, cancellationToken),
-            position.Version, position.ExamFrequencyMonths);
+            position.Version, position.ExamFrequencyMonths, position.ReportsToId?.Value);
 
     /// <summary>La configuración que sea, como el DTO de su tipo: lo usan archivar y desarchivar, que responden el recurso.</summary>
     public async Task<object> ComposeAsync(Guid tenantId, OrganizationSetting setting, CancellationToken cancellationToken) =>

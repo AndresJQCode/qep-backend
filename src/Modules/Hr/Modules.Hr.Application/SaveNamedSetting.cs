@@ -8,10 +8,9 @@ namespace Modules.Hr.Application;
 public enum NamedSettingKind
 {
     Area,
-    Position,
 }
 
-/// <summary>Responde <see cref="AreaDto"/> o <see cref="PositionDto"/> según <see cref="NamedSettingKind"/>.</summary>
+/// <summary>Responde <see cref="AreaDto"/>.</summary>
 public sealed record CreateNamedSettingCommand(Guid TenantId, NamedSettingKind Kind, NamedSettingRequest Request) : ICommand<object>;
 
 /// <param name="IfMatch">La versión que la pantalla cargó; llega por <c>If-Match</c>, crudo: el caso de uso lo lee ya autorizado.</param>
@@ -37,24 +36,12 @@ public sealed class CreateNamedSettingHandler(
 
         var name = command.Request.Name!;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        OrganizationSetting created;
-        Guid id;
-        string resource;
-        if (command.Kind == NamedSettingKind.Area)
-        {
-            var area = Area.Create(AreaId.New(), command.TenantId, name, now);
-            settings.Add(area);
-            (created, id, resource) = (area, area.Id.Value, HrAuditActions.Resources.Area);
-        }
-        else
-        {
-            var position = Position.Create(PositionId.New(), command.TenantId, name, now);
-            settings.Add(position);
-            (created, id, resource) = (position, position.Id.Value, HrAuditActions.Resources.Position);
-        }
+        var created = Area.Create(AreaId.New(), command.TenantId, name, now);
+        settings.Add(created);
 
         HrSettingsSupport.PublishAudit(
-            auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsCreated, resource, id, ["name"], now);
+            auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsCreated, HrAuditActions.Resources.Area,
+            created.Id.Value, ["name"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, created, cancellationToken);
@@ -82,29 +69,15 @@ public sealed class UpdateNamedSettingHandler(
         var name = command.Request.Name!;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         var changed = new List<string>(1);
-        OrganizationSetting updated;
-        string resource;
-        if (command.Kind == NamedSettingKind.Area)
-        {
-            var area = await settings.FindAreaAsync(command.TenantId, new AreaId(command.Id), cancellationToken)
-                ?? throw HrNotFound.Area(command.Id);
-            HrSettingsSupport.EnsureVersion(area.Version, expectedVersion);
-            HrSettingsSupport.Diff(changed, "name", area.Name, name.Trim());
-            area.Rename(name, now);
-            (updated, resource) = (area, HrAuditActions.Resources.Area);
-        }
-        else
-        {
-            var position = await settings.FindPositionAsync(command.TenantId, new PositionId(command.Id), cancellationToken)
-                ?? throw HrNotFound.Position(command.Id);
-            HrSettingsSupport.EnsureVersion(position.Version, expectedVersion);
-            HrSettingsSupport.Diff(changed, "name", position.Name, name.Trim());
-            position.Update(name, position.ReportsToId, position.ExamFrequencyMonths, now);
-            (updated, resource) = (position, HrAuditActions.Resources.Position);
-        }
+        var updated = await settings.FindAreaAsync(command.TenantId, new AreaId(command.Id), cancellationToken)
+            ?? throw HrNotFound.Area(command.Id);
+        HrSettingsSupport.EnsureVersion(updated.Version, expectedVersion);
+        HrSettingsSupport.Diff(changed, "name", updated.Name, name.Trim());
+        updated.Rename(name, now);
 
         HrSettingsSupport.PublishAudit(
-            auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsUpdated, resource, command.Id, changed, now);
+            auditPublisher, executionContext, command.TenantId, HrAuditActions.SettingsUpdated, HrAuditActions.Resources.Area,
+            command.Id, changed, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, updated, cancellationToken);

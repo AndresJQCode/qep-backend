@@ -23,6 +23,9 @@ public interface IHrSettingsRepository
 
     Task<Position?> FindPositionAsync(Guid tenantId, PositionId id, CancellationToken cancellationToken);
 
+    /// <summary>Los cargos del tenant sin seguimiento, archivados incluidos: las reglas del árbol los necesitan todos.</summary>
+    Task<IReadOnlyList<Position>> ListPositionsAsync(Guid tenantId, CancellationToken cancellationToken);
+
     void Add(Site site);
 
     void Add(Workplace workplace);

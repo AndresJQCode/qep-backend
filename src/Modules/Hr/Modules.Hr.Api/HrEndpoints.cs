@@ -123,19 +123,17 @@ public static class HrEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
-        group.MapPost("/positions", (Guid tenantId, NamedSettingRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-                CreateNamedAsync(tenantId, NamedSettingKind.Position, "positions", request, dispatcher, cancellationToken))
+        group.MapPost("/positions", CreatePositionAsync)
             .RequireAuthorization(HrPermissions.SettingsManage)
-            .Accepts<NamedSettingRequest>("application/json")
+            .Accepts<PositionRequest>("application/json")
             .Produces<PositionDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        group.MapPut("/positions/{id:guid}", (Guid tenantId, Guid id, NamedSettingRequest request, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-                UpdateNamedAsync(tenantId, NamedSettingKind.Position, id, request, httpContext, dispatcher, cancellationToken))
+        group.MapPut("/positions/{id:guid}", UpdatePositionAsync)
             .RequireAuthorization(HrPermissions.SettingsManage)
-            .Accepts<NamedSettingRequest>("application/json")
+            .Accepts<PositionRequest>("application/json")
             .Produces<PositionDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -731,7 +729,6 @@ public static class HrEndpoints
         var id = setting switch
         {
             AreaDto area => area.Id,
-            PositionDto position => position.Id,
             _ => throw new InvalidOperationException($"Unexpected setting response '{setting.GetType().Name}'."),
         };
 
@@ -751,6 +748,28 @@ public static class HrEndpoints
             new UpdateNamedSettingCommand(tenantId, kind, id, request, IfMatchOf(httpContext)), cancellationToken);
 
         return Results.Ok(setting);
+    }
+
+    private static async Task<IResult> CreatePositionAsync(
+        Guid tenantId, PositionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var position = await dispatcher.SendAsync(new CreatePositionCommand(tenantId, request), cancellationToken);
+
+        return Results.Created($"/api/v1/tenants/{tenantId}/hr/positions/{position.Id}", position);
+    }
+
+    private static async Task<IResult> UpdatePositionAsync(
+        Guid tenantId,
+        Guid id,
+        PositionRequest request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var position = await dispatcher.SendAsync(
+            new UpdatePositionCommand(tenantId, id, request, IfMatchOf(httpContext)), cancellationToken);
+
+        return Results.Ok(position);
     }
 
     private static async Task<IResult> SetExamFrequencyAsync(

@@ -57,6 +57,12 @@ internal static class HrRegistration
             ICommandHandler<Modules.Hr.Application.UpdateNamedSettingCommand, object>,
             Modules.Hr.Application.UpdateNamedSettingHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.CreatePositionCommand, Modules.Hr.Application.PositionDto>,
+            Modules.Hr.Application.CreatePositionHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.UpdatePositionCommand, Modules.Hr.Application.PositionDto>,
+            Modules.Hr.Application.UpdatePositionHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Hr.Application.MedicalExams.SetPositionExamFrequencyCommand, Modules.Hr.Application.PositionDto>,
             Modules.Hr.Application.MedicalExams.SetPositionExamFrequencyHandler>();
         // Exámenes médicos (spec 2026-11-23): lo que comparten las lecturas y escrituras, y un handler por ruta.
