@@ -10378,6 +10378,15 @@ un reverso: el agregado `HandlingUnit`, su tabla y sus rutas llegan con el corte
 | `POST /imports/initial-balances/preview` | `wms.adjustment.propose` | — (no escribe saldos); `warehouseId` ajeno o inexistente → 403 |
 | `POST /imports/initial-balances/commit`  | `wms.adjustment.propose` | IK                                                        |
 
+**Sin `wms.stock.read` un ajuste de conteo no dice cantidades.** En un ajuste con `reason = CountVariance` (lista, ficha y la respuesta de
+`POST /adjustments`, `approve`, `post` y `reject`, también repetidas), `rejectNote` llega nulo y hay una sola línea por ubicación, variante y
+lote, con `quantityDelta`, `status`, `capturedUom` y `capturedQty` nulos y `serials` vacía. El 422 `wms.adjustment.count_stale` no trae lo que
+había ni lo que hay, y el 422 `wms.stock.insufficient` no trae `available`. Con el permiso, todo llega completo.
+
+**Quién no aprueba un ajuste de conteo** (422 `wms.incident.self_resolution`; se comparan membresías): quien contó o reportó el faltante;
+quien contó en los conteos que ese ajuste rehace (cuando el saldo cambió y se pidió otro); quien contó o mandó a contar por RFID; y, si hubo
+RFID, quien reportó cualquier novedad de la misma clave (dueño, ubicación, variante, lote y estado), aunque ya esté cerrada.
+
 **`Idempotency-Key`.** Sin header en una ruta IK: 428 `wms.idempotency_key_required`. Misma clave y mismo cuerpo: la respuesta guardada
 con **200** (aunque el original fuera 201). Misma clave con otro cuerpo: 409 `wms.idempotency_key_reused`. El `request_hash` sale del DTO
 enlazado, no del cuerpo crudo. La clave de otro tenant es 403, nunca una respuesta guardada ajena. Los recibos (`wms.operation_receipts`)
@@ -10530,9 +10539,11 @@ Una **novedad** (`Incident`) es algo que el operario o el sistema encontró dist
   no recibe lo esperado: la línea trae lo planeado en cero y el servidor lee el saldo al contar. Quien reportó el faltante no cuenta su
   propio conteo: ni con `next`, ni reclamándolo por id, ni asignado por el supervisor, ni con `count` (`wms.incident.self_resolution`);
   en una bodega de una persona el supervisor resuelve la novedad a mano. Sin diferencia, el sistema resuelve las novedades; con
-  diferencia, propone un ajuste `CountVariance` (nunca toca el ledger) que **no aprueba** quien contó ni quien reportó el faltante, y
-  contabilizar el ajuste resuelve la novedad `CountVariance` (rechazarlo la rechaza). Cancelar el `Count` desenlaza sus novedades, que
+  diferencia, propone un ajuste `CountVariance` (nunca toca el ledger) que **no aprueba** quien contó ni quien reportó el faltante (ver
+  «Quién no aprueba un ajuste de conteo», en el ledger y saldos), y contabilizar el ajuste resuelve la novedad `CountVariance` (rechazarlo la rechaza). Cancelar el `Count` desenlaza sus novedades, que
   siguen abiertas.
+- **Sin `wms.stock.read`** una novedad `CountVariance` no dice lo esperado: `expectedQty` llega nulo en la lista y en la ficha, y en la
+  ficha también `note` y `resolutionNote`. `actualQty`, lo contado, sigue. Las demás novedades no cambian.
 - **Códigos.** 404 `wms.incident.not_found`. 422 `wms.incident.self_resolution`, `wms.incident.resolution_not_allowed`,
   `wms.incident.type_not_allowed`, `wms.incident.evidence_invalid`, `wms.incident.invalid`. 412 con la `version` vieja de una acción del
   supervisor. Al contar, además, `wms.serial.required` y `wms.lot.required`. Al aprobar o contabilizar un ajuste de conteo,
@@ -10722,7 +10733,7 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
   mercancía en placa, saldo negativo (lo deja el inventario básico), por serie, sin existencias y sin etiquetar. Si ya hay una diferencia
   abierta con la misma clave y cantidades, se devuelve su número (el menor, si hubiera varias) y no se crea otro, salvo que la fecha de ese
   ajuste ya haya salido de la ventana de 30 días del ledger: entonces se propone uno nuevo. Quien haya contado por RFID ese ajuste (lo propusiera o lo reutilizara) no lo aprueba (422
-  `wms.incident.self_resolution`).
+  `wms.incident.self_resolution`), ni el del recuento que lo reemplace, ni quien haya reportado una novedad de esa misma clave.
 - **Un `Count` por slot:** un producto que no cuadra y no cabe en una sola fila de saldo suelta deja una tarea `Count` por clave (dueño,
   slot, lote y estado), publicada, sin asignar, del sistema y con origen `RfidCount` (el id del conteo); en el muelle de recepción
   `Available` y `Received` son una sola. No se crea donde el producto está en placa ni para una clave con saldo negativo. Si la clave ya
