@@ -14,4 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
+  </ItemGroup>
 </Project>

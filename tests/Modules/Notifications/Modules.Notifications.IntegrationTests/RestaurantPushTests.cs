@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text.Json;
 using BuildingBlocks.Domain.Pricing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.Push;
 using Modules.Pos.Application;
@@ -358,6 +360,71 @@ public sealed class RestaurantPushTests
         Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
     }
 
+    [Fact]
+    public async Task TheKitchenMarkReachesOnlyTheWaiterWhoSentIt()
+    {
+        await using var rig = await Rig.StartAsync();
+        var laura = await rig.NewWaiterAsync();
+        var andres = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(laura, "token-laura");
+        await rig.AddDeviceAsync(andres, "token-andres");
+        var check = await rig.SeedCheckAsync(laura, ready: false);
+        using var kitchen = rig.KitchenClient();
+
+        var first = await rig.MarkReadyAsync(kitchen, check.ItemId.Value);
+        var second = await rig.MarkReadyAsync(kitchen, check.ItemId.Value);
+        await DrainAsync(rig.Factory, Consumer);
+        await rig.RunAsync();
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (first.StatusCode, second.StatusCode));
+        Assert.Equal(laura, Assert.Single(await rig.DeliveriesAsync()).MemberId);
+        Assert.Equal("token-laura", Assert.Single(rig.Sender.Sent).Token);
+    }
+
+    // CA-5: with the host in Trace and the real log sender, neither the device token nor the table's name is logged or stored.
+    [Fact]
+    public async Task NeitherTheTokenNorTheTableNameReachTheLogs()
+    {
+        const string table = "SENTINEL-MESA";
+        const string token = "SENTINEL-TOKEN";
+        var logs = new CapturingLoggerProvider();
+        await using var rig = await Rig.StartAsync(fakeSender: false, configure: services =>
+        {
+            services.PostConfigure<LoggerFilterOptions>(options =>
+            {
+                options.Rules.Clear();
+                options.MinLevel = LogLevel.Trace;
+            });
+            services.AddSingleton<ILoggerProvider>(logs);
+        });
+        var waiter = await rig.NewWaiterAsync();
+        await rig.AddDeviceAsync(waiter, token);
+        var check = await rig.SeedCheckAsync(waiter, table, ready: false);
+        using var kitchen = rig.KitchenClient();
+        logs.Entries.Clear();
+
+        var marked = await rig.MarkReadyAsync(kitchen, check.ItemId.Value);
+        await DrainAsync(rig.Factory, Consumer);
+        await rig.RunAsync();
+
+        // Sanity: the mark went through, the push went out and the log was really captured.
+        Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+        Assert.Contains(logs.Entries, entry =>
+            entry.Contains("would be sent (log provider)", StringComparison.Ordinal)
+            && entry.Contains(check.Id.Value.ToString(), StringComparison.Ordinal));
+        foreach (var needle in new[] { table, token })
+        {
+            Assert.False(
+                logs.Entries.Any(entry => entry.Contains(needle, StringComparison.Ordinal)), $"A log line carries {needle}.");
+        }
+
+        Assert.Equal(0L, await rig.ScalarAsync<long>(
+            $"SELECT count(*) FROM notifications.push_deliveries AS entry WHERE entry::text LIKE '%{table}%'"));
+        Assert.Equal(0L, await rig.ScalarAsync<long>(
+            $"SELECT count(*) FROM platform.outbox_messages AS entry WHERE entry::text LIKE '%{table}%'"));
+    }
+
     /// <summary>Un plato de una comanda: su id y la cuenta.</summary>
     private sealed record Seeded(TableCheck Check, DiningTable OtherTable)
     {
@@ -386,6 +453,7 @@ public sealed class RestaurantPushTests
             NotificationsApiFactory factory,
             Guid tenantId,
             Guid ownerMemberId,
+            Guid ownerUserId,
             FakePushSender sender,
             FakePresence presence)
         {
@@ -393,6 +461,7 @@ public sealed class RestaurantPushTests
             Factory = factory;
             TenantId = tenantId;
             OwnerMemberId = ownerMemberId;
+            OwnerUserId = ownerUserId;
             Sender = sender;
             Presence = presence;
         }
@@ -404,13 +473,17 @@ public sealed class RestaurantPushTests
         /// <summary>La membresía del dueño: abre las cuentas, para que el destinatario no sea quien abrió la mesa.</summary>
         public Guid OwnerMemberId { get; }
 
+        public Guid OwnerUserId { get; }
+
         public FakePushSender Sender { get; }
 
         public FakePresence Presence { get; }
 
         public string ConnectionString => _database.GetConnectionString();
 
-        public static async Task<Rig> StartAsync(string provider = "log", Action<IServiceCollection>? configure = null)
+        /// <summary><paramref name="fakeSender"/> in <c>false</c> leaves the real log sender of the <c>log</c> provider.</summary>
+        public static async Task<Rig> StartAsync(
+            string provider = "log", bool fakeSender = true, Action<IServiceCollection>? configure = null)
         {
             var database = await StartDatabaseAsync();
             var sender = new FakePushSender();
@@ -426,8 +499,12 @@ public sealed class RestaurantPushTests
                 {
                     services.RemoveAll<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>();
                     services.AddSingleton<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>(new RecordingMemberPublisher());
-                    services.RemoveAll<IPushSender>();
-                    services.AddSingleton<IPushSender>(sender);
+                    if (fakeSender)
+                    {
+                        services.RemoveAll<IPushSender>();
+                        services.AddSingleton<IPushSender>(sender);
+                    }
+
                     services.RemoveAll<ITaskNoticePresence>();
                     services.AddSingleton<ITaskNoticePresence>(presence);
                     TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
@@ -435,7 +512,7 @@ public sealed class RestaurantPushTests
                 });
             var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
             var ownerMemberId = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
-            var rig = new Rig(database, factory, tenantId, ownerMemberId, sender, presence);
+            var rig = new Rig(database, factory, tenantId, ownerMemberId, ownerUserId, sender, presence);
             await rig.ExecuteAsync(
                 $"""
                 INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
@@ -553,6 +630,26 @@ public sealed class RestaurantPushTests
                 JsonSerializer.Serialize(new { tenantId = TenantId, checkId, itemId, waiterId, occurredAt = DateTimeOffset.UtcNow }));
             await DrainAsync(Factory, Consumer);
             return id;
+        }
+
+        /// <summary>Quien marca listo en cocina: el dueño, con el stub de desarrollo y sólo el permiso de cocina.</summary>
+        public HttpClient KitchenClient()
+        {
+            var client = ClientFor(Factory, TenantId, OwnerUserId);
+            client.DefaultRequestHeaders.Add("X-Permissions", "restaurant.kitchen.operate");
+            return client;
+        }
+
+        public Task<HttpResponseMessage> MarkReadyAsync(HttpClient client, Guid itemId) =>
+            client.PostAsync(
+                new Uri($"/api/v1/tenants/{TenantId}/restaurant/items/{itemId}/ready", UriKind.Relative), content: null, Ct);
+
+        public async Task<T> ScalarAsync<T>(string sql)
+        {
+            await using var connection = new NpgsqlConnection(ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(sql, connection);
+            return (T)(await command.ExecuteScalarAsync(Ct))!;
         }
 
         public async Task<int> RunAsync(DateTimeOffset? now = null) =>
