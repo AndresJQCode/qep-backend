@@ -43,7 +43,8 @@ estado que trae y no la relanza, tampoco en Development. Por eso no llega a `Api
 vacío, sin `code` ni problem+json**. El binder corre antes que `IdempotencyKeyFilter` y después de la autorización: 403 gana a 413, y
 413 gana a 428. Hay dos caminos y se prueban los dos: `Content-Length` declarado (se corta sin leer) y `Transfer-Encoding: chunked` (se
 corta al pasar del tope). El cuerpo es JSON válido de un EPC relleno con espacios hasta 131 073 bytes: sin tope no daría 413. La petición
-lleva `Expect: 100-continue`, para que Kestrel no cierre la conexión mientras el cliente sigue escribiendo.
+lleva `Expect: 100-continue`: el cliente espera a que el servidor conteste antes de mandar el cuerpo. No evita que lo escriba (lo hace
+en los dos caminos); el 413 le llega igual: 1000 peticiones seguidas, 500 de ellas chunked, sin un solo reset (2026-12-31).
 
 **El pool.** Antes de la transacción, cada petición abre y suelta conexiones una por una (módulos, recibo, membresía, Catalog, lectura
 sin candado). Desde `BeginTransactionAsync` retiene una sola hasta el commit. Con 24 peticiones y `MaxPoolSize = 8`:
@@ -62,7 +63,7 @@ Decisiones:
 
 - Decisión tomada: levantar Kestrel con `UseKestrel(0)` y enseñarle `CreateUntrackedClient`; alternativa: una fábrica aparte o un `Process` con la API; se deshace con: quitar la rama del helper; fuente: XML docs de `Microsoft.AspNetCore.Mvc.Testing` 10.0.16, `WebApplicationFactory.cs` de `release/10.0` y `PooledLease.cs`.
 - Decisión tomada: documentar el 413 sin cuerpo, tal como sale; alternativa: darle problem+json con un `code` propio, que es un contrato nuevo que la tarjeta no pide; se deshace con: una tarjeta que lo agregue; fuente: `RequestDelegateFactory.cs` de `release/10.0`, `ApiExceptionHandler.cs` y `Program.cs` (no hay `UseStatusCodePages`).
-- Decisión tomada: pool de 8, 24 peticiones y `Timeout = 15` (el valor por defecto de Npgsql, escrito); alternativa: un pool de 2 o 3, más cerca de lo que el arranque necesita, o un `Timeout` corto, que vence por carga de la máquina; se deshace con: cambiar las constantes de la prueba; fuente: `WmsTestPoolTests` (4 conexiones por par), `StartupLock.cs` y `replicas-multiples-design.md` (100 por pod, sin tope propio).
+- Decisión tomada: pool de 8, 24 peticiones y `Timeout = 30` (la cola se espera hasta 10 s; con 15 quedaban unos 5 s para drenar y una máquina cargada daba un 500 falso, hallazgo de la revisión); alternativa: un pool de 2 o 3, más cerca de lo que el arranque necesita, o un `Timeout` corto, que vence por carga de la máquina; se deshace con: cambiar las constantes de la prueba; fuente: `WmsTestPoolTests` (4 conexiones por par), `StartupLock.cs` y `replicas-multiples-design.md` (100 por pod, sin tope propio).
 - Decisión tomada: retener el candado desde afuera hasta ver el pool lleno; alternativa: sólo `Task.WhenAll`, que puede pasar con el defecto puesto; se deshace con: no aplica, es la prueba; fuente: `ReceivingLateCountLockTests.cs` y `AdvisoryLockQueue.cs`.
 - Decisión tomada: medir dentro de la prueba del lote más grande, que corre siempre; alternativa: un arnés apagado como `MessagingReportSummaryMeasurement`, que nadie volvería a correr; se deshace con: quitar las líneas del cronómetro; fuente: ese archivo.
 
@@ -94,11 +95,13 @@ habla de etiquetas RFID que ya eran de otra variante, y ahí no pasa. Se nombra 
 | Archivo | Cambio |
 | --- | --- |
 | `tests/Shared/TestHostPool/PooledLease.cs` | `CreateUntrackedClient` acepta una fábrica con Kestrel; la rama de `TestServer` queda igual |
-| `tests/Shared/AdvisoryLockQueue.cs` | `WaitBehindAsync` recibe `long count = 1`, cuántas transacciones esperar; las llamadas actuales no cambian |
+| `tests/Shared/AdvisoryLockQueue.cs` | `WaitBehindAsync` recibe `long count = 1`, cuántas transacciones esperar; las llamadas actuales no cambian. Si vence, el mensaje dice cuántas se encolaron de cuántas |
 | `tests/Modules/Wms/Modules.Wms.IntegrationTests/RfidTagTestSupport.cs` | Nuevo. Los ayudantes que hoy son privados de `RfidTagApiTests` (`Setup`, `ArrangeTagsAsync`, `TagsUrl`, `AssignRawAsync`, `AssignAsync`, `LookupRawAsync`, `LookupAsync`, `ReadAsync`), movidos sin cambios |
 | `tests/Modules/Wms/Modules.Wms.IntegrationTests/RfidTagApiTests.cs` | Usa `RfidTagTestSupport`; ninguna prueba cambia |
 | `tests/Modules/Wms/Modules.Wms.IntegrationTests/RfidTagKestrelTests.cs` | Nuevo. CA-1 y CA-3 |
 | `tests/Modules/Wms/Modules.Wms.IntegrationTests/RfidTagPoolTests.cs` | Nuevo. CA-2 |
+| `tests/Modules/Wms/Modules.Wms.IntegrationTests/WmsApiHarness.cs` | `OpenAsync` recibe `withoutWorkers` y `kestrel`, en `false` por defecto |
+| `tests/Modules/Wms/Modules.Wms.IntegrationTests/WmsHost.cs` | `OpenKestrelAsync`: el host propio de `RfidTagKestrelTests`, con el cierre que ya tiene `WmsHost` |
 | `README.md` («Etiquetas RFID», «Tope de cuerpo») | El 413 llega sin cuerpo ni `code`, el orden frente a 403 y 428 |
 | `.claude/rules/pruebas-y-entorno-local.md` | Una viñeta: un límite que aplica Kestrel se prueba con `UseKestrel(0)`, `TestServer` lo ignora |
 | `.claude/rules/wms.md` | En la viñeta de las etiquetas RFID, el nombre de la prueba que cuida el pool |
@@ -126,13 +129,14 @@ Nada en `src/`, sin migraciones ni paquetes nuevos.
      motor de contenedores. Quien cierra la tarjeta los escribe en ella.
 4. **CA-2, el pool.** Prueba `RequestsWaitingForTheLockDoNotStarveItsHolder` en `RfidTagPoolTests`, con `TestServer`, y `count` en
    `WaitBehindAsync`.
-   - Prepara: la etiqueta RFID es de una variante; host con `MaxPoolSize = 8` y `Timeout = 15`. Una conexión de
+   - Prepara: la etiqueta RFID es de una variante; host con `MaxPoolSize = 8` y `Timeout = 30`. Una conexión de
      `database.GetConnectionString()` toma `pg_advisory_xact_lock(AdvisoryLockNamespaces.Wms, hashtext(RfidTagLock.KeyFor(tenant)))`.
    - Lanza 24 `AssignRawAsync` hacia la otra variante, sin `reassign` y cada una con su llave; espera 8 en cola; suelta el candado.
    - Afirma: las 24 responden 200, con `assigned = 0` y un conflicto con la variante original, y hay 24 recibos nuevos.
    - Al cerrar, `NpgsqlConnection.ClearPool` de la cadena con tope: `TestDatabase` sólo suelta la suya.
    - Pasa a la primera. RED por mutación en `AssignRfidTagsHandler`: comentar el primer `if (!command.Reassign)` (la carga previa), de
-     modo que Catalog sólo se consulte bajo el candado. Alguna respuesta tiene que ser 500 por el pool agotado, a los ~15 s. Se revierte
+     modo que Catalog sólo se consulte bajo el candado. Alguna respuesta tiene que ser 500 a los ~30 s: por el pool agotado, o
+     por el tope de comando (30 s) de las que esperan el candado. Se revierte
      con Edit y se comprueba con `git diff -- src` vacío.
 5. **Documentación:** README y las dos reglas.
 6. **Cierre:** build de `src/Api`, `dotnet test` de Wms filtrado por `FullyQualifiedName~RfidTag` (unitarias e integración), una prueba
