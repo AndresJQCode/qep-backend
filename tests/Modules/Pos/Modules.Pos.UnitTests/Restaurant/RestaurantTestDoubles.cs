@@ -131,16 +131,87 @@ internal sealed class FakeTenantModules : ITenantModules
         Task.FromResult(Stored is null ? null : TenantModuleSet.FromStored(Stored));
 }
 
-/// <summary>El puerto de IA: <see cref="Availability"/> es lo que dice del tenant.</summary>
-internal sealed class FakeRestaurantAiAnalyst : IRestaurantAiAnalyst
+/// <summary>El puerto de IA: <see cref="Availability"/> es lo que dice del tenant y <see cref="Result"/>, lo que contesta.</summary>
+internal sealed class FakeRestaurantAiAnalyst(FakeUnitOfWork unitOfWork) : IRestaurantAiAnalyst
 {
     public RestaurantAiAvailability Availability { get; set; } = new(true, null);
+
+    public RestaurantAiResult Result { get; set; } = Answer("""{"items":[],"questions":[],"unmatched":[]}""");
+
+    /// <summary>Lo que pasa mientras el proveedor «piensa».</summary>
+    public Action? WhileThinking { get; set; }
+
+    public List<RestaurantAiAsk> Asks { get; } = [];
+
+    public List<(bool InTransaction, int Commits, bool Cancellable)> CallStates { get; } = [];
+
+    public static RestaurantAiResult Answer(string json) =>
+        new(RestaurantAiOutcome.Ok, json, null, null, "anthropic", "claude-opus-5-5", 11, 22);
+
+    public static RestaurantAiResult Failure(RestaurantAiOutcome outcome, string? reason = null, TimeSpan? retryAfter = null) =>
+        new(outcome, null, reason, retryAfter, "anthropic", "claude-opus-5-5", 11, 0);
 
     public Task<RestaurantAiAvailability> DescribeAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult(Availability);
 
-    public Task<RestaurantAiResult> AnalyzeAsync(RestaurantAiAsk ask, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task<RestaurantAiResult> AnalyzeAsync(RestaurantAiAsk ask, CancellationToken cancellationToken)
+    {
+        Asks.Add(ask);
+        CallStates.Add((unitOfWork.InTransaction, unitOfWork.Commits, cancellationToken.CanBeCanceled));
+        WhileThinking?.Invoke();
+        return Task.FromResult(Result);
+    }
+}
+
+internal sealed class FakeRestaurantMenuReader : IRestaurantMenuReader
+{
+    public List<RestaurantMenuProduct> Products { get; } = [];
+
+    public List<(string Currency, int Limit)> Reads { get; } = [];
+
+    public Task<IReadOnlyList<RestaurantMenuProduct>> ListAsync(
+        Guid tenantId, string currency, int limit, CancellationToken cancellationToken)
+    {
+        Reads.Add((currency, limit));
+        return Task.FromResult<IReadOnlyList<RestaurantMenuProduct>>(Products);
+    }
+}
+
+internal sealed class InMemoryRoundDraftRequestRepository(FakeUnitOfWork unitOfWork) : IRoundDraftRequestRepository
+{
+    public List<RoundDraftRequest> Stored { get; } = [];
+
+    public void Add(RoundDraftRequest request) => Stored.Add(request);
+
+    public Task LockMemberAsync(Guid tenantId, MemberId member, CancellationToken cancellationToken) =>
+        unitOfWork.InTransaction
+            ? Task.CompletedTask
+            : throw new InvalidOperationException("The member lock needs an open transaction.");
+
+    public Task<IReadOnlyList<DateTimeOffset>> ListMemberTimesAsync(
+        Guid tenantId, MemberId member, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<DateTimeOffset>>(Stored
+            .Where(request => request.TenantId == tenantId && request.MemberId == member && request.CreatedAt >= since)
+            .Select(request => request.CreatedAt)
+            .ToList());
+}
+
+/// <summary>Como la base: no escribe con un token ya cancelado.</summary>
+internal sealed class CancellationAwareUnitOfWork(IPosUnitOfWork inner) : IPosUnitOfWork
+{
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return inner.SaveChangesAsync(cancellationToken);
+    }
+
+    public Task<IPosTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return inner.BeginTransactionAsync(cancellationToken);
+    }
+
+    public Task ResetAsync(CancellationToken cancellationToken) => inner.ResetAsync(cancellationToken);
 }
 
 /// <summary>Un tenant con un mesero activo y los dobles que comparten los casos de uso del restaurante.</summary>
@@ -157,6 +228,8 @@ internal sealed class RestaurantWorld
         UnitOfWork = new FakeUnitOfWork(Sales, Calls);
         SaleIdLock = new FakeSaleIdLock(UnitOfWork, Calls);
         Realtime = new FakeRestaurantRealtime(UnitOfWork);
+        Analyst = new FakeRestaurantAiAnalyst(UnitOfWork);
+        DraftRequests = new InMemoryRoundDraftRequestRepository(UnitOfWork);
     }
 
     public List<string> Calls { get; } = [];
@@ -213,7 +286,11 @@ internal sealed class RestaurantWorld
 
     public FakeCashierLookup Waiters { get; } = new();
 
-    public FakeRestaurantAiAnalyst Analyst { get; } = new();
+    public FakeRestaurantAiAnalyst Analyst { get; }
+
+    public FakeRestaurantMenuReader Menu { get; } = new();
+
+    public InMemoryRoundDraftRequestRepository DraftRequests { get; }
 
     public FakeProductLookup Products { get; } = new();
 
