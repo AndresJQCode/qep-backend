@@ -124,12 +124,26 @@ public sealed class CountTaskLineHandler(
                 WmsErrorCodes.SerialRequired, "Esta variante se controla por series: no se cuenta por cantidad, el supervisor la resuelve.");
         }
 
-        if (line.LotId is { } fixedLot && command.LotId is { } scannedFixed && scannedFixed != fixedLot.Value)
+        // El código escaneado se resuelve a su id y sigue el mismo camino que un lotId. Un código que no existe nunca se trata como
+        // «sin lote»: con 0 cerraría la línea escondiendo lo que el operario sí escaneó. El detalle no dice qué lotes hay (es a ciegas).
+        var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode.Trim();
+        var scanned = code is null
+            ? command.LotId
+            : await TaskLotRules.FindByCodeAsync(
+                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), code, cancellationToken);
+        if (code is not null && scanned is null && line.LotId is null)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.LotNotFound, "Ese código de lote no existe para este producto. Revisa la etiqueta y vuelve a escanear.");
+        }
+
+        // Con lote fijo, un código que no existe tampoco es el de la línea.
+        if (line.LotId is { } fixedLot && (code is not null || scanned is not null) && scanned != fixedLot.Value)
         {
             throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "El lote escaneado no es el de la línea.");
         }
 
-        var lot = line.LotId?.Value ?? command.LotId;
+        var lot = line.LotId?.Value ?? scanned;
 
         // Sin lote no hay saldo que comparar, y se propondría un ajuste que el ledger rechazaría al contabilizar. La excepción es un cero
         // donde el sistema no tiene nada del producto (la tarea de un no esperado): se compara cero con cero y no se propone nada. Con
@@ -143,10 +157,11 @@ public sealed class CountTaskLineHandler(
             throw new WmsDomainException(WmsErrorCodes.LotRequired, "Esta variante se controla por lote: escanea el lote que contaste.");
         }
 
-        if (line.LotId is null && command.LotId is { } scanned)
+        // Sólo el id que vino en el cuerpo: el resuelto por código ya es de este dueño y variante.
+        if (line.LotId is null && command.LotId is { } sentLot)
         {
             await TaskLotRules.EnsureLotAsync(
-                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), scanned, cancellationToken);
+                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), sentLot, cancellationToken);
         }
 
         task.RecordCount(

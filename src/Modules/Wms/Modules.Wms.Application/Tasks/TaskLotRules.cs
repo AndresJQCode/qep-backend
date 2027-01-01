@@ -31,6 +31,14 @@ internal static class TaskLotRules
         }
     }
 
+    /// <summary>El lote con ese código, del mismo dueño y variante; nulo si no existe. No bloquea nada.</summary>
+    public static async Task<Guid?> FindByCodeAsync(
+        ILotRepository lots, Guid tenantId, Guid ownerId, Guid variantId, string code, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(lots);
+        return (await lots.FindAsync(tenantId, ownerId, variantId, code, cancellationToken))?.Id.Value;
+    }
+
     public static Task EnsureLotAsync(
         ILotRepository lots, Guid tenantId, Guid ownerId, Guid variantId, Guid lotId, CancellationToken cancellationToken) =>
         EnsureLotsAsync(lots, tenantId, ownerId, [(variantId, lotId)], cancellationToken);
