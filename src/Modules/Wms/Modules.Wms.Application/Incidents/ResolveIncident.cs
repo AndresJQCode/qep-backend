@@ -33,10 +33,12 @@ public sealed class ResolveIncidentValidator : AbstractValidator<ResolveIncident
             .WithMessage($"The resolution must be one of: {string.Join(", ", Enum.GetNames<IncidentResolution>())}.");
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.LotCode)
             .Must(code => code is null || code.Trim().Length <= Lot.CodeMaxLength)
-            .WithMessage($"The lot code has at most {Lot.CodeMaxLength} characters.");
+            .WithMessage($"The lot code has at most {Lot.CodeMaxLength} characters.")
+            .MustNotHaveNullCharacter("El código del lote");
     }
 }
 

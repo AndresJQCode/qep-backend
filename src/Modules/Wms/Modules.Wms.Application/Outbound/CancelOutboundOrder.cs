@@ -23,7 +23,7 @@ public sealed class CancelOutboundOrderValidator : AbstractValidator<CancelOutbo
     public CancelOutboundOrderValidator()
     {
         RuleFor(command => command.OutboundOrderId).NotEmpty();
-        RuleFor(command => command.Reason).NotEmpty().MaximumLength(ReasonMaxLength);
+        RuleFor(command => command.Reason).NotEmpty().MaximumLength(ReasonMaxLength).MustNotHaveNullCharacter("El motivo");
         RuleFor(command => command.Version).GreaterThanOrEqualTo(0);
     }
 }

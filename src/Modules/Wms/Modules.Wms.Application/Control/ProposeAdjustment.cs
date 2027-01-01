@@ -54,7 +54,7 @@ public sealed class ProposeAdjustmentValidator : AbstractValidator<ProposeAdjust
         RuleFor(command => command.Reason)
             .Must(AdjustmentEnums.IsReason)
             .WithMessage($"The reason must be one of: {string.Join(", ", Enum.GetNames<AdjustmentReason>())}.");
-        RuleFor(command => command.Note).MaximumLength(Adjustment.NoteMaxLength);
+        RuleFor(command => command.Note).MaximumLength(Adjustment.NoteMaxLength).MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.Lines)
             .Must(lines => lines.Count is >= 1 and <= Adjustment.MaxLines)
             .WithMessage($"An adjustment has between 1 and {Adjustment.MaxLines} lines.");
@@ -65,8 +65,10 @@ public sealed class ProposeAdjustmentValidator : AbstractValidator<ProposeAdjust
                 .WithMessage($"The status must be one of: {string.Join(", ", Enum.GetNames<StockStatus>())}.");
             line.RuleFor(item => item.QuantityDelta).NotEqual(0m).WithMessage("The quantity cannot be zero.").FitsQuantityColumn();
             line.RuleFor(item => item.CapturedQty).FitsQuantityColumn();
-            line.RuleFor(item => item.LotCode).MaximumLength(Lot.CodeMaxLength);
-            line.RuleFor(item => item.CapturedUom).MaximumLength(AdjustmentLine.CapturedUomMaxLength);
+            line.RuleFor(item => item.LotCode).MaximumLength(Lot.CodeMaxLength).MustNotHaveNullCharacter("El código del lote");
+            line.RuleFor(item => item.CapturedUom)
+                .MaximumLength(AdjustmentLine.CapturedUomMaxLength)
+                .MustNotHaveNullCharacter("La unidad capturada");
             line.RuleFor(item => item.Serials).MustBeSerials();
         });
     }

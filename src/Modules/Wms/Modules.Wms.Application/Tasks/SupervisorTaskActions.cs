@@ -102,11 +102,13 @@ internal static class TaskReasonRules
 {
     public static IRuleBuilderOptions<T, string?> MustFitATaskReason<T>(this IRuleBuilder<T, string?> rule) =>
         rule.Must(reason => reason is null || reason.Trim().Length <= WarehouseTask.ReasonMaxLength)
-            .WithMessage($"The reason has at most {WarehouseTask.ReasonMaxLength} characters.");
+            .WithMessage($"The reason has at most {WarehouseTask.ReasonMaxLength} characters.")
+            .MustNotHaveNullCharacter("El motivo");
 
     public static IRuleBuilderOptions<T, string> MustBeARequiredTaskReason<T>(this IRuleBuilder<T, string> rule) =>
         rule.Must(reason => !string.IsNullOrWhiteSpace(reason) && reason.Trim().Length <= WarehouseTask.ReasonMaxLength)
-            .WithMessage($"The reason is required and has at most {WarehouseTask.ReasonMaxLength} characters.");
+            .WithMessage($"The reason is required and has at most {WarehouseTask.ReasonMaxLength} characters.")
+            .MustNotHaveNullCharacter("El motivo");
 }
 
 public sealed record PublishTaskCommand(Guid TenantId, Guid TaskId, long Version) : ICommand<TaskDto>;

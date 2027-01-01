@@ -30,7 +30,7 @@ public sealed class AcceptShortOutboundOrderValidator : AbstractValidator<Accept
     {
         RuleFor(command => command.OutboundOrderId).NotEmpty();
         RuleFor(command => command.Version).GreaterThanOrEqualTo(0);
-        RuleFor(command => command.Note).NotEmpty().MaximumLength(NoteMaxLength);
+        RuleFor(command => command.Note).NotEmpty().MaximumLength(NoteMaxLength).MustNotHaveNullCharacter("La nota");
     }
 }
 

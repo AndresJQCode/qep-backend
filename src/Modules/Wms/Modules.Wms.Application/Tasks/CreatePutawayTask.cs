@@ -36,7 +36,8 @@ public sealed class CreatePutawayTaskValidator : AbstractValidator<CreatePutaway
     {
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= WarehouseTask.NoteMaxLength)
-            .WithMessage($"The note has at most {WarehouseTask.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {WarehouseTask.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         // T4b §5.7: exactamente uno de los dos, líneas o placa; el error va en los dos campos.
         RuleFor(command => command.Lines)
             .Must(lines => lines.Count is >= 1 and <= WarehouseTask.MaxLines)
