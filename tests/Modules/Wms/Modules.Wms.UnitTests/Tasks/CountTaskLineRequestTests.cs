@@ -1,3 +1,4 @@
+using FluentValidation.Results;
 using Modules.Wms.Application;
 
 namespace Modules.Wms.UnitTests.Tasks;
@@ -25,4 +26,33 @@ public sealed class CountTaskLineRequestTests
     [Fact]
     public void AnotherLotCodeIsAnotherOperation() =>
         Assert.NotEqual(Hash(Body with { LotCode = "L1" }), Hash(Body with { LotCode = "L2" }));
+
+    private static ValidationResult Validate(CountTaskLineRequest body) =>
+        new CountTaskLineValidator().Validate(CountTaskLineCommand.From(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), body));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ALotCodeIsOptional(string? code)
+    {
+        Assert.True(Validate(Body with { LotCode = code }).IsValid);
+        Assert.True(Validate(Body with { LotCode = code, LotId = Guid.NewGuid() }).IsValid);
+    }
+
+    [Fact]
+    public void ALotCodeHasAtMostSixtyFourCharactersAfterTrimming()
+    {
+        Assert.True(Validate(Body with { LotCode = $"  {new string('L', 64)}  " }).IsValid);
+        Assert.Equal("LotCode", Assert.Single(Validate(Body with { LotCode = new string('L', 65) }).Errors).PropertyName);
+    }
+
+    [Fact]
+    public void ALotCodeWithANullCharacterIsInvalid() =>
+        Assert.Equal("LotCode", Assert.Single(Validate(Body with { LotCode = "L" + '\0' + "1" }).Errors).PropertyName);
+
+    [Fact]
+    public void TheLotIdAndItsCodeDoNotTravelTogether() =>
+        Assert.Equal(
+            "LotCode", Assert.Single(Validate(Body with { LotCode = "L1", LotId = Guid.NewGuid() }).Errors).PropertyName);
 }

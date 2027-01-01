@@ -2491,6 +2491,9 @@ Modules.Wms.Application.ConfirmTaskLineValidator | . | overrideReason
 Modules.Wms.Application.ConfirmTaskLineValidator | . | quantity
 Modules.Wms.Application.ConfirmTaskLineValidator | . | serials
 Modules.Wms.Application.CountTaskLineValidator | . | deviceId
+Modules.Wms.Application.CountTaskLineValidator | . | lotCode
+Modules.Wms.Application.CountTaskLineValidator | . | lotCode
+Modules.Wms.Application.CountTaskLineValidator | . | lotCode
 Modules.Wms.Application.CountTaskLineValidator | . | occurredAt
 Modules.Wms.Application.CountTaskLineValidator | . | quantityCounted
 Modules.Wms.Application.CreateEquipmentTypeValidator | . | name

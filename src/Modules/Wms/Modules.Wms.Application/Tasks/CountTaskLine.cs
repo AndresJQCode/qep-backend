@@ -15,7 +15,8 @@ public sealed record CountTaskLineCommand(
     Guid? LotId,
     decimal QuantityCounted,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    string? LotCode = null) : ICommand<TaskDto>
 {
     public static CountTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, CountTaskLineRequest request)
     {
@@ -30,7 +31,8 @@ public sealed record CountTaskLineCommand(
             request.LotId,
             request.QuantityCounted,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            request.LotCode);
     }
 }
 
@@ -42,6 +44,16 @@ public sealed class CountTaskLineValidator : AbstractValidator<CountTaskLineComm
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.QuantityCounted).GreaterThanOrEqualTo(0m).FitsQuantityColumn();
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.LotCode)
+            .Must(code => code is null || code.Trim().Length <= Lot.CodeMaxLength)
+            .WithMessage($"El código del lote tiene a lo sumo {Lot.CodeMaxLength} caracteres.");
+        // PostgreSQL no admite el carácter nulo en text ni en jsonb: sin esto saldría como 500.
+        RuleFor(command => command.LotCode)
+            .Must(code => code is null || !code.Contains('\0', StringComparison.Ordinal))
+            .WithMessage("El código del lote tiene un carácter no válido.");
+        RuleFor(command => command.LotCode)
+            .Must((command, code) => command.LotId is null || string.IsNullOrWhiteSpace(code))
+            .WithMessage("Manda el lote o su código, no los dos.");
     }
 }
 
