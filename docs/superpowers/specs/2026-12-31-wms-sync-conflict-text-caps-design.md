@@ -27,6 +27,7 @@ Pedido literal de la tarjeta:
 | **CA-2.** Un `deviceId` o un `overrideReason` con `\0` responde 422 `validation.failed`, no 500. | 3, 5 |
 | **CA-3.** El hash de idempotencia de los cuerpos ya encolados no cambia (sale del DTO, no del comando). | 1 |
 | **CA-4** (ampliación de este plan). Lo mismo para los demás textos libres que llegan a esa novedad: `note` y `serials` se guardan recortados; `note`, `serials` y `scannedCode` con `\0` responden 422. | 2, 3 |
+| **CA-5** (ampliación de este plan). `note` y `rawCode` de la novedad suelta, y `lotCode`, `serial` y `rawCode` del conteo de recepción, con `\0` responden 422 `validation.failed` en su campo, no 500. | 3 |
 
 Prototipo: ninguno
 
@@ -72,7 +73,7 @@ Cómo queda cada texto:
 El `\0` **no** lo quita `Trim()`: `char.IsWhiteSpace('\0')` es falso. Por eso la regla funciona igual sobre el texto ya recortado, también con el `\0` en los
 extremos, y un `deviceId` que sea sólo `\0` no es «en blanco»: lo rechaza la regla nueva.
 
-### Los demás usos de `deviceId`
+### Los demás usos de `deviceId` y los textos que van con él
 
 - **`POST /rfid-counts`** tiene el mismo defecto por otro camino: `RfidCount.Create` guarda `command.DeviceId` sin recortar en `varchar(64)`, y uno de 60
   caracteres con 10 espacios delante pasa el validador y desborda la columna (500). Se recorta en `SubmitRfidCountCommand.From`.
@@ -81,11 +82,14 @@ extremos, y un `deviceId` que sea sólo `\0` no es «en blanco»: lo rechaza la 
   tocan; reciben la regla del `\0` por `MustBeADeviceId`.
 - **`POST` del conteo de recepción** (`RecordReceiptCountValidator`) no usa `MustBeADeviceId` porque ahí el dispositivo es opcional. `ReceiptCount.Record` e
   `Incident.Report` ya lo recortan y su `LateCount` arma un payload propio sin él; sólo le falta el `\0`.
+- **Los demás textos de esas dos rutas** (CA-5): `note` y `rawCode` en `ReportIncidentValidator`; `lotCode`, `serial` y `rawCode` en
+  `RecordReceiptCountValidator`. No llegan a `SyncConflict` y el dominio ya los recorta (`Incident.Report`, `ReceiptCount.Record`; `serial`, su `From`), así
+  que no se recortan: sólo les falta el `\0`, que hoy sale como 500. No se amplía a otras rutas.
 
 ### Contrato
 
 Ninguna ruta, campo ni código nuevo. Cambia una respuesta: un texto con `\0` pasa de 500 a 422 `validation.failed` con la clave del campo en `errors`
-(`deviceId`, `overrideReason`, `note`, `serials`, `scannedCode`). Para la cola de la app es mejor: un 500 se reintenta y la frena.
+(`deviceId`, `overrideReason`, `note`, `serials`, `scannedCode`; en `POST /incidents`, también `rawCode`; en el conteo de recepción, `lotCode`, `serial` y `rawCode`). Para la cola de la app es mejor: un 500 se reintenta y la frena.
 
 Los DTO de la petición **no se tocan**: `IdempotencyKeyFilter` hashea el DTO enlazado (`RequestHasher`), con sus espacios. Lo que cambia es el comando, que
 nadie hashea. Tampoco se corrigen las novedades ya guardadas.
@@ -102,6 +106,7 @@ Orden de las comprobaciones: el de hoy. El permiso de la ruta va antes del valid
 - Decisión tomada: `SubmitRfidCountCommand.From` también recorta `deviceId`; alternativa: dejarlo por no ser la novedad `SyncConflict`; se deshace con: esa línea; fuente: `RfidCount.Create`, que lo guarda crudo en `varchar(64)` y responde 500.
 - Decisión tomada: los comandos cuyo dominio ya recorta (`claim`, `next`, disponibilidad, turno, novedad suelta, despacho) no se recortan en `From`; alternativa: recortar en todos por uniformidad; se deshace con: un `?.Trim()` en cada uno; fuente: `WarehouseTask.RequiredDevice`, `OperatorAvailability.NormalizeDevice`, `OperatorShift.Extend`, `Incident.Report` y `DispatchOutboundOrder.cs`.
 - Decisión tomada: el `deviceId` del conteo de recepción recibe la regla del `\0`; alternativa: dejarlo fuera por no usar `MustBeADeviceId`; se deshace con: ese `.Must`; fuente: CA-2 («un `deviceId` con `\0` responde 422») y `RecordReceiptCount.cs`.
+- Decisión tomada: `note` y `rawCode` de `ReportIncidentValidator`, y `lotCode`, `serial` y `rawCode` de `RecordReceiptCountValidator`, reciben la regla del `\0` en su `RuleFor`, sin recorte nuevo; alternativa: dejarlos fuera por no llegar a `SyncConflict`; se deshace con: esos cinco `.Must`; fuente: una tarjeta Deuda no genera otra, PostgreSQL rechaza el `\0` en `text` y `jsonb`, e `Incident.Report`, `ReceiptCount.Record` y `RecordReceiptCountCommand.From` ya recortan.
 - Decisión tomada: la lista `photoFileIds` no se acota en la novedad; alternativa: rechazar más de 5 distintas antes de mirar el reclamo; se deshace con: esa comprobación en los tres handlers; fuente: son guid y no texto libre, ningún validador los mide (`ResolveEvidenceAsync` los acota después), y rechazar antes cambiaría un 409 que deja novedad por un 422 que la pierde.
 
 Alternativas de diseño descartadas:
@@ -157,7 +162,8 @@ Modificar:
 - `App/Tasks/PackTask.cs`: los cuatro `From` (`DeviceId`; `Serials` en `pack` y `unpack`).
 - `App/Tasks/DeliverTask.cs` y `App/Tasks/FinishPack.cs`: `From` (`DeviceId`).
 - `App/Control/SubmitRfidCount.cs`: `From` (`DeviceId`).
-- `App/Inbound/RecordReceiptCount.cs`: el `\0` en la regla de `DeviceId`.
+- `App/Inbound/RecordReceiptCount.cs`: el `\0` en las reglas de `DeviceId`, `LotCode`, `Serial` y `RawCode`.
+- `App/Incidents/ReportIncident.cs`: el `\0` en las reglas de `Note` y `RawCode`.
 - `UT/Tasks/OperatorTaskHandlersTests.cs`: `confirm` con el reclamo perdido, por su handler.
 - `UT/Control/RfidCountValidatorTests.cs`: el dispositivo recortado.
 - `IT/Tasks/TaskSyncConflictApiTests.cs`: dos pruebas, y `deviceId` y `overrideReason` opcionales en su `ConfirmRawAsync`.
@@ -218,7 +224,7 @@ public static IReadOnlyList<string>? Trimmed(this IReadOnlyList<string>? serials
 En `ConfirmTaskLineCommand.From` va el comentario del porqué, como el de `LotCode`. Los `.Trim()` de los handlers y de `SerialResolver.ResolveAsync` se quedan: hay pruebas y
 llamadores que arman el comando sin `From`.
 
-**3. El carácter nulo es del campo** (CA-2, CA-4). Primero, en `OperatorTextValidatorTests`, cada comando armado con su `From`. El `\0` se concatena en el cuerpo de la prueba
+**3. El carácter nulo es del campo** (CA-2, CA-4, CA-5). Primero, en `OperatorTextValidatorTests`, cada comando armado con su `From`. El `\0` se concatena en el cuerpo de la prueba
 (`"zebra" + '\0'`), no en un `InlineData`:
 
 - `ADeviceWithANullCharacterIsInvalid`: con el `\0` al principio, en medio, al final y solo → un único error, en `DeviceId`, en `confirm` y en `ChangeMyAvailabilityCommand`
@@ -228,6 +234,10 @@ llamadores que arman el comando sin `From`.
 - `ANoteWithANullCharacterIsInvalid`: `short`, `location-full` y `wrong-item` → un error, en `Note`.
 - `ASerialWithANullCharacterIsInvalid`: `take` con `["S1", "S" + '\0']` → un error, en `Serials`.
 - `AScannedCodeWithANullCharacterIsInvalid`: `wrong-item` → un error, en `ScannedCode`.
+- `AStandaloneIncidentTextWithANullCharacterIsInvalid`: `ReportIncidentCommand` válido (`LocationMismatch`, nota `Caja rota`) con el `\0` en la nota → un error, en
+  `Note`; en el código escaneado → un error, en `RawCode`; con `RawCode` nulo es válido.
+- `AReceiptTextWithANullCharacterIsInvalid`: `RecordReceiptCountCommand` válido con el `\0` en uno de los tres → un único error, en `LotCode`, `Serial` o `RawCode`; con los
+  tres nulos es válido.
 
 Cambio:
 
@@ -246,7 +256,7 @@ internal static class TextRules
 ```
 
 En `MustBeSerials` la condición es `serials is null || serials.All(TextRules.HasNoNullCharacter)`. En `CountTaskLineValidator` la regla de `LotCode` sólo cambia su lambda por el predicado.
-`ValidationErrorKeyTests` tiene que seguir en verde **sin** tocar el snapshot; si pide una línea, quedó un `RuleFor` nuevo.
+Los cinco campos de CA-5 reciben el mismo eslabón, cada uno con su mensaje. `ValidationErrorKeyTests` tiene que seguir en verde **sin** tocar el snapshot; si pide una línea, quedó un `RuleFor` nuevo.
 
 **4. El conteo por RFID** (el hermano de CA-1). Primero, en `RfidCountValidatorTests`, `TheDeviceTravelsTrimmed`: `SubmitRfidCountCommand.From` con 10 espacios + 60 caracteres
 → el validador lo acepta y `DeviceId` son los 60 caracteres. Cambio: `request.DeviceId?.Trim() ?? string.Empty`.
@@ -285,7 +295,7 @@ Al final del bloque: `TaskSyncConflictApiTests` completa, `Modules.Wms.UnitTests
 ## Lo que queda al criterio del implementador
 
 - Cómo arma el `switch` de los doce comandos y qué ids usa; agrupar casos en `Theory`.
-- El texto de los mensajes de `overrideReason`, `note`, `serials` y `scannedCode`, en español y tuteando si se dirigen a alguien. Los mensajes en inglés que ya
+- El texto de los mensajes de `overrideReason`, `note`, `serials`, `scannedCode`, `rawCode`, `lotCode` y `serial`, en español y tuteando si se dirigen a alguien. Los mensajes en inglés que ya
   están no se traducen aquí.
 - Nombres de variables locales, y si `RecordReceiptCount` se prueba en `OperatorTextValidatorTests` o en una clase de `UT/Inbound/`.
 - La redacción de `README.md` y de `wms.md`, mientras digan lo del paso 6.
