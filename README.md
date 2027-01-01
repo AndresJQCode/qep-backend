@@ -10488,12 +10488,21 @@ sin `events` y se auditan.
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
-| `POST /tasks/{id}/lines/{lineId}/count` (IK) | `{ leaseToken, locationId, lotId?, quantityCounted, occurredAt, deviceId }` | 200 la tarea |
+| `POST /tasks/{id}/lines/{lineId}/count` (IK) | `{ leaseToken, locationId, lotId?, quantityCounted, occurredAt, deviceId, lotCode? }` | 200 la tarea |
 | `POST /tasks/{id}/lines/{lineId}/location-full` (IK) | `{ leaseToken, locationId, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea con las sugerencias nuevas (T4); sólo un `Putaway` |
 
 `short` confirma lo encontrado hacia el destino planeado, cierra la línea como `Short` y deja la novedad en la misma transacción y con
 la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tipo `Count` (permiso `wms.count.perform`); `confirm` y
 `short` sobre un `Count`, y `count` sobre un `Move`, responden 422 `wms.task.invalid_transition`.
+
+**Contar por código de lote.** `lotCode` es la alternativa a `lotId` para quien sólo tiene la etiqueta: el código exacto (distingue
+mayúsculas; se le quitan los espacios de los extremos) de un lote de ese dueño y producto, y el conteo se registra igual que con su `lotId`.
+Un `lotCode` en blanco es «sin lote». Un código que no existe responde **422** `wms.lot.not_found`, también con cantidad 0, y no registra
+nada; es 422 y no el 404 de un `lotId` ajeno porque la app de bodega reintenta ese 404 en vez de darlo por rechazado. El detalle no repite
+el código ni dice cantidades o lotes. En una línea con lote fijo, un código distinto es `wms.task.lot_mismatch`, exista o no. Un
+`lotCode` de más de 64 caracteres, con el carácter nulo o junto con `lotId` responde 422 `validation.failed` con `errors.lotCode`. Un
+cuerpo sin `lotCode` tiene el mismo hash de idempotencia que antes. Un servidor anterior ignora `lotCode`, así que la app lo manda cuando
+el backend esté desplegado completo.
 
 **Lease.** `claimedBy*`, `leaseExpiresAt` y `leaseToken` sólo viajan con la tarea `InProgress`, y `leaseToken` sólo a quien la tiene. El
 lease de `Move` dura 15 minutos; la conexión al hub (spec 2026-12-01) y cada confirmación lo renuevan. `POST /tasks/{id}/heartbeat` se
@@ -10511,7 +10520,8 @@ detecta el índice único). 422 `wms.task.invalid_transition` (con `from` y `act
 tarea del pool, `Ready`, que no es el reclamo vencido de quien llama: el trabajo nuevo llega por `next`),
 `wms.task.assignee_not_eligible`, `wms.task.location_invalid`, `wms.task.location_mismatch`, `wms.task.lot_mismatch`,
 `wms.task.quantity_exceeds_remaining`, `wms.task.line_invalid`. Al crear llegan además `wms.profile.variant_unknown`,
-`wms.uom.precision_exceeded` y `wms.lot.not_found` (404); al confirmar, los del ledger (`wms.stock.insufficient`,
+`wms.uom.precision_exceeded` y `wms.lot.not_found` (404); al contar, `wms.lot.not_found` es 422 si el que no existe es el `lotCode` y
+404 si es un `lotId`; al confirmar, los del ledger (`wms.stock.insufficient`,
 `wms.location.blocked`, `wms.lot.required`, `wms.movement.occurred_at_out_of_range`…) tal cual.
 
 **Numeración.** `TSK-yyyyMMdd-NNNN`, `ADJ-…` e `INC-…` cortan el día en el huso del tenant (`ITenantClock`), no en UTC; un número ya emitido no cambia.
@@ -10760,9 +10770,10 @@ Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuest
 - **La entrada de un no esperado vale mientras el producto siga sin existencias en toda la estantería:** al aprobar y al contabilizar, si
   ya hay en cualquier ubicación física de ella (otro slot, otro ajuste igual, un movimiento), sea cual sea el dueño, lote o estado, se
   rechaza como cualquier ajuste de conteo viejo (422 `wms.adjustment.count_stale`, con recuento del slot), sin decir cantidades.
-- **Cerrar en 0 sin lote:** en un `Count` sin lote de un producto por lote, `count` con 0 y sin `lotId` se acepta si el slot no tiene
+- **Cerrar en 0 sin lote:** en un `Count` sin lote de un producto por lote, `count` con 0 y sin `lotId` ni `lotCode` se acepta si el slot no tiene
   existencias de ese dueño y producto (en ningún lote, estado ni placa): la línea cierra sin lote y no propone nada. Con existencias, o con
-  una cantidad mayor que 0, sigue siendo 422 `wms.lot.required`. La respuesta al 0 revela si hay o no existencias de ese producto en el
+  una cantidad mayor que 0, sigue siendo 422 `wms.lot.required`. Con un `lotCode` que existe, el 0 cierra **con** ese lote; con uno que no
+  existe, 422 `wms.lot.not_found`. La respuesta al 0 revela si hay o no existencias de ese producto en el
   slot, nunca la cantidad, el lote ni el estado; se acepta porque exige tener tomada esa tarea.
 - **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
   `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
