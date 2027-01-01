@@ -71,15 +71,13 @@ public sealed class WrongItemTaskLineValidator : AbstractValidator<WrongItemTask
         RuleFor(command => command.ScannedCode)
             .NotEmpty()
             .MaximumLength(ScannedCodeMaxLength)
-            .Must(TextRules.HasNoNullCharacter)
-            .WithMessage("El código escaneado tiene un carácter no válido.");
+            .MustNotHaveNullCharacter("El código escaneado");
         RuleFor(command => command.VariantId).NotEmpty();
         RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
-            .Must(TextRules.HasNoNullCharacter)
-            .WithMessage("La nota tiene un carácter no válido.");
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.OccurredAt).NotNull();
     }
 }

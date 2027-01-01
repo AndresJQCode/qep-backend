@@ -47,8 +47,7 @@ public sealed class LocationFullTaskLineValidator : AbstractValidator<LocationFu
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
-            .Must(TextRules.HasNoNullCharacter)
-            .WithMessage("La nota tiene un carácter no válido.");
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.OccurredAt).NotNull();
     }
 }

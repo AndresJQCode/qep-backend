@@ -58,13 +58,11 @@ public sealed class ReportIncidentValidator : AbstractValidator<ReportIncidentCo
         RuleFor(command => command.Note)
             .Must(note => !string.IsNullOrWhiteSpace(note) && note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note is required and has at most {Incident.NoteMaxLength} characters.")
-            .Must(TextRules.HasNoNullCharacter)
-            .WithMessage("La nota tiene un carácter no válido.");
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.RawCode)
             .Must(code => code is null || code.Trim().Length <= Incident.RawCodeMaxLength)
             .WithMessage($"The scanned code has at most {Incident.RawCodeMaxLength} characters.")
-            .Must(TextRules.HasNoNullCharacter)
-            .WithMessage("El código escaneado tiene un carácter no válido.");
+            .MustNotHaveNullCharacter("El código escaneado");
         RuleFor(command => command.Quantity).GreaterThanOrEqualTo(0m).FitsQuantityColumn().When(command => command.Quantity is not null);
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.DeviceId).MustBeADeviceId();
