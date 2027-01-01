@@ -39,9 +39,10 @@ public sealed class CountTaskLineHandlerTests
 
     private static CountTaskLineCommand Command(
         TaskWorld world, WarehouseTask task, string? lotCode, decimal counted = 7, Guid? lotId = null) =>
-        new(
-            TaskWorld.Tenant, task.Id, task.Lines[0].Id, task.LeaseToken!.Value, world.From.Value, lotId, counted, world.Now,
-            TaskWorld.Device, lotCode);
+        CountTaskLineCommand.From(
+            TaskWorld.Tenant, task.Id, task.Lines[0].Id,
+            new CountTaskLineRequest(
+                task.LeaseToken!.Value, world.From.Value, lotId, counted, world.Now, TaskWorld.Device, lotCode));
 
     private static Task<TaskDto> CountAsync(TaskWorld world, CountTaskLineCommand command) =>
         new CountTaskLineHandler(
@@ -174,7 +175,8 @@ public sealed class CountTaskLineHandlerTests
         var task = ClaimedCount(world);
         var command = CountTaskLineCommand.From(
             TaskWorld.Tenant, task.Id, task.Lines[0].Id,
-            new CountTaskLineRequest(Guid.NewGuid(), world.From.Value, null, 7, world.Now, TaskWorld.Device, "L1"));
+            new CountTaskLineRequest(
+                Guid.NewGuid(), world.From.Value, null, 7, world.Now, TaskWorld.Device, $"{new string(' ', 5000)}L1  "));
 
         await Assert.ThrowsAsync<TaskLeaseLostException>(() => CountAsync(world, command));
 

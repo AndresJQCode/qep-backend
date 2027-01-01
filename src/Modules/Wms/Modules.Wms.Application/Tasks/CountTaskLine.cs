@@ -32,7 +32,8 @@ public sealed record CountTaskLineCommand(
             request.QuantityCounted,
             request.OccurredAt,
             request.DeviceId ?? string.Empty,
-            request.LotCode);
+            // Recortado aquí: la novedad SyncConflict guarda el comando entero, y no debe pasar de lo que mide el validador.
+            request.LotCode?.Trim());
     }
 }
 
@@ -126,7 +127,7 @@ public sealed class CountTaskLineHandler(
 
         // El código escaneado se resuelve a su id y sigue el mismo camino que un lotId. Un código que no existe nunca se trata como
         // «sin lote»: con 0 cerraría la línea escondiendo lo que el operario sí escaneó. El detalle no dice qué lotes hay (es a ciegas).
-        var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode.Trim();
+        var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode;
         var scanned = code is null
             ? command.LotId
             : await TaskLotRules.FindByCodeAsync(
