@@ -54,7 +54,9 @@ public sealed class ConfirmTaskLineValidator : AbstractValidator<ConfirmTaskLine
         RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.OverrideReason)
             .Must(reason => reason is null || reason.Trim().Length <= OverrideReasonMaxLength)
-            .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.");
+            .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.")
+            .Must(TextRules.HasNoNullCharacter)
+            .WithMessage("El motivo del cambio tiene un carácter no válido.");
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }

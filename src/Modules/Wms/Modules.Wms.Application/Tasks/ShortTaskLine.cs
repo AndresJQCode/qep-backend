@@ -57,7 +57,9 @@ public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineComm
             .WithMessage($"The incident type is one of: {string.Join(", ", Enum.GetNames<IncidentType>())}.");
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
+            .Must(TextRules.HasNoNullCharacter)
+            .WithMessage("La nota tiene un carácter no válido.");
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }

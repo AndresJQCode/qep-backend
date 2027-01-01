@@ -84,5 +84,7 @@ public static class SerialValidationExtensions
         rule.Must(serials => serials is null
                 || (serials.Count <= SerialResolver.MaxPerRequest
                     && serials.All(serial => !string.IsNullOrWhiteSpace(serial) && serial.Trim().Length <= SerialUnit.MaxLength)))
-            .WithMessage($"Each serial is not empty and has at most {SerialUnit.MaxLength} characters, at most {SerialResolver.MaxPerRequest} per request.");
+            .WithMessage($"Each serial is not empty and has at most {SerialUnit.MaxLength} characters, at most {SerialResolver.MaxPerRequest} per request.")
+            .Must(serials => serials is null || serials.All(TextRules.HasNoNullCharacter))
+            .WithMessage("Una serie tiene un carácter no válido.");
 }

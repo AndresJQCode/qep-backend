@@ -50,7 +50,7 @@ public sealed class CountTaskLineValidator : AbstractValidator<CountTaskLineComm
             .WithMessage($"El código del lote tiene a lo sumo {Lot.CodeMaxLength} caracteres.");
         // PostgreSQL no admite el carácter nulo en text ni en jsonb: sin esto saldría como 500.
         RuleFor(command => command.LotCode)
-            .Must(code => code is null || !code.Contains('\0', StringComparison.Ordinal))
+            .Must(TextRules.HasNoNullCharacter)
             .WithMessage("El código del lote tiene un carácter no válido.");
         RuleFor(command => command.LotCode)
             .Must((command, code) => command.LotId is null || string.IsNullOrWhiteSpace(code))
