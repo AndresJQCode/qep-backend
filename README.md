@@ -10550,7 +10550,8 @@ Una **novedad** (`Incident`) es algo que el operario o el sistema encontró dist
   Quien reportó una novedad no la acepta en el stock (`wms.incident.self_resolution`).
 - **`SyncConflict`.** Una acción de línea (`confirm`, `short`, `count`) que llega con el lease perdido se rechaza con 409
   `wms.task.lease_lost`, pero el hecho físico queda como novedad (se confirma antes del 409; quien nunca reclamó la tarea no deja
-  novedad). Reintentar con la misma clave no la duplica.
+  novedad). Reintentar con la misma clave no la duplica. La novedad guarda los textos sin los espacios de los extremos, y un texto con el
+  carácter nulo responde 422 `validation.failed` y no deja novedad.
 - **El `Count` es a ciegas.** Un `ShortMove` o un `LocationMismatch` con ubicación y variante genera, en la misma transacción, un
   `Count` de esa clave de stock (o se enlaza al que ya está abierto: `count-key`). Una variante de series no genera `Count`. El operario
   no recibe lo esperado: la línea trae lo planeado en cero y el servidor lee el saldo al contar. Quien reportó el faltante no cuenta su
