@@ -98,6 +98,19 @@ public sealed class RfidCountValidatorTests
         Assert.True(Submit(deviceId: new string('d', 64)).IsValid);
     }
 
+    // El validador mide recortado y el conteo guarda el comando en varchar(64): lo de los extremos no debe llegar a la columna.
+    [Fact]
+    public void TheDeviceTravelsTrimmed()
+    {
+        var device = new string('d', 60);
+        var command = SubmitRfidCountCommand.From(
+            Tenant, Warehouse,
+            new SubmitRfidCountRequest(Guid.CreateVersion7(), [], null, Now, new string(' ', 10) + device));
+
+        Assert.True(new SubmitRfidCountValidator().Validate(command).IsValid);
+        Assert.Equal(device, command.DeviceId);
+    }
+
     [Fact]
     public void PlacementsAreOptionalAndOnePerVariant()
     {

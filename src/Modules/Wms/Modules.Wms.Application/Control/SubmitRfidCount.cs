@@ -30,7 +30,7 @@ public sealed record SubmitRfidCountCommand(
             request.Epcs,
             request.Quantities ?? [],
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
+            request.DeviceId?.Trim() ?? string.Empty,
             request.Placements ?? []);
     }
 }
