@@ -52,10 +52,10 @@ public sealed record WrongItemTaskLineCommand(
             request.LotId,
             request.Quantity,
             request.ToControl,
-            request.Note,
+            request.Note?.Trim(),
             request.PhotoFileIds,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 

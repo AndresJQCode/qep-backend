@@ -29,7 +29,7 @@ public sealed record DeliverTaskCommand(
     public static DeliverTaskCommand From(Guid tenantId, Guid taskId, DeliverTaskRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new(tenantId, taskId, request.LeaseToken, request.ToLocationId, request.OccurredAt, request.DeviceId ?? string.Empty);
+        return new(tenantId, taskId, request.LeaseToken, request.ToLocationId, request.OccurredAt, request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 

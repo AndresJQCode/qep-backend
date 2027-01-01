@@ -75,6 +75,11 @@ public sealed class SerialResolver(IVariantProfileRepository profiles, ISerialUn
 /// mapa <c>errors</c>), y a lo sumo <see cref="SerialResolver.MaxPerRequest"/> por petición.</summary>
 public static class SerialValidationExtensions
 {
+    /// <summary>La lista como la lleva el comando: cada serie recortada. Un elemento nulo del cuerpo queda vacío, para que lo atrape
+    /// <see cref="MustBeSerials{T}"/>.</summary>
+    public static IReadOnlyList<string>? Trimmed(this IReadOnlyList<string>? serials) =>
+        serials is null ? null : [.. serials.Select(serial => serial?.Trim() ?? string.Empty)];
+
     public static IRuleBuilderOptions<T, IReadOnlyList<string>?> MustBeSerials<T>(this IRuleBuilder<T, IReadOnlyList<string>?> rule) =>
         rule.Must(serials => serials is null
                 || (serials.Count <= SerialResolver.MaxPerRequest

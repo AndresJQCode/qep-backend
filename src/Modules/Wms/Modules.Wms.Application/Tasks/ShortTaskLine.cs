@@ -36,11 +36,11 @@ public sealed record ShortTaskLineCommand(
             request.QuantityFound,
             request.LotId,
             request.IncidentType ?? string.Empty,
-            request.Note,
+            request.Note?.Trim(),
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
+            request.DeviceId?.Trim() ?? string.Empty,
             request.PhotoFileIds,
-            request.Serials);
+            request.Serials.Trimmed());
     }
 }
 

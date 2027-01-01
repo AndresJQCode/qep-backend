@@ -31,7 +31,7 @@ public sealed record CountTaskLineCommand(
             request.LotId,
             request.QuantityCounted,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
+            request.DeviceId?.Trim() ?? string.Empty,
             // Recortado aquí: la novedad SyncConflict guarda el comando entero, y no debe pasar de lo que mide el validador.
             request.LotCode?.Trim());
     }

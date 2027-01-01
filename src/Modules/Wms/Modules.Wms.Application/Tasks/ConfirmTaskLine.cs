@@ -35,10 +35,11 @@ public sealed record ConfirmTaskLineCommand(
             request.ToLocationId,
             request.LotId,
             request.Quantity,
-            request.OverrideReason,
+            // Los textos van recortados como los mide el validador: la novedad SyncConflict guarda el comando entero.
+            request.OverrideReason?.Trim(),
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
-            request.Serials);
+            request.DeviceId?.Trim() ?? string.Empty,
+            request.Serials.Trimmed());
     }
 }
 
