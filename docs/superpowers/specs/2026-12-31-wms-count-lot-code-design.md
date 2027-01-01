@@ -29,14 +29,16 @@ Evidencia: ninguna
 
 ## Diseño
 
+**Cambió en la revisión:** `From` recorta `lotCode` (antes pasaba crudo y el `Trim` era del handler), para que la novedad `SyncConflict` no guarde
+más de lo que midió el validador; y no hay `TaskLotRules.FindByCodeAsync`: el handler llama `ILotRepository.FindAsync` directo.
+
 Cambio sólo en Application: sin migración, ruta, permiso, código de error, puerto ni módulo nuevos.
 
 | Pieza | Capa | Patrón |
 | --- | --- | --- |
 | `CountTaskLineRequest.LotCode`, último y opcional, con `JsonIgnore` si es nulo | Application, `Tasks` | `SubmitRfidCountRequest.Placements` |
-| `CountTaskLineCommand.LotCode`, último y opcional; `From` lo pasa tal cual | Application, `Tasks` | `From` de hoy |
+| `CountTaskLineCommand.LotCode`, último y opcional; `From` lo pasa recortado | Application, `Tasks` | `From` de hoy |
 | Reglas de `lotCode` en `CountTaskLineValidator` | Application, `Tasks` | `RecordReceiptCountValidator` |
-| `TaskLotRules.FindByCodeAsync` | Application, `Tasks` | `TaskLotRules.EnsureLotAsync`, sobre `ILotRepository.FindAsync` |
 | Resolver el código en `CountTaskLineHandler.ApplyAsync` | Application, `Tasks` | El handler que ya tiene las reglas de lote |
 
 ### Contrato
@@ -122,7 +124,7 @@ Alternativas de diseño descartadas:
 | --- | --- |
 | `LotCode` en el DTO | `App/Control/RfidCountDtos.cs` (`SubmitRfidCountRequest.Placements`) |
 | Validación del código | `App/Inbound/RecordReceiptCount.cs` (`LotCode`, largo después del `Trim`) y `src/Modules/Messaging/Modules.Messaging.Application/SearchMessages.cs` (`\0`) |
-| `FindByCodeAsync` | `App/Tasks/TaskLotRules.cs` (`EnsureLotAsync`) |
+| Buscar el lote por código | `App/Inbound/ReceivingCountRules.cs` (`ILotRepository.FindAsync`) |
 | 422 con un código `…not_found` | `App/Warehousing/RenderLocationLabels.cs` |
 | Blanco es nulo, y `Trim` | `App/Inbound/ReceivingCountRules.cs` |
 | Prueba del hash | `UT/Control/RfidCountValidatorTests.cs` (`ABodyWithoutPlacementsKeepsItsHash`) |
@@ -151,7 +153,6 @@ Modificar:
 
 - `App/Tasks/TaskDtos.cs`: `LotCode` en `CountTaskLineRequest` y su comentario.
 - `App/Tasks/CountTaskLine.cs`: comando, `From`, validador y handler.
-- `App/Tasks/TaskLotRules.cs`: `FindByCodeAsync`.
 - `UT/Tasks/TaskWorld.Reads.cs`: `FakeLots.FindAsync` (hoy lanza `NotSupportedException`) y el seguimiento de la variante en `FakeProfiles`.
 - `tests/ArchitectureTests/ArchitectureTests/ValidationErrorKeys.snapshot.txt`: la clave `lotCode` de `CountTaskLineValidator`, entre `deviceId` y `occurredAt`.
 - `IT/Tasks/TaskApiSupport.cs`: `CountByCodeBody`, aparte de `CountBody`, que queda sin `lotCode` a propósito: es el cuerpo viejo.
@@ -201,8 +202,8 @@ public sealed record CountTaskLineRequest(
 - `TheLotIdAndItsCodeDoNotTravelTogether`: los dos con valor → un error, en `LotCode`.
 - `ValidationErrorKeyTests` falla hasta agregar la línea al snapshot.
 
-Cambio: `string? LotCode = null` al final de `CountTaskLineCommand` (así `QuantityColumnValidatorTests` compila igual), `From` lo pasa, y en el validador las
-tres reglas sobre `command.LotCode`, con mensaje propio y en el estilo de los vecinos. El comando guarda el texto crudo; el `Trim` es del handler.
+Cambio: `string? LotCode = null` al final de `CountTaskLineCommand` (así `QuantityColumnValidatorTests` compila igual), `From` lo pasa recortado, y en el validador las
+tres reglas sobre `command.LotCode`, con mensaje propio y en el estilo de los vecinos. El comando guarda el texto ya recortado (cambió en la revisión).
 
 **3. El handler** (CA-1 a CA-5). Primero, en `CountTaskLineHandlerTests`, con `TaskWorld`, `WmsPermissions.CountPerform` agregado a `Permissions`, una
 tarea `Count` tomada por `TaskWorld.Member` y la variante por lote, salvo que se diga otra cosa:
@@ -225,16 +226,11 @@ tarea `Count` tomada por `TaskWorld.Member` y la variante por lote, salvo que se
 Cambio:
 
 ```csharp
-// TaskLotRules: el lote con ese código, del mismo dueño y variante; nulo si no existe. No bloquea nada.
-public static async Task<Guid?> FindByCodeAsync(
-    ILotRepository lots, Guid tenantId, Guid ownerId, Guid variantId, string code, CancellationToken cancellationToken);
-
 // CountTaskLineHandler.ApplyAsync, después de la comprobación de serie:
-var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode.Trim();
+var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode; // From ya lo recortó
 var scanned = code is null
     ? command.LotId
-    : await TaskLotRules.FindByCodeAsync(
-        lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), code, cancellationToken);
+    : (await lots.FindAsync(command.TenantId, task.OwnerId.Value, line.RequireVariant(), code, cancellationToken))?.Id.Value;
 if (code is not null && scanned is null && line.LotId is null)
 {
     throw new WmsDomainException(

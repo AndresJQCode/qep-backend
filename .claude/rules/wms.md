@@ -636,9 +636,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   dueño y producto (`BlindCountOnHand.HasNoneAsync`); con existencias, 422 `wms.lot.required` sin decir cuánto ni de qué lote. **Esa
   respuesta revela si hay o no existencias de ese producto en el slot** (nunca la cantidad, el lote ni el estado) y se acepta porque
   exige tener tomada esa tarea: no la muevas a una ruta que responda sin ella.
-- **`count` por código de lote** (997): `lotCode` se resuelve a un id con `TaskLotRules.FindByCodeAsync` y sigue el camino del `lotId`; no
+- **`count` por código de lote** (997): `lotCode` se resuelve a un id con `ILotRepository.FindAsync` y sigue el camino del `lotId`; no
   copies las comprobaciones de lote en otra rama. Un código que no existe es **422** `wms.lot.not_found` (no el 404 de un `lotId` ajeno: la
   app de bodega reintenta ese 404 y frena la cola), nunca «sin lote» (con 0 cerraría la tarea y escondería lo escaneado), y el detalle no
   repite el código ni dice lotes o cantidades. `CountTaskLineRequest.LotCode` lleva `JsonIgnore(WhenWritingNull)` porque el hash de
   idempotencia sale del DTO: sin él, un conteo encolado que reintente tras el despliegue recibe 409 `wms.idempotency_key_reused`. El comando
-  no lo lleva: la novedad `SyncConflict` guarda el código escaneado.
+  no lo lleva: la novedad `SyncConflict` guarda el código escaneado. El código se recorta en `CountTaskLineCommand.From`, no en el handler,
+  para que `raw_payload` no guarde más de lo que midió el validador. **Límite aceptado:** quien tiene tomada la tarea puede distinguir si un
+  código de lote existe para ese dueño y producto en la empresa (también sin cerrar la línea, con un `occurredAt` fuera de la ventana), nunca
+  si está en el slot, cuánto hay ni nada de otra empresa.
