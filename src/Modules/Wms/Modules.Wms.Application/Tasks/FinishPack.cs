@@ -20,7 +20,7 @@ public sealed record FinishPackCommand(Guid TenantId, Guid TaskId, Guid LeaseTok
     public static FinishPackCommand From(Guid tenantId, Guid taskId, FinishPackRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new(tenantId, taskId, request.LeaseToken, request.OccurredAt, request.DeviceId ?? string.Empty);
+        return new(tenantId, taskId, request.LeaseToken, request.OccurredAt, request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 

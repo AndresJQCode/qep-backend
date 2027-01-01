@@ -31,7 +31,7 @@ public sealed record CountTaskLineCommand(
             request.LotId,
             request.QuantityCounted,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
+            request.DeviceId?.Trim() ?? string.Empty,
             // Recortado aquí: la novedad SyncConflict guarda el comando entero, y no debe pasar de lo que mide el validador.
             request.LotCode?.Trim());
     }
@@ -50,8 +50,7 @@ public sealed class CountTaskLineValidator : AbstractValidator<CountTaskLineComm
             .WithMessage($"El código del lote tiene a lo sumo {Lot.CodeMaxLength} caracteres.");
         // PostgreSQL no admite el carácter nulo en text ni en jsonb: sin esto saldría como 500.
         RuleFor(command => command.LotCode)
-            .Must(code => code is null || !code.Contains('\0', StringComparison.Ordinal))
-            .WithMessage("El código del lote tiene un carácter no válido.");
+            .MustNotHaveNullCharacter("El código del lote");
         RuleFor(command => command.LotCode)
             .Must((command, code) => command.LotId is null || string.IsNullOrWhiteSpace(code))
             .WithMessage("Manda el lote o su código, no los dos.");

@@ -68,13 +68,16 @@ public sealed class RecordReceiptCountValidator : AbstractValidator<RecordReceip
             .WithMessage($"The condition must be one of: {string.Join(", ", Enum.GetNames<ReceiptCondition>())}.");
         RuleFor(command => command.RawCode)
             .Must(code => code is null || code.Trim().Length <= Incident.RawCodeMaxLength)
-            .WithMessage($"The scanned code has at most {Incident.RawCodeMaxLength} characters.");
+            .WithMessage($"The scanned code has at most {Incident.RawCodeMaxLength} characters.")
+            .MustNotHaveNullCharacter("El código escaneado");
         RuleFor(command => command.DeviceId)
             .Must(device => device is null || device.Trim().Length <= WarehouseTask.DeviceIdMaxLength)
-            .WithMessage($"The device id has at most {WarehouseTask.DeviceIdMaxLength} characters.");
+            .WithMessage($"The device id has at most {WarehouseTask.DeviceIdMaxLength} characters.")
+            .MustNotHaveNullCharacter("El identificador del dispositivo");
         RuleFor(command => command.LotCode)
             .Must(code => code is null || code.Trim().Length <= Lot.CodeMaxLength)
-            .WithMessage($"The lot code has at most {Lot.CodeMaxLength} characters.");
+            .WithMessage($"The lot code has at most {Lot.CodeMaxLength} characters.")
+            .MustNotHaveNullCharacter("El código del lote");
         RuleFor(command => command)
             .Must(command => !command.LotUnknown || (string.IsNullOrWhiteSpace(command.LotCode) && command.ExpiresOn is null))
             .WithName("LotUnknown")
@@ -83,7 +86,8 @@ public sealed class RecordReceiptCountValidator : AbstractValidator<RecordReceip
         // Spec serie §5.5: una serie vacía o más larga que la columna es del campo, no del dominio.
         RuleFor(command => command.Serial)
             .Must(serial => serial is null || (serial.Length > 0 && serial.Length <= SerialUnit.MaxLength))
-            .WithMessage($"The serial is not empty and has at most {SerialUnit.MaxLength} characters.");
+            .WithMessage($"The serial is not empty and has at most {SerialUnit.MaxLength} characters.")
+            .MustNotHaveNullCharacter("La serie");
     }
 }
 

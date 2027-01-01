@@ -41,7 +41,7 @@ public sealed record OpenHandlingUnitCommand(
     public static OpenHandlingUnitCommand From(Guid tenantId, Guid taskId, OpenHandlingUnitRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new(tenantId, taskId, request.LeaseToken, request.LocationId, request.OccurredAt, request.DeviceId ?? string.Empty);
+        return new(tenantId, taskId, request.LeaseToken, request.LocationId, request.OccurredAt, request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 
@@ -62,7 +62,7 @@ public sealed record PackTaskLineCommand(
         ArgumentNullException.ThrowIfNull(request);
         return new(
             tenantId, taskId, lineId, request.LeaseToken, request.HandlingUnitId, request.LotId, request.Quantity, request.OccurredAt,
-            request.DeviceId ?? string.Empty, request.Serials);
+            request.DeviceId?.Trim() ?? string.Empty, request.Serials.Trimmed());
     }
 }
 
@@ -82,7 +82,7 @@ public sealed record UnpackTaskLineCommand(
         ArgumentNullException.ThrowIfNull(request);
         return new(
             tenantId, taskId, lineId, request.LeaseToken, request.HandlingUnitId, request.Quantity, request.OccurredAt,
-            request.DeviceId ?? string.Empty, request.Serials);
+            request.DeviceId?.Trim() ?? string.Empty, request.Serials.Trimmed());
     }
 }
 
@@ -92,7 +92,7 @@ public sealed record CloseHandlingUnitCommand(
     public static CloseHandlingUnitCommand From(Guid tenantId, Guid taskId, Guid handlingUnitId, CloseHandlingUnitRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new(tenantId, taskId, handlingUnitId, request.LeaseToken, request.OccurredAt, request.DeviceId ?? string.Empty);
+        return new(tenantId, taskId, handlingUnitId, request.LeaseToken, request.OccurredAt, request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 

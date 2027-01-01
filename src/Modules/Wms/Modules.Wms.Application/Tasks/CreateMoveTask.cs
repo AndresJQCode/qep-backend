@@ -49,7 +49,8 @@ public sealed class CreateMoveTaskValidator : AbstractValidator<CreateMoveTaskCo
             .InclusiveBetween(WarehouseTask.MinPriority, WarehouseTask.MaxPriority);
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= WarehouseTask.NoteMaxLength)
-            .WithMessage($"The note has at most {WarehouseTask.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {WarehouseTask.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.Lines)
             .Must(lines => lines.Count is >= 1 and <= WarehouseTask.MaxLines)
             .WithMessage($"A task has between 1 and {WarehouseTask.MaxLines} lines.");

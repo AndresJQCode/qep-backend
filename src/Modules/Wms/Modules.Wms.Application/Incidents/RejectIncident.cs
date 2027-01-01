@@ -24,7 +24,8 @@ public sealed class RejectIncidentValidator : AbstractValidator<RejectIncidentCo
     {
         RuleFor(command => command.Note)
             .Must(note => !string.IsNullOrWhiteSpace(note) && note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note is required and has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note is required and has at most {Incident.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
     }
 }
 

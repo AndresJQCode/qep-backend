@@ -1,7 +1,9 @@
+using System.Text.Json.Nodes;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 
@@ -225,6 +227,28 @@ public sealed class OperatorTaskHandlersTests
         Assert.False(error.Resumable);
         Assert.Equal(false, error.ProblemExtensions["resumable"]);
         Assert.Empty(world.Posted);
+    }
+
+    [Fact]
+    public async Task ALostClaimKeepsTheTrimmedTexts()
+    {
+        var world = new TaskWorld();
+        var (task, _) = ClaimedByCaller(world);
+        var spaces = new string(' ', 5000);
+        var command = ConfirmTaskLineCommand.From(
+            TaskWorld.Tenant, task.Id, task.Lines[0].Id,
+            new ConfirmTaskLineRequest(
+                Guid.NewGuid(), world.From.Value, world.To.Value, null, 5, $"{spaces}Bin lleno  ", world.Now, $"{spaces}zebra-01"));
+
+        await Assert.ThrowsAsync<TaskLeaseLostException>(() => ConfirmAsync(world, command));
+
+        var incident = Assert.Single(world.Incidents);
+        Assert.Equal(IncidentType.SyncConflict, incident.Type);
+        var payload = JsonNode.Parse(incident.RawPayload!)!.AsObject();
+        Assert.Equal(
+            ("Bin lleno", "zebra-01", "confirm"),
+            (payload["overrideReason"]?.GetValue<string>(), payload["deviceId"]?.GetValue<string>(), payload["action"]!.GetValue<string>()));
+        Assert.False(payload.ContainsKey("leaseToken"));
     }
 
     [Fact]

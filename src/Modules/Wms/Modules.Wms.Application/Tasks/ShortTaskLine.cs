@@ -36,11 +36,11 @@ public sealed record ShortTaskLineCommand(
             request.QuantityFound,
             request.LotId,
             request.IncidentType ?? string.Empty,
-            request.Note,
+            request.Note?.Trim(),
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
+            request.DeviceId?.Trim() ?? string.Empty,
             request.PhotoFileIds,
-            request.Serials);
+            request.Serials.Trimmed());
     }
 }
 
@@ -57,7 +57,8 @@ public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineComm
             .WithMessage($"The incident type is one of: {string.Join(", ", Enum.GetNames<IncidentType>())}.");
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }

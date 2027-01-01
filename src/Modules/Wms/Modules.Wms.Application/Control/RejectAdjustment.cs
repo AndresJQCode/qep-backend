@@ -22,7 +22,8 @@ public sealed class RejectAdjustmentValidator : AbstractValidator<RejectAdjustme
     {
         RuleFor(command => command.Note)
             .Must(note => !string.IsNullOrWhiteSpace(note) && note.Trim().Length <= Adjustment.NoteMaxLength)
-            .WithMessage($"The note is required and has at most {Adjustment.NoteMaxLength} characters.");
+            .WithMessage($"The note is required and has at most {Adjustment.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
     }
 }
 

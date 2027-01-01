@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.IntegrationTests.Availability;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Incidents.IncidentTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -40,7 +41,8 @@ public sealed class TaskSyncConflictApiTests
     }
 
     private static async Task<HttpResponseMessage> ConfirmRawAsync(
-        HttpClient client, Floor floor, string? key, decimal quantity = 2, DateTimeOffset? occurredAt = null, Guid? taskId = null)
+        HttpClient client, Floor floor, string? key, decimal quantity = 2, DateTimeOffset? occurredAt = null, Guid? taskId = null,
+        string deviceId = "zebra-01", string? overrideReason = null)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Post, $"{TasksUrl()}/{taskId ?? floor.Task.Id}/lines/{floor.Task.Lines[0].Id}/confirm")
@@ -52,7 +54,8 @@ public sealed class TaskSyncConflictApiTests
                 toLocationId = floor.Task.Lines[0].ToLocationId,
                 quantity,
                 occurredAt = occurredAt ?? DateTimeOffset.UtcNow,
-                deviceId = "zebra-01",
+                deviceId,
+                overrideReason,
             }),
         };
         if (key is not null)
@@ -301,6 +304,49 @@ public sealed class TaskSyncConflictApiTests
         Assert.Equal(DateTimeOffset.UtcNow, conflict.ReportedAt, TimeSpan.FromMinutes(2));
         var payload = JsonNode.Parse(conflict.RawPayload!)!.AsObject();
         Assert.Equal(ancient, payload["occurredAt"]!.GetValue<DateTimeOffset>(), TimeSpan.FromSeconds(1));
+    }
+
+    // Los validadores miden recortado y la novedad guarda el comando entero: lo de los extremos no debe llegar a la base.
+    [Fact]
+    public async Task AConflictStoresTheTextsTrimmed()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var floor = await ArrangeReassignedAsync(database, factory);
+        using var _c = floor.ClientA;
+        var spaces = new string(' ', 5000);
+
+        var response = await ConfirmRawAsync(
+            floor.ClientA, floor, Guid.NewGuid().ToString(),
+            deviceId: spaces + "zebra-01" + spaces, overrideReason: spaces + "Bin lleno" + spaces);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("wms.task.lease_lost", await CodeOfAsync(response));
+        var conflict = Assert.Single(await IncidentsOfTaskAsync(database, floor.Task.Id));
+        var payload = JsonNode.Parse(conflict.RawPayload!)!.AsObject();
+        Assert.Equal("zebra-01", payload["deviceId"]!.GetValue<string>());
+        Assert.Equal("Bin lleno", payload["overrideReason"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("deviceId")]
+    [InlineData("overrideReason")]
+    public async Task ATextWithANullCharacterIs422AndLeavesNoConflict(string field)
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var floor = await ArrangeReassignedAsync(database, factory);
+        using var _c = floor.ClientA;
+
+        var response = await ConfirmRawAsync(
+            floor.ClientA, floor, Guid.NewGuid().ToString(),
+            deviceId: field == "deviceId" ? "zebra" + '\0' : "zebra-01",
+            overrideReason: field == "overrideReason" ? "Bin" + '\0' : null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation.failed", await CodeOfAsync(response));
+        Assert.Equal([field], await AvailabilityApiSupport.ErrorKeysAsync(response));
+        Assert.Empty(await IncidentsOfTaskAsync(database, floor.Task.Id));
     }
 
     // Sólo quien tuvo el reclamo deja novedad: B nunca reclamó esta tarea.

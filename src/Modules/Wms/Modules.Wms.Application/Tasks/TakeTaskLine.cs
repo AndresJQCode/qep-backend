@@ -30,8 +30,8 @@ public sealed record TakeTaskLineCommand(
             request.LotId,
             request.Quantity,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
-            request.Serials);
+            request.DeviceId?.Trim() ?? string.Empty,
+            request.Serials.Trimmed());
     }
 }
 

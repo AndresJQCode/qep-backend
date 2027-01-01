@@ -412,7 +412,8 @@ public sealed class TaskIncidentRecorder(
         return incident;
     }
 
-    /// <summary>La acción que llegó con un lease perdido, tal cual llegó (DA-48), sin el <c>leaseToken</c>. Si esa
+    /// <summary>La acción que llegó con un lease perdido (DA-48): el comando, con los textos que su <c>From</c> recorta ya sin los espacios
+    /// de los extremos, y sin el <c>leaseToken</c>. Si esa
     /// <c>Idempotency-Key</c> ya dejó su novedad no agrega otra. No guarda: el runner confirma la transacción con sólo esto y después
     /// responde 409. Una línea que no es de la tarea no pone sujeto de línea: la tarea existe y lo que importa es el hecho físico.
     /// El lote que viaja en la acción queda sólo en el JSON: la FK de la novedad al lote no mira el tenant y un id cualquiera

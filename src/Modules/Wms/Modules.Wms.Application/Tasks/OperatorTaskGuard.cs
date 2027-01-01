@@ -73,5 +73,6 @@ internal static class TaskDeviceRules
 {
     public static IRuleBuilderOptions<T, string> MustBeADeviceId<T>(this IRuleBuilder<T, string> rule) =>
         rule.Must(device => !string.IsNullOrWhiteSpace(device) && device.Trim().Length <= WarehouseTask.DeviceIdMaxLength)
-            .WithMessage($"The device id is required and has at most {WarehouseTask.DeviceIdMaxLength} characters.");
+            .WithMessage($"The device id is required and has at most {WarehouseTask.DeviceIdMaxLength} characters.")
+            .MustNotHaveNullCharacter("El identificador del dispositivo");
 }

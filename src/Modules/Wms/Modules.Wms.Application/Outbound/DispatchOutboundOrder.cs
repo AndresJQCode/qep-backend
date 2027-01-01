@@ -54,10 +54,12 @@ public sealed class DispatchOutboundOrderValidator : AbstractValidator<DispatchO
             .WithMessage("Hay placas repetidas.");
         RuleFor(command => command.CarrierName)
             .Must(name => name is null || name.Trim().Length <= OutboundOrder.CarrierNameMaxLength)
-            .WithMessage($"La transportadora tiene máximo {OutboundOrder.CarrierNameMaxLength} caracteres.");
+            .WithMessage($"La transportadora tiene máximo {OutboundOrder.CarrierNameMaxLength} caracteres.")
+            .MustNotHaveNullCharacter("La transportadora");
         RuleFor(command => command.TrackingNumber)
             .Must(number => number is null || number.Trim().Length <= OutboundOrder.TrackingNumberMaxLength)
-            .WithMessage($"La guía tiene máximo {OutboundOrder.TrackingNumberMaxLength} caracteres.");
+            .WithMessage($"La guía tiene máximo {OutboundOrder.TrackingNumberMaxLength} caracteres.")
+            .MustNotHaveNullCharacter("La guía");
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.DeviceId!).MustBeADeviceId().When(command => command.DeviceId is not null);
     }
