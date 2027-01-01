@@ -15,7 +15,8 @@ public sealed record CountTaskLineCommand(
     Guid? LotId,
     decimal QuantityCounted,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    string? LotCode = null) : ICommand<TaskDto>
 {
     public static CountTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, CountTaskLineRequest request)
     {
@@ -30,7 +31,9 @@ public sealed record CountTaskLineCommand(
             request.LotId,
             request.QuantityCounted,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            // Recortado aquí: la novedad SyncConflict guarda el comando entero, y no debe pasar de lo que mide el validador.
+            request.LotCode?.Trim());
     }
 }
 
@@ -42,6 +45,16 @@ public sealed class CountTaskLineValidator : AbstractValidator<CountTaskLineComm
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.QuantityCounted).GreaterThanOrEqualTo(0m).FitsQuantityColumn();
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.LotCode)
+            .Must(code => code is null || code.Trim().Length <= Lot.CodeMaxLength)
+            .WithMessage($"El código del lote tiene a lo sumo {Lot.CodeMaxLength} caracteres.");
+        // PostgreSQL no admite el carácter nulo en text ni en jsonb: sin esto saldría como 500.
+        RuleFor(command => command.LotCode)
+            .Must(code => code is null || !code.Contains('\0', StringComparison.Ordinal))
+            .WithMessage("El código del lote tiene un carácter no válido.");
+        RuleFor(command => command.LotCode)
+            .Must((command, code) => command.LotId is null || string.IsNullOrWhiteSpace(code))
+            .WithMessage("Manda el lote o su código, no los dos.");
     }
 }
 
@@ -112,12 +125,25 @@ public sealed class CountTaskLineHandler(
                 WmsErrorCodes.SerialRequired, "Esta variante se controla por series: no se cuenta por cantidad, el supervisor la resuelve.");
         }
 
-        if (line.LotId is { } fixedLot && command.LotId is { } scannedFixed && scannedFixed != fixedLot.Value)
+        // El código escaneado se resuelve a su id y sigue el mismo camino que un lotId. Un código que no existe nunca se trata como
+        // «sin lote»: con 0 cerraría la línea escondiendo lo que el operario sí escaneó. El detalle no dice qué lotes hay (es a ciegas).
+        var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode;
+        var scanned = code is null
+            ? command.LotId
+            : (await lots.FindAsync(command.TenantId, task.OwnerId.Value, line.RequireVariant(), code, cancellationToken))?.Id.Value;
+        if (code is not null && scanned is null && line.LotId is null)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.LotNotFound, "Ese código de lote no existe para este producto. Revisa la etiqueta y vuelve a escanear.");
+        }
+
+        // Con lote fijo, un código que no existe tampoco es el de la línea.
+        if (line.LotId is { } fixedLot && (code is not null || scanned is not null) && scanned != fixedLot.Value)
         {
             throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "El lote escaneado no es el de la línea.");
         }
 
-        var lot = line.LotId?.Value ?? command.LotId;
+        var lot = line.LotId?.Value ?? scanned;
 
         // Sin lote no hay saldo que comparar, y se propondría un ajuste que el ledger rechazaría al contabilizar. La excepción es un cero
         // donde el sistema no tiene nada del producto (la tarea de un no esperado): se compara cero con cero y no se propone nada. Con
@@ -131,10 +157,11 @@ public sealed class CountTaskLineHandler(
             throw new WmsDomainException(WmsErrorCodes.LotRequired, "Esta variante se controla por lote: escanea el lote que contaste.");
         }
 
-        if (line.LotId is null && command.LotId is { } scanned)
+        // Sólo el id que vino en el cuerpo: el resuelto por código ya es de este dueño y variante.
+        if (line.LotId is null && command.LotId is { } sentLot)
         {
             await TaskLotRules.EnsureLotAsync(
-                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), scanned, cancellationToken);
+                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), sentLot, cancellationToken);
         }
 
         task.RecordCount(
