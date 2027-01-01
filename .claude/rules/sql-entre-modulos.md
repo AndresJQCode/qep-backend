@@ -70,10 +70,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   guarda `to_regclass` (Catalog migra antes en `Program.cs`) y sólo en un `INSERT … SELECT`: el `Up` no tiene `DELETE`, `UPDATE`,
   `DROP` ni `ALTER` sobre datos. Ya aplicada no vuelve a correr; renombrar las columnas sólo rompe una base nueva que la aplique
   después. La amarra `SupplierProductsMigrationTests`, con una réplica a mano de `catalog.product_variants`.
-- **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
-  crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
-  a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
-  `OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`, que crea el adaptador real con `fcm` contra el esquema migrado.
 - **`WholesaleDistributorOrders` lee `quotations.orders (tenant_id, source, buyer_tenant_id)` por nombre** (spec 2026-12-07), en SQL
   crudo sobre la conexión del `WholesaleDbContext` para quedar en la transacción del borrado. `source` es el nombre de
   `OrderSource.Wholesale` y cuentan todos los estados. Renombrar una de esas columnas compila y deja en 500 el detalle de un
@@ -149,7 +145,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   dos `TheCatalogUsageQueryFindsTheBackfilledVariant` (`VariantLinesMigrationTests`, `SaleLinesVariantMigrationTests`),
   que resuelven el checker real del contenedor y lo corren contra el esquema de las migraciones.
 - **`LockNextCandidateAsync` (Wms, tareas) lee `wms.incidents.verification_task_id` y `reported_by` por nombre** para no ofrecerle a
-  quien reportó una novedad el `Count` que la verifica (DA-45), y `FindOpenCountAsync` y el barrido leen `wms.task_lines` y
+  quien reportó una novedad el `Count` que la verifica (DA-45), y `FindOpenCountsAsync` (recibe claves expandidas por quien llama) y el barrido leen `wms.task_lines` y
   `wms.tasks` por nombre de columna. Es SQL crudo dentro del mismo módulo: renombrar una de esas columnas compila y rompe el filtro
   o el barrido en ejecución. Las amarran `TaskCandidateQueryTests` y `TaskForwardCompatibilityTests`.
 - **`CustomerMergeReferences` escribe en once esquemas por nombre.** La fusión de clientes conoce por nombre las tablas de

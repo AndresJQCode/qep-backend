@@ -3,6 +3,22 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-31 — **WMS: en una tarea «Contar» de un producto por lote sin lote, el operario puede contar con el código de la etiqueta (`lotCode`),** sin ver existencias; antes sólo podía cerrarla en 0.
+  Sin migración; rama `feature/wms-count-lot-code-997`, tarjeta https://trello.com/c/nhpsOwZX.
+- 2026-12-31 — **WMS: quien cuenta sin permiso de ver existencias ya no puede deducir lo esperado en novedades ni ajustes, y quien participó en un conteo no aprueba el ajuste de su recuento.**
+  Migración `AddIncidentRecountTask` (sólo añade); rama `fix/wms-blind-count-debt-988`, tarjeta https://trello.com/c/e0LFPYL3.
+- 2026-12-31 — **Avisos push: el celular de una sesión cerrada o revocada deja de recibir avisos de Bodega, Mensajería y Restaurante;** los demás celulares de la persona siguen igual.
+  Migración `AddPushDeviceSession` (sólo añade); rama `fix/push-revoked-session-989`, tarjeta https://trello.com/c/0cmlylS3.
+- 2026-12-31 — **WMS: el conteo por RFID termina pidiendo todos los saldos que no cuadran, y la mercancía no esperada no entra dos veces si otro movimiento se cruza,** con tope de candados y sin agotar conexiones.
+  Sin migración; rama `fix/wms-rfid-count-limits-991`, tarjeta https://trello.com/c/GtOf3cDl.
+- 2026-12-31 — **WMS: el conteo por RFID crea una tarea «Contar» por saldo cuando la diferencia está repartida, y ubica lo que no se esperaba (`placements`, `taskNumbers`),** sin dejar entrar dos veces la misma mercancía.
+  Migración `AddRfidCountTasks` (sólo crea); rama `feature/wms-rfid-count-slots-976`, tarjeta https://trello.com/c/e9i9e8GO.
+- 2026-12-31 — **Restaurante: el mesero recibe un aviso en el celular cuando cocina marca listos sus platos (push `RestaurantItemsReady`),** uno por cuenta y agrupado cada 15 s.
+  Migración `AddRestaurantPushDeliveries` (sólo añade); rama `feature/restaurant-items-ready-push-982`, tarjeta https://trello.com/c/V3C7IvXf.
+- 2026-12-31 — **WMS: la bodega cuenta una estantería con RFID (`/rfid-counts` y `/preview`) y propone el ajuste de lo que no cuadra,** sin decir la cantidad esperada; quien contó no puede aprobarlo.
+  Migración `AddRfidCounts` (sólo crea); rama `feature/wms-rfid-count-974`, tarjeta https://trello.com/c/7ePJTLfK.
+- 2026-12-31 — **Restaurante: la IA arma el borrador de la comanda con lo que dicta el mesero (`/restaurant/checks/{id}/round-draft`),** sin enviar nada a cocina ni guardar el texto.
+  Migración `AddRoundDraftRequests` (sólo crea); rama `feature/restaurant-round-draft-980`, tarjeta https://trello.com/c/mgg3f8S2.
 - 2026-12-31 — **WMS: el tope de cuerpo y la carga de las etiquetas RFID quedan probados contra Kestrel y con un pool pequeño,** sin cambiar el código; 500 EPC se asocian en 0,1 a 0,2 s en local.
   Rama `feature/wms-rfid-load-971`, tarjeta https://trello.com/c/YoVEjJao.
 - 2026-12-31 — **WMS: la bodega registra a qué producto pertenece cada etiqueta RFID (`/wms/rfid-tags` y `/lookup`),** para que la app lea por radio sin tocar el stock.

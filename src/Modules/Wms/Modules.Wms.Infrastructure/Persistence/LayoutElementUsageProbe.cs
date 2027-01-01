@@ -31,6 +31,7 @@ internal sealed class LayoutElementUsageProbe(WmsDbContext dbContext) : ILayoutE
                 OR EXISTS (SELECT 1 FROM wms.reservations WHERE tenant_id = {tenantId} AND location_id = ANY({ids}))
                 OR EXISTS (SELECT 1 FROM wms.adjustment_lines WHERE location_id = ANY({ids}))
                 OR EXISTS (SELECT 1 FROM wms.incidents WHERE tenant_id = {tenantId} AND location_id = ANY({ids}))
+                OR EXISTS (SELECT 1 FROM wms.rfid_counts WHERE tenant_id = {tenantId} AND rack_id = ANY({ids}))
             ) AS "Value"
             """).ToListAsync(cancellationToken)).Single();
     }

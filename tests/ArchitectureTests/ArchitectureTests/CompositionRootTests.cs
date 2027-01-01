@@ -137,6 +137,24 @@ public sealed class CompositionRootTests
         Assert.IsType<AiStructuredAnalysis>(analysis);
     }
 
+    /// <summary>Spec 980: Pos llega a la IA por su propio puerto; sin cualquiera de los dos registros, el borrador respondería 500.</summary>
+    [Fact]
+    public void TheRestaurantAiAnalystResolvesThroughTheAiPort()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var analyst = scope.ServiceProvider.GetRequiredService<IRestaurantAiAnalyst>();
+        var analysis = scope.ServiceProvider.GetRequiredService<IAiStructuredAnalysis>();
+
+        // The adapter is internal to Bootstrapper: it is told by name.
+        Assert.Equal("RestaurantAiAnalyst", analyst.GetType().Name);
+        Assert.IsType<AiStructuredAnalysis>(analysis);
+    }
+
     /// <summary>
     /// Spec 2026-11-22 D-14: el horario de atención es un contrato de BuildingBlocks que implementa Mensajería. Si su registro faltara o
     /// se armara mal, el aviso de «sin asignar» de Soporte fallaría en el primer tick del worker, no al compilar.
@@ -167,9 +185,14 @@ public sealed class CompositionRootTests
         var sender = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushSender>();
         var gate = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushRecipientGate>();
 
-        // Both classes are internal: told by name.
+        var registration = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushRegistrationSession>();
+        var sessions = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushDeviceSessions>();
+
+        // The classes are internal: told by name.
         Assert.Equal("LogPushSender", sender.GetType().Name);
         Assert.Equal("PushRecipientGate", gate.GetType().Name);
+        Assert.Equal("HttpPushRegistrationSession", registration.GetType().Name);
+        Assert.Equal("PushDeviceSessions", sessions.GetType().Name);
     }
 
     /// <summary>

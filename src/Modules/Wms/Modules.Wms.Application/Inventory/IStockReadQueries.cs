@@ -106,6 +106,11 @@ public interface IStockReadQueries
     /// (<c>lot_id IS NOT DISTINCT FROM</c>). Cero si no hay fila. Lo que el conteo ciego compara contra lo que el operario contó.</summary>
     Task<decimal> FindOnHandAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken);
 
+    /// <summary>Todas las filas de saldo con existencias (<c>on_hand &lt;&gt; 0</c>, con lo reservado) de esas ubicaciones, de cualquier
+    /// dueño, lote, estado y unidad logística, sin agrupar y sin bloqueo.</summary>
+    Task<IReadOnlyList<StockOnHand>> ListByLocationsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken cancellationToken);
+
     /// <summary>Lo de exactamente esa clave que no está apartado (<c>on_hand − reserved</c>), sin unidad logística ni bloqueo. Cero si no hay
     /// fila. Lo que se puede devolver con un <c>Putaway</c> sin que quede trabado por <c>wms.stock.reserved</c>.</summary>
     Task<decimal> FindUnreservedAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken);
@@ -113,7 +118,8 @@ public interface IStockReadQueries
     /// <summary>Bloquea (<c>SELECT … FOR UPDATE</c>) las filas de saldo suelto de esas claves, <b>en el orden de
     /// <c>StockKeyComparer</c></b>, el mismo con que el ledger toma sus bloqueos: así nadie puede cambiarlas entre una lectura de
     /// <see cref="FindOnHandAsync"/> y el movimiento que le sigue. Exige la transacción abierta, y quien la llama no puede tomar después
-    /// <c>count-key:</c> ni numeraciones (orden de bloqueos: saldos al final). La clave sin fila no bloquea nada.</summary>
+    /// <c>count-key:</c> ni numeraciones (orden de bloqueos: saldos al final). La clave sin fila no bloquea nada.
+    /// Antes de las filas toma compartido el candado de cada producto (<see cref="StockVariantLock"/>).</summary>
     Task LockBalancesAsync(Guid tenantId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken);
 
     /// <summary>Las claves <c>(variante, ubicación, lote)</c> de ese dueño que ya tienen saldo distinto de cero en algún estado: la carga

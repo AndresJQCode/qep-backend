@@ -33,6 +33,12 @@ public static class WmsErrorCodes
     public const string LocationVirtualImmutable = "wms.location.virtual_immutable";
     public const string LocationHasChildren = "wms.location.has_children";
     public const string LocationHasStock = "wms.location.has_stock";
+
+    /// <summary>Tarjeta 974: el conteo por RFID es de una estantería; la ubicación pedida es de otra clase.</summary>
+    public const string RfidCountLocationNotRack = "wms.rfid_count.location_not_rack";
+
+    /// <summary>Tarjeta 976: la ubicación de un <c>placements</c> existe en la bodega y no es un slot de la estantería contada.</summary>
+    public const string RfidCountSlotNotInRack = "wms.rfid_count.slot_not_in_rack";
     public const string LocationCapacityInvalid = "wms.location.capacity_invalid";
 
     public const string OwnerNotFound = "wms.owner.not_found";

@@ -288,6 +288,10 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("member_id");
 
+                    b.Property<Guid?>("RestaurantCheckId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restaurant_check_id");
+
                     b.Property<string>("SkipReason")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
@@ -325,7 +329,7 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
 
                     b.ToTable("push_deliveries", "notifications", t =>
                         {
-                            t.HasCheckConstraint("CK_push_deliveries_target", "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL");
+                            t.HasCheckConstraint("CK_push_deliveries_target", "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL OR restaurant_check_id IS NOT NULL");
                         });
                 });
 
@@ -356,6 +360,10 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("RenewedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("renewed_at");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")

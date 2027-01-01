@@ -40,6 +40,8 @@ public sealed class IncidentReferenceReaderTests
 
         public Task<Adjustment?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<Adjustment?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public void Add(Adjustment adjustment) => throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<AdjustmentStatus, int>> CountByStatusAsync(
@@ -50,6 +52,13 @@ public sealed class IncidentReferenceReaderTests
             throw new NotSupportedException();
 
         public Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> NextNumbersAsync(
+            Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 

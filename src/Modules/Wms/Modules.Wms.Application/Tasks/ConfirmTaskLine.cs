@@ -35,10 +35,11 @@ public sealed record ConfirmTaskLineCommand(
             request.ToLocationId,
             request.LotId,
             request.Quantity,
-            request.OverrideReason,
+            // Los textos van recortados como los mide el validador: la novedad SyncConflict guarda el comando entero.
+            request.OverrideReason?.Trim(),
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
-            request.Serials);
+            request.DeviceId?.Trim() ?? string.Empty,
+            request.Serials.Trimmed());
     }
 }
 
@@ -50,10 +51,11 @@ public sealed class ConfirmTaskLineValidator : AbstractValidator<ConfirmTaskLine
     public ConfirmTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.Quantity).GreaterThan(0m);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.OverrideReason)
             .Must(reason => reason is null || reason.Trim().Length <= OverrideReasonMaxLength)
-            .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.");
+            .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.")
+            .MustNotHaveNullCharacter("El motivo del cambio");
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }

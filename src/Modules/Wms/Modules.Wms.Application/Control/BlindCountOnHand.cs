@@ -26,6 +26,16 @@ public static class BlindCountOnHand
     public static IReadOnlyList<StockKey> KeysOf(StockKey key, bool atReceivingDock) =>
         [.. BlindCount.StatusesCountedWith(key.Status, atReceivingDock).Select(status => key with { Status = status })];
 
+    /// <summary>Si el sistema no tiene nada de ese dueño y variante en esa ubicación: en ningún lote, estado ni placa. Es cuando un conteo
+    /// en cero de una variante por lote no necesita decir el lote.</summary>
+    public static async Task<bool> HasNoneAsync(
+        IStockReadQueries stock, Guid tenantId, Guid ownerId, Guid locationId, Guid variantId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(stock);
+        var balances = await stock.ListByLocationsAsync(tenantId, [locationId], cancellationToken);
+        return !balances.Any(balance => balance.Key.OwnerId == ownerId && balance.Key.VariantId == variantId);
+    }
+
     public static async Task<IReadOnlyDictionary<StockStatus, decimal>> ReadAsync(
         IStockReadQueries stock, Guid tenantId, StockKey key, bool atReceivingDock, CancellationToken cancellationToken)
     {

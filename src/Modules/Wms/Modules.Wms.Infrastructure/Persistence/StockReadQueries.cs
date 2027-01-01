@@ -12,7 +12,7 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// en las vistas y no se repiten acá. Un filtro opcional que no viene se omite del texto: PostgreSQL no tipa un parámetro <c>NULL</c>
 /// suelto (<c>could not determine data type of parameter</c>), así que nunca se manda como nulo.
 /// </summary>
-internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueries, IMovementReader
+internal sealed class StockReadQueries(WmsDbContext dbContext, IWmsUnitOfWork unitOfWork) : IStockReadQueries, IMovementReader
 {
     private sealed record TotalsRow(int Total, decimal OnHand, decimal Reserved, decimal Available, decimal Pickable);
 
@@ -129,6 +129,30 @@ internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueri
         return rows.Single();
     }
 
+    private sealed record OnHandRow(
+        Guid OwnerId, Guid LocationId, Guid VariantId, Guid? LotId, string Status, Guid? HandlingUnitId, decimal OnHand);
+
+    public async Task<IReadOnlyList<StockOnHand>> ListByLocationsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken cancellationToken)
+    {
+        var locations = locationIds.ToArray();
+        var rows = await dbContext.Database.SqlQuery<OnHandRow>(
+            $"""
+            SELECT owner_id AS "OwnerId", location_id AS "LocationId", variant_id AS "VariantId", lot_id AS "LotId",
+                   status AS "Status", handling_unit_id AS "HandlingUnitId", on_hand AS "OnHand"
+            FROM wms.stock_balances
+            WHERE tenant_id = {tenantId} AND location_id = ANY({locations}) AND on_hand <> 0
+            """).ToListAsync(cancellationToken);
+
+        return
+        [
+            .. rows.Select(row => new StockOnHand(
+                new StockKey(
+                    row.OwnerId, row.LocationId, row.VariantId, row.LotId, Enum.Parse<StockStatus>(row.Status), row.HandlingUnitId),
+                row.OnHand)),
+        ];
+    }
+
     public async Task<decimal> FindUnreservedAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken)
     {
         var status = key.Status.ToString();
@@ -153,6 +177,11 @@ internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueri
         }
 
         var ordered = keys.Distinct().Order(StockKeyComparer.Instance).ToList();
+
+        // Antes que los saldos, como el ledger (StockVariantLock): la asignación los bloquea antes de llamarlo.
+        await unitOfWork.LockAllSharedAsync(
+            StockVariantLock.KeysFor(tenantId, ordered.Select(key => key.VariantId)), cancellationToken);
+
         foreach (var key in ordered)
         {
             var status = key.Status.ToString();

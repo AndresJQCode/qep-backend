@@ -91,6 +91,9 @@ internal static class PosRegistration
         services.AddScoped<
             IQueryHandler<ListRestaurantCategoriesQuery, PosCategoriesResponse>,
             ListRestaurantCategoriesHandler>();
+        // Spec 980: el borrador de comanda con IA.
+        services.AddScoped<IQueryHandler<GetRestaurantAiStatusQuery, RestaurantAiStatusDto>, GetRestaurantAiStatusHandler>();
+        services.AddScoped<ICommandHandler<CreateRoundDraftCommand, RoundDraftDto>, CreateRoundDraftHandler>();
         services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
         return services;
     }
@@ -108,6 +111,9 @@ internal static class PosRegistration
         services.AddScoped<IPosCustomerLookup, PosCustomerLookup>();
         // Spec 909: el hub pregunta el permiso actual del miembro.
         services.AddScoped<IPosMemberPermissions, PosMemberPermissions>();
+        // Spec 980: la IA del borrador de comanda entra por un puerto propio; Pos no referencia Ai.
+        services.AddScoped<IRestaurantAiAnalyst, RestaurantAiAnalyst>();
+        services.AddScoped<IRestaurantMenuReader, RestaurantMenuReader>();
         return services;
     }
 

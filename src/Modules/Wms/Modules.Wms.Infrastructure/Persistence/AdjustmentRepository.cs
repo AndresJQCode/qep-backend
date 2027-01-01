@@ -13,6 +13,12 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
             .Include(adjustment => adjustment.Lines)
             .FirstOrDefaultAsync(adjustment => adjustment.TenantId == tenantId && adjustment.Id == id, cancellationToken);
 
+    public Task<Adjustment?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        dbContext.Set<Adjustment>()
+            .AsNoTracking()
+            .Include(adjustment => adjustment.Lines)
+            .FirstOrDefaultAsync(adjustment => adjustment.TenantId == tenantId && adjustment.Id == id, cancellationToken);
+
     public async Task<AdjustmentRef?> FindRefAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
     {
         var row = await dbContext.Set<Adjustment>()
@@ -71,11 +77,16 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
     // S26: el lock bloqueante va antes del conteo y vive hasta que la transacción del Propose confirme: dos propuestas simultáneas
     // numeran en serie, la segunda ve a la primera y toma el siguiente. Un try-lock devolvería 409 al segundo cliente por algo que no
     // es un conflicto. El índice único del número queda como último recurso.
-    public async Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
+    public async Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken) =>
+        (await NextNumbersAsync(tenantId, today, 1, cancellationToken))[0];
+
+    public async Task<IReadOnlyList<string>> NextNumbersAsync(
+        Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         if (dbContext.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("NextNumberAsync requires the transaction from BeginTransactionAsync.");
+            throw new InvalidOperationException("NextNumbersAsync requires the transaction from BeginTransactionAsync.");
         }
 
         var lockKey = "adj-seq:" + tenantId.ToString("D");
@@ -87,6 +98,7 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
         var existing = await dbContext.Database
             .SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM wms.adjustments WHERE tenant_id = {tenantId} AND number LIKE {pattern}")
             .ToListAsync(cancellationToken);
-        return prefix + (existing.Single() + 1).ToString("D4", CultureInfo.InvariantCulture);
+        var first = existing.Single() + 1;
+        return [.. Enumerable.Range(0, count).Select(offset => prefix + (first + offset).ToString("D4", CultureInfo.InvariantCulture))];
     }
 }

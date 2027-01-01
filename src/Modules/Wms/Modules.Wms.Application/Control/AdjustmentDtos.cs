@@ -37,7 +37,9 @@ public sealed record AdjustmentVersionRequest(long Version) : IVersionedRequest;
 public sealed record RejectAdjustmentRequest(long Version, string Note);
 
 /// <summary><c>Serials</c> (spec serie §7): las series que la línea da de baja o de alta, para que la consola muestre qué se ajustó sin leer
-/// los movimientos (antes de contabilizar todavía no hay movimientos). Siempre presente, vacía si la línea no es por serie.</summary>
+/// los movimientos (antes de contabilizar todavía no hay movimientos). Siempre presente, vacía si la línea no es por serie.
+/// <c>Status</c> y <c>QuantityDelta</c> son nulos para quien no tiene <c>wms.stock.read</c> en un ajuste de conteo
+/// (<see cref="AdjustmentDto.WithoutCountedQuantities"/>): la pantalla muestra «—», no un cero.</summary>
 public sealed record AdjustmentLineDto(
     Guid Id,
     Guid LocationId,
@@ -47,8 +49,8 @@ public sealed record AdjustmentLineDto(
     string VariantCode,
     Guid? LotId,
     string? LotCode,
-    string Status,
-    decimal QuantityDelta,
+    string? Status,
+    decimal? QuantityDelta,
     string BaseUom,
     string? CapturedUom,
     decimal? CapturedQty,
@@ -85,7 +87,30 @@ public sealed record AdjustmentDto(
     string? RejectedByName,
     string? RejectNote,
     long Version,
-    IReadOnlyList<string> AllowedActions);
+    IReadOnlyList<string> AllowedActions)
+{
+    /// <summary>Lo que ve quien no tiene wms.stock.read: un conteo es a ciegas, y la diferencia más lo contado dan lo esperado.</summary>
+    public AdjustmentDto WithoutCountedQuantities() =>
+        Reason != nameof(AdjustmentReason.CountVariance)
+            ? this
+            : this with
+            {
+                // La nota del rechazo, escrita por el sistema o por una persona, puede decir lo que había.
+                RejectNote = null,
+                // Una línea por clave sin estado: en el muelle, el estado y el número de líneas dicen el signo de la diferencia.
+                Lines =
+                [
+                    .. Lines.GroupBy(line => (line.LocationId, line.VariantId, line.LotId)).Select(group => group.First() with
+                    {
+                        Status = null,
+                        QuantityDelta = null,
+                        CapturedUom = null,
+                        CapturedQty = null,
+                        Serials = [],
+                    }),
+                ],
+            };
+}
 
 /// <summary>
 /// Cuántos ajustes hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Las claves del contrato
@@ -115,6 +140,14 @@ public sealed record AdjustmentStatusCountsDto(
 public sealed record AdjustmentPageDto(
     IReadOnlyList<AdjustmentDto> Items, int Page, int PageSize, int TotalCount, AdjustmentStatusCountsDto Counts);
 
+/// <summary>Lo que <see cref="AdjustmentDtoComposer"/> lee para nombrar lo que trae un ajuste.</summary>
+public sealed record AdjustmentDtoContext(
+    IReadOnlyDictionary<Guid, WmsVariantSnapshot> Variants,
+    IReadOnlyDictionary<Guid, Lot> Lots,
+    IReadOnlyDictionary<Guid, string> BaseUoms,
+    MovementActorNames Actors,
+    IReadOnlyDictionary<OwnerId, string> OwnerNames);
+
 /// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog, el código del
 /// lote de los lotes (incluidos los que la misma transacción acaba de crear) y la unidad base del perfil logístico de la variante.</summary>
 public sealed class AdjustmentDtoComposer(
@@ -126,14 +159,27 @@ public sealed class AdjustmentDtoComposer(
     MovementActorNamer actorNamer,
     IOwnerRepository owners)
 {
-    public async Task<AdjustmentDto> ComposeAsync(Adjustment adjustment, Warehouse? warehouse, CancellationToken cancellationToken)
+    public async Task<AdjustmentDto> ComposeAsync(Adjustment adjustment, Warehouse? warehouse, CancellationToken cancellationToken) =>
+        await ComposeAsync(adjustment, warehouse, await LoadContextAsync(adjustment, cancellationToken), cancellationToken);
+
+    /// <summary>Lo que la ficha toma de otros módulos (Catalog y los nombres), junto con lotes, unidades y dueños. Quien compone con un
+    /// candado que otras peticiones esperan lo carga antes de abrir la transacción, porque pide otra conexión. No envejece mientras el
+    /// ajuste no cambie de versión: tiene las mismas líneas y las mismas personas.</summary>
+    public Task<AdjustmentDtoContext> LoadContextAsync(Adjustment adjustment, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(adjustment);
+        return LoadAsync(adjustment.TenantId, [adjustment], cancellationToken);
+    }
+
+    public async Task<AdjustmentDto> ComposeAsync(
+        Adjustment adjustment, Warehouse? warehouse, AdjustmentDtoContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(adjustment);
+        ArgumentNullException.ThrowIfNull(context);
 
         var knownWarehouse = warehouse
             ?? await warehouses.GetAsync(adjustment.TenantId, adjustment.WarehouseId, cancellationToken)
             ?? throw WmsNotFound.Warehouse(adjustment.WarehouseId.Value);
-        var context = await LoadAsync(adjustment.TenantId, [adjustment], cancellationToken);
         return ToDto(adjustment, knownWarehouse, context);
     }
 
@@ -154,14 +200,7 @@ public sealed class AdjustmentDtoComposer(
             context)).ToList();
     }
 
-    private sealed record LoadedContext(
-        IReadOnlyDictionary<Guid, WmsVariantSnapshot> Variants,
-        IReadOnlyDictionary<Guid, Lot> Lots,
-        IReadOnlyDictionary<Guid, string> BaseUoms,
-        MovementActorNames Actors,
-        IReadOnlyDictionary<OwnerId, string> OwnerNames);
-
-    private async Task<LoadedContext> LoadAsync(Guid tenantId, IReadOnlyList<Adjustment> adjustments, CancellationToken cancellationToken)
+    private async Task<AdjustmentDtoContext> LoadAsync(Guid tenantId, IReadOnlyList<Adjustment> adjustments, CancellationToken cancellationToken)
     {
         var lines = adjustments.SelectMany(adjustment => adjustment.Lines).ToList();
         var variantIds = lines.Select(line => line.VariantId).Distinct().ToList();
@@ -178,14 +217,21 @@ public sealed class AdjustmentDtoComposer(
             adjustments.SelectMany(adjustment => new[] { adjustment.ProposedBy, adjustment.ApprovedBy ?? Guid.Empty, adjustment.RejectedBy ?? Guid.Empty }),
             cancellationToken);
         var ownerNames = (await owners.ListAsync(tenantId, cancellationToken)).ToDictionary(owner => owner.Id, owner => owner.Name);
-        return new LoadedContext(variants, lotsById, baseUoms, actors, ownerNames);
+        return new AdjustmentDtoContext(variants, lotsById, baseUoms, actors, ownerNames);
     }
 
     // G-7: lo que el estado permite, cruzado con el permiso de aprobar (aprobar, contabilizar y rechazar lo exigen las tres).
     private IReadOnlyList<string> AllowedActionsOf(Adjustment adjustment) =>
         executionContext.HasPermission(WmsPermissions.AdjustmentApprove) ? WmsActionNames.Of(adjustment.AllowedActions()) : [];
 
-    private AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, LoadedContext context) =>
+    // El permiso se lee aquí, como AllowedActionsOf: toda respuesta con un ajuste pasa por este compositor.
+    private AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, AdjustmentDtoContext context)
+    {
+        var dto = ToCompleteDto(adjustment, warehouse, context);
+        return executionContext.HasPermission(WmsPermissions.StockRead) ? dto : dto.WithoutCountedQuantities();
+    }
+
+    private AdjustmentDto ToCompleteDto(Adjustment adjustment, Warehouse warehouse, AdjustmentDtoContext context) =>
         new(
             adjustment.Id,
             adjustment.Number,
@@ -213,7 +259,7 @@ public sealed class AdjustmentDtoComposer(
             adjustment.Version,
             AllowedActionsOf(adjustment));
 
-    private static AdjustmentLineDto ToLineDto(AdjustmentLine line, Warehouse warehouse, LoadedContext context)
+    private static AdjustmentLineDto ToLineDto(AdjustmentLine line, Warehouse warehouse, AdjustmentDtoContext context)
     {
         var variant = context.Variants.GetValueOrDefault(line.VariantId);
         var lot = line.LotId is { } lotId ? context.Lots.GetValueOrDefault(lotId.Value) : null;

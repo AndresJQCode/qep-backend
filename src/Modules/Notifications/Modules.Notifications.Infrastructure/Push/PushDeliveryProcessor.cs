@@ -15,9 +15,12 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// drains it in its own loop, after the bell's consumers, so a row written in this loop is sent in the same one. Like
 /// <see cref="TaskNotices.TaskNoticeEscalationProcessor"/> it claims rows in SQL (<c>FOR UPDATE SKIP LOCKED</c> and a lease of
 /// <see cref="Lease"/>, so two replicas never take the same one), counts the attempt at claim time and re-checks right before sending:
-/// the membership, the module and, by kind, the permission (<see cref="IPushRecipientGate"/>), whether the member has QEP open (only for
+/// the membership, the module and, by kind, the permission (<see cref="IPushRecipientGate"/>), for a restaurant delivery whether the
+/// waiter still has something ready (spec 982; a failed read is not caught: the row keeps its claim), whether the member has QEP open (only for
 /// deliveries with a bell entry or a conversation; a failure to ask counts as «not connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
-/// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
+/// whether there is any device, and whether the session that registered each one was revoked (spec 989, <see cref="IPushDeviceSessions"/>,
+/// asked on every attempt after presence; a failed read is not caught: the row keeps its claim). It never sends to a device of another
+/// member: devices are read by tenant and member. A crash between the
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
 ///
 /// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is left untouched, before anything else, and
@@ -141,12 +144,25 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
 
         // By kind (spec 2026-12-04 §2.4): a conversation push needs the messaging module and the permission to read conversations.
-        var gate = await services.GetRequiredService<IPushRecipientGate>()
-            .SkipReasonAsync(delivery.TenantId, delivery.MemberId, delivery.Kind, cancellationToken);
-        if (gate is not null)
+        var gate = services.GetRequiredService<IPushRecipientGate>();
+        var skip = await gate.SkipReasonAsync(delivery.TenantId, delivery.MemberId, delivery.Kind, cancellationToken);
+        if (skip is not null)
         {
-            await FinishAsync(dbContext, () => delivery.Skip(gate, now));
+            await FinishAsync(dbContext, () => delivery.Skip(skip, now));
             return;
+        }
+
+        // Spec 982: asked on every attempt, so a late one is never false. No try: without this read nobody knows whether the notice is
+        // still true, so a failure leaves the claim alive and the row is retried. The table's name only passes through memory.
+        PushReadyTable? readyTable = null;
+        if (delivery.RestaurantCheckId is { } checkId)
+        {
+            readyTable = await gate.FindReadyTableAsync(delivery.TenantId, delivery.MemberId, checkId, cancellationToken);
+            if (readyTable is null)
+            {
+                await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.NothingReady, now));
+                return;
+            }
         }
 
         // Read goes before presence, so an entry read during the presence wait ends as «read», not «connected».
@@ -185,13 +201,23 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
 
         // Tenant and member both: a device registered to another membership of the same person is never a destination.
-        var devices = await dbContext.PushDevices.AsNoTracking()
+        var registered = await dbContext.PushDevices.AsNoTracking()
             .Where(device => device.TenantId == delivery.TenantId && device.MemberId == delivery.MemberId)
-            .Select(device => new { device.Id, device.Token })
+            .Select(device => new { device.Id, device.Token, device.SessionId })
             .ToListAsync(cancellationToken);
-        if (devices.Count == 0)
+        if (registered.Count == 0)
         {
             await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.NoDevice, now));
+            return;
+        }
+
+        // Spec 989: no try: sending without knowing which sessions were revoked would be the defect itself, so a failure leaves the claim
+        // alive and the row is retried.
+        var devices = await services.GetRequiredService<IPushDeviceSessions>()
+            .ExceptRevokedAsync(registered, device => device.SessionId, cancellationToken);
+        if (devices.Count == 0)
+        {
+            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.SessionRevoked, now));
             return;
         }
 
@@ -214,7 +240,9 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             delivery.WarehouseId,
             delivery.InAppNotificationId,
             delivery.ConversationId,
-            contactName);
+            contactName,
+            delivery.RestaurantCheckId,
+            readyTable?.TableName);
         var accepted = 0;
         var retry = 0;
         var failed = 0;

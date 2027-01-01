@@ -88,6 +88,16 @@ public static class AdvisoryLockNamespaces
     /// de jefe para que dos a la vez no cierren un ciclo (tarjeta 963). Sigue la serie que no es fecha.</summary>
     public const int HrPositionTree = 20261139;
 
+    /// <summary>Borradores de comanda con IA de un miembro (Pos, <c>RoundDraftMemberLock</c>): segunda clave
+    /// <c>hashtext(tenantId:memberId)</c>. Serializa contar sus intentos y anotar el nuevo (spec 980). Sigue la serie que no es
+    /// fecha.</summary>
+    public const int RestaurantRoundDraft = 20261140;
+
+    /// <summary>Aviso de platos listos de un mesero en una cuenta (Notifications, <c>RestaurantPushConsumer</c>): segunda clave
+    /// <c>hashtext(tenantId:waiterId:checkId)</c>. Serializa mirar si ya hay uno en espera y crear el nuevo: sin él, dos platos en dos
+    /// réplicas dan dos avisos inmediatos (spec 982). Sigue la serie que no es fecha.</summary>
+    public const int RestaurantReadyPush = 20261141;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

@@ -1557,7 +1557,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/orders`                                                   | `GET` (filtros, entre ellos `source` y `timeZone`), `POST` (pedido manual), `preview` (`POST`), `export` (`POST`, mismos filtros), y por pedido `GET`, `PUT` (`If-Match`), `preview`, `mark-paid`, `unmark-paid`, `prepare`, `unprepare`, `archive`, `unarchive`, `approve` (pedido `Wholesale`), `cancel`, `invoice`, `uninvoice`, `proofs` (`POST`, `DELETE`), `items` (`POST`), `send` (`POST`, cuerpo opcional); el `GET` de la lista y `export` aceptan `clientName` (nombre o razón social del cliente, ver abajo); el `GET` de la lista acepta `wholesaleApproval`=`Pending`\|`Approved` y responde `pendingWholesaleApprovals` (ver [Pedidos](#pedidos-datos-propios-y-pedido-manual), [Enviar el pedido por WhatsApp](#enviar-el-pedido-por-whatsapp) y [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `quotations.order.read` / `.manage` (`prepare`, `unprepare`, `archive`, `unarchive`, `approve`) / `.approve` (`mark-paid`, `unmark-paid`) / `.cancel` / `.invoice` |
 | `/api/v1/tenants/{tenantId}/orders-settings`                                          | `GET`, `PUT` (los tres ajustes del pedido; ver [Pedidos](#pedidos-datos-propios-y-pedido-manual))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/pos`                                                      | 14 operaciones: caja y ventas del punto de venta (ver [POS](#pos-caja-y-ventas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `pos.register.operate` / `pos.sale.read` / `.create` / `.void` / `.customer`                                                                                       |
-| `/api/v1/tenants/{tenantId}/restaurant`                                               | 18 operaciones: salón, cuentas de mesa, comandas, cocina y cobro (ver [Restaurante](#restaurante-salón-y-mesas)) | `restaurant.table.read` / `.serve` / `restaurant.layout.manage` / `restaurant.item.cancel` / `restaurant.kitchen.operate` / `pos.sale.create` |
+| `/api/v1/tenants/{tenantId}/restaurant`                                               | 20 operaciones: salón, cuentas de mesa, comandas, cocina, cobro y comanda dictada (ver [Restaurante](#restaurante-salón-y-mesas)) | `restaurant.table.read` / `.serve` / `restaurant.layout.manage` / `restaurant.item.cancel` / `restaurant.kitchen.operate` / `pos.sale.create` |
 | `/api/v1/tenants/{tenantId}/suppliers`                                                | `GET` (`search`, `status`=`active`\|`inactive`, `category`, `page`, `pageSize` por defecto 50, tope 200; orden por nombre), `POST` (201 + `Location`), `categories` (`GET`, distintas y ordenadas, máx. 200), `export` (`POST`, mismos filtros sin paginación; 202 `{ fileName, supplierCount, expiresAt }` y el archivo llega por correo), y por proveedor `GET`, `PUT` (las listas `bankAccounts` y `contacts` que llegan son las que quedan), `activate` y `deactivate` (`POST`) y `DELETE` (204, sin `If-Match`; borra también sus cuentas y contactos). El detalle trae `canDelete`: `true` sólo sin mayorista vinculado y sin órdenes de compra de ningún estado. Módulo `suppliers` (apagado por defecto). Errores propios: `suppliers.supplier.identification_taken`, `.city_not_found`, `.status_filter_invalid`, `.already_active`, `.already_inactive`, `.not_found`, `.in_use` y `.linked` (409, del `DELETE`), `suppliers.export.empty`, `suppliers.export.too_many_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `suppliers.supplier.read` (`GET`, `categories`, `export`) / `suppliers.supplier.manage` (`POST`, `PUT`, `activate`, `deactivate`, `DELETE`)                                |
 | `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`), y `lines/{lineId}/link` (`POST`, `If-Match`, tarjeta 613: ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). Costos sin IVA; en una orden externa el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Una orden **externa** acepta además, en `POST`, `PUT` y `preview`, `freight` `{ subtotal, tax }` y `withholdings[]` `{ name, ratePercent, base, amount }` (opcionales, escritos a mano; el sistema sólo suma; ver [Orden externa con envío y retenciones](#orden-de-compra-externa-envío-y-retenciones-a-mano)). Una orden vinculada a un mayorista calcula como el pedido del mayorista: total de línea = cantidad × precio con IVA y el IVA se extrae de ese total (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch`, `.lines_unlinked` (422), `.line_not_found` (404), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`, `lines/{lineId}/link`)                      |
 | `/api/v1/tenants/{tenantId}/purchases/suppliers/{supplierId}/catalog`                 | `GET` (`search`, `page`, `pageSize` por defecto 50, tope 200): el catálogo del mayorista de un proveedor vinculado en su moneda, con `priceList { name, discountPercent }` y, por variante, base, descuento y precio de lista con IVA más `unitCost` sin IVA y `ownProduct` (el producto propio vinculado, siempre presente y `null` sin vincular; ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)) y `otherSupplierCount` (tarjeta 617: cuántos **otros** proveedores le venden ese producto propio, siempre presente, `0` sin vincular, pendiente o huérfano; se resuelve con una sola lectura por página). `404 suppliers.supplier.not_found`, `422 purchases.order.supplier_not_linked`, `403 wholesale.relationship.inactive`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `purchases.order.manage`                                                                                                                                           |
@@ -2946,7 +2946,8 @@ Todo bajo `/api/v1/tenants/{tenantId}/restaurant`; el contrato completo está en
 [su spec](docs/superpowers/specs/2026-12-30-restaurant-rounds-907-design.md), el de la cocina y el salón en vivo en
 [el suyo](docs/superpowers/specs/2026-12-30-restaurant-kitchen-909-design.md) y el del cobro con propina en
 [el de la rebanada 4](docs/superpowers/specs/2026-12-30-restaurant-charge-911-design.md) y el de dividir la cuenta en
-[el de la rebanada 5](docs/superpowers/specs/2026-12-30-restaurant-split-913-design.md).
+[el de la rebanada 5](docs/superpowers/specs/2026-12-30-restaurant-split-913-design.md). El de la comanda dictada está en
+[el de la tarjeta 980](docs/superpowers/specs/2026-12-31-restaurant-round-draft-design.md).
 
 | Ruta                             | Permiso                    | Para qué                                                                                       |
 | -------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -2968,6 +2969,20 @@ Todo bajo `/api/v1/tenants/{tenantId}/restaurant`; el contrato completo está en
 | `POST /checks/{id}/request-bill` | `restaurant.table.serve`   | Marca que pidieron la cuenta (`billRequested`); repetirlo es 200 sin efecto y otra comanda quita la marca |
 | `POST /checks/{id}/charge`       | `pos.sale.create`          | Cobra la cuenta, o los platos elegidos, con la caja abierta: nace una venta del POS; la mesa queda libre con el último pago; idempotente por el `id` de la venta (201 la primera vez, 200 al repetir) |
 | `GET /checks/{id}/split?parts=n` | `pos.sale.create`          | Reparte lo que falta por pagar y la propina sugerida en `n` partes iguales (2 a 99); sólo calcula, no guarda nada |
+| `GET /ai-status`                 | `restaurant.table.serve`   | Si el mesero puede dictar: `{ available, reason }`, con `reason` `module_off` o `no_provider_key`      |
+| `POST /checks/{id}/round-draft`  | `restaurant.table.serve`   | La IA propone un borrador de comanda a partir de lo dictado (`{ text }`); no envía nada a cocina       |
+
+**Comanda dictada.** `round-draft` recibe `{ "text" }` (hasta 1.000 caracteres) y responde `items`, `questions` (lo que puede ser
+más de un producto, con sus `options`) y `unmatched` (lo que no está en el menú, sin nota); las tres listas viajan siempre y las tres
+vacías son un 200. No toca la cuenta: el mesero revisa y confirma con `POST /checks/{id}/rounds`. Errores, además de los de la cuenta:
+422 `validation.failed` en `text`, 422 `restaurant.ai.unavailable` (módulo `ai` apagado o sin clave del proveedor), 429
+`restaurant.ai.rate_limited` con `retryAfterSeconds`, y 502 `restaurant.ai.provider_failed` o `restaurant.ai.invalid_answer`.
+Puede tardar hasta `Ai:Model:CallTimeoutSeconds` (45 s): la app tiene que esperar más. El tope por miembro y cuántos productos del
+menú se le mandan al modelo van en `Pos:RoundDraft` (`RequestsPerHour` 120, `RequestsPerDay` 600, `MaxMenuProducts` 300, de 1 a
+1.000). Se leen como máximo 5.000
+productos vendibles, ordenados por nombre: con más, los últimos por nombre no llegan a la IA (salen en `unmatched`) y queda un
+`Warning` en el log. Lo dictado, el menú y la respuesta no se guardan ni se escriben en el log; `pos.round_draft_requests` sólo tiene quién, en
+qué cuenta, qué salió y cuánto consumió.
 
 **Cobrar** recibe `id`, `cashSessionId`, `customerId` opcional, `expectedTotal` (el total que vio el cajero, sin propina),
 `tipAmount` (obligatorio; sin propina, `0`) y `payments` como en `POST /pos/sales`, que cubren total más propina. Responde el
@@ -3014,6 +3029,19 @@ en cocina mientras tenga un plato por preparar, o uno cancelado sin entregar en 
 `restaurant:floor` (`restaurant.table.read`) y `restaurant:kitchen` (`restaurant.kitchen.operate`), con los eventos
 `restaurantFloorChanged` y `restaurantKitchenChanged`, cuerpo `{ checkId }` (nulo si cambió el salón entero). Sólo avisan: la
 pantalla relee. Sin permiso o sin la capacidad, `HubException` con `restaurant.realtime.topic_forbidden`.
+
+**Aviso al celular.** Cuando cocina marca un plato listo, quien envió la comanda de ese plato (no quien abrió la mesa) recibe un
+push en su celular ([spec 982](docs/superpowers/specs/2026-12-31-restaurant-items-ready-push-design.md)). El mensaje es sólo datos:
+`kind` = `RestaurantItemsReady`, `tenantId`, `checkId` y `tableName` (el nombre de hoy de la mesa, en una línea y hasta 40
+caracteres; vacío viaja como `Mesa`). Prioridad alta, `collapse_key` = `checkId` y TTL de 10 minutos; el `tag` de la notificación
+(`checkId`) lo pone la app. El primer aviso de una cuenta sale de inmediato; los siguientes del mismo mesero, dentro de los 15 s
+desde que salió el anterior, se juntan en uno (puede tardar hasta unos 45 s). Antes de cada intento se revisa, en orden, y si no se cumple la entrega queda
+`Skipped` con su motivo: membresía activa (`member_inactive`), módulo `restaurant` (`module_off`), `restaurant.table.serve`
+(`forbidden`), que a ese mesero le quede en esa cuenta abierta algo listo sin entregar (`nothing_ready`), algún dispositivo
+(`no_device`) y que alguno sea de una sesión sin revocar (`session_revoked`). Tener QEP abierto no lo detiene. Sale del evento `pos.check-item.ready.v1` y sólo existe con
+`Notifications:Push:Provider` distinto de `off`. Durante un rollout, un pod viejo puede tomar la fila nueva y descartarla
+(`module_off`) o reintentarla: con `restaurant` ya prendido, un aviso puede perderse hasta que termine. Y mientras convivan dos
+versiones, un registro atendido por la vieja conserva la sesión anterior del celular; se corrige con el siguiente registro de la app.
 
 Las paredes, puertas y ventanas pueden asomarse hasta 0,20 m del local; todo lo demás, y el contacto entre piezas, tiene 1 mm de
 tolerancia. Prende `restaurant` **después de terminar el rollout**.
@@ -10286,7 +10314,8 @@ pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fi
 `RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
 `wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`; las de etiquetas RFID,
-`wms.document.read` para consultar y `wms.receipt.perform` para asociar. El resto es de fases posteriores.
+`wms.document.read` para consultar y `wms.receipt.perform` para asociar; las del conteo por RFID, `wms.count.perform`. El resto es de
+fases posteriores.
 
 **Lo que nace solo.**
 
@@ -10349,6 +10378,21 @@ un reverso: el agregado `HandlingUnit`, su tabla y sus rutas llegan con el corte
 | `POST /adjustments/{id}/post`            | `wms.adjustment.approve` | SK: `adjustment:{id}:post:{version}`; el header se ignora |
 | `POST /imports/initial-balances/preview` | `wms.adjustment.propose` | — (no escribe saldos); `warehouseId` ajeno o inexistente → 403 |
 | `POST /imports/initial-balances/commit`  | `wms.adjustment.propose` | IK                                                        |
+
+**Sin `wms.stock.read` un ajuste de conteo no dice cantidades.** En un ajuste con `reason = CountVariance` (lista, ficha y la respuesta de
+`POST /adjustments`, `approve`, `post` y `reject`, también repetidas), `rejectNote` llega nulo y hay una sola línea por ubicación, variante y
+lote, con `quantityDelta`, `status`, `capturedUom` y `capturedQty` nulos y `serials` vacía. El 422 `wms.adjustment.count_stale` no trae lo que
+había ni lo que hay, y el 422 `wms.stock.insufficient` no trae `available`. Con el permiso, todo llega completo.
+
+**Quién no aprueba un ajuste de conteo** (422 `wms.incident.self_resolution`; se comparan membresías): quien contó o reportó el faltante;
+quien contó en los conteos que ese ajuste rehace (cuando el saldo cambió y se pidió otro, aunque ese recuento se haya cancelado y lo haga un
+conteo posterior); quien contó o mandó a contar por RFID; y, si hubo RFID, quien reportó cualquier novedad de la misma clave (dueño,
+ubicación, variante, lote y estado), aunque ya esté cerrada.
+
+**Límites conocidos.** Los recuentos abiertos, o con el ajuste propuesto, al desplegar conservan la regla anterior (la columna del enlace no se
+rellena). Si se cancela el `Count` de quien reportó un faltante y otra novedad de la misma clave abre otro, quien reportó primero puede aprobar
+ese ajuste. Quien tiene a la vez `wms.adjustment.propose` y `wms.adjustment.approve` puede proponer a mano la misma diferencia con
+`autoApprove`. Los dos últimos son anteriores a este cambio.
 
 **`Idempotency-Key`.** Sin header en una ruta IK: 428 `wms.idempotency_key_required`. Misma clave y mismo cuerpo: la respuesta guardada
 con **200** (aunque el original fuera 201). Misma clave con otro cuerpo: 409 `wms.idempotency_key_reused`. El `request_hash` sale del DTO
@@ -10444,12 +10488,21 @@ sin `events` y se auditan.
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
-| `POST /tasks/{id}/lines/{lineId}/count` (IK) | `{ leaseToken, locationId, lotId?, quantityCounted, occurredAt, deviceId }` | 200 la tarea |
+| `POST /tasks/{id}/lines/{lineId}/count` (IK) | `{ leaseToken, locationId, lotId?, quantityCounted, occurredAt, deviceId, lotCode? }` | 200 la tarea |
 | `POST /tasks/{id}/lines/{lineId}/location-full` (IK) | `{ leaseToken, locationId, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea con las sugerencias nuevas (T4); sólo un `Putaway` |
 
 `short` confirma lo encontrado hacia el destino planeado, cierra la línea como `Short` y deja la novedad en la misma transacción y con
 la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tipo `Count` (permiso `wms.count.perform`); `confirm` y
 `short` sobre un `Count`, y `count` sobre un `Move`, responden 422 `wms.task.invalid_transition`.
+
+**Contar por código de lote.** `lotCode` es la alternativa a `lotId` para quien sólo tiene la etiqueta: el código exacto (distingue
+mayúsculas; se le quitan los espacios de los extremos) de un lote de ese dueño y producto, y el conteo se registra igual que con su `lotId`.
+Un `lotCode` en blanco es «sin lote». Un código que no existe responde **422** `wms.lot.not_found`, también con cantidad 0, y no registra
+nada; es 422 y no el 404 de un `lotId` ajeno porque la app de bodega reintenta ese 404 en vez de darlo por rechazado. El detalle no repite
+el código ni dice cantidades o lotes. En una línea con lote fijo, un código distinto es `wms.task.lot_mismatch`, exista o no. Un
+`lotCode` de más de 64 caracteres, con el carácter nulo o junto con `lotId` responde 422 `validation.failed` con `errors.lotCode`. Un
+cuerpo sin `lotCode` tiene el mismo hash de idempotencia que antes. Un servidor anterior ignora `lotCode`, así que la app lo manda cuando
+el backend esté desplegado completo.
 
 **Lease.** `claimedBy*`, `leaseExpiresAt` y `leaseToken` sólo viajan con la tarea `InProgress`, y `leaseToken` sólo a quien la tiene. El
 lease de `Move` dura 15 minutos; la conexión al hub (spec 2026-12-01) y cada confirmación lo renuevan. `POST /tasks/{id}/heartbeat` se
@@ -10467,7 +10520,8 @@ detecta el índice único). 422 `wms.task.invalid_transition` (con `from` y `act
 tarea del pool, `Ready`, que no es el reclamo vencido de quien llama: el trabajo nuevo llega por `next`),
 `wms.task.assignee_not_eligible`, `wms.task.location_invalid`, `wms.task.location_mismatch`, `wms.task.lot_mismatch`,
 `wms.task.quantity_exceeds_remaining`, `wms.task.line_invalid`. Al crear llegan además `wms.profile.variant_unknown`,
-`wms.uom.precision_exceeded` y `wms.lot.not_found` (404); al confirmar, los del ledger (`wms.stock.insufficient`,
+`wms.uom.precision_exceeded` y `wms.lot.not_found` (404); al contar, `wms.lot.not_found` es 422 si el que no existe es el `lotCode` y
+404 si es un `lotId`; al confirmar, los del ledger (`wms.stock.insufficient`,
 `wms.location.blocked`, `wms.lot.required`, `wms.movement.occurred_at_out_of_range`…) tal cual.
 
 **Numeración.** `TSK-yyyyMMdd-NNNN`, `ADJ-…` e `INC-…` cortan el día en el huso del tenant (`ITenantClock`), no en UTC; un número ya emitido no cambia.
@@ -10496,18 +10550,23 @@ Una **novedad** (`Incident`) es algo que el operario o el sistema encontró dist
   Quien reportó una novedad no la acepta en el stock (`wms.incident.self_resolution`).
 - **`SyncConflict`.** Una acción de línea (`confirm`, `short`, `count`) que llega con el lease perdido se rechaza con 409
   `wms.task.lease_lost`, pero el hecho físico queda como novedad (se confirma antes del 409; quien nunca reclamó la tarea no deja
-  novedad). Reintentar con la misma clave no la duplica.
+  novedad). Reintentar con la misma clave no la duplica. La novedad guarda los textos sin los espacios de los extremos (salvo el
+  `scannedCode` de `wrong-item`, que queda como llegó porque su tope mide el texto crudo), y un texto con el carácter nulo responde 422
+  `validation.failed` y no deja novedad.
 - **El `Count` es a ciegas.** Un `ShortMove` o un `LocationMismatch` con ubicación y variante genera, en la misma transacción, un
   `Count` de esa clave de stock (o se enlaza al que ya está abierto: `count-key`). Una variante de series no genera `Count`. El operario
   no recibe lo esperado: la línea trae lo planeado en cero y el servidor lee el saldo al contar. Quien reportó el faltante no cuenta su
   propio conteo: ni con `next`, ni reclamándolo por id, ni asignado por el supervisor, ni con `count` (`wms.incident.self_resolution`);
   en una bodega de una persona el supervisor resuelve la novedad a mano. Sin diferencia, el sistema resuelve las novedades; con
-  diferencia, propone un ajuste `CountVariance` (nunca toca el ledger) que **no aprueba** quien contó ni quien reportó el faltante, y
-  contabilizar el ajuste resuelve la novedad `CountVariance` (rechazarlo la rechaza). Cancelar el `Count` desenlaza sus novedades, que
+  diferencia, propone un ajuste `CountVariance` (nunca toca el ledger) que **no aprueba** quien contó ni quien reportó el faltante (ver
+  «Quién no aprueba un ajuste de conteo», en el ledger y saldos), y contabilizar el ajuste resuelve la novedad `CountVariance` (rechazarlo la rechaza). Cancelar el `Count` desenlaza sus novedades, que
   siguen abiertas.
+- **Sin `wms.stock.read`** una novedad `CountVariance` no dice lo esperado: `expectedQty` llega nulo en la lista y en la ficha, y en la
+  ficha también `note` y `resolutionNote`. `actualQty`, lo contado, sigue. Las demás novedades no cambian.
 - **Códigos.** 404 `wms.incident.not_found`. 422 `wms.incident.self_resolution`, `wms.incident.resolution_not_allowed`,
   `wms.incident.type_not_allowed`, `wms.incident.evidence_invalid`, `wms.incident.invalid`. 412 con la `version` vieja de una acción del
-  supervisor. Al contar, además, `wms.serial.required` y `wms.lot.required`. Al aprobar o contabilizar un ajuste de conteo,
+  supervisor. Al contar, además, `wms.serial.required` y `wms.lot.required` (un `Count` sin lote de un producto por lote se cierra en 0, sin
+  `lotId`, sólo si el slot no tiene existencias de ese producto). Al aprobar o contabilizar un ajuste de conteo,
   422 `wms.adjustment.count_stale` (el saldo cambió desde el conteo: el ajuste se rechazó solo y se pidió un conteo nuevo).
 - **Tablero.** `GET /tasks/summary` trae `openIncidents` y lista el tipo `Count` aunque esté en cero.
 
@@ -10660,6 +10719,85 @@ para la app de bodega. Asociar no suma ni resta stock: no toca ledger, saldos, s
 - **Auditoría** (`wms.rfid_tag`, el id del recurso es la variante destino): `wms.rfid_tag.assigned` una por petición y
   `wms.rfid_tag.reassigned` una por cada variante anterior, con los `epcs`.
 - **Migración:** `Wms` `AddRfidTags` (tabla `wms.rfid_tags`, única por `(tenant_id, epc)`), aditiva.
+
+#### Conteo por RFID
+
+Specs `docs/superpowers/specs/2026-12-31-wms-rfid-count-design.md` y `2026-12-31-wms-rfid-count-slots-design.md`, más `2026-12-31-wms-rfid-count-limits-design.md`. La app de bodega lee las etiquetas RFID de una estantería, compara con
+las existencias y, con la diferencia confirmada, propone el ajuste. **Es a ciegas:** ninguna respuesta ni mensaje de error dice lo que el
+sistema esperaba, la diferencia ni por qué no se propuso un ajuste.
+
+Bajo `/wms/warehouses/{warehouseId}`, las dos con `wms.count.perform` y respuesta 200:
+
+| Ruta | Cuerpo y respuesta |
+| --- | --- |
+| `POST /rfid-counts/preview` | `{ locationId, epcs }` → `{ items: [{ variantId, productName, variantName, code, tagsRead, status }], unknownTags }`. No escribe y no pide `Idempotency-Key` |
+| `POST /rfid-counts` | Con `Idempotency-Key` (UUID). `{ locationId, epcs, quantities: [{ variantId, quantity }], occurredAt, deviceId, placements: [{ variantId, locationId }] }` → lo mismo, más `adjustmentNumber` (o `null`) y `taskNumbers` en cada producto |
+
+- **`locationId`** es una ubicación `Rack`; cuentan ella y todo lo que cuelga de ella, en cualquier estado (bloqueada incluida), con lo
+  reservado.
+- **`epcs`** es obligatorio, de 0 a 2.000 (medidos antes de quitar repetidos), con el formato de las etiquetas RFID; `[]` es «no se leyó
+  nada» y ausente es 422. Cada etiqueta vale 1 unidad.
+- **`quantities`** reemplaza lo leído de ese producto; hasta 500, sin repetir variante, con los decimales de su unidad. `quantity` ausente es
+  422. `occurredAt` admite de 30 días atrás a 5 minutos adelante; `deviceId`, hasta 64.
+- **`placements`** (sólo el envío) dice dónde está un producto leído que el sistema no esperaba. Opcional (ausente o `null` es «ninguno»),
+  hasta 500, sin repetir variante ni elementos `null`; `locationId` es un slot (`Bin`) de la estantería contada. No lleva cantidad: es la
+  contada. **`taskNumbers`** es siempre una lista (`[]` si no hay), sin repetir y en orden de número, con los `Count` creados y los que ya
+  estaban abiertos; nunca viene llena a la vez que `adjustmentNumber`.
+- **`status`:** `Matches` (cuadra), `Differs` (no cuadra), `Untagged` (tiene existencias, ninguna etiqueta RFID registrada y no se escribió
+  cantidad), `Unexpected` (no tiene existencias en la estantería), `SerialTracked` (por serie; gana a los demás). `items` va por nombre de
+  producto, de variante y código. `unknownTags` son los EPC distintos sin registrar o de una variante que ya no está en el catálogo.
+- **Excepción:** un producto sin existencias en la estantería del que se leyeron etiquetas sigue siendo `Unexpected` aunque en
+  `quantities` se escriba 0: «no debería estar aquí» es lo que se leyó y no tiene existencias ahí.
+- **Ajuste:** uno `CountVariance` en `Proposed` por producto que no cuadra **y** está en una sola fila de saldo suelta (un dueño, un slot,
+  un lote, un estado, sin placa). No mueve stock hasta aprobarlo y contabilizarlo. **No proponen:** varios slots, lotes, estados o dueños,
+  mercancía en placa, saldo negativo (lo deja el inventario básico), por serie, sin existencias y sin etiquetar. Si ya hay una diferencia
+  abierta con la misma clave y cantidades, se devuelve su número (el menor, si hubiera varias) y no se crea otro, salvo que la fecha de ese
+  ajuste ya haya salido de la ventana de 30 días del ledger: entonces se propone uno nuevo. Quien haya contado por RFID ese ajuste (lo propusiera o lo reutilizara) no lo aprueba (422
+  `wms.incident.self_resolution`), ni el del recuento que lo reemplace, ni quien haya reportado una novedad de esa misma clave.
+- **Un `Count` por slot:** un producto que no cuadra y no cabe en una sola fila de saldo suelta deja una tarea `Count` por clave (dueño,
+  slot, lote y estado), publicada, sin asignar, del sistema y con origen `RfidCount` (el id del conteo); en el muelle de recepción
+  `Available` y `Received` son una sola. No se crea donde el producto está en placa ni para una clave con saldo negativo. Si la clave ya
+  tiene un `Count` abierto (de una novedad, un recuento u otro conteo) se devuelve el suyo. Quien contó por RFID puede contar esos slots,
+  pero no aprobar el ajuste que salga de ellos.
+- **Topes y prioridad:** un envío maneja a lo sumo 1.000 tareas, y de ellas a lo sumo 200 nuevas: un producto puede salir `Differs` con
+  `taskNumbers` incompleto o vacío. Primero se reutilizan las abiertas. Para las nuevas entran las claves que hace más tiempo no se piden:
+  las que nunca tuvieron un `Count` y después por la fecha de creación del último, en cualquier estado y origen (una clave sin lote cuenta
+  como pedida si hubo un `Count` de cualquier lote). Así envíos sucesivos terminan pidiendo todas, aunque las primeras ya se hayan cerrado
+  y sigan sin cuadrar. Con 1.000 abiertas en la estantería no se abren más hasta que se cierre alguna. Una tarea reutilizada que se cierra
+  mientras el envío la espera vuelve a pedirse en el siguiente.
+- **Producto no esperado con su slot:** si sigue `Unexpected` al enviar y lo contado es mayor que 0, propone un ajuste `CountVariance` de
+  `+contado` (dueño propio, sin lote, `Available`); si el producto va por lote, abre un `Count` de ese slot, donde se escanea el lote. Sin
+  slot, con cantidad 0, por serie o si ya no es inesperado, el slot no tiene efecto y no es un error. Un slot bloqueado se acepta (el ledger
+  responde `wms.location.blocked` al contabilizar mientras siga así).
+- **La entrada de un no esperado vale mientras el producto siga sin existencias en toda la estantería:** al aprobar y al contabilizar, si
+  ya hay en cualquier ubicación física de ella (otro slot, otro ajuste igual, un movimiento), sea cual sea el dueño, lote o estado, se
+  rechaza como cualquier ajuste de conteo viejo (422 `wms.adjustment.count_stale`, con recuento del slot), sin decir cantidades.
+- **Cerrar en 0 sin lote:** en un `Count` sin lote de un producto por lote, `count` con 0 y sin `lotId` ni `lotCode` se acepta si el slot no tiene
+  existencias de ese dueño y producto (en ningún lote, estado ni placa): la línea cierra sin lote y no propone nada. Con existencias, o con
+  una cantidad mayor que 0, sigue siendo 422 `wms.lot.required`. Con un `lotCode` que existe, el 0 cierra **con** ese lote; con uno que no
+  existe, 422 `wms.lot.not_found`. La respuesta al 0 revela si hay o no existencias de ese producto en el
+  slot, nunca la cantidad, el lote ni el estado; se acepta porque exige tener tomada esa tarea.
+- **Errores:** 403 (política, sin cuerpo; o `authorization.denied`); 413 con el cuerpo vacío (tope de 512 KB en las dos rutas); 428
+  `wms.idempotency_key_required` y 409 `wms.idempotency_key_reused` (envío); 422 `validation.failed` con `errors` (`epcs`, `epcs[3]`,
+  `quantities`, `quantities[0]`, `quantities[0].quantity`, `quantities[0].variantId`, `placements`, `placements[0]`,
+  `placements[0].variantId`, `occurredAt`, `deviceId`); 404 `wms.location.not_found` si la ubicación de un `placements` no existe en la
+  bodega y 422 `wms.rfid_count.slot_not_in_rack` si existe y no es un slot de esa estantería; 422
+  `wms.movement.occurred_at_out_of_range`; 404 `wms.warehouse.not_found` y `wms.location.not_found` (la de otra bodega o empresa responde
+  igual); 422 `wms.rfid_count.location_not_rack`.
+- **Concurrencia:** un candado por estantería; el segundo envío lee después del primero. Los `Count` toman además el `count-key` de cada
+  clave que se va a crear, en una sola ida, y las filas de las tareas reutilizadas, antes de numerar. No bloquea saldos: se compara con el
+  saldo del momento del envío.
+- **Contabilizar la entrada de un no esperado contra un movimiento:** quien mueve o bloquea saldos toma compartido un candado del producto
+  y sólo quien contabiliza esa entrada lo toma exclusivo, así que un movimiento sin confirmar se espera y se ve: responde 412
+  `concurrency.conflict` y el reintento, 422 `wms.adjustment.count_stale`. Un movimiento que llega después se asienta detrás de la entrada,
+  y el siguiente conteo lo muestra.
+- **Lo guardado:** `wms.rfid_counts` y `wms.rfid_count_lines` (quién, qué estantería, cuándo y el resultado por producto, con lo esperado, que
+  nunca sale). Los EPC no se guardan. Contar no se audita; el ajuste propuesto sí (`wms.adjustment.proposed`, `source = rfid_count`). Una
+  estantería con conteos no se borra (422 `wms.location.has_stock`).
+- **Migración:** `Wms` `AddRfidCounts`, aditiva (las dos tablas y sus índices, más `IX_rfid_tags_tenant_variant` sobre `wms.rfid_tags`, que
+  frena las escrituras de esa tabla mientras se crea), y `AddRfidCountTasks`, aditiva (`wms.rfid_count_tasks`, qué tareas dejó o reutilizó
+  cada producto, y su índice). El backend termina de desplegarse antes de publicar la app que manda `placements`. Durante el rollout, un pod viejo puede responder 500
+  al listar tareas si ya hay alguna de origen `RfidCount`, que nace también de un envío sin `placements`.
 
 ## Verificación
 

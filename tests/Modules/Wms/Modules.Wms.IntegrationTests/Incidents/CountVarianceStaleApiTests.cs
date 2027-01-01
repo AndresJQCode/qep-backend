@@ -19,8 +19,10 @@ public sealed class CountVarianceStaleApiTests
 
     private const string ApproverSubject = "01900000-0000-7000-8000-000000000006";
 
+    // Con wms.stock.read: estas pruebas leen lo que había y lo que hay.
     private static Task<HttpClient> ApproverAsync(QepApiFactory factory) =>
-        SeedMemberAsync(factory, ApproverSubject, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove)
+        SeedMemberAsync(
+                factory, ApproverSubject, WmsPermissions.DocumentRead, WmsPermissions.StockRead, WmsPermissions.AdjustmentApprove)
             .ContinueWith(task => task.Result.Client, TaskScheduler.Default);
 
     private static async Task<AdjustmentDto> GetAdjustmentAsync(HttpClient client, Guid id)
@@ -31,7 +33,7 @@ public sealed class CountVarianceStaleApiTests
     }
 
     /// <summary>El conteo de 5 contra los 8 del sistema: el ajuste −3 queda <c>Proposed</c> y el saldo sigue en 8.</summary>
-    private static async Task<(Shortage Shortage, Guid AdjustmentId, Guid VarianceId, HttpClient Counter)> ArrangeCountedAsync(
+    internal static async Task<(Shortage Shortage, Guid AdjustmentId, Guid VarianceId, HttpClient Counter)> ArrangeCountedAsync(
         TestDatabase database, QepApiFactory factory)
     {
         var shortage = await ArrangeShortageAsync(database, factory);
@@ -51,7 +53,7 @@ public sealed class CountVarianceStaleApiTests
     }
 
     // Un confirm real de otro movimiento de 1 unidad desde A-01-02: es lo que llega tarde de un celular sin conexión y mueve el saldo.
-    private static async Task ConfirmOneUnitAsync(Shortage shortage)
+    internal static async Task ConfirmOneUnitAsync(Shortage shortage)
     {
         var s = shortage.Setup;
         await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, shortage.Destination, 1)]));

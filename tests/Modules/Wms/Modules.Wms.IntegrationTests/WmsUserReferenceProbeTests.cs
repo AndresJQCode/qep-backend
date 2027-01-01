@@ -1,3 +1,4 @@
+using System.Net;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
@@ -14,9 +15,9 @@ namespace Modules.Wms.IntegrationTests;
 
 /// <summary>
 /// La sonda con la que WMS retiene a un usuario mientras el libro lo nombre, contra Postgres y resuelta del contenedor real,
-/// como la consulta la limpieza de usuarios huérfanos. <c>stock_movements.actor_id</c> guarda el id de la <b>membresía</b>
-/// (<c>WmsCaller.RequireAsync</c>); <c>adjustments.proposed_by/approved_by/rejected_by</c> guardan el id del <b>usuario</b>
-/// (<c>SubjectId</c>): cada columna se prueba con su id.
+/// como la consulta la limpieza de usuarios huérfanos. <c>stock_movements.actor_id</c> y
+/// <c>adjustments.proposed_by/approved_by/rejected_by</c> guardan el id de la <b>membresía</b> (<c>WmsCaller.RequireAsync</c>); los
+/// ajustes anteriores a G-5 guardaban en esas tres el id del <b>usuario</b> (<c>SubjectId</c>).
 /// </summary>
 public sealed class WmsUserReferenceProbeTests
 {
@@ -53,8 +54,48 @@ public sealed class WmsUserReferenceProbeTests
         Assert.False(await HasReferencesAsync(factory, membershipId));
     }
 
+    // Todo por la API: lo que se prueba es qué id escriben hoy las tres acciones.
     [Fact]
-    public async Task EachAdjustmentStampRetainsTheUserEvenWithoutAnyMovement()
+    public async Task WhoProposedApprovedOrRejectedAnAdjustmentIsRetained()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        const string proposerUser = "01900000-0000-7000-8000-000000000051";
+        const string approverUser = "01900000-0000-7000-8000-000000000052";
+        const string rejecterUser = "01900000-0000-7000-8000-000000000053";
+        const string bystanderUser = "01900000-0000-7000-8000-000000000054";
+        var (_, proposer) = await TaskApiSupport.SeedMemberAsync(
+            factory, proposerUser, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose);
+        var (_, approver) = await TaskApiSupport.SeedMemberAsync(
+            factory, approverUser, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove);
+        var (_, rejecter) = await TaskApiSupport.SeedMemberAsync(
+            factory, rejecterUser, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove);
+        var (_, bystander) = await TaskApiSupport.SeedMemberAsync(factory, bystanderUser, WmsPermissions.DocumentRead);
+        using var _p = proposer;
+        using var _a = approver;
+        using var _r = rejecter;
+        using var _b = bystander;
+        var approved = await ProposeAsync(proposer, Body(s, [Line(s.BinA, s.VariantId, 3m)]));
+        var rejected = await ProposeAsync(proposer, Body(s, [Line(s.BinA, s.VariantId, 2m)]));
+        var approval = await ActionRawAsync(approver, approved.Id, "approve", new { version = approved.Version });
+        Assert.True(approval.StatusCode == HttpStatusCode.OK, await BodyAsync(approval));
+        var rejection = await ActionRawAsync(
+            rejecter, rejected.Id, "reject", new { version = rejected.Version, note = "No corresponde" });
+        Assert.True(rejection.StatusCode == HttpStatusCode.OK, await BodyAsync(rejection));
+        Assert.Equal(0, await ScalarAsync<int>(database, "SELECT count(*)::int FROM wms.stock_movements"));
+
+        Assert.Equal(
+            (true, true, true, false),
+            (
+                await HasReferencesAsync(factory, Guid.Parse(proposerUser)),
+                await HasReferencesAsync(factory, Guid.Parse(approverUser)),
+                await HasReferencesAsync(factory, Guid.Parse(rejecterUser)),
+                await HasReferencesAsync(factory, Guid.Parse(bystanderUser))));
+    }
+
+    [Fact]
+    public async Task AnAdjustmentFromBeforeMembershipsRetainsItsUser()
     {
         await using var lease = await RentAsync();
         var (database, factory) = lease;
@@ -102,6 +143,22 @@ public sealed class WmsUserReferenceProbeTests
             ("t", Guid.Parse(WmsApiHarness.TenantId)),
             ("variant", Guid.CreateVersion7()),
             ("member", membershipId));
+
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+
+    // Tarjeta 974: counted_by guarda la membresía.
+    [Fact]
+    public async Task ARfidCountByTheUserRetainsIt()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        var membershipId = await ScalarAsync<Guid>(database, "SELECT id FROM tenancy.memberships WHERE user_id = @user", ("user", user));
+        Assert.False(await HasReferencesAsync(factory, user));
+
+        await RfidCountTestSupport.InsertCountAsync(database, s.TenantId, s.WarehouseId, s.BinA, membershipId);
 
         Assert.True(await HasReferencesAsync(factory, user));
     }

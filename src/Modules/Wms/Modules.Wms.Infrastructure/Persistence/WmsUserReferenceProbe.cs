@@ -5,15 +5,16 @@ using Modules.Tenancy.Application;
 namespace Modules.Wms.Infrastructure.Persistence;
 
 /// <summary>
-/// El libro es historia inmutable: el usuario no se borra mientras algo suyo siga nombrado. Dos ids distintos, a propósito:
-/// <c>stock_movements.actor_id</c> y las columnas de las tareas (<c>tasks.created_by/assigned_member_id/claimed_by_member_id</c> y
+/// El libro es historia inmutable: el usuario no se borra mientras algo suyo siga nombrado. Las columnas guardan la <b>membresía</b>
+/// (<c>WmsCaller.RequireAsync</c>): <c>stock_movements.actor_id</c> y las columnas de las tareas (<c>tasks.created_by/assigned_member_id/claimed_by_member_id</c> y
 /// <c>task_events.member_id</c>, <c>incidents.reported_by/resolved_by</c>, <c>incident_events.member_id</c> y
 /// <c>operator_availability_events.member_id</c>, <c>operator_shifts.member_id</c>, <c>operator_shift_extensions.member_id</c>, y desde T7 <c>handling_units.created_by</c> y
 /// <c>outbound_orders.packed_by/shipped_by</c>, y desde el perfil operativo <c>operating_profile_versions.created_by/activated_by/superseded_by</c>;
 /// los <c>memberId</c> dentro de su <c>jsonb</c> no retienen, desde la reubicación <c>relocation_proposals.created_by/resolved_by</c>
-/// y desde la IA de la reubicación <c>intelligence_ai_requests.member_id</c>, y las etiquetas RFID <c>rfid_tags.assigned_by</c>) guardan la <b>membresía</b> (<c>WmsCaller.RequireAsync</c>) y
-/// <c>adjustments.proposed_by/approved_by/rejected_by</c> guardan el <b>usuario</b> (<c>SubjectId</c>). Por eso la sonda
-/// resuelve las membresías del usuario, como <c>PosUserReferenceProbe</c>, y compara cada columna con su id.
+/// y desde la IA de la reubicación <c>intelligence_ai_requests.member_id</c>, las etiquetas RFID <c>rfid_tags.assigned_by</c> y sus conteos
+/// <c>rfid_counts.counted_by</c> y <c>adjustments.proposed_by/approved_by/rejected_by</c>. Por eso la sonda resuelve las membresías
+/// del usuario, como <c>PosUserReferenceProbe</c>, y compara cada columna con ellas. Las tres de los ajustes se comparan además con el
+/// id del <b>usuario</b>: las filas anteriores a G-5 lo guardaban.
 /// </summary>
 /// <remarks>
 /// Costo: <c>stock_movements</c> está particionada por mes y <c>actor_id</c> no tiene índice (no se agrega uno a una tabla
@@ -59,9 +60,11 @@ internal sealed class WmsUserReferenceProbe(
                     WHERE created_by = ANY({membershipIds}) OR resolved_by = ANY({membershipIds}))
                 OR EXISTS (SELECT 1 FROM wms.intelligence_ai_requests WHERE member_id = ANY({membershipIds}))
                 OR EXISTS (SELECT 1 FROM wms.rfid_tags WHERE assigned_by = ANY({membershipIds}))
+                OR EXISTS (SELECT 1 FROM wms.rfid_counts WHERE counted_by = ANY({membershipIds}))
                 OR EXISTS (
                     SELECT 1 FROM wms.adjustments
-                    WHERE proposed_by = {userId} OR approved_by = {userId} OR rejected_by = {userId})) AS "Value"
+                    WHERE proposed_by = ANY({membershipIds}) OR approved_by = ANY({membershipIds}) OR rejected_by = ANY({membershipIds})
+                       OR proposed_by = {userId} OR approved_by = {userId} OR rejected_by = {userId})) AS "Value"
             """).ToListAsync(cancellationToken)).Single();
     }
 }

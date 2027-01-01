@@ -75,6 +75,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
         services.AddScoped<IRfidTagRepository, RfidTagRepository>();
+        services.AddScoped<IRfidCountRepository, RfidCountRepository>();
         services.AddScoped<ILotRepository, LotRepository>();
         services.AddScoped<ISerialUnitRepository, SerialUnitRepository>();
         services.AddScoped<IBalanceChangeQueue, BalanceChangeQueue>();
@@ -87,6 +88,7 @@ public static class WmsInfrastructureExtensions
         services.AddSingleton<IInventoryEventTelemetry, InventoryEventTelemetry>();
         services.AddScoped<IBalanceReconciliation, BalanceReconciliation>();
         services.AddScoped<IPartitionMaintenance, PartitionMaintenance>();
+        services.AddScoped<IDefaultVariantProfiles, DefaultVariantProfiles>();
         services.AddScoped<IInventoryLedger, InventoryLedger>();
         services.AddScoped<IWarehouseLayoutReadStore, WarehouseLayoutReadStore>();
         // Escritura del plano de la bodega (spec 2026-12-06 §2.3).
@@ -178,6 +180,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<PackCancellationResync>();
         // Revisión final T7 G2: cancelar una Exchange o su línea suelta y re-asigna lo que no trajo y devuelve lo que no devolvió.
         services.AddScoped<ExchangeCancellationReleaser>();
+        services.AddScoped<CountVarianceProposer>();
+        services.AddScoped<RfidCountReader>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
         // Libera a los dependientes de lo que cierra: el último gancho, después de los de proceso (spec T5 §5.7).
         services.AddScoped<ITaskClosedHook, UnblockDependentsHook>();
@@ -195,6 +199,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<HandlingLocations>();
         services.AddScoped<TaskIncidentRecorder>();
         services.AddScoped<CountVarianceFreshness>();
+        services.AddScoped<CountVarianceInvolvement>();
         services.AddScoped<IncidentReferenceReader>();
         services.AddScoped<IncidentDtoComposer>();
         services.AddScoped<InboundDocumentComposer>();

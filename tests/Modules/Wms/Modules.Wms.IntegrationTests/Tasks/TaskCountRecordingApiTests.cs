@@ -48,6 +48,23 @@ public sealed class TaskCountRecordingApiTests
     private static Task<string> TaskStatusAsync(TestDatabase database, Guid id) =>
         ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", id));
 
+    // La columna es numeric(18,6): justo en el tope la base lo rechazaba con un 500.
+    [Fact]
+    public async Task ACountAtTheColumnLimitIsAValidationError()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var c = await ArrangeCountingAsync(database, factory);
+        using var _r = c.Shortage.ReporterClient;
+        using var _c = c.Client;
+
+        var response = await CountAsync(c, 1_000_000_000_000m);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation.failed", await CodeOfAsync(response));
+        Assert.Contains("\"quantityCounted\"", await BodyAsync(response), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task CountingWhatTheSystemHasClosesTheIncidentsWithoutAdjustment()
     {
@@ -194,6 +211,55 @@ public sealed class TaskCountRecordingApiTests
         Assert.Equal(lot, await ScalarAsync<Guid>(database, "SELECT lot_id FROM wms.adjustment_lines"));
     }
 
+    private static Task<HttpResponseMessage> CountByCodeAsync(Counting c, decimal counted, string lotCode) =>
+        CountRawAsync(
+            c.Client,
+            c.Count.Id,
+            c.Count.Lines[0].Id,
+            CountByCodeBody(c.Count.LeaseToken!.Value, c.Shortage.Setup.BinA, counted, lotCode),
+            NewKey());
+
+    [Fact]
+    public async Task CountingByLotCodeIsTheSameAsByItsId()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (c, lot) = await ArrangeLotCountingAsync(database, factory);
+        using var _r = c.Shortage.ReporterClient;
+        using var _c = c.Client;
+
+        var response = await CountByCodeAsync(c, 7, "L1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(lot, (await ReadAsync<TaskDto>(response)).Lines[0].LotId);
+        Assert.Equal(-3m, await ScalarAsync<decimal>(database, "SELECT quantity_delta FROM wms.adjustment_lines"));
+        Assert.Equal(lot, await ScalarAsync<Guid>(database, "SELECT lot_id FROM wms.adjustment_lines"));
+    }
+
+    // El lote existe, pero es de otra variante: prueba el filtro real del repositorio.
+    [Fact]
+    public async Task ACodeThatIsNotOfThatProductIs422()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (c, lot) = await ArrangeLotCountingAsync(database, factory);
+        using var _r = c.Shortage.ReporterClient;
+        using var _c = c.Client;
+        var otherVariant = await CreateVariantAsync(factory, "V2", null, [12]);
+        var otherLot = await CreateLotAsync(factory, c.Shortage.Setup, otherVariant, "L2");
+
+        var response = await CountByCodeAsync(c, 7, "L2");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.lot.not_found", await CodeOfAsync(response));
+        var body = JsonNode.Parse(await BodyAsync(response))!.AsObject();
+        Assert.DoesNotContain(body["detail"]!.GetValue<string>(), char.IsAsciiDigit);
+        Assert.DoesNotContain(lot.ToString(), body.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(otherLot.ToString(), body.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal("InProgress", await TaskStatusAsync(database, c.Count.Id));
+        Assert.Equal(0L, await LongAsync(database, "SELECT count(*) FROM wms.adjustments"));
+    }
+
     [Fact]
     public async Task ALotTrackedVariantWithoutLotIs422LotRequired()
     {
@@ -209,6 +275,32 @@ public sealed class TaskCountRecordingApiTests
         Assert.Equal("wms.lot.required", await CodeOfAsync(response));
         Assert.Equal("InProgress", await TaskStatusAsync(database, c.Count.Id));
         Assert.Equal(0L, await LongAsync(database, "SELECT count(*) FROM wms.adjustments"));
+    }
+
+    // Un Count sin lote que nació de un faltante: aceptar el 0 compararía contra «sin lote» y cerraría la novedad escondiendo el L1.
+    [Fact]
+    public async Task AZeroWithoutLotIs422IfTheSlotHasStockOfALot()
+    {
+        await using var lease = await RentAsync();
+        var (database, factory) = lease;
+        var (c, lot) = await ArrangeLotCountingAsync(database, factory);
+        using var _r = c.Shortage.ReporterClient;
+        using var _c = c.Client;
+
+        var response = await CountAsync(c, 0);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
+        Assert.Equal("wms.lot.required", await CodeOfAsync(response));
+        Assert.DoesNotContain(lot.ToString(), body.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(body["detail"]!.GetValue<string>(), char.IsAsciiDigit);
+        Assert.Equal("InProgress", await TaskStatusAsync(database, c.Count.Id));
+        Assert.Equal(
+            1L,
+            await LongAsync(
+                database,
+                "SELECT count(*) FROM wms.incidents WHERE id = @id AND status IN ('Open','InReview')",
+                ("id", c.Shortage.IncidentId)));
     }
 
     [Fact]

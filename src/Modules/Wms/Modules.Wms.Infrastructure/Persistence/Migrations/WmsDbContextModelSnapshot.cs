@@ -578,6 +578,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("receipt_id");
 
+                    b.Property<Guid?>("RecountTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recount_task_id");
+
                     b.Property<DateTimeOffset>("ReportedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reported_at");
@@ -677,12 +681,18 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "TenantId", "InboundDocumentId", "Type" }, "IX_incidents_inbound_open")
                         .HasFilter("status IN ('Open','InReview') AND inbound_document_id IS NOT NULL");
 
+                    b.HasIndex(new[] { "TenantId", "LocationId", "VariantId" }, "IX_incidents_key")
+                        .HasFilter("location_id IS NOT NULL AND variant_id IS NOT NULL");
+
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status" }, "IX_incidents_open")
                         .HasFilter("status IN ('Open','InReview')");
 
                     b.HasIndex(new[] { "TenantId", "OperationKey" }, "IX_incidents_operation_key")
                         .IsUnique()
                         .HasFilter("operation_key IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "RecountTaskId" }, "IX_incidents_recount")
+                        .HasFilter("recount_task_id IS NOT NULL");
 
                     b.HasIndex(new[] { "TenantId", "ReportedAt", "Number" }, "IX_incidents_tenant_reported");
 
@@ -789,6 +799,127 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_incident_evidence_kind", "kind IN ('Photo','Scan')");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CountedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counted_by");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("RackId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rack_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("UnknownTags")
+                        .HasColumnType("integer")
+                        .HasColumnName("unknown_tags");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "RackId" }, "IX_rfid_counts_rack");
+
+                    b.HasIndex(new[] { "TenantId", "OccurredAt" }, "IX_rfid_counts_tenant_occurred");
+
+                    b.HasIndex(new[] { "WarehouseId" }, "IX_rfid_counts_warehouse");
+
+                    b.ToTable("rfid_counts", "wms");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AdjustmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("adjustment_id");
+
+                    b.Property<decimal>("ExpectedQty")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("expected_qty");
+
+                    b.Property<decimal?>("ManualQty")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("manual_qty");
+
+                    b.Property<Guid>("RfidCountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rfid_count_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TagsRead")
+                        .HasColumnType("integer")
+                        .HasColumnName("tags_read");
+
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RfidCountId", "VariantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_rfid_count_lines_count_variant");
+
+                    b.HasIndex(new[] { "AdjustmentId" }, "IX_rfid_count_lines_adjustment")
+                        .HasFilter("adjustment_id IS NOT NULL");
+
+                    b.ToTable("rfid_count_lines", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_rfid_count_lines_status", "status IN ('Matches','Differs','Untagged','Unexpected','SerialTracked')");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLineTask", b =>
+                {
+                    b.Property<Guid>("RfidCountLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rfid_count_line_id");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.HasKey("RfidCountLineId", "TaskId");
+
+                    b.HasIndex(new[] { "TaskId" }, "IX_rfid_count_tasks_task");
+
+                    b.ToTable("rfid_count_tasks", "wms");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.InboundDocument", b =>
@@ -3817,6 +3948,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_rfid_tags_tenant_epc");
 
+                    b.HasIndex(new[] { "TenantId", "VariantId" }, "IX_rfid_tags_tenant_variant");
+
                     b.ToTable("rfid_tags", "wms", t =>
                         {
                             t.HasCheckConstraint("CK_rfid_tags_epc", "epc ~ '^([0-9A-F]{4}){1,31}$'");
@@ -4326,6 +4459,50 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_incident_evidence_incident");
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCount", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Warehousing.Location", null)
+                        .WithMany()
+                        .HasForeignKey("RackId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_counts_rack");
+
+                    b.HasOne("Modules.Wms.Domain.Warehousing.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_counts_warehouse");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLine", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Control.RfidCount", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("RfidCountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_count_lines_count");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLineTask", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Control.RfidCountLine", null)
+                        .WithMany("Tasks")
+                        .HasForeignKey("RfidCountLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_count_tasks_line");
+
+                    b.HasOne("Modules.Wms.Domain.Tasks.WarehouseTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_rfid_count_tasks_task");
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.InboundDocumentLine", b =>
                 {
                     b.HasOne("Modules.Wms.Domain.Inbound.InboundDocument", null)
@@ -4580,6 +4757,16 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Navigation("Events");
 
                     b.Navigation("Evidence");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCount", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Control.RfidCountLine", b =>
+                {
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.InboundDocument", b =>

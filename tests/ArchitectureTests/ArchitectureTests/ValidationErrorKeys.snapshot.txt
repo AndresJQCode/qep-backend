@@ -1148,6 +1148,7 @@ Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildR
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | reference
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
 Modules.Pos.Application.Restaurant.ChargeTableCheckValidator | payments[] ChildRules | tendered
+Modules.Pos.Application.Restaurant.CreateRoundDraftValidator | . | text
 Modules.Pos.Application.Restaurant.MoveTableCheckValidator | . | tableId
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | guestCount
 Modules.Pos.Application.Restaurant.OpenTableCheckValidator | . | id
@@ -2490,6 +2491,9 @@ Modules.Wms.Application.ConfirmTaskLineValidator | . | overrideReason
 Modules.Wms.Application.ConfirmTaskLineValidator | . | quantity
 Modules.Wms.Application.ConfirmTaskLineValidator | . | serials
 Modules.Wms.Application.CountTaskLineValidator | . | deviceId
+Modules.Wms.Application.CountTaskLineValidator | . | lotCode
+Modules.Wms.Application.CountTaskLineValidator | . | lotCode
+Modules.Wms.Application.CountTaskLineValidator | . | lotCode
 Modules.Wms.Application.CountTaskLineValidator | . | occurredAt
 Modules.Wms.Application.CountTaskLineValidator | . | quantityCounted
 Modules.Wms.Application.CreateEquipmentTypeValidator | . | name
@@ -2625,10 +2629,13 @@ Modules.Wms.Application.PackTaskLineValidator | . | deviceId
 Modules.Wms.Application.PackTaskLineValidator | . | occurredAt
 Modules.Wms.Application.PackTaskLineValidator | . | quantity
 Modules.Wms.Application.PackTaskLineValidator | . | serials
+Modules.Wms.Application.PreviewRfidCountValidator | . | epcs
+Modules.Wms.Application.PreviewRfidCountValidator | . | epcs[]
 Modules.Wms.Application.ProposeAdjustmentValidator | . | lines
 Modules.Wms.Application.ProposeAdjustmentValidator | . | lines[]
 Modules.Wms.Application.ProposeAdjustmentValidator | . | note
 Modules.Wms.Application.ProposeAdjustmentValidator | . | reason
+Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | capturedQty
 Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | capturedUom
 Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | lotCode
 Modules.Wms.Application.ProposeAdjustmentValidator | lines[] ChildRules | quantityDelta
@@ -2709,6 +2716,15 @@ Modules.Wms.Application.SimulateOperatingProfileValidator | . | groupSizes
 Modules.Wms.Application.SimulateOperatingProfileValidator | . | grouping
 Modules.Wms.Application.SimulateOperatingProfileValidator | . | mode
 Modules.Wms.Application.SimulateOperatingProfileValidator | . | route
+Modules.Wms.Application.SubmitRfidCountValidator | . | deviceId
+Modules.Wms.Application.SubmitRfidCountValidator | . | epcs
+Modules.Wms.Application.SubmitRfidCountValidator | . | epcs[]
+Modules.Wms.Application.SubmitRfidCountValidator | . | occurredAt
+Modules.Wms.Application.SubmitRfidCountValidator | . | placements
+Modules.Wms.Application.SubmitRfidCountValidator | . | placements[]
+Modules.Wms.Application.SubmitRfidCountValidator | . | quantities
+Modules.Wms.Application.SubmitRfidCountValidator | . | quantities[]
+Modules.Wms.Application.SubmitRfidCountValidator | quantities[] ChildRules | quantity
 Modules.Wms.Application.TakeTaskLineValidator | . | deviceId
 Modules.Wms.Application.TakeTaskLineValidator | . | occurredAt
 Modules.Wms.Application.TakeTaskLineValidator | . | quantity

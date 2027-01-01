@@ -61,7 +61,7 @@ internal sealed class SessionService(
         var cached = await cache.GetAsync(tokenHash, cancellationToken);
         if (cached is not null && now < cached.ValidUntil && now - cached.LastSeenAt <= TouchThreshold)
         {
-            return new SessionPrincipal(cached.UserId);
+            return new SessionPrincipal(cached.UserId, cached.SessionId);
         }
 
         var session = await sessionRepository.FindByTokenHashAsync(tokenHash, cancellationToken);
@@ -85,7 +85,7 @@ internal sealed class SessionService(
             tokenHash,
             new CachedSession(session.Id.Value, session.UserId.Value, lastSeenAt, validUntil),
             cancellationToken);
-        return new SessionPrincipal(session.UserId.Value);
+        return new SessionPrincipal(session.UserId.Value, session.Id.Value);
     }
 
     public async Task RevokeAsync(

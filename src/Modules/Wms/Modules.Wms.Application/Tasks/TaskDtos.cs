@@ -49,8 +49,8 @@ public sealed record PutawayTaskLineRequest(Guid VariantId, Guid? LotId, decimal
 /// con esto lo que está en la mano de alguien.</para>
 /// <para>BFF: <c>SourceNumber</c> es el número legible del documento de origen: el del pedido de salida (<c>OutboundOrder</c>) o el del
 /// documento de entrada de la recepción (<c>Receipt</c>), para dibujar «Pedido 10233» sin que la app pida la ficha del documento por cada
-/// fila (con permisos que el operario no tiene). <c>null</c> si la tarea no viene de un documento (<c>Manual</c>, <c>Incident</c>) o si el
-/// documento no existe.</para></summary>
+/// fila (con permisos que el operario no tiene). <c>null</c> si la tarea no viene de un documento (<c>Manual</c>, <c>Incident</c>,
+/// <c>RfidCount</c>) o si el documento no existe.</para></summary>
 public sealed record TaskSummaryDto(
     Guid Id,
     string Number,
@@ -388,14 +388,18 @@ public sealed record LocationFullRequest(
 
 /// <summary>Lo que el operario contó en la ubicación de la línea de un <c>Count</c>, a ciegas (DA-40): no recibe lo esperado y contar
 /// cero es válido. <c>LocationId</c> es la ubicación escaneada (tiene que ser la de la línea); <c>LotId</c> es el lote escaneado,
-/// obligatorio si la variante se controla por lote y la línea no lo fija. Ruta IK.</summary>
+/// obligatorio si la variante se controla por lote y la línea no lo fija. <c>LotCode</c> es la alternativa a <c>LotId</c> para quien
+/// sólo tiene la etiqueta: el código del lote escaneado (nunca los dos). Ruta IK.</summary>
 public sealed record CountTaskLineRequest(
     Guid LeaseToken,
     Guid LocationId,
     Guid? LotId,
     decimal QuantityCounted,
     DateTimeOffset? OccurredAt,
-    string? DeviceId) : IIdempotentRequest;
+    string? DeviceId,
+    // Ausente cuando no viene, para que el hash de un conteo sin «lotCode» sea el de antes del campo.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? LotCode = null) : IIdempotentRequest;
 
 /// <summary>Cuerpo de <c>publish</c> y <c>unassign</c>. Las acciones del supervisor llevan la versión que leyó (412 si cambió).
 /// </summary>

@@ -33,7 +33,9 @@ internal sealed class PosUserReferenceProbe(
                 || await dbContext.Set<KitchenRound>().AnyAsync(round => round.WaiterId == member, cancellationToken)
                 || await dbContext.Set<CheckItem>().AnyAsync(
                     item => item.CancelledBy == member || item.ReadyBy == member || item.ServedBy == member,
-                    cancellationToken))
+                    cancellationToken)
+                // Spec 980: quien dictó una comanda a la IA.
+                || await dbContext.RoundDraftRequests.AnyAsync(request => request.MemberId == member, cancellationToken))
             {
                 return true;
             }

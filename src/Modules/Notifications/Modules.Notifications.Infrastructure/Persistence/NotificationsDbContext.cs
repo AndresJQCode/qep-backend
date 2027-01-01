@@ -46,6 +46,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         device.Property(value => value.InstallationId).HasColumnName("installation_id");
         device.Property(value => value.Platform).HasColumnName("platform").HasMaxLength(PushDevice.PlatformMaxLength);
         device.Property(value => value.Token).HasColumnName("token").HasMaxLength(PushDevice.TokenMaxLength);
+        device.Property(value => value.SessionId).HasColumnName("session_id");
         device.Property(value => value.RegisteredAt).HasColumnName("registered_at");
         device.Property(value => value.RenewedAt).HasColumnName("renewed_at");
         device.HasIndex(value => value.InstallationId).IsUnique().HasDatabaseName("UX_push_devices_installation");
@@ -59,10 +60,11 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     private static void ConfigurePushDeliveries(ModelBuilder modelBuilder)
     {
         var delivery = modelBuilder.Entity<PushDelivery>();
-        // Spec 2026-12-04 §2.6: a task (task and warehouse) or a conversation, never neither. Every row written before it had a task.
+        // Spec 2026-12-04 §2.6 and spec 982: a task (task and warehouse), a conversation or a restaurant check, never none. Every row
+        // written before each widening met the narrower rule.
         delivery.ToTable("push_deliveries", "notifications", table => table.HasCheckConstraint(
             "CK_push_deliveries_target",
-            "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL"));
+            "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL OR restaurant_check_id IS NOT NULL"));
         delivery.HasKey(value => value.Id);
         delivery.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         delivery.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -71,6 +73,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         delivery.Property(value => value.TaskId).HasColumnName("task_id");
         delivery.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
         delivery.Property(value => value.ConversationId).HasColumnName("conversation_id");
+        delivery.Property(value => value.RestaurantCheckId).HasColumnName("restaurant_check_id");
         delivery.Property(value => value.InAppNotificationId).HasColumnName("in_app_notification_id");
         delivery.Property(value => value.DedupeKey).HasColumnName("dedupe_key").HasMaxLength(PushDelivery.DedupeKeyMaxLength);
         delivery.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);

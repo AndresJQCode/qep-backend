@@ -13,6 +13,10 @@ _Evitar:_ abono, cuota inicial.
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
+**Borrador de comanda** (`RoundDraft`, `round-draft`):
+Lo que la IA propone a partir de la **Comanda dictada**; no está enviado ni guardado.
+_Evitar:_ prepedido.
+
 **Cancelado** (`Cancelled`):
 Estado final de un **Proyecto** que no se va a terminar; conserva sus cobros y su tiempo.
 
@@ -50,6 +54,10 @@ Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el ta
 **Platos** de una **Cuenta de mesa** enviados juntos.
 _Evitar:_ orden, ronda.
 
+**Comanda dictada** (`text`):
+Lo que dice el cliente, en texto, antes de armar la **Comanda**.
+_Evitar:_ pedido por voz, audio.
+
 **Comensales** (`guestCount`):
 Personas sentadas en una **Mesa**.
 _Evitar:_ cubiertos.
@@ -60,6 +68,9 @@ _Evitar:_ bono de incapacidad.
 
 **Consumo de horas** (`HoursStatus`):
 Horas registradas dentro del alcance contra las estimadas en la cotización.
+
+**Conteo por RFID** (`RfidCount`):
+Lectura de las etiquetas de una **Estantería** para comparar lo que hay con las existencias.
 
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
@@ -129,6 +140,9 @@ Personas de un **Proyecto** con el **Rol** que cumplen en él.
 
 **Espacio de trabajo** (`Tenant`):
 Cuenta de QEP con sus propios datos y usuarios.
+
+**Estantería** (`Rack`):
+Mueble de la bodega con niveles, y cada nivel con **Slots**.
 
 **Estimador** (`Estimator`):
 Quien arma el alcance y las horas de una cotización de proyecto, sin ver precios.
@@ -287,6 +301,9 @@ Conjunto de zonas y mesas del restaurante.
 
 **Secuencia de lote** (`BatchSequence`):
 Carácter que distingue los envíos de un mismo día.
+
+**Slot** (`Bin`):
+Puesto de un nivel de la **Estantería** donde se guarda la mercancía.
 
 **Solicitud** (`LeaveRequest`):
 Petición de un **Empleado** de vacaciones, licencia o reporte de incapacidad, que se aprueba o rechaza.

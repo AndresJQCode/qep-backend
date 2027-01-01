@@ -75,9 +75,16 @@ public sealed class SerialResolver(IVariantProfileRepository profiles, ISerialUn
 /// mapa <c>errors</c>), y a lo sumo <see cref="SerialResolver.MaxPerRequest"/> por petición.</summary>
 public static class SerialValidationExtensions
 {
+    /// <summary>La lista como la lleva el comando: cada serie recortada. Un elemento nulo del cuerpo queda vacío, para que lo atrape
+    /// <see cref="MustBeSerials{T}"/>.</summary>
+    public static IReadOnlyList<string>? Trimmed(this IReadOnlyList<string>? serials) =>
+        serials is null ? null : [.. serials.Select(serial => serial?.Trim() ?? string.Empty)];
+
     public static IRuleBuilderOptions<T, IReadOnlyList<string>?> MustBeSerials<T>(this IRuleBuilder<T, IReadOnlyList<string>?> rule) =>
         rule.Must(serials => serials is null
                 || (serials.Count <= SerialResolver.MaxPerRequest
                     && serials.All(serial => !string.IsNullOrWhiteSpace(serial) && serial.Trim().Length <= SerialUnit.MaxLength)))
-            .WithMessage($"Each serial is not empty and has at most {SerialUnit.MaxLength} characters, at most {SerialResolver.MaxPerRequest} per request.");
+            .WithMessage($"Each serial is not empty and has at most {SerialUnit.MaxLength} characters, at most {SerialResolver.MaxPerRequest} per request.")
+            .Must(serials => serials is null || serials.All(TextRules.HasNoNullCharacter))
+            .WithMessage("Una serie tiene un carácter no válido.");
 }

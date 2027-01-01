@@ -145,8 +145,37 @@ public static class RestaurantEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 980: la comanda dictada. Ninguna de las dos escribe en la cuenta.
+        group.MapGet("/ai-status", GetAiStatusAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Produces<RestaurantAiStatusDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/checks/{checkId:guid}/round-draft", DraftRoundAsync)
+            .RequireAuthorization(RestaurantPermissions.TableServe)
+            .Accepts<RoundDraftRequestBody>("application/json")
+            .Produces<RoundDraftDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
+
         return endpoints;
     }
+
+    private static async Task<IResult> GetAiStatusAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetRestaurantAiStatusQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> DraftRoundAsync(
+        Guid tenantId,
+        Guid checkId,
+        RoundDraftRequestBody request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CreateRoundDraftCommand(tenantId, checkId, request.Text), cancellationToken));
 
     private static async Task<IResult> SearchProductsAsync(
         Guid tenantId,
@@ -297,6 +326,9 @@ public static class RestaurantEndpoints
 }
 
 public sealed record OpenTableCheckRequest(Guid Id, Guid TableId, int GuestCount);
+
+/// <param name="Text">La comanda dictada.</param>
+public sealed record RoundDraftRequestBody(string? Text);
 
 public sealed record MoveTableCheckRequest(Guid TableId);
 

@@ -100,6 +100,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un `Count` es a ciegas**: lo esperado se calcula al contar (`FindOnHandAsync`) y no se guarda en la línea. Ningún campo de un DTO
   del operario puede llevarlo, ni siquiera «para depurar». El conteo no escribe al ledger: propone un ajuste `CountVariance` y lo
   contabiliza quien lo apruebe.
+- **Después de contado sigue a ciegas (988):** un DTO nuevo con saldos o diferencias pide `wms.stock.read` u oculta la cantidad, como
+  `AdjustmentDto.WithoutCountedQuantities` (una línea por clave y sin estado: en el muelle el estado dice el signo),
+  `IncidentDtoComposer`, `StockQuantityVisibilityFilter` (`available`) y `AdjustmentReplayFilter` (los recibos guardan lo que vio quien actuó).
+  El visor de la bodega (`layout/bins`) es la excepción aprobada: muestra cantidades con `wms.document.read`.
 - **La novedad nace en la transacción del hecho, con su clave.** La única excepción es `SyncConflict`, que se confirma sola antes del
   409: no «arregles» el `SaveChangesAsync` antes del `throw` de `OperatorLineRunner`. Una novedad que cambia stock al resolverse
   (`AcceptIntoStock`) hace **una** llamada al ledger y todo se deshace junto si falla.
@@ -124,7 +128,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Count` de origen, en cualquier estado.
 - **El ajuste `CountVariance` se rechaza solo si el saldo cambió desde el conteo** (`CountVarianceFreshness`, 422
   `wms.adjustment.count_stale`): `approve` y `post` lo comprueban; el rechazo, el `Count` nuevo y el re-enlace se **guardan antes del
-  `throw`** (como `SyncConflict`), así que no muevas el `SaveChangesAsync` ni escribas recibo ahí. `post` toma los saldos
+  `throw`** (como `SyncConflict`), así que no muevas el `SaveChangesAsync` ni escribas recibo ahí. El recuento se enlaza en
+  `incidents.recount_task_id` (`LinkRecount`, y lo heredan las que rehacía el conteo viejo), **no** en `verification_task_id`: ese enlace
+  decide también quién puede contar (DA-45) y dejaría sin recuento a quien contó. `post` toma los saldos
   (`LockBalancesAsync`, orden del ledger) **después** de la primera lectura: el `Count` nuevo toma `count-key` y numeraciones, que
   van antes que los saldos.
 - **`AcceptIntoStock` de un `SyncConflict` es seguro sólo con destino igual, lote presente si la variante es de lotes y cantidad
@@ -185,8 +191,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`WmsWarehouseNoticeCoalescer` es estado por pod por diseño** (`MultiReplicaInventory`, `PerPodByDesign`): la primera señal de una bodega sale ya y las de la ventana (1 s) se funden en una al cerrarla; con N pods el peor caso son N eventos por ventana y la pantalla vuelve a pedir el tablero. No lo vuelvas por-commit (una barrida de 100 vencimientos mandaría 100) ni lo muevas a Valkey sin motivo. Una prueba que cuenta eventos tiene que dejar cerrar la ventana antes de contar.
 - **El tópico `wms:warehouse:{id}` sólo admite la forma canónica del Guid** (`WmsRealtimeTopics.TryParseWarehouse`): otra escritura cae en otro grupo del hub y nunca recibiría nada. El autorizador (`WmsRealtimeAuthorizer`, prefijo `wms`) lo registra `Program`, no Bootstrapper (que no referencia `Wms.Api`); una bodega ajena, un permiso faltante y un módulo apagado dan el mismo `wms.realtime.topic_forbidden`, nunca un 404. No hay permiso por bodega: se usa `wms.document.read`. El hub trata cualquier tópico con `:` como de presencia (`RealtimePresence.Applies`), así que un `Subscribe` a este tópico recibe un `presenceChanged` vacío y cada desconexión lo anuncia al grupo: es ruido que la pantalla ignora (igual que `support:tasks:{id}`).
 - **La campana de una tarea sólo lleva ids y el número** (`taskId`, `taskNumber`, `warehouseId`): nunca cantidades, productos ni ubicaciones. La llave de deduplicación es `wms-task-notice:{eventId}` con el id del `WarehouseTaskEvent` que causó el aviso, por miembro: un segundo asignado posterior es otro aviso y un mensaje reentregado no escribe dos veces. `Held`, `Cancelled`, `LineCancelled` y la reasignación de una tarea en curso son **sólo en vivo**; una urgente de tarea libre no crea entrada de campana (la cubre el push de S4, según el ajuste del tenant).
-- **Los dispositivos push los registra `Notifications`, no Tenancy ni Identity** (spec 2026-11-28 §4.5): `notifications.push_devices` se ata a la **membresía** (`tenant_id` + `member_id`), nunca al usuario. `PUT`/`DELETE …/me/devices/{installationId:guid}` son sólo sesión y usan `InAppAuthorization.EnsureMemberAsync` (403 `authorization.denied`, nunca 404); un `installationId` que no es Guid es 404 de ruta. El upsert (`PushDeviceRepository`) va en una transacción y en SQL a mano a propósito: `UNIQUE(installation_id)` hace que `PUT` bajo otra membresía **mueva** la fila (equipo compartido) y `UNIQUE(token)` obliga a borrar antes al anterior dueño del token, o el `INSERT` falla con 23505; el tope es 10 por membresía y se descarta el de `renewed_at` más viejo. Una carrera entre dos `PUT` con el mismo token en instalaciones distintas todavía puede dar 23505 (500); no hay reintento en el servidor. `DELETE` borra sólo si la fila es de la membresía del llamador y responde 204 igual si no existe o es ajena. **El token es una credencial: no va a logs ni a `ToString`** (sólo ids). La purga de filas sin renovar a **270 días** (`PushDevice.StaleAfterDays`; FCM da por vencido un registro de Android inactivo ese tiempo, documentación de «Manage FCM registration tokens», verificada el 2026-11-28) corre en `InAppNotificationRetentionWorker.PurgeStaleDevicesAsync`, el mismo hosted que ya está en `MultiReplicaInventory`, así que no hay clasificación nueva. Sacar a un miembro no borra sus dispositivos: el envío (S4) filtra por membresía activa, y la fila vence sola.
-- **El push de una tarea sale de `notifications.push_deliveries`, escrita en la misma transacción que la entrada de la campana** (spec 2026-11-28 §4.6): `WmsInAppConsumer.OnInsertedAsync` inserta una fila por cada entrada **nueva** de `wms.task.notice.v1` (`ON CONFLICT (tenant_id, member_id, dedupe_key) DO NOTHING`, con la `dedupe_key` de la campana) y **con `Notifications:Push:Provider = off` (el default) no inserta nada**: sin fila el procesador no tiene qué enviar, y con `off` ni siquiera reclama. `PushDeliveryProcessor` **no es un hosted service**: lo drena `NotificationsDeliveryWorker` después de los consumidores de la campana (un `?? null` opcional en su constructor, para no tocar las pruebas existentes). Reclamo `FOR UPDATE SKIP LOCKED` + `claimed_until` de 2 min, intento contado al reclamar y tope de 3 (`attempts_exhausted`); un fallo transitorio de FCM deja la fila `Pending` con espera de 30 s por intento (`RetryAt`), no `Failed`. El orden del re-chequeo es membresía y módulo (`IPushRecipientGate`, adaptador `Bootstrapper/PushRecipientGate.cs`) → leída → presencia → dispositivos, y los dispositivos se leen por **tenant y miembro**: no inviertas el orden (la presencia es una llamada a Valkey, la compuerta y la lectura consultas baratas; leída antes de presencia hace que un aviso leído durante la espera termine `read`). Una falla al preguntar la presencia cuenta como «no conectado». **Conectado no es definitivo a la primera** (tarjeta `6WesunL9`): un celular que acaba de salir de la app sigue «conectado» hasta el timeout del hub (30 s), así que la fila se aplaza a `created_at + PresenceRecheck` (45 s) con `DeferForPresence`, que devuelve el intento del reclamo; pasado ese momento, conectado es `Skipped(connected)`. La espera se ancla en `created_at` para que sea una sola sin columna nueva: no la ancles en `now` (se diferiría en bucle) ni la hagas gastar `attempts`. Con al menos un token aceptado la fila es `Sent` (reintentar repetiría el push a los que ya lo recibieron); un `DeleteDevice` borra la fila de `push_devices` por `id` **y** `token`, para no borrar un dispositivo que se re-registró con otro token.
+- **Los dispositivos push los registra `Notifications`, no Tenancy ni Identity** (spec 2026-11-28 §4.5): `notifications.push_devices` se ata a la **membresía** (`tenant_id` + `member_id`), nunca al usuario. `PUT`/`DELETE …/me/devices/{installationId:guid}` son sólo sesión y usan `InAppAuthorization.EnsureMemberAsync` (403 `authorization.denied`, nunca 404); un `installationId` que no es Guid es 404 de ruta. El upsert (`PushDeviceRepository`) va en una transacción y en SQL a mano a propósito: `UNIQUE(installation_id)` hace que `PUT` bajo otra membresía **mueva** la fila (equipo compartido) y `UNIQUE(token)` obliga a borrar antes al anterior dueño del token, o el `INSERT` falla con 23505; el tope es 10 por membresía y se descarta el de `renewed_at` más viejo. Una carrera entre dos `PUT` con el mismo token en instalaciones distintas todavía puede dar 23505 (500); no hay reintento en el servidor. `DELETE` borra sólo si la fila es de la membresía del llamador y responde 204 igual si no existe o es ajena. **El token es una credencial: no va a logs ni a `ToString`** (sólo ids). La purga de filas sin renovar a **270 días** (`PushDevice.StaleAfterDays`; FCM da por vencido un registro de Android inactivo ese tiempo, documentación de «Manage FCM registration tokens», verificada el 2026-11-28) corre en `InAppNotificationRetentionWorker.PurgeStaleDevicesAsync`, el mismo hosted que ya está en `MultiReplicaInventory`, así que no hay clasificación nueva. Sacar a un miembro no borra sus dispositivos: el envío (S4) filtra por membresía activa, y la fila vence sola. **Cada fila guarda además el id de la sesión que la registró** (spec 989: `session_id`, del claim `qep_sid` vía `IPushRegistrationSession`; nulo en filas anteriores y con el stub): gana el último `PUT`, y revocar una sesión corta el push de sus dispositivos sin borrar la fila.
+- **El push de una tarea sale de `notifications.push_deliveries`, escrita en la misma transacción que la entrada de la campana** (spec 2026-11-28 §4.6): `WmsInAppConsumer.OnInsertedAsync` inserta una fila por cada entrada **nueva** de `wms.task.notice.v1` (`ON CONFLICT (tenant_id, member_id, dedupe_key) DO NOTHING`, con la `dedupe_key` de la campana) y **con `Notifications:Push:Provider = off` (el default) no inserta nada**: sin fila el procesador no tiene qué enviar, y con `off` ni siquiera reclama. `PushDeliveryProcessor` **no es un hosted service**: lo drena `NotificationsDeliveryWorker` después de los consumidores de la campana (un `?? null` opcional en su constructor, para no tocar las pruebas existentes). Reclamo `FOR UPDATE SKIP LOCKED` + `claimed_until` de 2 min, intento contado al reclamar y tope de 3 (`attempts_exhausted`); un fallo transitorio de FCM deja la fila `Pending` con espera de 30 s por intento (`RetryAt`), no `Failed`. El orden del re-chequeo es membresía y módulo (`IPushRecipientGate`, adaptador `Bootstrapper/PushRecipientGate.cs`) → leída → presencia → dispositivos → sesiones revocadas (`IPushDeviceSessions`, adaptador `Bootstrapper/PushDeviceSessions.cs`, spec 989: se pregunta en cada intento, sin `try`; los de sesión revocada se saltan y, si no queda ninguno, `Skipped(session_revoked)`; los de sesión nula reciben), y los dispositivos se leen por **tenant y miembro**: no inviertas el orden (la presencia es una llamada a Valkey, la compuerta y la lectura consultas baratas; leída antes de presencia hace que un aviso leído durante la espera termine `read`). Una falla al preguntar la presencia cuenta como «no conectado». **Conectado no es definitivo a la primera** (tarjeta `6WesunL9`): un celular que acaba de salir de la app sigue «conectado» hasta el timeout del hub (30 s), así que la fila se aplaza a `created_at + PresenceRecheck` (45 s) con `DeferForPresence`, que devuelve el intento del reclamo; pasado ese momento, conectado es `Skipped(connected)`. La espera se ancla en `created_at` para que sea una sola sin columna nueva: no la ancles en `now` (se diferiría en bucle) ni la hagas gastar `attempts`. Con al menos un token aceptado la fila es `Sent` (reintentar repetiría el push a los que ya lo recibieron); un `DeleteDevice` borra la fila de `push_devices` por `id` **y** `token`, para no borrar un dispositivo que se re-registró con otro token.
 - **`push_deliveries` también lleva el push de un mensaje entrante, y la compuerta y la presencia ya no son sólo de tareas** (spec
   2026-12-04, push de mensaje entrante). Una fila de conversación (`kind = ConversationMessageReceived`, `conversation_id`, sin tarea ni
   campana, `dedupe_key = messaging-inbound:{messageId}`) la escribe `ConversationsPushConsumer`; `CK_push_deliveries_target` exige tarea y
@@ -196,6 +202,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   urgente libre (sin las dos) sigue sin mirarla. Sin asignado, los destinatarios son `IPushRecipientGate.ListConversationReadersAsync` (el
   algoritmo compartido `ActiveMembersWithPermission` que usa también `WmsMemberDirectory.ListWithPermissionAsync`, tope de 200 con `Warning`), en el puerto que ya existe: un puerto nuevo
   obliga a tocar `CompositionRootTests`.
+- **El tercer destino de `push_deliveries` es la cuenta de mesa** (spec 982, «platos listos»). Fila con `kind = RestaurantItemsReady`,
+  `restaurant_check_id`, sin tarea, conversación ni campana, `dedupe_key = restaurant-item-ready:{itemId}`, escrita por
+  `RestaurantPushConsumer`; `CK_push_deliveries_target` exige tarea y bodega, conversación **o** cuenta. La compuerta pide
+  `restaurant` y `restaurant.table.serve`, y en cada intento, después de ella, `FindReadyTableAsync`: sin nada listo de ese mesero es
+  `Skipped(nothing_ready)`; si la lectura falla **no se atrapa** (la fila conserva su reclamo y se reintenta). **No mira la
+  presencia.** El nombre de la mesa sólo pasa por memoria hacia FCM: ni fila, ni evento, ni log (`PushMessage.ToString` lo trae, no
+  registres el mensaje entero).
 - **`FirebaseAdmin` 3.7.1 sólo vive en `Notifications.Infrastructure`** (`OnlyInfrastructureMayReferenceTheFcmSdk` vigila también `Google.Apis*` y `Google.Api.Gax*`, que arrastra). `Message.Token` está marcado obsoleto en 3.7.1 («Use Fid instead»): se usa con `#pragma warning disable CS0618` en `FcmMessages` porque lo que la app registra es el token de registro de FCM, no un Fid; si una versión futura lo quita, el cambio es ahí y en lo que la app registre. El mensaje es **sólo datos** (sin bloque `notification`), `android.priority = HIGH`, ttl de 30 min y `collapse_key = taskId`; `INVALID_ARGUMENT` borra el dispositivo porque el cuerpo es fijo y nuestro (si el cuerpo cambia, revisa `FcmErrorMapper`). `FcmPushSender` arma el `FirebaseApp` (nombre `qep-push`) en su constructor, **nunca bajo el candado de arranque** (no escribe en la base), y una credencial que no parsea no tumba el host: cada envío responde `Failed` con log `Error`. **No tiene entrada en `MultiReplicaInventory`**: el detector sólo ve campos de estado conocidos (diccionarios, colas, semáforos…) y `EveryClassificationStillMatchesARegistration` marcaría la entrada como obsoleta; su estado por pod (el `FirebaseApp`) es por diseño y el envío duplicado lo cubre el reclamo. `Provider=fcm` no se prende en producción con más de una réplica sin `Valkey:Areas:Presence` (sin ella un miembro conectado en otro pod recibe un push de más).
 - **El interruptor del push de la tarea urgente libre es una columna de `wms.settings`, no una tabla aparte** (spec 2026-11-28 §4.7, cambio aprobado el 2026-11-28): `urgent_free_task_push` (`Off` por defecto, `CHECK` en `Off|WarehouseOperators`). Sin fila de `wms.settings` el valor es `Off` y el `GET /wms/settings` devuelve `version = 0`; el primer `PUT /wms/settings/task-push` con `version = 0` crea la fila (dos que crean a la vez chocan en `PK_settings`, que `WmsUnitOfWork` traduce al mismo 412, no 500). La concurrencia va con `version` en el cuerpo y `WmsVersions.Ensure`, **no** `If-Match`. Un valor nuevo del modo es una migración (el `CHECK` y el enum) y su entrada en `UrgentFreeTaskPushModes`: el parseo es por nombre exacto.
 - **El push de la urgente libre se decide en `WmsUnitOfWork`, antes de guardar, y sólo con el ajuste en `WarehouseOperators`**: `WmsTaskNoticePlanner` sólo dice «una tarea `Ready` y sin asignado pasó de no urgente a urgente» (`FreeUrgentNotice`, con el actor del `PriorityChanged`); la unidad lee el ajuste (una consulta, sólo cuando eso ocurre: con `Off` el costo en régimen es cero) y resuelve «los operarios» como las membresías con el permiso del tipo de la tarea (`TaskTypePermissions.For`) **y** `wms.document.read`, menos el actor, con tope de 200 y `Warning`. Es Tenancy, otro contexto: si la consulta falla el push no sale y la acción del supervisor sigue; no la muevas a una consulta del contexto de Wms (una falla ahí aborta la transacción). Escribe `wms.task.urgent-free.v1` por operario (sólo ids, sin `taskNumber`); `DiscardUnsavedBellNotices` también los descarta si el guardado falla. Un aviso en la campana del asignado (`WmsTaskUrgent`) **no** depende del ajuste.
@@ -234,6 +247,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
   nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
   historia sin dueño.
+- **`adjustments.proposed_by/approved_by/rejected_by` guardan la membresía, y las filas anteriores a G-5 el usuario:** la sonda compara las
+  tres columnas con los dos ids. No dejes sólo uno.
 - **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
   mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
   fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
@@ -277,8 +292,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   conexión **de su pod**; si otro pod sigue con una, la marca la corrige el barrido.
 - **`IWmsOperatorReachability.FindReachableAsync` cuenta un dispositivo push sólo con `Notifications:Push:Provider = fcm`** (con `off` o
   `log` no sale ningún push): lo usa el motor de R4. El adaptador (`Bootstrapper/WmsOperatorReachability.cs`) lee
-  `notifications.push_devices (tenant_id, member_id)` por nombre de columna; su prueba corre contra el esquema migrado
-  (`OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`).
+  `NotificationsDbContext.PushDevices` con EF (tenant y miembros) y descarta los dispositivos de sesiones revocadas
+  (`IPushDeviceSessions`, spec 989): a ellos no les llega ningún push. Sus pruebas corren contra el esquema migrado
+  (`OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema` y `APhoneOfARevokedSessionDoesNotMakeTheOperatorReachable`).
 - **El motor de asignación automática despierta por `wms.assignment_wakeups`, nunca por un barrido de tareas** (spec 2026-11-30 §5.4, R4).
   `WmsUnitOfWork` planea con las mismas instantáneas de los avisos (`WmsAssignmentWakeupPlanner`) y hace el upsert **dentro** de la
   transacción, después de guardar: una tarea que **queda** `Ready` sin asignado (de un tipo `Automatic`), un operario que **queda** elegible
@@ -307,7 +323,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   motor lee por nombre junto con `Unclaimed`/`Skipped`) u `OfferReleased` (pausa, salida, sin señal: sin enfriamiento). **No agregues un
   `TaskEventKind`**: renombrar esos detalles compila y apaga el enfriamiento. El `PUT /me/availability` suelta la oferta en el acto; el
   barrido de señal **no** (no puede bloquear tareas): despierta la bodega y la suelta el motor.
-- **Alcanzable = conectado al hub o con dispositivo push y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
+- **Alcanzable = conectado al hub o con dispositivo push de una sesión sin revocar y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
   la tarea entre celulares mudos cada 3 min). Una falla al preguntar no ofrece nada en esa pasada. Con más de una réplica exige
   `Valkey:Areas:Presence`, como la señal.
 - **`next` exige `Available` sólo con `Wms:Availability:NextRequiresAvailable = true`** (D-8, R5; `WmsAvailabilityOptions`, apagado por
@@ -446,7 +462,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ajuste `CountVariance` lleva una línea por estado y `CountVarianceFreshness` mira la clave del **sujeto de la novedad** (no la primera línea) con
   la misma suma (`BlindCountOnHand`). Fuera del muelle nada cambia: sólo su clave y el sobrante a la clave verificada (un `Received +2` en un bin de
   almacenamiento nunca se pickea). En el muelle hay **un solo `Count` abierto por bin**: el `count-key` usa `BlindCount.CountKeyStatus` y
-  `FindOpenCountAsync` recibe los dos estados; si separas las claves, dos conteos del mismo bin ven cada uno la diferencia del otro. Un pod viejo
+  `FindOpenCountsAsync` recibe las claves ya expandidas por quien llama (`BlindCountOnHand.KeysOf`); si separas las claves, dos conteos del mismo bin ven cada uno la diferencia del otro. Un pod viejo
   durante el despliegue arma su `count-key` con el estado y su frescura mira la primera línea: enciende el cambio con todos los pods en el build.
 - **Lo que una línea corta de un `CrossDock` declaró y su `Count` encontró sin diferencia vuelve con un `Putaway` de devolución** (riesgo T8 #3, M1):
   si la tarea ya cerró lo crea `CountVerificationHook` con `CrossDockShortReturns` (tope: `on_hand − reserved`, `FindUnreservedAsync`); si sigue
@@ -566,3 +582,71 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   La etiqueta RFID de una variante que ya no está en Catalog cuenta como libre
   (`lookup` no la devuelve y asociarla la reasigna sin `reassign`), no hay ruta para desasociar y por eso tener etiquetas RFID **no**
   impide borrar el producto (no van en `WmsUsageSql`). La auditoría va por lote: una fila por petición y por variante anterior.
+- **El conteo por RFID (`RfidCount`, spec 2026-12-31, 974) es a ciegas:** lo esperado se guarda en `rfid_count_lines.expected_qty` y nunca
+  sale en un DTO, un mensaje ni un log; los DTO se arman campo a campo desde `RfidCountResult`. La regla de estados vive sólo en
+  `RfidCountRules`. Propone **un ajuste y una `CountVariance` por producto** (`CountVarianceProposer`, el mismo del `Count`), y sólo si todo
+  está en una fila de saldo suelta: **placa, varios dueños y saldo negativo no proponen** (`Incident.Report` rechaza cantidades negativas y
+  un solo producto tumbaría el conteo de la estantería). Un ajuste abierto se reutiliza sólo si su `OccurredAt` sigue en la ventana de
+  `LedgerEntryRules`: fuera de ella nadie lo puede contabilizar. Sus novedades llevan `OperationKey` nulo (es única por tenant y un
+  conteo deja varias; la repetición la cubre el recibo). Para varias a la vez usa `NextNumbersAsync`: `NextNumberAsync` en un ciclo repite
+  el número. **Un candado por estantería** (`RfidCountLock`, antes de `adj-seq` e `incident-seq`) y nada de otra conexión con él puesto
+  (huso, Catalog: se piden antes); lo cuida `RfidCountPoolTests`. La excepción es Catalog cuando entre la lectura sin candado y la de
+  adentro aparece una variante que no se había pedido: se pide con el candado puesto.
+- **Quien contó por RFID no aprueba:** quién no aprueba sale de `CountVarianceInvolvement` (lo usa `ApproveAdjustmentHandler`): los
+  reportantes de lo que verificaba el `Count` de origen; quienes reportaron los conteos que rehace (`recount_task_id`), incluidos los de la
+  misma clave cuyo recuento se **canceló** (el conteo que se abre después no los enlaza: no los filtres sólo por el `Count` de origen); las membresías de todo
+  `RfidCount` con una línea en cualquiera de esos ajustes o que dejó o reutilizó su `Count` (un conteo repetido reutiliza el ajuste de otro);
+  y, si hubo RFID, quienes reportaron cualquier novedad de la misma clave, en cualquier estado, más quienes contaron por RFID las de esa
+  clave que quedaron viejas: un ajuste por RFID no sale de un `Count` que las enlace. Sí puede contar ese `Count`: DA-45 es de quien reportó
+  una novedad, y la respuesta del RFID no le dice qué falta.
+- **Límites conocidos de «quién no aprueba»:** (1) los recuentos abiertos, o con el ajuste propuesto, al desplegar la 988 conservan la regla
+  vieja: `recount_task_id` no se rellena; (2) anterior a la 988: si se cancela el `Count` de quien reportó un faltante y otra novedad de la misma
+  clave abre otro, quien reportó primero puede aprobar ese ajuste; (3) anterior a la 988: quien tiene a la vez `wms.adjustment.propose` y
+  `wms.adjustment.approve` puede proponer a mano la misma diferencia con `autoApprove`.
+- **El conteo por RFID resuelve por slot (976):** lo que difiere y no cabe en una clave deja un `Count` por clave
+  (`RfidCountRules.SlotsToCount`: sin ubicaciones con placa, sin claves negativas, `Available`+`Received` juntos en el muelle), con origen
+  `RfidCount`; un no esperado con slot propone la entrada (por lote, un `Count`). **Topes y prioridad (991):** a lo sumo 1.000 tareas por
+  envío y 200 nuevas (`MaxCounts`, `MaxNewCounts`); primero las abiertas y, para las nuevas, las claves que hace más tiempo no se piden
+  (`RfidCountRules.NextToCount` sobre `created_at` de las tareas `Count`, en cualquier estado; una clave sin lote cuenta como pedida con
+  cualquier lote). Candados: `rfid-count` → `count-key` **sólo de las que se van a crear** (una sentencia, orden de `StockKeyComparer`) →
+  las filas de los `Count` reutilizados, por id (`rfid_count_tasks` tiene FK a `tasks`: pedirlas al guardar, con `adj-seq` tomado, se traba
+  con quien cierra el `Count`) → `adj-seq` → `incident-seq` → `task-seq`, nunca saldos. Una reutilizada que se cierra durante la espera
+  entra en el siguiente envío. Para varias claves usa `LockCountTargetsAsync` y `OpenCountsAsync`, no el singular en un ciclo. `rfid_count_tasks` cae en `CASCADE` con la
+  tarea porque la purga borra `tasks` antes que `rfid_counts`. `SubmitRfidCountRequest.Placements` lleva `JsonIgnore` si es nulo: sin eso
+  cambiaría el hash de un envío sin él y un reintento que cruce el despliegue recibiría 409. Durante el rollout un pod viejo puede dar 500
+  al listar tareas de origen `RfidCount`, también las de envíos sin `placements`: no conoce el valor.
+- **La entrada de un no esperado por RFID mira toda la estantería** (`CountVarianceFreshness`, por la línea `Unexpected` de
+  `rfid_count_lines` que apunta al ajuste): `approve` y `post` la rechazan como vieja si la variante ya tiene existencias bajo la estantería.
+  `post` toma antes `LockRackAsync` (`RfidCountLock`, el mismo del envío): documento del ajuste (`try`, no espera) → `rfid-count` →
+  `count-key` → `Count` → numeraciones → saldos. `approve` no toma el candado: aprobar no mueve stock. Dos entradas en slots distintos
+  bloquean saldos distintos y sin él se contabilizan las dos. Un movimiento común no toma ese candado: lo ve el candado del producto.
+- **Candado por producto (`StockVariantLock`, 991), `stock-variant:{tenant}:{variante}`:** compartido todo el que mueve o bloquea saldos, y
+  sólo en sus dos únicos pasos, `InventoryLedger.PostAsync` (después de placas y series) y `IStockReadQueries.LockBalancesAsync`; exclusivo
+  sólo quien contabiliza la entrada de un no esperado (`CountVarianceFreshness.LockBalancesAsync`), a lo sumo uno por transacción. No lo
+  tomes en un handler ni después de los saldos. Un camino que bloquee filas de `stock_balances` por fuera de esos dos se salta el candado y
+  puede trabarse con la entrada. La única excepción es `WmsEmptyBalancePruner`, que borra filas en cero sin este candado: es seguro porque
+  usa `SKIP LOCKED` y no espera (y no mueve mercancía). Orden completo: operario → documento (`inventory-document`, o el del ajuste, que es `try`) → `rfid-count`
+  → fila de la tarea y dependientes → `count-key` y los `Count` abiertos → numeraciones → placas y series → `stock-variant` → saldos y
+  reservas llevadas → cola de saldos.
+- **`post` de un ajuste pide todo lo de otra conexión antes de la transacción** (991): autorización, membresía, huso, perfil por defecto
+  (`IDefaultVariantProfiles`) y `AdjustmentDtoComposer.LoadContextAsync`. La lectura sin rastreo (`IAdjustmentRepository.FindAsync`) no decide
+  nada: dentro se vuelve a leer y a mirar versión y estado. Con `rfid-count` tomado sólo se usa la conexión propia
+  (`RfidCountPoolTests.PostingTheEntriesOfARackDoesNotExhaustThePool`). `approve` sigue componiendo dentro, pero no toma la estantería.
+- **Contar en 0 sin lote** (991): un `Count` sin lote de un producto por lote se cierra con 0 sólo si el slot no tiene existencias de ese
+  dueño y producto (`BlindCountOnHand.HasNoneAsync`); con existencias, 422 `wms.lot.required` sin decir cuánto ni de qué lote. **Esa
+  respuesta revela si hay o no existencias de ese producto en el slot** (nunca la cantidad, el lote ni el estado) y se acepta porque
+  exige tener tomada esa tarea: no la muevas a una ruta que responda sin ella.
+- **`count` por código de lote** (997): `lotCode` se resuelve a un id con `ILotRepository.FindAsync` y sigue el camino del `lotId`; no
+  copies las comprobaciones de lote en otra rama. Un código que no existe es **422** `wms.lot.not_found` (no el 404 de un `lotId` ajeno: la
+  app de bodega reintenta ese 404 y frena la cola), nunca «sin lote» (con 0 cerraría la tarea y escondería lo escaneado), y el detalle no
+  repite el código ni dice lotes o cantidades. `CountTaskLineRequest.LotCode` lleva `JsonIgnore(WhenWritingNull)` porque el hash de
+  idempotencia sale del DTO: sin él, un conteo encolado que reintente tras el despliegue recibe 409 `wms.idempotency_key_reused`. El comando
+  no lo lleva: la novedad `SyncConflict` guarda el código escaneado. El código se recorta en `CountTaskLineCommand.From`, no en el handler,
+  para que `raw_payload` no guarde más de lo que midió el validador. **Límite aceptado:** quien tiene tomada la tarea puede distinguir si un
+  código de lote existe para ese dueño y producto en la empresa (también sin cerrar la línea, con un `occurredAt` fuera de la ventana), nunca
+  si está en el slot, cuánto hay ni nada de otra empresa.
+- **Los textos de una acción del operario** (998): `OperatorLineRunner` guarda el comando entero en `raw_payload` cuando el reclamo se
+  perdió, así que una acción nueva recorta en su `From` todo texto que el validador mida recortado (`scannedCode` de `wrong-item` no se
+  recorta: su tope mide el crudo). Los DTO no se recortan: de ahí sale el hash de idempotencia.
+- **El carácter nulo en un texto libre de WMS** (998): PostgreSQL no lo admite y sale como 500, y `Trim()` no lo quita. Un campo de texto
+  nuevo que se guarde lleva `.MustNotHaveNullCharacter("<el campo>")` en su regla (`TextRules`).

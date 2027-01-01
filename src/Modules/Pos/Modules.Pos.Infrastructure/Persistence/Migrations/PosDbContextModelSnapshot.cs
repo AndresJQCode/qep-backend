@@ -964,6 +964,75 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                     b.ToTable("restaurant_settings", "pos");
                 });
 
+            modelBuilder.Entity("Modules.Pos.Domain.Restaurant.RoundDraftRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CheckId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("check_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<long?>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("model");
+
+                    b.Property<long?>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("PK_round_draft_requests");
+
+                    b.HasIndex(new[] { "TenantId", "MemberId", "CreatedAt" }, "IX_round_draft_requests_member")
+                        .IsDescending(false, false, true);
+
+                    b.ToTable("round_draft_requests", "pos", t =>
+                        {
+                            t.HasCheckConstraint("CK_round_draft_requests_completed", "(status = 'Pending') = (completed_at IS NULL)");
+
+                            t.HasCheckConstraint("CK_round_draft_requests_status", "status IN ('Pending','Ok','InvalidAnswer','ProviderFailed','RateLimited','Unavailable')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Pos.Domain.Restaurant.TableCheck", b =>
                 {
                     b.Property<Guid>("TenantId")

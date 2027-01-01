@@ -36,11 +36,11 @@ public sealed record ShortTaskLineCommand(
             request.QuantityFound,
             request.LotId,
             request.IncidentType ?? string.Empty,
-            request.Note,
+            request.Note?.Trim(),
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
+            request.DeviceId?.Trim() ?? string.Empty,
             request.PhotoFileIds,
-            request.Serials);
+            request.Serials.Trimmed());
     }
 }
 
@@ -48,19 +48,17 @@ public sealed record ShortTaskLineCommand(
 /// decide el dominio, que ve la línea y la tarea.</summary>
 public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineCommand>
 {
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base.
-    private const decimal QuantityLimit = 1_000_000_000_000m;
-
     public ShortTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.QuantityFound).InclusiveBetween(0m, QuantityLimit);
+        RuleFor(command => command.QuantityFound).GreaterThanOrEqualTo(0m).FitsQuantityColumn();
         RuleFor(command => command.IncidentType)
             .Must(type => Enum.GetNames<IncidentType>().Contains(type, StringComparer.Ordinal))
             .WithMessage($"The incident type is one of: {string.Join(", ", Enum.GetNames<IncidentType>())}.");
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }

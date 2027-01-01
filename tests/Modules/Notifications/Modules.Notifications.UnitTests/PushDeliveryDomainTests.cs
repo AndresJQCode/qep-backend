@@ -49,6 +49,41 @@ public sealed class PushDeliveryDomainTests
         Assert.True(PushSkipReasons.Forbidden.Length <= 32);
     }
 
+    // Spec 989: the member has devices, all of revoked sessions.
+    [Fact]
+    public void TheSessionRevokedReasonFitsItsColumn()
+    {
+        Assert.Equal("session_revoked", PushSkipReasons.SessionRevoked);
+        Assert.True(PushSkipReasons.SessionRevoked.Length <= 32);
+    }
+
+    [Fact]
+    public void ACreatedRestaurantDeliveryNamesOnlyTheCheck()
+    {
+        var tenant = Guid.CreateVersion7();
+        var member = Guid.CreateVersion7();
+        var check = Guid.CreateVersion7();
+
+        var row = PushDelivery.CreateForRestaurantCheck(tenant, member, check, "restaurant-item-ready:" + Guid.NewGuid(), Now);
+
+        Assert.Equal("RestaurantItemsReady", row.Kind);
+        Assert.Equal((tenant, member, check), (row.TenantId, row.MemberId, row.RestaurantCheckId));
+        Assert.Null(row.TaskId);
+        Assert.Null(row.WarehouseId);
+        Assert.Null(row.ConversationId);
+        Assert.Null(row.InAppNotificationId);
+        Assert.Equal(PushDeliveryStatus.Pending, row.Status);
+        Assert.Equal(Now, row.CreatedAt);
+    }
+
+    // skip_reason is a varchar(32).
+    [Fact]
+    public void TheNothingReadyReasonFitsItsColumn()
+    {
+        Assert.Equal("nothing_ready", PushSkipReasons.NothingReady);
+        Assert.True(PushSkipReasons.NothingReady.Length <= 32);
+    }
+
     [Fact]
     public void AConversationDeliveryNeedsADedupeKey() =>
         Assert.Throws<ArgumentException>(() =>

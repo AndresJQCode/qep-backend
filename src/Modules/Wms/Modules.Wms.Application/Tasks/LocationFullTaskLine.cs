@@ -29,10 +29,10 @@ public sealed record LocationFullTaskLineCommand(
             lineId,
             request.LeaseToken,
             request.LocationId,
-            request.Note,
+            request.Note?.Trim(),
             request.PhotoFileIds,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 
@@ -46,7 +46,8 @@ public sealed class LocationFullTaskLineValidator : AbstractValidator<LocationFu
         RuleFor(command => command.LocationId).NotEqual(Guid.Empty);
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.OccurredAt).NotNull();
     }
 }

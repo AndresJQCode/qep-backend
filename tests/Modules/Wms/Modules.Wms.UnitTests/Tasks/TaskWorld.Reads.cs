@@ -95,8 +95,10 @@ internal sealed partial class TaskWorld
             Task.FromResult<IReadOnlyDictionary<Guid, Lot>>(
                 world.Lots.Where(lot => ids.Contains(lot.Id.Value)).ToDictionary(lot => lot.Id.Value));
 
+        // El filtro de LotRepository: empresa, dueño, variante y código exacto.
         public Task<Lot?> FindAsync(Guid tenantId, Guid ownerId, Guid variantId, string code, CancellationToken ct) =>
-            throw new NotSupportedException();
+            Task.FromResult(world.Lots.SingleOrDefault(lot =>
+                lot.TenantId == tenantId && lot.OwnerId == ownerId && lot.VariantId == variantId && lot.Code == code));
 
         public void Add(Lot lot) => world.Lots.Add(lot);
     }
@@ -108,17 +110,27 @@ internal sealed partial class TaskWorld
         {
             world.ProfileReads++;
             return Task.FromResult<IReadOnlyList<VariantLogisticsProfile>>(
-                variantIds.Contains(Variant) ? [VariantLogisticsProfile.CreateDefault(Tenant, Variant, Variant, [12], 0, Start)] : []);
+                variantIds.Contains(Variant) ? [Profile()] : []);
         }
 
         public void Add(VariantLogisticsProfile profile) => throw new NotSupportedException();
 
         public Task<VariantLogisticsProfile?> FindAsync(Guid tenantId, Guid variantId, CancellationToken ct) =>
-            Task.FromResult<VariantLogisticsProfile?>(
-                variantId == Variant ? VariantLogisticsProfile.CreateDefault(Tenant, Variant, Variant, [12], 0, Start) : null);
+            Task.FromResult<VariantLogisticsProfile?>(variantId == Variant ? Profile() : null);
 
         public Task<VariantLogisticsProfile> GetOrCreateDefaultAsync(Guid tenantId, Guid variantId, CancellationToken ct) =>
             throw new NotSupportedException();
+
+        private VariantLogisticsProfile Profile() =>
+            world.VariantTracking == TrackingPolicy.None
+                ? VariantLogisticsProfile.CreateDefault(Tenant, Variant, Variant, [12], 0, Start)
+                : VariantLogisticsProfile.Create(
+                    Tenant,
+                    Variant,
+                    Variant,
+                    new ProfileChanges(
+                        UomCode.Parse("UND"), 0, world.VariantTracking, false, null, null, null, null, null, null, null, []),
+                    Start);
     }
 
     private sealed class FakeMembers(TaskWorld world) : IWmsMemberDirectory
@@ -146,6 +158,11 @@ internal sealed partial class TaskWorld
     }
 
     public List<Lot> Lots { get; } = [];
+
+    public ILotRepository LotRepository() => new FakeLots(this);
+
+    /// <summary>Cómo se controla <see cref="Variant"/>.</summary>
+    public TrackingPolicy VariantTracking { get; set; } = TrackingPolicy.None;
 
     /// <summary>Lecturas del directorio de nombres.</summary>
     public int NameReads { get; set; }

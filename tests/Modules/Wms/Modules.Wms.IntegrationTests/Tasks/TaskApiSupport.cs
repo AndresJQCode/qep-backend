@@ -134,4 +134,16 @@ internal static class TaskApiSupport
             occurredAt = occurredAt ?? DateTimeOffset.UtcNow,
             deviceId = "zebra-01",
         };
+
+    /// <summary>El cuerpo de <c>count</c> de quien sólo tiene la etiqueta: <c>lotCode</c> y sin <c>lotId</c>.</summary>
+    public static object CountByCodeBody(Guid token, Guid location, decimal counted, string lotCode) =>
+        new
+        {
+            leaseToken = token,
+            locationId = location,
+            lotCode,
+            quantityCounted = counted,
+            occurredAt = DateTimeOffset.UtcNow,
+            deviceId = "zebra-01",
+        };
 }

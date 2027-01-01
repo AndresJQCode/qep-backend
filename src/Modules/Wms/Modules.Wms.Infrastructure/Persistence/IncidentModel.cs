@@ -60,6 +60,8 @@ internal static class IncidentModel
         incident.Property(value => value.VerificationTaskId).HasColumnName("verification_task_id");
         // T7 §5.10: la Exchange que corrige un WrongItemPicked, sin FK como verification_task_id.
         incident.Property(value => value.FollowUpTaskId).HasColumnName("follow_up_task_id");
+        // El Count que rehace una CountVariance, sin FK como verification_task_id.
+        incident.Property(value => value.RecountTaskId).HasColumnName("recount_task_id");
         incident.Property(value => value.LocationId)
             .HasColumnName("location_id")
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
@@ -111,6 +113,12 @@ internal static class IncidentModel
         // El gancho de cierre de la Exchange busca su novedad por la tarea.
         incident.HasIndex(value => new { value.TenantId, value.FollowUpTaskId }, "IX_incidents_follow_up")
             .HasFilter("follow_up_task_id IS NOT NULL");
+        // Los conteos que un Count rehace: quien los contó no aprueba su ajuste.
+        incident.HasIndex(value => new { value.TenantId, value.RecountTaskId }, "IX_incidents_recount")
+            .HasFilter("recount_task_id IS NOT NULL");
+        // Las novedades de una misma clave en cualquier estado (IX_incidents_variant_open sólo cubre las abiertas).
+        incident.HasIndex(value => new { value.TenantId, value.LocationId, value.VariantId }, "IX_incidents_key")
+            .HasFilter("location_id IS NOT NULL AND variant_id IS NOT NULL");
         // La bandeja (GET /incidents) ordena por reported_at y number descendentes dentro del tenant.
         incident.HasIndex(value => new { value.TenantId, value.ReportedAt, value.Number }, "IX_incidents_tenant_reported");
         incident.HasIndex(value => value.AdjustmentId, "IX_incidents_adjustment")

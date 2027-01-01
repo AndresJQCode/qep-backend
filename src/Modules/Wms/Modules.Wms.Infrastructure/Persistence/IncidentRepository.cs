@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Infrastructure.Persistence;
@@ -155,6 +156,54 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .ThenBy(incident => incident.Number)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Incident>> ListRecountedByAsync(
+        Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
+        await dbContext.Set<Incident>()
+            .Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CountTrace>> ListTracesOfRecountAsync(
+        Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
+        await TracesAsync(
+            tenantId,
+            dbContext.Set<Incident>().Where(incident => incident.TenantId == tenantId && incident.RecountTaskId == countTaskId),
+            cancellationToken);
+
+    public async Task<IReadOnlyList<CountTrace>> ListTracesOfKeyAsync(
+        Guid tenantId, StockKey key, IReadOnlyCollection<StockStatus> statuses, CancellationToken cancellationToken)
+    {
+        var owner = new OwnerId(key.OwnerId);
+        var location = new LocationId(key.LocationId);
+        LotId? lot = key.LotId is { } lotId ? new LotId(lotId) : null;
+        var anyUnstated = statuses.Contains(StockStatus.Available);
+        StockStatus[] counted = [.. statuses];
+        var query = dbContext.Set<Incident>().Where(incident => incident.TenantId == tenantId
+            && incident.LocationId == location
+            && incident.VariantId == key.VariantId
+            && incident.OwnerId == owner
+            && (incident.StockStatus == null ? anyUnstated : counted.Contains(incident.StockStatus.Value)));
+        if (lot is not null)
+        {
+            query = query.Where(incident => incident.LotId == null || incident.LotId == lot);
+        }
+
+        return await TracesAsync(tenantId, query, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<CountTrace>> TracesAsync(
+        Guid tenantId, IQueryable<Incident> query, CancellationToken cancellationToken) =>
+        await query
+            .AsNoTracking()
+            .Select(incident => new CountTrace(
+                incident.ReportedBy,
+                incident.AdjustmentId,
+                incident.SourceTaskId,
+                incident.RecountTaskId != null,
+                dbContext.Set<Modules.Wms.Domain.Tasks.WarehouseTask>().Any(task => task.TenantId == tenantId
+                    && task.Id == incident.RecountTaskId
+                    && task.Status == Modules.Wms.Domain.Tasks.WarehouseTaskStatus.Cancelled)))
+            .ToListAsync(cancellationToken);
+
     public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         dbContext.Set<Incident>()
             .AsSplitQuery()
@@ -184,6 +233,51 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .Include(incident => incident.Events)
             .FirstOrDefaultAsync(
                 incident => incident.TenantId == tenantId && incident.AdjustmentId == adjustmentId, cancellationToken);
+
+    public async Task<IReadOnlyList<OpenCountVariance>> ListOpenCountVariancesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        var ids = variantIds.ToArray();
+        var rows = await (
+                from incident in dbContext.Set<Incident>().AsNoTracking()
+                join adjustment in dbContext.Set<Adjustment>().AsNoTracking()
+                    on incident.AdjustmentId equals (Guid?)adjustment.Id
+                where incident.TenantId == tenantId
+                    && adjustment.TenantId == tenantId
+                    && incident.Type == IncidentType.CountVariance
+                    && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview)
+                    && incident.VariantId != null
+                    && ids.Contains(incident.VariantId.Value)
+                orderby adjustment.Number
+                select new
+                {
+                    incident.OwnerId,
+                    incident.LocationId,
+                    incident.VariantId,
+                    incident.LotId,
+                    incident.StockStatus,
+                    incident.ExpectedQty,
+                    incident.ActualQty,
+                    AdjustmentId = adjustment.Id,
+                    adjustment.Number,
+                    adjustment.OccurredAt,
+                })
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. rows
+                .Where(row => row is { LocationId: not null, StockStatus: not null, ExpectedQty: not null, ActualQty: not null })
+                .Select(row => new OpenCountVariance(
+                    new StockKey(
+                        row.OwnerId.Value, row.LocationId!.Value.Value, row.VariantId!.Value, row.LotId?.Value, row.StockStatus!.Value),
+                    row.ExpectedQty!.Value,
+                    row.ActualQty!.Value,
+                    row.AdjustmentId,
+                    row.Number,
+                    row.OccurredAt)),
+        ];
+    }
 
     public async Task<IReadOnlyList<Guid>> ListReportersVerifiedByAsync(
         Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
@@ -218,11 +312,16 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
 
     // Como la numeración de ajustes y de tareas: el lock bloqueante va antes del conteo y vive hasta que la transacción confirme, así
     // dos reportes simultáneos numeran en serie. El índice único del número queda como último recurso.
-    public async Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
+    public async Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken) =>
+        (await NextNumbersAsync(tenantId, today, 1, cancellationToken))[0];
+
+    public async Task<IReadOnlyList<string>> NextNumbersAsync(
+        Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         if (dbContext.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("NextNumberAsync requires the transaction from BeginTransactionAsync.");
+            throw new InvalidOperationException("NextNumbersAsync requires the transaction from BeginTransactionAsync.");
         }
 
         var lockKey = "incident-seq:" + tenantId.ToString("D");
@@ -236,6 +335,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .ToListAsync(cancellationToken);
         // count + 1 sólo es único mientras nunca se borre una novedad (hoy ninguna ruta las borra): con un borrado, el conteo bajaría y el
         // número repetiría uno ya usado, y sólo el índice único del número lo frenaría.
-        return prefix + (existing.Single() + 1).ToString("D4", CultureInfo.InvariantCulture);
+        var first = existing.Single() + 1;
+        return [.. Enumerable.Range(0, count).Select(offset => prefix + (first + offset).ToString("D4", CultureInfo.InvariantCulture))];
     }
 }

@@ -52,10 +52,10 @@ public sealed record WrongItemTaskLineCommand(
             request.LotId,
             request.Quantity,
             request.ToControl,
-            request.Note,
+            request.Note?.Trim(),
             request.PhotoFileIds,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId?.Trim() ?? string.Empty);
     }
 }
 
@@ -68,12 +68,16 @@ public sealed class WrongItemTaskLineValidator : AbstractValidator<WrongItemTask
     public WrongItemTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.ScannedCode).NotEmpty().MaximumLength(ScannedCodeMaxLength);
+        RuleFor(command => command.ScannedCode)
+            .NotEmpty()
+            .MaximumLength(ScannedCodeMaxLength)
+            .MustNotHaveNullCharacter("El código escaneado");
         RuleFor(command => command.VariantId).NotEmpty();
-        RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(PackRules.QuantityLimit);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
-            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+            .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.")
+            .MustNotHaveNullCharacter("La nota");
         RuleFor(command => command.OccurredAt).NotNull();
     }
 }

@@ -27,6 +27,7 @@ internal static class AdjustmentEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("/adjustments", ProposeAsync)
+            .AddEndpointFilter(new AdjustmentReplayFilter())
             .RequireIdempotencyKey()
             .RequireAuthorization(WmsPermissions.AdjustmentPropose)
             .Accepts<ProposeAdjustmentRequest>("application/json")
@@ -48,6 +49,7 @@ internal static class AdjustmentEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/adjustments/{id:guid}/post", PostAsync)
+            .AddEndpointFilter(new AdjustmentReplayFilter())
             .UseServerIdempotencyKey("adjustment", "post")
             .RequireAuthorization(WmsPermissions.AdjustmentApprove)
             .Accepts<AdjustmentVersionRequest>("application/json")

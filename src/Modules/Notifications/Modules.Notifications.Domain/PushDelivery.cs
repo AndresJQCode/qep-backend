@@ -21,9 +21,15 @@ public static class PushSkipReasons
     public const string Connected = "connected";
     public const string Read = "read";
     public const string NoDevice = "no_device";
+
+    /// <summary>Spec 989: the member has devices, but all of them belong to revoked sessions.</summary>
+    public const string SessionRevoked = "session_revoked";
     public const string AttemptsExhausted = "attempts_exhausted";
     public const string ProviderRejected = "provider_rejected";
     public const string AllDevicesDead = "all_devices_dead";
+
+    /// <summary>Spec 982: the waiter has nothing left ready in that check (served, cancelled, released or charged).</summary>
+    public const string NothingReady = "nothing_ready";
 }
 
 /// <summary>
@@ -33,6 +39,9 @@ public static class PushSkipReasons
 public static class PushKinds
 {
     public const string ConversationMessageReceived = "ConversationMessageReceived";
+
+    /// <summary>Spec 982: the kitchen marked a waiter's item ready. No bell entry either.</summary>
+    public const string RestaurantItemsReady = "RestaurantItemsReady";
 }
 
 /// <summary>
@@ -41,8 +50,9 @@ public static class PushKinds
 /// <see cref="Create"/> is for tests and the processor's own bookkeeping. It carries only ids and the bell's kind: never business data.
 /// Every transition is only valid from <see cref="PushDeliveryStatus.Pending"/>.
 ///
-/// <para>A delivery names either a task (<see cref="TaskId"/> and <see cref="WarehouseId"/>) or a conversation
-/// (<see cref="ConversationId"/>, spec 2026-12-04); <c>CK_push_deliveries_target</c> keeps a row with neither out of the table.</para>
+/// <para>A delivery names a task (<see cref="TaskId"/> and <see cref="WarehouseId"/>), a conversation
+/// (<see cref="ConversationId"/>, spec 2026-12-04) or a restaurant check (<see cref="RestaurantCheckId"/>, spec 982);
+/// <c>CK_push_deliveries_target</c> keeps a row with none of them out of the table.</para>
 /// </summary>
 public sealed class PushDelivery
 {
@@ -62,14 +72,17 @@ public sealed class PushDelivery
 
     public string Kind { get; private set; } = string.Empty;
 
-    /// <summary><c>null</c> for a conversation delivery.</summary>
+    /// <summary><c>null</c> unless it is a task delivery.</summary>
     public Guid? TaskId { get; private set; }
 
-    /// <summary><c>null</c> for a conversation delivery.</summary>
+    /// <summary><c>null</c> unless it is a task delivery.</summary>
     public Guid? WarehouseId { get; private set; }
 
     /// <summary>The conversation of an inbound message (spec 2026-12-04); <c>null</c> for a task delivery.</summary>
     public Guid? ConversationId { get; private set; }
+
+    /// <summary>The restaurant check whose items are ready (spec 982); <c>null</c> otherwise. The table's name is never stored.</summary>
+    public Guid? RestaurantCheckId { get; private set; }
 
     /// <summary><c>null</c> for a push-only notice (a free urgent task): there is no bell entry to read.</summary>
     public Guid? InAppNotificationId { get; private set; }
@@ -133,6 +146,28 @@ public sealed class PushDelivery
             Kind = PushKinds.ConversationMessageReceived,
             ConversationId = conversationId,
             InAppNotificationId = null,
+            DedupeKey = dedupeKey,
+            Status = PushDeliveryStatus.Pending,
+            CreatedAt = createdAt,
+        };
+    }
+
+    /// <summary>Spec 982: the push of a waiter's ready items. Push only, like a conversation's.</summary>
+    public static PushDelivery CreateForRestaurantCheck(
+        Guid tenantId,
+        Guid memberId,
+        Guid checkId,
+        string dedupeKey,
+        DateTimeOffset createdAt)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dedupeKey);
+        return new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            MemberId = memberId,
+            Kind = PushKinds.RestaurantItemsReady,
+            RestaurantCheckId = checkId,
             DedupeKey = dedupeKey,
             Status = PushDeliveryStatus.Pending,
             CreatedAt = createdAt,

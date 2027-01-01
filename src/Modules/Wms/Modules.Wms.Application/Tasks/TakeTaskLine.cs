@@ -30,8 +30,8 @@ public sealed record TakeTaskLineCommand(
             request.LotId,
             request.Quantity,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty,
-            request.Serials);
+            request.DeviceId?.Trim() ?? string.Empty,
+            request.Serials.Trimmed());
     }
 }
 
@@ -39,13 +39,10 @@ public sealed record TakeTaskLineCommand(
 /// dominio, que ve la línea y la tarea.</summary>
 public sealed class TakeTaskLineValidator : AbstractValidator<TakeTaskLineCommand>
 {
-    // La columna es numeric(18,6): una cantidad mayor desbordaría en la base (como en short).
-    private const decimal QuantityLimit = 1_000_000_000_000m;
-
     public TakeTaskLineValidator()
     {
         RuleFor(command => command.DeviceId).MustBeADeviceId();
-        RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(QuantityLimit);
+        RuleFor(command => command.Quantity).GreaterThan(0m).FitsQuantityColumn();
         RuleFor(command => command.OccurredAt).NotNull();
         RuleFor(command => command.Serials).MustBeSerials();
     }

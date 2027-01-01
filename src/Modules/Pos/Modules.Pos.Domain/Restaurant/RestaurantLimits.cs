@@ -34,6 +34,12 @@ public static class RestaurantLimits
     /// <summary>La indicación para cocina de un plato.</summary>
     public const int ItemNoteMaxLength = 200;
 
+    /// <summary>La comanda dictada (spec 980), sin contar los espacios de los extremos.</summary>
+    public const int DictatedTextMaxLength = 1000;
+
+    /// <summary>Cuánto de lo que dijo el cliente vuelve en cada línea del borrador de comanda.</summary>
+    public const int DraftTextMaxLength = 200;
+
     /// <summary>Cuánto ve cocina un plato cancelado sin entregar, para que no lo prepare (spec 909).</summary>
     public static readonly TimeSpan KitchenCancelledVisibleFor = TimeSpan.FromMinutes(10);
 
