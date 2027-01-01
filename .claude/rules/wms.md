@@ -646,6 +646,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   código de lote existe para ese dueño y producto en la empresa (también sin cerrar la línea, con un `occurredAt` fuera de la ventana), nunca
   si está en el slot, cuánto hay ni nada de otra empresa.
 - **Los textos de una acción del operario** (998): `OperatorLineRunner` guarda el comando entero en `raw_payload` cuando el reclamo se
-  perdió, así que una acción nueva recorta en su `From` todo texto que el validador mida recortado. El carácter nulo, que PostgreSQL no
-  admite y sale como 500, se rechaza con `.Must(TextRules.HasNoNullCharacter)` en la regla del campo (`Trim()` no lo quita). Los DTO no se
-  recortan: de ahí sale el hash de idempotencia.
+  perdió, así que una acción nueva recorta en su `From` todo texto que el validador mida recortado (`scannedCode` de `wrong-item` no se
+  recorta: su tope mide el crudo). Los DTO no se recortan: de ahí sale el hash de idempotencia.
+- **El carácter nulo en un texto libre de WMS** (998): PostgreSQL no lo admite y sale como 500, y `Trim()` no lo quita. Un campo de texto
+  nuevo que se guarde lleva `.MustNotHaveNullCharacter("<el campo>")` en su regla (`TextRules`).

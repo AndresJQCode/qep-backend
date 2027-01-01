@@ -43,8 +43,8 @@ Cambio sólo en Application: sin migración, ruta, permiso, código de error, pu
 | --- | --- | --- |
 | Cada `From` recorta los textos que su validador mide recortados | Application, `Tasks` y `Control` | `CountTaskLineCommand.From` (`lotCode`) |
 | `SerialValidationExtensions.Trimmed`, la lista de series recortada | Application, `Inventory` | Extensión junto a `MustBeSerials` |
-| `TextRules.HasNoNullCharacter`, el predicado del `\0` | Application, raíz | `QuantityColumnRules` (regla de columna compartida) |
-| Un `.Must(...)` más en la regla que ya existe de cada campo | Application | `HandlingUnitIds` en `DispatchOutboundOrderValidator` (dos `Must` en un `RuleFor`) |
+| `TextRules.HasNoNullCharacter`, el predicado del `\0`, y `MustNotHaveNullCharacter`, la regla de un texto | Application, raíz | `QuantityColumnRules` (regla de columna compartida) |
+| Un eslabón más en la regla que ya existe de cada campo | Application | `HandlingUnitIds` en `DispatchOutboundOrderValidator` (dos `Must` en un `RuleFor`) |
 
 ### Qué textos llegan a `raw_payload`
 
@@ -84,12 +84,17 @@ extremos, y un `deviceId` que sea sólo `\0` no es «en blanco»: lo rechaza la 
   `Incident.Report` ya lo recortan y su `LateCount` arma un payload propio sin él; sólo le falta el `\0`.
 - **Los demás textos de esas dos rutas** (CA-5): `note` y `rawCode` en `ReportIncidentValidator`; `lotCode`, `serial` y `rawCode` en
   `RecordReceiptCountValidator`. No llegan a `SyncConflict` y el dominio ya los recorta (`Incident.Report`, `ReceiptCount.Record`; `serial`, su `From`), así
-  que no se recortan: sólo les falta el `\0`, que hoy sale como 500. No se amplía a otras rutas.
+  que no se recortan: sólo les falta el `\0`, que hoy sale como 500.
+- **Las demás rutas con texto libre** (ampliación pedida en la revisión): resolver y rechazar una novedad (`note`, `lotCode`), proponer
+  (`note`, `lines[].lotCode`, `lines[].capturedUom`) y rechazar (`note`) un ajuste, cancelar (`reason`) y aceptar en corto (`note`) un pedido
+  de salida, el despacho (`carrierName`, `trackingNumber`), crear un movimiento o un almacenamiento (`note`) y el motivo del supervisor al
+  pausar, asignar y cancelar una tarea o una línea. Tampoco se recortan. En `lines[].serials` de proponer un ajuste el `\0` ya lo rechaza
+  `MustBeSerials`.
 
 ### Contrato
 
 Ninguna ruta, campo ni código nuevo. Cambia una respuesta: un texto con `\0` pasa de 500 a 422 `validation.failed` con la clave del campo en `errors`
-(`deviceId`, `overrideReason`, `note`, `serials`, `scannedCode`; en `POST /incidents`, también `rawCode`; en el conteo de recepción, `lotCode`, `serial` y `rawCode`). Para la cola de la app es mejor: un 500 se reintenta y la frena.
+(`deviceId`, `overrideReason`, `note`, `serials`, `scannedCode`; en `POST /incidents`, también `rawCode`; en el conteo de recepción, `lotCode`, `serial` y `rawCode`; en las demás rutas, `reason`, `note`, `lotCode`, `carrierName`, `trackingNumber`, `lines[0].lotCode` y `lines[0].capturedUom`, según el cuerpo). Para la cola de la app es mejor: un 500 se reintenta y la frena.
 
 Los DTO de la petición **no se tocan**: `IdempotencyKeyFilter` hashea el DTO enlazado (`RequestHasher`), con sus espacios. Lo que cambia es el comando, que
 nadie hashea. Tampoco se corrigen las novedades ya guardadas.
@@ -102,7 +107,8 @@ Orden de las comprobaciones: el de hoy. El permiso de la ruta va antes del valid
 - Decisión tomada: entran también `note` y `serials` (recorte y `\0`) y `scannedCode` (`\0`); alternativa: sólo `deviceId` y `overrideReason`; se deshace con: sus líneas en `From` y en el validador; fuente: los doce comandos que llegan a `OperatorLineRunner`, con el mismo hueco en el mismo camino.
 - Decisión tomada: `scannedCode` no se recorta; alternativa: recortarlo en `From`; se deshace con: un `.Trim()` en `WrongItemTaskLineCommand.From`; fuente: `WrongItemTaskLineValidator` mide el crudo con `MaximumLength(128)`, así que ya guarda a lo sumo lo que midió, y recortarlo ampliaría lo que la ruta acepta.
 - Decisión tomada: la regla del `\0` se agrega como otro `.Must` dentro del `RuleFor` que ya existe, con mensaje propio; alternativa: un `RuleFor` aparte, como `lotCode`; se deshace con: separarlo y actualizar el snapshot; fuente: `ValidationErrorKeyTests` guarda una línea por `RuleFor` (`handlingUnitIds`, con dos `Must`, tiene una sola), así que el snapshot no cambia.
-- Decisión tomada: el predicado del `\0` se comparte (`TextRules.HasNoNullCharacter`) y el mensaje lo pone cada campo; alternativa: repetir el `Contains` en cada validador; se deshace con: volver a escribirlo en cada regla; fuente: `QuantityColumnRules.cs`; un `RuleBuilder` común no sirve para `string`, `string?` y la lista sin perder la nulabilidad.
+- Decisión tomada: la regla del `\0` se comparte (`TextRules.MustNotHaveNullCharacter`, que recibe el nombre del campo) y la lista de series usa el predicado `HasNoNullCharacter`; alternativa: repetir `Must` y `WithMessage` en cada validador; se deshace con: volver a escribirlos en cada regla; fuente: `QuantityColumnRules.cs` y la revisión. La extensión es genérica en el tipo del texto, así que sirve para `string` y `string?` sin avisos; la lista no es un texto.
+- Decisión tomada: la regla del `\0` llega también a las demás rutas de WMS con texto libre de la lista de la revisión, y a `trackingNumber`, `lines[].capturedUom` y `lines[].lotCode`; alternativa: dejarlas fuera por no llegar a `SyncConflict`; se deshace con: su `.MustNotHaveNullCharacter` en cada regla; fuente: la revisión de la rama (una tarjeta Deuda no genera otra) y los validadores, que ya tenían un `RuleFor` para cada campo.
 - Decisión tomada: `SubmitRfidCountCommand.From` también recorta `deviceId`; alternativa: dejarlo por no ser la novedad `SyncConflict`; se deshace con: esa línea; fuente: `RfidCount.Create`, que lo guarda crudo en `varchar(64)` y responde 500.
 - Decisión tomada: los comandos cuyo dominio ya recorta (`claim`, `next`, disponibilidad, turno, novedad suelta, despacho) no se recortan en `From`; alternativa: recortar en todos por uniformidad; se deshace con: un `?.Trim()` en cada uno; fuente: `WarehouseTask.RequiredDevice`, `OperatorAvailability.NormalizeDevice`, `OperatorShift.Extend`, `Incident.Report` y `DispatchOutboundOrder.cs`.
 - Decisión tomada: el `deviceId` del conteo de recepción recibe la regla del `\0`; alternativa: dejarlo fuera por no usar `MustBeADeviceId`; se deshace con: ese `.Must`; fuente: CA-2 («un `deviceId` con `\0` responde 422») y `RecordReceiptCount.cs`.
@@ -148,6 +154,7 @@ Crear:
 - `UT/Tasks/SyncConflictTextTests.cs`: lo que queda en `raw_payload` para los doce comandos.
 - `UT/Tasks/OperatorTextValidatorTests.cs`: el `\0` en cada texto.
 - `UT/Tasks/ConfirmTaskLineRequestTests.cs`: el hash de un `confirm` ya encolado.
+- `UT/FreeTextNullCharacterTests.cs`: el `\0` en los textos de las demás rutas, un caso por campo.
 
 Modificar:
 
@@ -164,13 +171,17 @@ Modificar:
 - `App/Control/SubmitRfidCount.cs`: `From` (`DeviceId`).
 - `App/Inbound/RecordReceiptCount.cs`: el `\0` en las reglas de `DeviceId`, `LotCode`, `Serial` y `RawCode`.
 - `App/Incidents/ReportIncident.cs`: el `\0` en las reglas de `Note` y `RawCode`.
+- `App/Incidents/ResolveIncident.cs` y `RejectIncident.cs`, `App/Control/ProposeAdjustment.cs` y `RejectAdjustment.cs`,
+  `App/Outbound/CancelOutboundOrder.cs`, `AcceptShortOutboundOrder.cs` y `DispatchOutboundOrder.cs`, `App/Tasks/CreateMoveTask.cs`,
+  `CreatePutawayTask.cs` y `SupervisorTaskActions.cs`: el `\0` en las reglas de sus textos.
+- `App/Incidents/TaskIncidentRecorder.cs`: sólo el comentario de `RecordSyncConflictAsync`.
 - `UT/Tasks/OperatorTaskHandlersTests.cs`: `confirm` con el reclamo perdido, por su handler.
 - `UT/Control/RfidCountValidatorTests.cs`: el dispositivo recortado.
 - `IT/Tasks/TaskSyncConflictApiTests.cs`: dos pruebas, y `deviceId` y `overrideReason` opcionales en su `ConfirmRawAsync`.
 - `README.md`: el punto «`SyncConflict`».
 - `.claude/rules/wms.md`: una regla junto a «`count` por código de lote».
 
-No se tocan `TaskDtos.cs` ni los demás DTO, `OperatorLineRunner`, `TaskIncidentRecorder`, el dominio ni
+No se tocan `TaskDtos.cs` ni los demás DTO, `OperatorLineRunner`, el código de `TaskIncidentRecorder`, el dominio ni
 `tests/ArchitectureTests/ArchitectureTests/ValidationErrorKeys.snapshot.txt`. `docs/estado.md` y su registro no van en la rama.
 
 ## Pasos
