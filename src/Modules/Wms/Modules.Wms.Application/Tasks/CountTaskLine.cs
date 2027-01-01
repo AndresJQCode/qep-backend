@@ -130,8 +130,7 @@ public sealed class CountTaskLineHandler(
         var code = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode;
         var scanned = code is null
             ? command.LotId
-            : await TaskLotRules.FindByCodeAsync(
-                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), code, cancellationToken);
+            : (await lots.FindAsync(command.TenantId, task.OwnerId.Value, line.RequireVariant(), code, cancellationToken))?.Id.Value;
         if (code is not null && scanned is null && line.LotId is null)
         {
             throw new WmsDomainException(
